@@ -9,6 +9,7 @@ const clamp = value => Math.max(0, Math.min(1, value));
 const ADVANCE_SECONDS = 0.18;
 const RUBY_SCALE = 0.55;
 const RUBY_HEIGHT = 0.8;
+const RUBY_GAP = 0.45;
 const stepProgress = (time, start, gap, duration) => {
     if (duration === 0) return 1;
     const u = clamp((time - start) / Math.min(duration, gap || duration));
@@ -173,8 +174,12 @@ export function drawLyrics(ctx, item, frame, w, h, scale, fill, glyphMask, measu
         }
         return;
     }
-    const rubyHeight = frame.rows.some(row => row.ruby?.length) ? item.style.fontSize * scale * RUBY_HEIGHT : 0;
-    const rowHeight = item.style.fontSize * scale * TEXT_LINE_HEIGHT + rubyHeight;
+    const rubyVisible = item.params.lyricsRuby !== false;
+    const rubyHeight = rubyVisible && frame.rows.some(row => row.ruby?.length)
+        ? item.style.fontSize * scale * RUBY_HEIGHT : 0;
+    const rubyGap = rubyHeight ? item.style.fontSize * scale * RUBY_GAP : 0;
+    const textHeight = item.style.fontSize * scale * TEXT_LINE_HEIGHT;
+    const rowHeight = textHeight + rubyHeight + rubyGap;
     const lineAdvance = rowHeight * (item.params.lyricsLineSpacing ?? 1);
     const blockHeight = rowHeight + (!frame.list && frame.next ? lineAdvance : 0);
     const align = item.style.verticalAlign || 'middle';
@@ -232,19 +237,20 @@ export function drawLyrics(ctx, item, frame, w, h, scale, fill, glyphMask, measu
         if (frame.synced && frame.rows[index].text) hits.push({ left: x, top: rowTop, right: x + rowWidth,
             bottom: rowTop + rowHeight, time: frame.rows[index].time + item.params.lyricsOffset });
         const active = frame.synced && index === frame.current;
+        const textTop = rowTop + rubyHeight + rubyGap;
         ctx.save();
         // Keep paint coordinates in the item box; translating a row also translates its gradient.
         ctx.globalAlpha *= !frame.synced || (active && frame.fill === null) ? 1 : 0.35;
-        const measured = drawStyledText(ctx, frame.rows[index].text, style, rowWidth, rowHeight, scale, fill,
-            undefined, active && frame.fill !== null ? frame.fill : undefined, rowTop, paintFill, x);
-        if (frame.rows[index].ruby?.length) drawRuby(ctx, frame.rows[index], style, scale, rowWidth, x,
+        const measured = drawStyledText(ctx, frame.rows[index].text, style, rowWidth, textHeight, scale, fill,
+            undefined, active && frame.fill !== null ? frame.fill : undefined, textTop, paintFill, x);
+        if (rubyHeight) drawRuby(ctx, frame.rows[index], style, scale, rowWidth, x,
             rowTop, rubyHeight, fill, paintFill);
         if (measured?.filled > 0) {
             ctx.save();
             ctx.beginPath(); ctx.rect(measured.left, rowTop, measured.filled, rowHeight); ctx.clip();
             ctx.globalAlpha /= 0.35;
-            drawStyledText(ctx, frame.rows[index].text, style, rowWidth, rowHeight, scale, fill, undefined, undefined, rowTop, paintFill, x);
-            if (frame.rows[index].ruby?.length) drawRuby(ctx, frame.rows[index], style, scale, rowWidth, x,
+            drawStyledText(ctx, frame.rows[index].text, style, rowWidth, textHeight, scale, fill, undefined, undefined, textTop, paintFill, x);
+            if (rubyHeight) drawRuby(ctx, frame.rows[index], style, scale, rowWidth, x,
                 rowTop, rubyHeight, fill, paintFill);
             ctx.restore();
         }

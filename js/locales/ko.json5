@@ -1611,6 +1611,7 @@
   "visualizer.param.lyricsVerse": "절",
   "visualizer.param.lyricsView": "보기",
   "visualizer.param.lyricsNext": "다음 줄 표시",
+  "visualizer.param.lyricsRuby": "발음 표기",
   "visualizer.param.lyricsMotion": "스크롤",
   "visualizer.param.lyricsStepDuration": "단계 전환 시간",
   "visualizer.param.lyricsWordFill": "단어 강조",

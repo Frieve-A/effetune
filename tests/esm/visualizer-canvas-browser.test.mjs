@@ -344,6 +344,54 @@ test('Video items draw the current frame with each fit and redraw when the frame
     } finally { await browser.close(); }
 });
 
+test('Lyrics readings reserve a clear band above the base text', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+        const page = await browser.newPage();
+        for (const file of ['visualizer-model', 'visualizer-text']) {
+            await page.addScriptTag({ content: moduleScript(`../../js/visualizer/${file}.js`) });
+        }
+        await page.addScriptTag({ content: `{${moduleScript('../../js/library/metadata/lyrics.js')}; window.lyricsLineAt = lyricsLineAt;}` });
+        await page.addScriptTag({ content: `{${moduleScript('../../js/visualizer/visualizer-lyrics.js')}; window.lyricsFrame = lyricsFrame; window.drawLyrics = drawLyrics;}` });
+        const bands = await page.evaluate(() => {
+            const item = createItem('lyrics', 'ruby');
+            item.style.fontSize = 72;
+            item.style.align = 'left';
+            item.style.verticalAlign = 'middle';
+            Object.assign(item.params, { lyricsView: 'line', lyricsNext: false, lyricsFadeIn: 0, lyricsFadeOut: 0 });
+            const data = { synced: true, lines: [{ time: 0, text: '大丈夫だ あの痛みは', ruby: [
+                { start: 0, end: 1, text: 'だい' }, { start: 1, end: 2, text: 'じょう' },
+                { start: 2, end: 3, text: 'ぶ' }, { start: 7, end: 8, text: 'いた' }
+            ] }] };
+            const frame = lyricsFrame(item, { data, time: .5, duration: 10 }, false);
+            const canvas = document.createElement('canvas');
+            canvas.width = 900; canvas.height = 300;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, 900, 300);
+            drawLyrics(ctx, item, frame, 900, 300, 1, '#ffffff');
+            const pixels = ctx.getImageData(0, 0, 900, 300).data;
+            const rows = [];
+            for (let y = 0; y < 300; y++) {
+                let count = 0;
+                for (let x = 0; x < 300; x++) if (pixels[(y * 900 + x) * 4] > 40) count++;
+                rows.push(count);
+            }
+            const result = [];
+            let start = -1;
+            for (let y = 0; y < 300; y++) {
+                if (rows[y] > 0 && start < 0) start = y;
+                if (rows[y] === 0 && start >= 0) { result.push([start, y - 1]); start = -1; }
+            }
+            if (start >= 0) result.push([start, 299]);
+            return result;
+        });
+        assert.ok(bands.length >= 2, `ruby and base text form separate bands: ${JSON.stringify(bands)}`);
+        assert.ok(bands[1][0] > bands[0][1] + 1, `a clear gap separates ruby from the base text: ${JSON.stringify(bands)}`);
+    } finally {
+        await browser.close();
+    }
+});
+
 test('Lyrics temporal fades composite decorations and overflow and keep animating held rows in Clean Feed', async () => {
     const browser = await chromium.launch({ headless: true });
     try {

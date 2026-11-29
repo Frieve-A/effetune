@@ -1612,6 +1612,7 @@
   "visualizer.param.lyricsVerse": "Verso",
   "visualizer.param.lyricsView": "Visualização",
   "visualizer.param.lyricsNext": "Mostrar a próxima linha",
+  "visualizer.param.lyricsRuby": "Leituras",
   "visualizer.param.lyricsMotion": "Rolagem",
   "visualizer.param.lyricsStepDuration": "Tempo de transição por etapas",
   "visualizer.param.lyricsWordFill": "Realce de palavras",

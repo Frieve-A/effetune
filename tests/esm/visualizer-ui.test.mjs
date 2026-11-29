@@ -1164,6 +1164,11 @@ test('Lyrics draw XF readings above the base text at the annotated character spa
     assert.ok(ruby.y < base.y, 'the reading sits above the lyric line');
     assert.ok(ruby.x < base.x, 'the reading starts at the annotated character');
     assert.ok(!frame.rows[0].text.includes('たの'), 'readings never leak into the displayed lyric text');
+    item.params.lyricsRuby = false;
+    drawn.length = 0;
+    drawLyrics(ctx, item, frame, 400, 300, 1, '#fff');
+    assert.ok(drawn.some(entry => entry.text === '楽しい'), 'the base text remains visible');
+    assert.ok(!drawn.some(entry => entry.text === 'たの'), 'Readings turns ruby off');
 });
 
 test('Lyrics horizontal steps share vertical easing and scroll through the final line while Single line stays vertical', () => {
