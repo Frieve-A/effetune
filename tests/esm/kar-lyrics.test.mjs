@@ -83,6 +83,15 @@ test('ordinary MIDI Text stays metadata, marked MIDI is recognized, and standard
     assert.equal(parseSmf(smf([text(0, '@THeader only'), text(0, '\\')]), { fileName: 'empty.kar' }).lyrics, undefined);
 });
 
+test('Tune1000 @L headers mark karaoke text without a .kar extension', () => {
+    const song = parseSmf(smf([text(0, '@LENGL'), text(0, '@TAuthored Karaoke'), text(0, '\\Hel'),
+        text(480, 'lo '), text(480, '/Next'), text(480, 'End')]), { fileName: 'tune.mid' });
+    assert.equal(song.title, 'Authored Karaoke');
+    assert.equal(song.lyrics.source, 'kar');
+    assert.deepEqual(getMidiLyricsData(song).lines.filter(line => line.text).map(line => line.text),
+        ['Hello ', 'NextEnd']);
+});
+
 test('KAR decodes UTF-8 and legacy lyric bytes without trimming syllable spaces or truncating Text', () => {
     const song = parseSmf(smf([text(0, '@KMIDI KARAOKE FILE'), text(0, [0x5c, 0x82, 0xa0]),
         text(480, [0x20, 0x82, 0xa2, 0x20]), text(480, '/' + 'long '.repeat(60))]), { fileName: 'test.kar' });

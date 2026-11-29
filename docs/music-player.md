@@ -29,7 +29,7 @@ High-rate DSD, especially at faster playback speeds, needs more processing power
 ## MIDI files
 
 Open `.mid`, `.midi`, or `.kar` files with the usual music file picker or drag and drop. MIDI contains notes and timing rather than recorded sound. Add [**SoundFont Player**](plugins/others.md#soundfont-player) from **Others** to the Effect Pipeline, then select an instrument with **SoundFont Library…**. Opening a MIDI file does not add an instrument automatically. MIDI files can also be added to the Music Library.
-To show lyrics in **Lyrics** in Visualizer, use lyrics embedded in the MIDI file or place a same-name `.wrd` file beside it. On the web, select or drop both files together unless the folder is accessible through Music Library. A `.wrd` file is an accompaniment, not a separate track; if it cannot be read, MIDI playback continues.
+To show lyrics in **Lyrics** in Visualizer, use lyrics embedded in the MIDI file or place a same-name `.wrd` file beside it. On the web, select or drop both files together unless the folder is accessible through Music Library. A `.wrd` file is an accompaniment, not a separate track; if it cannot be read, MIDI playback continues. Yamaha XF files also provide their song title, performer, composer and lyricist from the XF information headers.
 
 For MIDI and MusicXML cover artwork, place `cover.jpg` (preferred) or `folder.jpg` in the same folder. On the web, select or drop the image with the music file unless the folder is accessible through Music Library.
 

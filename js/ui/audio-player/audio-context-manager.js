@@ -6211,6 +6211,7 @@ export class AudioContextManager {
     this.activeNextBufferRequest = null;
     this.loadMetadata(candidate.mode === 'midi'
       ? { ...track, meta: { ...track.meta, title: candidate.timeline.title || this.getDisplayTrackName(track),
+        artist: candidate.timeline.artist || track.meta?.artist,
         picture: track.meta?.picture || candidate.timeline.picture } } : track,
     null, prepared.targetIndex);
     if (candidate.mode === 'midi') {

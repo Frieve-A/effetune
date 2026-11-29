@@ -7,6 +7,8 @@ const identities = new WeakMap();
 let nextIdentity = 1;
 const clamp = value => Math.max(0, Math.min(1, value));
 const ADVANCE_SECONDS = 0.18;
+const RUBY_SCALE = 0.55;
+const RUBY_HEIGHT = 0.8;
 const stepProgress = (time, start, gap, duration) => {
     if (duration === 0) return 1;
     const u = clamp((time - start) / Math.min(duration, gap || duration));
@@ -84,6 +86,26 @@ export function lyricsFrame(item, lyrics, editing) {
         key: JSON.stringify([identities.get(data), params, current, Math.round(p * 1000), fill === null ? null : Math.round(fill * 100), Math.round(progress * 1000)]) };
 }
 
+function drawRuby(ctx, row, style, scale, width, x, rowTop, rubyHeight, fill, paintFill) {
+    if (!row.ruby?.length || !row.text) return;
+    const outline = (style.outlineWidth ?? 0) * scale;
+    const spacing = (style.letterSpacing ?? 0) * scale;
+    const measured = measureStyledText(ctx, row.text, style, scale);
+    const drawnWidth = Math.min(measured, Math.max(1, width - outline * 2));
+    const scaleX = measured > 0 ? drawnWidth / measured : 1;
+    const left = x + (style.align === 'center' ? (width + spacing) / 2 - drawnWidth / 2
+        : style.align === 'right' ? width - outline + spacing - drawnWidth : outline);
+    const rubyStyle = { ...style, align: 'center', verticalAlign: 'bottom' };
+    for (const span of row.ruby) {
+        if (span.end <= span.start) continue;
+        const prefix = measureStyledText(ctx, row.text.slice(0, span.start), style, scale) * scaleX;
+        const spanWidth = measureStyledText(ctx, row.text.slice(span.start, span.end), style, scale) * scaleX;
+        if (spanWidth <= 0) continue;
+        drawStyledText(ctx, span.text, rubyStyle, spanWidth, rubyHeight, scale * RUBY_SCALE, fill,
+            undefined, undefined, rowTop, paintFill, left + prefix);
+    }
+}
+
 export function drawLyrics(ctx, item, frame, w, h, scale, fill, glyphMask, measurements = {}) {
     // Native fillText(maxWidth) compresses gradients along with the glyphs.
     // Paint the glyph mask in item coordinates, then color only its alpha.
@@ -151,7 +173,8 @@ export function drawLyrics(ctx, item, frame, w, h, scale, fill, glyphMask, measu
         }
         return;
     }
-    const rowHeight = item.style.fontSize * scale * TEXT_LINE_HEIGHT;
+    const rubyHeight = frame.rows.some(row => row.ruby?.length) ? item.style.fontSize * scale * RUBY_HEIGHT : 0;
+    const rowHeight = item.style.fontSize * scale * TEXT_LINE_HEIGHT + rubyHeight;
     const lineAdvance = rowHeight * (item.params.lyricsLineSpacing ?? 1);
     const blockHeight = rowHeight + (!frame.list && frame.next ? lineAdvance : 0);
     const align = item.style.verticalAlign || 'middle';
@@ -214,11 +237,15 @@ export function drawLyrics(ctx, item, frame, w, h, scale, fill, glyphMask, measu
         ctx.globalAlpha *= !frame.synced || (active && frame.fill === null) ? 1 : 0.35;
         const measured = drawStyledText(ctx, frame.rows[index].text, style, rowWidth, rowHeight, scale, fill,
             undefined, active && frame.fill !== null ? frame.fill : undefined, rowTop, paintFill, x);
+        if (frame.rows[index].ruby?.length) drawRuby(ctx, frame.rows[index], style, scale, rowWidth, x,
+            rowTop, rubyHeight, fill, paintFill);
         if (measured?.filled > 0) {
             ctx.save();
             ctx.beginPath(); ctx.rect(measured.left, rowTop, measured.filled, rowHeight); ctx.clip();
             ctx.globalAlpha /= 0.35;
             drawStyledText(ctx, frame.rows[index].text, style, rowWidth, rowHeight, scale, fill, undefined, undefined, rowTop, paintFill, x);
+            if (frame.rows[index].ruby?.length) drawRuby(ctx, frame.rows[index], style, scale, rowWidth, x,
+                rowTop, rubyHeight, fill, paintFill);
             ctx.restore();
         }
         ctx.restore();
