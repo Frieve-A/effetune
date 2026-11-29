@@ -117,6 +117,24 @@ test('inline XF lyric tags select the encoding, supply song information and stay
     assert.ok(data.lines.every(line => !/[{}]/.test(line.text)));
 });
 
+test('XF backslash shorthands and spoken parts keep their display semantics', () => {
+    const messages = [
+        ...cue(0, '$Lyrc:1:0:JP'), ...cue(0, '&s'),
+        ...lyric(0, 'A\\tB'), ...lyric(0, 'C\\rD'), ...lyric(0, 'E\\nF'), ...lyric(0, '/'),
+        ...cue(0, '&w'), ...lyric(0, '(spoken)\\tG'), ...lyric(0, '/'),
+        ...cue(0, '&s'), ...lyric(0, 'A(reading)'),
+        0, 255, 47, 0
+    ];
+    const track = [0, 255, 81, 3, 7, 161, 32, 0, 255, 47, 0];
+    const song = parseSmf(Buffer.concat([Buffer.from('4d546864000000060000000101e0', 'hex'),
+        chunk('MTrk', track), chunk('XFKM', messages)]), { fileName: 'esc.mid' });
+    const data = getMidiLyricsData(song);
+    assert.deepEqual(data.lines.filter(line => line.text).map(line => line.text),
+        ['A BC', 'DE', 'F', '(spoken) G', 'A']);
+    assert.deepEqual(data.lines.find(line => line.text === 'A').ruby,
+        [{ start: 0, end: 1, text: 'reading' }]);
+});
+
 test('XF display controls are consumed and XFKM lyrics take priority over track lyrics', () => {
     const song = parseSmf(xf({ extraTrack: [0, 255, 5, 4, 70, 97, 108, 108] }), { fileName: 'song.mid' });
     const data = getMidiLyricsData(song);

@@ -51,9 +51,17 @@ function buildXfLines(cues, duration, lines) {
             word += value;
         };
         const text = parseXfSongTags(cue.text ?? '').text;
+        const literal = singer === 'w' || singer === 'x';
         for (let index = 0; index < text.length; index++) {
             const character = text[index];
-            if (escaped) { append(character); escaped = false; continue; }
+            if (escaped) {
+                escaped = false;
+                if (character === 'r') { flushWord(); finish(); }
+                else if (character === 'n') { flushWord(); clear(cue.seconds); }
+                else if (character === 't') append(line?.text ? ' ' : '    ');
+                else append(character);
+                continue;
+            }
             if (character === '\\') { escaped = true; continue; }
             if (ruby) {
                 if (character === ruby.close) {
@@ -65,11 +73,11 @@ function buildXfLines(cues, duration, lines) {
                 } else ruby.text += character;
                 continue;
             }
-            if (character === '[') {
+            if (!literal && character === '[') {
                 flushWord(); ensureLine(cue.seconds);
                 const start = line.text.length > eventStart ? eventStart : targetStart;
                 ruby = { start, close: ']', text: '' };
-            } else if (character === '(') {
+            } else if (!literal && character === '(') {
                 flushWord(); ensureLine(cue.seconds);
                 ruby = { start: Math.max(0, line.text.length - lastCharacterLength(line.text)), close: ')', text: '' };
             } else if (character === '^') append(' ');
