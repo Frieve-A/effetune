@@ -92,6 +92,19 @@ test('Tune1000 @L headers mark karaoke text without a .kar extension', () => {
         ['Hello ', 'NextEnd']);
 });
 
+test('Tune1000 Lyric events use slash and backslash controls on Roland arrangers', () => {
+    const song = parseSmf(smf([
+        text(0, '@LENGL'), text(0, '@TTune 1000'),
+        text(0, 'Hello ', 5), text(480, 'world', 5),
+        text(0, '/Next', 5), text(480, ' line', 5),
+        text(0, '\\Page', 5), text(480, ' two', 5)
+    ]), { fileName: 'tune1000.mid' });
+    assert.equal(song.lyrics.source, 'midi');
+    assert.equal(song.lyrics.karControls, true);
+    assert.deepEqual(getMidiLyricsData(song).lines.filter(line => line.text).map(line => line.text),
+        ['Hello world', 'Next line', 'Page two']);
+});
+
 test('KAR decodes UTF-8 and legacy lyric bytes without trimming syllable spaces or truncating Text', () => {
     const song = parseSmf(smf([text(0, '@KMIDI KARAOKE FILE'), text(0, [0x5c, 0x82, 0xa0]),
         text(480, [0x20, 0x82, 0xa2, 0x20]), text(480, '/' + 'long '.repeat(60))]), { fileName: 'test.kar' });

@@ -428,6 +428,7 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
         events, tempoMap, timeSignatures, displayEvents: allEvents, ...(sysex.length ? { sysex } : {}),
         ...(xfMetadata ? { xf: xfMetadata } : {}),
         ...(cues.length ? { lyrics: { source: useXf ? 'xf' : useLyric ? 'midi' : 'kar',
+            ...(karaoke && !useXf ? { karControls: true } : {}),
             ...(useXf ? (xfDisplayLanguage ? { language: xfDisplayLanguage } : {}) : karaokeLanguage ? { language: karaokeLanguage } : {}),
             cues: cues.map((cue, index) => ({ ...cue, endSeconds: cues[index + 1]?.seconds ?? duration })) } } : {}) };
 }

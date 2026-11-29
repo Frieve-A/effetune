@@ -114,6 +114,7 @@ export function getMidiLyricsData(timeline, { part = '', verse = '' } = {}) {
     }
     const lines = [];
     const midiText = ['midi', 'kar', 'xf'].includes(lyrics.source);
+    const karControls = lyrics.source === 'kar' || lyrics.karControls === true;
     let paragraph = 0;
     if (lyrics.source === 'wrd') {
         for (const cue of cues) lines.push({ time: cue.seconds, text: cue.text });
@@ -133,18 +134,21 @@ export function getMidiLyricsData(timeline, { part = '', verse = '' } = {}) {
                     finish();
                     lines.push({ time: cue.seconds, text: '', paragraph: ++paragraph });
                 };
-                let text = cue.text;
-                if (lyrics.source === 'kar' && (text.startsWith('/') || text.startsWith('\\'))) {
-                    if (text[0] === '\\') clear(); else finish();
-                    text = text.slice(1);
-                }
+                const text = cue.text;
                 // MIDI CR starts a line; LF starts a paragraph. CRLF is one line break.
                 for (const piece of text.split(/(\r\n|\r|\n)/)) {
                     if (piece === '\n') clear();
                     else if (piece === '\r' || piece === '\r\n') finish();
                     else if (piece) {
-                        line ??= { time: cue.seconds, text: '', words: [], paragraph };
-                        line.text += piece; line.words.push({ time: cue.seconds, text: piece });
+                        let value = piece;
+                        if (karControls && (value.startsWith('/') || value.startsWith('\\'))) {
+                            if (value[0] === '\\') clear(); else finish();
+                            value = value.slice(1);
+                        }
+                        if (value) {
+                            line ??= { time: cue.seconds, text: '', words: [], paragraph };
+                            line.text += value; line.words.push({ time: cue.seconds, text: value });
+                        }
                     }
                 }
             } else if (cue.text) {
