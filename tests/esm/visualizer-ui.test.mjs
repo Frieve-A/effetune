@@ -1169,6 +1169,14 @@ test('Lyrics draw XF readings above the base text at the annotated character spa
     drawLyrics(ctx, item, frame, 400, 300, 1, '#fff');
     assert.ok(drawn.some(entry => entry.text === '楽しい'), 'the base text remains visible');
     assert.ok(!drawn.some(entry => entry.text === 'たの'), 'Readings turns ruby off');
+    item.params.lyricsRuby = true;
+    drawn.length = 0;
+    const merged = { rows: [{ time: 0, text: '大丈夫', ruby: [
+        { start: 0, end: 1, text: 'だい' }, { start: 1, end: 2, text: 'じょう' }, { start: 2, end: 3, text: 'ぶ' }
+    ] }], synced: true, current: 0, p: 0, fill: null, list: false, next: false };
+    drawLyrics(ctx, item, merged, 400, 300, 1, '#fff');
+    assert.deepEqual(drawn.filter(entry => entry.text.includes('だい')).map(entry => entry.text),
+        ['だいじょうぶ'], 'consecutive readings merge into one furigana run');
 });
 
 test('Lyrics horizontal steps share vertical easing and scroll through the final line while Single line stays vertical', () => {

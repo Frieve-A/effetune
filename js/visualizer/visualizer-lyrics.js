@@ -7,9 +7,9 @@ const identities = new WeakMap();
 let nextIdentity = 1;
 const clamp = value => Math.max(0, Math.min(1, value));
 const ADVANCE_SECONDS = 0.18;
-const RUBY_SCALE = 0.55;
+const RUBY_SCALE = 0.5;
 const RUBY_HEIGHT = 0.8;
-const RUBY_GAP = 0.05;
+const RUBY_GAP = 0.12;
 const stepProgress = (time, start, gap, duration) => {
     if (duration === 0) return 1;
     const u = clamp((time - start) / Math.min(duration, gap || duration));
@@ -96,14 +96,29 @@ function drawRuby(ctx, row, style, scale, width, x, rowTop, rubyHeight, fill, pa
     const scaleX = measured > 0 ? drawnWidth / measured : 1;
     const left = x + (style.align === 'center' ? (width + spacing) / 2 - drawnWidth / 2
         : style.align === 'right' ? width - outline + spacing - drawnWidth : outline);
-    const rubyStyle = { ...style, align: 'center', verticalAlign: 'bottom' };
-    for (const span of row.ruby) {
-        if (span.end <= span.start) continue;
-        const prefix = measureStyledText(ctx, row.text.slice(0, span.start), style, scale) * scaleX;
-        const spanWidth = measureStyledText(ctx, row.text.slice(span.start, span.end), style, scale) * scaleX;
-        if (spanWidth <= 0) continue;
-        drawStyledText(ctx, span.text, rubyStyle, spanWidth, rubyHeight, scale * RUBY_SCALE, fill,
-            undefined, undefined, rowTop, paintFill, left + prefix);
+    const rubyStyle = { ...style, align: 'left', verticalAlign: 'bottom' };
+    const spans = row.ruby.filter(span => span.end > span.start && span.text).map(span => ({
+        ...span,
+        baseLeft: left + measureStyledText(ctx, row.text.slice(0, span.start), style, scale) * scaleX,
+        baseWidth: measureStyledText(ctx, row.text.slice(span.start, span.end), style, scale) * scaleX
+    }));
+    for (let index = 0; index < spans.length;) {
+        let end = index + 1;
+        while (end < spans.length && spans[end].start === spans[end - 1].end) end++;
+        const group = spans.slice(index, end);
+        const baseLeft = group[0].baseLeft;
+        const baseWidth = group.at(-1).baseLeft + group.at(-1).baseWidth - baseLeft;
+        const text = group.map(span => span.text).join('');
+        const rubyWidth = measureStyledText(ctx, text, rubyStyle, scale * RUBY_SCALE);
+        if (rubyWidth > 0 && baseWidth > 0) {
+            // JIS X 4051 / JLReq: center the reading over its base run, allow
+            // overhang, and align it to the line head/end when it would overflow.
+            const centered = baseLeft + (baseWidth - rubyWidth) / 2;
+            const rubyLeft = Math.max(left, Math.min(left + drawnWidth - rubyWidth, centered));
+            drawStyledText(ctx, text, rubyStyle, rubyWidth, rubyHeight, scale * RUBY_SCALE, fill,
+                undefined, undefined, rowTop, paintFill, rubyLeft);
+        }
+        index = end;
     }
 }
 
