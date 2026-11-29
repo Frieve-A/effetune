@@ -29,6 +29,33 @@ test('enhanced LRC keeps word spacing and applies offsets to line and word times
   });
 });
 
+test('LRC readings attach to the preceding word without changing displayed text or word timing', () => {
+  const lyrics = parseLrc('[00:01]歌(うた)を歌[うた]う\n[00:05](Oh yeah) 漢字《かんじ》');
+  assert.deepEqual(lyrics.lines[0], { time: 1, text: '歌を歌う', ruby: [
+    { start: 0, end: 1, text: 'うた' }, { start: 2, end: 3, text: 'うた' }
+  ] });
+  assert.deepEqual(lyrics.lines[1], { time: 5, text: '(Oh yeah) 漢字',
+    ruby: [{ start: 10, end: 12, text: 'かんじ' }] });
+
+  const enhanced = parseLrc('[00:01]<00:01>歌(うた)<00:02>を歌(うた)う');
+  assert.deepEqual(enhanced.lines[0], { time: 1, text: '歌を歌う', words: [
+    { time: 1, text: '歌' }, { time: 2, text: 'を歌う' }
+  ], ruby: [{ start: 0, end: 1, text: 'うた' }, { start: 2, end: 3, text: 'うた' }] });
+  assert.deepEqual(parseLrc('歌(うた)'), { synced: false, lines: [
+    { text: '歌', ruby: [{ start: 0, end: 1, text: 'うた' }] }
+  ] });
+  assert.deepEqual(selectLyrics({ sidecar: parseLrc('[00:01]歌(うた)') }), {
+    synced: true, lines: [{ time: 1, text: '歌', ruby: [{ start: 0, end: 1, text: 'うた' }] }]
+  });
+});
+
+test('LRC literal brackets and non-reading parentheses stay in the displayed text', () => {
+  assert.deepEqual(parseLrc('[00:01]Hello (world) [Chorus]\n[00:02]愛(Yeah!)').lines, [
+    { time: 1, text: 'Hello (world) [Chorus]' },
+    { time: 2, text: '愛(Yeah!)' }
+  ]);
+});
+
 test('repeated enhanced tags bound word expansion while retaining late CUE lines', () => {
   const lrc = '[00:01]'.repeat(1000) + '<00:01>x'.repeat(1000) +
     '\n[40:00]<40:00>Late <40:01>line';
