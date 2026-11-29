@@ -386,7 +386,9 @@ test('Lyrics readings reserve a clear band above the base text', async () => {
             return result;
         });
         assert.ok(bands.length >= 2, `ruby and base text form separate bands: ${JSON.stringify(bands)}`);
-        assert.ok(bands[1][0] > bands[0][1] + 1, `a clear gap separates ruby from the base text: ${JSON.stringify(bands)}`);
+        const gap = bands[1][0] - bands[0][1] - 1;
+        assert.ok(gap > 1, `a clear gap separates ruby from the base text: ${JSON.stringify(bands)}`);
+        assert.ok(gap < 32, `readings stay close to the base text at 72 px: ${gap}px gap`);
     } finally {
         await browser.close();
     }

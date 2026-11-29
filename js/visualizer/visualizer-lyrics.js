@@ -9,7 +9,7 @@ const clamp = value => Math.max(0, Math.min(1, value));
 const ADVANCE_SECONDS = 0.18;
 const RUBY_SCALE = 0.55;
 const RUBY_HEIGHT = 0.8;
-const RUBY_GAP = 0.45;
+const RUBY_GAP = 0.05;
 const stepProgress = (time, start, gap, duration) => {
     if (duration === 0) return 1;
     const u = clamp((time - start) / Math.min(duration, gap || duration));
