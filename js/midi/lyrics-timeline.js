@@ -70,10 +70,11 @@ function buildXfLines(cues, duration, lines) {
                     }
                     ruby = null;
                     targetStart = line.text.length;
+                    eventStart = line.text.length;
                 } else ruby.text += character;
                 continue;
             }
-            if (!literal && character === '[') {
+            if (character === '[') {
                 flushWord(); ensureLine(cue.seconds);
                 const start = line.text.length > eventStart ? eventStart : targetStart;
                 ruby = { start, close: ']', text: '' };
