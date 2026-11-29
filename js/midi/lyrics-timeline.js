@@ -85,6 +85,7 @@ function buildXfLines(cues, duration, lines) {
             else if (character === '>') append(line?.text ? ' ' : '    ');
             else if (character === '/' || character === '%') { flushWord(); finish(); }
             else if (character === '<') { flushWord(); clear(cue.seconds); }
+            else if (character === '\t') append(line?.text ? ' ' : '    ');
             else if (character === '\r') { flushWord(); finish(); }
             else if (character === '\n') { flushWord(); clear(cue.seconds); }
             else append(character);
