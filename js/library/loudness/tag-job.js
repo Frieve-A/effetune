@@ -1,6 +1,8 @@
 // Writes ReplayGain tags for a confirmed catalog snapshot. The host supplies
 // catalog access, source resolution and a writer with
 // `write(path, track, mayReplace, source)` and `close()`.
+import { REPLAY_GAIN_REFERENCE_LUFS } from './tag-formats.js';
+
 export function createLoudnessTagJob({ readSnapshot, resolveSource, updateSignatures, rescanFolder, makeWriter }) {
     let snapshot = null;
     let busy = false;
@@ -20,11 +22,15 @@ export function createLoudnessTagJob({ readSnapshot, resolveSource, updateSignat
             snapshot = null;
             return true;
         },
-        async write({ snapshotId, scanOptions = {} } = {}) {
+        // `tagTarget` ({ targetLufs, peakCeilingDb }) sets the level the written gains reach.
+        async write({ snapshotId, scanOptions = {}, tagTarget = {} } = {}) {
             if (busy || !snapshot || snapshot.id !== snapshotId) throw new Error('No matching tag operation');
             busy = true;
             const { tracks } = snapshot;
             snapshot = null;
+            const { targetLufs, peakCeilingDb } = tagTarget ?? {};
+            const target = { targetLufs: Number.isFinite(targetLufs) ? targetLufs : REPLAY_GAIN_REFERENCE_LUFS,
+                peakCeilingDb: Number.isFinite(peakCeilingDb) ? peakCeilingDb : null };
             const changes = [];
             const folders = new Set();
             const result = { written: 0, skipped: 0, failed: 0, rescanFailed: 0, syncFailed: false, total: tracks.length,
@@ -36,7 +42,8 @@ export function createLoudnessTagJob({ readSnapshot, resolveSource, updateSignat
                 writer = null;
             }
             try {
-                for (const track of tracks) {
+                for (const candidate of tracks) {
+                    const track = { ...candidate, ...target };
                     let source;
                     try { source = await resolveSource(track.trackUid); }
                     catch (error) { console.warn('ReplayGain source unavailable:', error?.code); }

@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { retryAcquisition } from './retry-acquisition.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const ECS_VERSION = '45.2.1';
@@ -47,9 +48,14 @@ async function prepareEcsRuntime(archive) {
     await mkdir(dirname(runtime.archive), { recursive: true });
     const temporary = `${runtime.archive}.download`;
     try {
-      const response = await fetch(runtime.url, { signal: AbortSignal.timeout(120_000) });
-      if (!response.ok) throw new Error(`ECS download failed with HTTP ${response.status}.`);
-      await pipeline(Readable.fromWeb(response.body), createWriteStream(temporary));
+      await retryAcquisition(async () => {
+        const response = await fetch(runtime.url, { signal: AbortSignal.timeout(120_000) });
+        if (!response.ok) {
+          await response.body?.cancel();
+          throw Object.assign(new Error(`ECS download failed with HTTP ${response.status}.`), { status: response.status });
+        }
+        await pipeline(Readable.fromWeb(response.body), createWriteStream(temporary));
+      });
       await verifyEcsArchive(temporary);
       await rename(temporary, runtime.archive);
     } finally { await rm(temporary, { force: true }); }

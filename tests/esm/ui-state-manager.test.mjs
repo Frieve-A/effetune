@@ -79,7 +79,8 @@ function createDocument(calls) {
     'measurementSettingsButton',
     'backupRestoreSettingsButton',
     'resetAudioSettingsButton',
-    'webUpdateSettingsButton'
+    'webUpdateSettingsButton',
+    'privacyPolicySettingsButton'
   ]) {
     elements.set(id, createElement(id, calls));
   }
@@ -169,6 +170,23 @@ test('the web update menu reflects readiness and runs the matching update action
     windowRef.electronAPI = {};
     manager.updateWebUpdateAvailability();
     assert.equal(button.hidden, true);
+  });
+});
+
+test('the privacy policy menu item is shown only on the Android host and opens the policy page', async () => {
+  await withStateGlobals({ app: { initialized: true } }, async ({ windowRef }) => {
+    const manager = new StateManager({});
+    const button = manager.privacyPolicySettingsButton;
+    assert.equal(button.hidden, true);
+    const opened = [];
+    windowRef.open = (...args) => opened.push(args);
+    windowRef.location.origin = 'https://appassets.androidplatform.net';
+    windowRef.effetuneAndroid = { postMessage() {} };
+    manager.updateLabels();
+    assert.equal(button.hidden, false);
+    assert.equal(button.textContent, 'Privacy Policy');
+    await button.click();
+    assert.deepEqual(opened, [['https://effetune.frieve.com/docs/android-privacy.html', '_blank']]);
   });
 });
 

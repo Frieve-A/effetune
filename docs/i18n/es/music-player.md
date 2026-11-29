@@ -86,7 +86,7 @@ En la aplicación de escritorio, si el **Controlador** de **Configuración de au
 
 ## ReplayGain
 
-En **Configuración de audio**, activa **ReplayGain** para reducir las diferencias de volumen entre grabaciones. El reproductor da prioridad a las [mediciones de la biblioteca](music-library.md#loudness-analysis). Si no hay medición, usa las etiquetas ReplayGain del archivo, incluidas `R128_TRACK_GAIN` y `R128_ALBUM_GAIN` en Opus. Si tampoco hay etiquetas, mantiene el volumen original.
+En **Configuración de audio**, activa **ReplayGain** para reducir las diferencias de volumen entre grabaciones. El reproductor usa las [mediciones de la biblioteca](music-library.md#loudness-analysis) y las etiquetas ReplayGain del archivo, incluidas `R128_TRACK_GAIN` y `R128_ALBUM_GAIN` en Opus. En **Fuente de corrección** eliges cuál tiene prioridad: **Análisis de la biblioteca** (opción predeterminada) o **Etiquetas ReplayGain**. La otra solo se usa si la primera no tiene un valor para la canción. Cambiar la fuente no borra las mediciones. Si no hay ni medición ni etiquetas, se mantiene el volumen original.
 
 - **Desactivado** (valor predeterminado) mantiene el volumen original.
 - **Pista**: lleva todas las canciones a un volumen parecido. Es lo adecuado para el modo aleatorio y para listas que mezclan álbumes.
@@ -97,6 +97,8 @@ Si solo hay un valor de pista o de álbum, ambos modos usan ese valor. Cada pist
 Con **Nivel objetivo** en **Manual** (opción predeterminada), el objetivo es −18 LUFS. **Preamplificación de ReplayGain** (de −15 a +15 dB, por defecto 0 dB) permite subirlo o bajarlo. **Automático** muestra el nivel más alto que puede alcanzar el porcentaje de pistas o álbumes medidos indicado en **Cobertura automática (%)** sin superar el **Límite de pico (dB)**. La cobertura inicial es del 95 %. Auméntala para que más pistas alcancen el objetivo, o redúcela para permitir un objetivo más alto. Sin mediciones, el objetivo automático es −18 LUFS.
 
 **Evitar la saturación digital** está activado de forma predeterminada. Reduce la ganancia si el pico verdadero medido o el pico de la etiqueta superaría el límite. Baja el límite desde 0 dB para dejar margen a los efectos que amplifican la señal. El modo automático usa el límite para calcular el objetivo incluso con la protección desactivada. Los cambios se aplican durante la reproducción.
+
+Activa **Analizar antes de reproducir** (no disponible en la aplicación de Android) para que una canción de la biblioteca que aún no se ha medido se mida antes de empezar y nunca suene sin corrección. En el modo **Álbum** también se mide el resto del álbum. Las mediciones se guardan y se reutilizan. La canción no se analiza si **Fuente de corrección** está en **Etiquetas ReplayGain** y sus etiquetas ya tienen un valor. Durante el análisis se muestra el progreso; pulsa **Detener** para cancelar. Si una canción no se puede analizar, no se reproduce. Cuando **Evitar la saturación digital** deja una canción por debajo del objetivo, un mensaje indica cuántos dB le faltan.
 
 El ajuste se aplica al sonido del reproductor antes de entrar en la cadena de efectos; la posición del control de volumen no cambia. ReplayGain no se aplica a la reproducción de MIDI o MusicXML, la música en red, la recepción por AirPlay, la reproducción en reproductores OpenHome o UPnP AV / DLNA ni el procesamiento de archivos sin conexión.
 ## Vídeo {#video}

@@ -7,10 +7,18 @@
 #include <stdexcept>
 
 namespace effetune::audio {
+namespace {
+// Process-wide, so a restarted, replaced, or reopened capture always gets a newer generation.
+unsigned nextGeneration() noexcept {
+  static std::atomic<unsigned> generation{0};
+  return generation.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+} // namespace
+
 class SpectrumTaps::Track {
 public:
-  Track(unsigned id, unsigned gen, unsigned rate, unsigned maxFrames, bool compare, bool hq)
-      : id_(id), gen_(gen), rate_(rate), compare_(compare), hq_(hq) {
+  Track(unsigned id, unsigned rate, unsigned maxFrames, bool compare, bool hq)
+      : id_(id), rate_(rate), compare_(compare), hq_(hq) {
     for (auto &b : blocks_) {
       b.after.resize(maxFrames);
       if (compare)
@@ -65,7 +73,6 @@ public:
       read_.store(r, std::memory_order_release);
       observedReset_ = reset;
       nextFrame_ = UINT64_MAX;
-      ++gen_;
     }
     const auto end = write_.load(std::memory_order_acquire);
     while (r < end) {
@@ -100,6 +107,9 @@ private:
   };
   void process(const Block &b, const std::function<void(const SpectrumFrame &)> &send) {
     if (nextFrame_ != b.start) {
+      // A restarted capture opens a new generation, as the worklet does, so the
+      // renderer does not discard its restarted frame indices as stale.
+      gen_ = nextGeneration();
       origin_ = b.start;
       count_ = index_ = 0;
       delay_.clear();
@@ -163,7 +173,7 @@ private:
       send(f);
     }
   }
-  unsigned id_, gen_, rate_, index_ = 0, delayPos_ = 0;
+  unsigned id_, gen_ = 0, rate_, index_ = 0, delayPos_ = 0;
   std::uint64_t nextFrame_ = UINT64_MAX, origin_ = 0, count_ = 0;
   bool compare_, hq_;
   std::array<Block, 32> blocks_;
@@ -198,7 +208,7 @@ SpectrumTaps::Update SpectrumTaps::prepare(unsigned id, bool enabled, bool compa
       throw std::runtime_error("too many spectrum taps");
     update.next = update.previous && update.previous->matches(compare, hq)
                       ? update.previous
-                      : std::make_shared<Track>(id, ++generation_, rate_, maxFrames_, compare, hq);
+                      : std::make_shared<Track>(id, rate_, maxFrames_, compare, hq);
     control_.insert_or_assign(id, update.next);
   } else
     control_.erase(id);

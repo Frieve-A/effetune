@@ -531,6 +531,32 @@ test('Closing the Android picker while permission is pending keeps discovery clo
     assert.deepEqual(toggles, [false]);
 });
 
+test('Android keeps VST 3 nodes as routed bypasses without publishing them in the native effect catalog', async () => {
+    class VolumePlugin {}
+    class Vst3Plugin {
+        id = 7;
+        name = 'VST 3';
+        enabled = true;
+        inputBus = 1;
+        outputBus = 2;
+        getParameters() { return { cid: 'EFFE7E01000000000000000000000001' }; }
+        getSerializableParameters() { return { ...this.getParameters(), st: 'c3RhdGU=' }; }
+    }
+    const pluginClasses = { Volume: VolumePlugin, 'VST 3': Vst3Plugin };
+    const calls = [];
+    const manager = { bridge: { request: async (command, payload) => { calls.push([command, payload]); } } };
+    await AndroidAudioManager.prototype.hydratePipeline.call(manager, { pluginClasses });
+    assert.deepEqual(calls[0], ['pipeline.catalog', {
+        effects: [{ name: 'Volume', type: 'VolumePlugin' }], offered: ['Volume'], applyStartupConfig: false
+    }]);
+
+    const chain = prepareAndroidPipeline([new Vst3Plugin()], { sampleRate: 48000 });
+    assert.equal(chain.plugins[0].skip, true);
+    assert.equal(chain.plugins[0].parameters.st, 'c3RhdGU=');
+    const { nodes } = decodeDspPipelineDescriptor(base64ToBytes(chain.descriptor));
+    assert.deepEqual(nodes.map(({ instanceId, inputBus, outputBus }) => [instanceId, inputBus, outputBus]), [[7, 1, 2]]);
+});
+
 test('Android offers both live audio markers and packs them in their original routing order', async () => {
     class NetworkSendPlugin {}
     class NetworkReceivePlugin {}

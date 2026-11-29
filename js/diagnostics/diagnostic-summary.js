@@ -19,7 +19,7 @@ const ANDROID_LATENCY_SETTINGS = {
 
 // Builds the plain-language overview shown above the detailed diagnostic file.
 export function diagnosticSummary({ win, environment, android, native, versions, preferences, manager, context,
-    outputLabel, inputLabel, trackRate, androidEngine }, translate) {
+    outputLabel, inputLabel, trackRate, trackBits, browserRate, androidEngine }, translate) {
     const t = (key, fallback, values = {}) => translate(`diagnostics.summary.${key}`, fallback)
         .replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
     const unknown = t('unknown', 'Unknown');
@@ -71,12 +71,20 @@ export function diagnosticSummary({ win, environment, android, native, versions,
     } else if (android && androidEngine?.outputHardwareSampleRate > 0) {
         rates.push(t('outputRate', 'Output device: {rate}', { rate: rate(androidEngine.outputHardwareSampleRate) }));
     }
-    if (trackRate) rates.push(t('trackRate', 'Current track: {rate}', { rate: rate(trackRate) }));
+    if (trackRate) {
+        rates.push(trackBits > 0
+            ? t('trackFormat', 'Current track: {rate}, {bits}-bit', { rate: rate(trackRate), bits: trackBits })
+            : t('trackRate', 'Current track: {rate}', { rate: rate(trackRate) }));
+    }
+    if (browserRate > 0) rates.push(t('browserRate', 'Browser audio: {rate}', { rate: rate(browserRate) }));
+    const conversion = (key, label, from, to) => rates.push(from === to
+        ? t(`${key}None`, `${label}: None`)
+        : t(key, `${label}: {from} → {to}`, { from: rate(from), to: rate(to) }));
+    // Music files and Browser audio enter the effect pipeline at the processing rate.
+    if (trackRate > 0 && processing > 0) conversion('trackConversion', 'Current track sample rate conversion', trackRate, processing);
+    if (browserRate > 0 && processing > 0) conversion('browserConversion', 'Browser audio sample rate conversion', browserRate, processing);
     if (session) {
-        rates.push(session.sampleRate === session.deviceRate
-            ? t('outputConversionNone', 'Output sample rate conversion: None')
-            : t('outputConversion', 'Output sample rate conversion: {from} → {to}',
-                { from: rate(session.sampleRate), to: rate(session.deviceRate) }));
+        conversion('outputConversion', 'Output sample rate conversion', session.sampleRate, session.deviceRate);
         if (hasInput) {
             // Device input always passes the adaptive converter that follows the output device clock.
             // The adjustment is the converter's current change from the nominal input-to-output ratio.
@@ -93,14 +101,9 @@ export function diagnosticSummary({ win, environment, android, native, versions,
         // Android resamples in the output stream when the hardware rate differs from the engine rate.
         // The hardware rate is 0 when the OS does not report it, so nothing is claimed then.
         const deviceRate = androidEngine?.outputHardwareSampleRate;
-        if (deviceRate > 0) {
-            rates.push(deviceRate === processing
-                ? t('outputConversionNone', 'Output sample rate conversion: None')
-                : t('outputConversion', 'Output sample rate conversion: {from} → {to}',
-                    { from: rate(processing), to: rate(deviceRate) }));
-        }
+        if (deviceRate > 0) conversion('outputConversion', 'Output sample rate conversion', processing, deviceRate);
     } else {
-        rates.push(t('systemConversion', 'Sample rate conversion: Done by the browser or system when needed (not shown here)'));
+        rates.push(t('systemConversion', 'Output sample rate conversion: Done by the browser or system when needed (not shown here)'));
     }
     section(t('sampleRates', 'Sample rates'), rates);
 

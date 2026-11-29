@@ -1,6 +1,6 @@
 {
   "name": "effetune",
-  "version": "2.20.1",
+  "version": "2.21.0",
   "private": true,
   "description": "Desktop Audio Effect Processor",
   "main": "electron/main.js",
@@ -264,6 +264,10 @@
           "to": "audio-engine/effetune-audio-engine-v3.exe"
         },
         {
+          "from": "out/native/audio-engine/win32-x64/effetune-vst3-host.exe",
+          "to": "audio-engine/effetune-vst3-host.exe"
+        },
+        {
           "from": "native/audio-engine/THIRD_PARTY_NOTICES.txt",
           "to": "audio-engine/THIRD_PARTY_NOTICES.txt"
         },
@@ -324,7 +328,7 @@
         {
           "from": "out/native/audio-engine/darwin-${arch}",
           "to": "audio-engine",
-          "filter": ["effetune-audio-engine", "effetune-audio-engine-v3"]
+          "filter": ["effetune-audio-engine", "effetune-audio-engine-v3", "effetune-vst3-host"]
         },
         {
           "from": "native/audio-engine/THIRD_PARTY_NOTICES.txt",
@@ -355,7 +359,7 @@
         {
           "from": "out/native/audio-engine/linux-${arch}",
           "to": "audio-engine",
-          "filter": ["effetune-audio-engine", "effetune-audio-engine-v3"]
+          "filter": ["effetune-audio-engine", "effetune-audio-engine-v3", "effetune-vst3-host"]
         },
         {
           "from": "native/audio-engine/THIRD_PARTY_NOTICES.txt",

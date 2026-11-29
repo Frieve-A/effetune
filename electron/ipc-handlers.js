@@ -571,6 +571,10 @@ function createApplicationMenuTemplate(menuState = {}) {
           label: 'Audio Configuration...',
           click: () => sendToRenderer('config-audio')
         }),
+        item('settings.vst3', {
+          label: 'VST 3 Plug-ins...',
+          click: () => sendToRenderer('open-vst3-settings')
+        }),
         item('settings.performanceBenchmark', {
           label: 'Performance Benchmark',
           click: () => {
@@ -1000,6 +1004,7 @@ function registerIpcHandlers({ onConfigSaved, onDesktopAudioActivity, getDesktop
         title: metadata.title,
         artist: metadata.artist,
         album: metadata.album,
+        sourceFormat: { sampleRate: metadata.sampleRate, bitsPerSample: metadata.bitsPerSample, codec: metadata.codec },
         picture: artwork ? { data: artwork.bytes, format: artwork.mimeType } : await readScoreCover(filePath)
       };
     } finally {

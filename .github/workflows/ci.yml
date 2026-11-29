@@ -123,6 +123,7 @@ jobs:
             openhome:
               - 'native/openhome-sidecar/**'
               - 'scripts/build-openhome-sidecar.mjs'
+              - 'scripts/retry-acquisition.mjs'
               - 'tools/openhome-linux-provenance.mjs'
               - 'tools/verify-openhome-package.mjs'
               - 'electron/openhome-*.cjs'
@@ -139,8 +140,11 @@ jobs:
               - 'dsp/**'
               - 'plugins/audio-processor.js'
               - 'plugins/dsp/**'
+              - 'plugins/vst3/**'
               - 'scripts/build-audio-engine.mjs'
+              - 'scripts/retry-acquisition.mjs'
               - 'electron/audio-engine-*.cjs'
+              - 'electron/vst3-*.cjs'
               - 'js/native/**'
               - 'js/audio-manager.js'
               - 'js/audio/power-policy-controller.js'
@@ -157,7 +161,9 @@ jobs:
               - 'js/audio/dsp-pipeline-descriptor.js'
               - 'js/audio/dsp-params.generated.js'
               - 'tests/cjs/*audio-engine*.test.cjs'
+              - 'tests/cjs/vst3-*.test.cjs'
               - 'tests/esm/native-audio-*.test.mjs'
+              - 'tests/esm/native-vst3-*.test.mjs'
               - 'tests/esm/native-*-electron-browser.test.mjs'
               - 'tests/esm/effetune-benchmark-native.test.mjs'
               - 'tests/helpers/desktop-browser-electron-main.cjs'
@@ -441,6 +447,14 @@ jobs:
           tests/esm/native-audio-engine-parity.test.mjs
           tests/esm/native-audio-engine-instruments.test.mjs
           tests/esm/native-audio-engine-soundfont-stream.test.mjs
+      - name: Verify the VST 3 host with the test plug-ins
+        env:
+          EFFETUNE_AUDIO_ENGINE_REQUIRED: '1'
+        run: >-
+          node --test --test-concurrency=1 tests/cjs/vst3-catalog.test.cjs
+          tests/esm/native-vst3-host.test.mjs
+          tests/esm/native-vst3-midi.test.mjs
+          tests/esm/native-vst3-offline.test.mjs
       - name: Verify native audio measurement and benchmarking
         env:
           EFFETUNE_AUDIO_ENGINE_REQUIRED: '1'
@@ -449,7 +463,7 @@ jobs:
           tests/esm/native-audio-engine-measurement.test.mjs
           tests/esm/effetune-benchmark-native.test.mjs
       - name: Install the project Electron runtime
-        run: node node_modules/electron/install.js
+        run: node scripts/retry-acquisition.mjs node node_modules/electron/install.js
       - name: Prepare virtual display and audio for Linux Electron
         if: runner.os == 'Linux'
         run: |
@@ -465,10 +479,11 @@ jobs:
         env:
           EFFETUNE_AUDIO_ENGINE_REQUIRED: '1'
         run: >-
-          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node --test --test-concurrency=1
+          ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1920x1200x24 -nolisten tcp"' || '' }} node --test --test-concurrency=1
           tests/esm/native-audio-driver-electron-browser.test.mjs
           tests/esm/native-external-sources-electron-browser.test.mjs
           tests/esm/native-offline-features-electron-browser.test.mjs
+          tests/esm/native-vst3-electron-browser.test.mjs
       - name: Verify native audio device enumeration
         run: node tools/smoke-audio-engine-device.mjs --list-only
       - name: Verify Linux GCC Debug build and tests
@@ -479,9 +494,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for executable in out/native/audio-engine/linux-x64/effetune-audio-engine{,-v3}; do
+          for executable in out/native/audio-engine/linux-x64/effetune-{audio-engine{,-v3},vst3-host}; do
             dependencies="$(readelf -d "$executable")"
-            if grep -E 'Shared library: \[lib(pulse|asound|stdc\+\+|gcc_s)' <<<"$dependencies"; then
+            # X11 and xcb are loaded at run time only when a plug-in editor opens.
+            if grep -E 'Shared library: \[lib(pulse|asound|stdc\+\+|gcc_s|X11|xcb)' <<<"$dependencies"; then
               exit 1
             fi
           done

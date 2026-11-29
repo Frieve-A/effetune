@@ -15,7 +15,7 @@ let catalog;
 
 function catalogSchemas() {
   catalog ??= readPluginManifest().then(plugins => Promise.all(plugins
-    .filter(plugin => plugin.type !== 'SectionPlugin')
+    .filter(plugin => plugin.type !== 'SectionPlugin' && plugin.type !== 'Vst3Plugin')
     .map(async plugin => {
       const schema = await readParamsSchema(new URL(`../../dsp/plugins/${plugin.path}/params.json`, import.meta.url));
       return { type: plugin.type, tolerance: schema.tolerance };
@@ -164,7 +164,7 @@ for (const name of Object.values(executableNames(process.platform, process.arch)
       });
     });
 
-    await context.test('default parameters for the registered plugin catalog', async group => {
+    await context.test('default parameters for the built-in DSP catalog', async group => {
       const channels = 2;
       const input = inputFor(channels);
       for (const { type, tolerance } of await catalogSchemas()) {

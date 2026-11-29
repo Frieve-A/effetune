@@ -5,7 +5,7 @@
   <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">Установить PWA-версию</a></install>
   <a class="button button-secondary" href="/dsp/">DSP Library</a>
   <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">Скачать настольное приложение</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Скачать VST-версию</a>
+  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Скачать VST®-версию</a>
   <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Установить расширение для Chrome</a>
   <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Установить расширение для Edge</a>
 </div>
@@ -144,6 +144,12 @@ EffeTune создан для аудиоэнтузиастов, которые х
 EffeTune использует каналы выбранного входного устройства, которые распознаёт операционная система. Чтобы захватить до 16 каналов одновременно, выберите интерфейс, который отображается в системе как одно многоканальное устройство. Включите **Использовать аудиовход даже при использовании проигрывателя**, чтобы смешать звук входа и проигрывателя. Для **System Audio (звук других приложений)** в Windows требуется выходное устройство, отличное от устройства Windows по умолчанию.
 
 Если звук не запускается, выберите **Сбросить аудио** или вернитесь к драйверу **Стандартный**. Если вы хотите пользоваться входным устройством в macOS, разрешите EffeTune доступ к микрофону при появлении запроса.
+
+### Плагины VST 3
+
+С нативным аудиодрайвером настольное приложение может использовать в цепочке эффектов установленные на компьютере эффекты VST 3 и инструменты VST 3. Найденные плагины появляются в списке эффектов по классификации, которую объявляет сам плагин: эффекты — в категориях вроде **VST 3: EQ**, инструменты — в категориях вроде **VST 3 Instruments: Synth**. Выберите **Редактор** в узле, чтобы открыть собственное окно плагина. В **Настройки > Плагины VST 3...** можно добавить папки с плагинами, выполнить **Пересканировать** и выбрать **Повторить** для плагинов, которые не удалось загрузить. Подробнее см. [Плагины VST 3](vst3.md).
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Использование
 
@@ -534,6 +540,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Phase Select EQ | Усиливает или ослабляет частотные компоненты, выбранные по разности фаз L/R и Balance | [Подробнее](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Разделяет звук на Direct, Diffuse и Residual для гибкой многоканальной маршрутизации | [Подробнее](plugins/spatial.md#spatial-mapper) |
 | Spatial   | Stereo Blend | Управляет шириной стерео: от стерео с инвертированной полярностью через моно до расширенного стерео | [Подробнее](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | (установленные плагины) | Запускает установленные эффекты VST 3 и инструменты VST 3 с нативным аудиодрайвером в настольном приложении. VST is a registered trademark of Steinberg Media Technologies GmbH. | [Подробнее](vst3.md) |
 | Others    | Distortion Correction | Снижает искажения ваших собственных колонок по измерению, выполненному в EffeTune | [Подробнее](plugins/others.md#distortion-correction) |
 | Others    | Oscillator | Генератор тестовых тонов и шума для проверки колонок и наушников | [Подробнее](plugins/others.md#oscillator) |
 | Others    | SoundFont Note Player | Воспроизводит обнаруженные ноты с SoundFont SF2/SF3 и инструментами SFZ | [Подробнее](plugins/others.md#sfz-note-player) |

@@ -21,6 +21,7 @@ import {
 } from './language-options.js';
 import {
     getSerializablePluginStateShort,
+    omitStateBody,
     convertPresetToShortFormat
 } from './utils/serialization-utils.js';
 import {
@@ -65,6 +66,7 @@ const ANDROID_NOTIFICATION_TEXT_KEYS = {
     stop: 'ui.title.stop'
 };
 const AUDIO_GLITCH_WARNING_DURATION_MS = 10000;
+const SHARE_URL_MAX_LENGTH = 2 * 1024 * 1024;
 const SLEEP_MODE_LABEL = 'Sleep Mode';
 const MINI_PLAYER_ALWAYS_ON_TOP_STORAGE_KEY = 'miniPlayerAlwaysOnTop';
 const WEB_MUSIC_FILE_ACCEPT = `audio/*,video/mp4,image/jpeg,image/png,.dsf,.dff,${[...SCORE_EXTENSIONS, ...ARCHIVE_EXTENSIONS].map(ext => `.${ext}`).join(',')},.mp4,.webm,.m4v,.mov,.mkv,.3gp,.cue,.lrc,.wrd,.jpg,.png`;
@@ -708,13 +710,17 @@ export class UIManager {
         }
     }
 
-    getPipelineState(pipeline = this.audioManager.pipeline) {
+    getPipelineState(pipeline = this.audioManager.pipeline, options) {
         // Get current pipeline state for URL sharing
-        return encodePipelineStateJson(this.getPipelineStateJson(pipeline));
+        return encodePipelineStateJson(this.getPipelineStateJson(pipeline, options));
     }
 
-    getPipelineStateJson(pipeline = this.audioManager.pipeline) {
-        return JSON.stringify(pipeline.map(plugin => getSerializablePluginStateShort(plugin)));
+    // H-19: the address bar and the Web autosave leave out VST 3 state bodies.
+    getPipelineStateJson(pipeline = this.audioManager.pipeline, { withStateBodies = true } = {}) {
+        return JSON.stringify(pipeline.map(plugin => {
+            const state = getSerializablePluginStateShort(plugin);
+            return withStateBodies ? state : omitStateBody(state);
+        }));
     }
 
     /**
@@ -892,7 +898,7 @@ export class UIManager {
         // Snapshot the state now: it may change before the timers fire through paths
         // that must not be reflected (e.g. MIDI automation). Only the base64 step, the
         // bulk of the cost, is deferred; both writes share one encode per debounce window.
-        const json = this.getPipelineStateJson();
+        const json = this.getPipelineStateJson(undefined, { withStateBodies: false });
         let state;
         const getState = () => (state ??= encodePipelineStateJson(json));
         this.savePipelineStateToLocalStorage(getState);
@@ -939,7 +945,8 @@ export class UIManager {
             this._pipelineStorageTimeout = null;
         }
         try {
-            getSettingsStorage().setItem('effetune_pipeline_state', this.getPipelineState());
+            getSettingsStorage().setItem('effetune_pipeline_state',
+                this.getPipelineState(undefined, { withStateBodies: false }));
         } catch (error) {
             console.warn('Failed to flush web pipeline state:', error);
         }
@@ -1663,8 +1670,18 @@ export class UIManager {
             this.shareButton.addEventListener('click', async () => {
                 const attemptRevision = ++this.shareAttemptRevision;
                 const pipeline = [...this.audioManager.pipeline];
+                const refresh = window.Vst3Plugin?.refreshStateBodies(pipeline);
+                if (refresh) {
+                    await refresh;
+                    if (attemptRevision !== this.shareAttemptRevision) return;
+                }
                 const state = this.getPipelineState(pipeline);
                 const url = createShareUrl('p', state);
+                // Chromium does not open longer URLs; only VST 3 state bodies can grow this far.
+                if (url.length > SHARE_URL_MAX_LENGTH) {
+                    this.setError('vst3.share.tooLarge', true);
+                    return;
+                }
                 if (isAndroidHost()) {
                     try {
                         await shareAndroidContent({ text: url, title: this.t('ui.title.sharePipeline') });

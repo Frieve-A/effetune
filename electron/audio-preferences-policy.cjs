@@ -21,6 +21,9 @@ const AUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   replayGainAutoCoverage: 95,
   replayGainPreventClipping: true,
   replayGainPeakCeilingDb: 0,
+  replayGainSource: 'library',
+  replayGainAnalyzeBeforePlay: false,
+  replayGainTagTargetLufs: -18,
   outputChannels: 2,
   latencyHint: 'interactive'
 });
@@ -33,11 +36,16 @@ const PLAYER_PREFERENCE_KEYS = Object.freeze([
   'replayGainPreampDb',
   'replayGainAutoCoverage',
   'replayGainPreventClipping',
-  'replayGainPeakCeilingDb'
+  'replayGainPeakCeilingDb',
+  'replayGainSource',
+  'replayGainAnalyzeBeforePlay',
+  'replayGainTagTargetLufs'
 ]);
 
 const REPLAY_GAIN_MODES = Object.freeze(['off', 'track', 'album']);
 const REPLAY_GAIN_PREAMP_LIMIT_DB = 15;
+const REPLAY_GAIN_TAG_TARGET_MIN = -60;
+const REPLAY_GAIN_TAG_TARGET_MAX = 0;
 
 const AUDIO_PIPELINE_DEFAULTS = Object.freeze({
   audioDriver: AUDIO_PREFERENCE_DEFAULTS.audioDriver,
@@ -91,6 +99,15 @@ function normalizeReplayGainPreferences(preferences) {
   if (typeof preferences.replayGainPreventClipping !== 'boolean') {
     preferences.replayGainPreventClipping = AUDIO_PREFERENCE_DEFAULTS.replayGainPreventClipping;
   }
+  preferences.replayGainSource = preferences.replayGainSource === 'tags' ? 'tags' : 'library';
+  if (typeof preferences.replayGainAnalyzeBeforePlay !== 'boolean') {
+    preferences.replayGainAnalyzeBeforePlay = AUDIO_PREFERENCE_DEFAULTS.replayGainAnalyzeBeforePlay;
+  }
+  const tagTarget = Math.round(Number(preferences.replayGainTagTargetLufs) * 10) / 10 + 0;
+  preferences.replayGainTagTargetLufs = Number.isFinite(tagTarget)
+    ? (tagTarget > REPLAY_GAIN_TAG_TARGET_MAX ? REPLAY_GAIN_TAG_TARGET_MAX
+      : tagTarget < REPLAY_GAIN_TAG_TARGET_MIN ? REPLAY_GAIN_TAG_TARGET_MIN : tagTarget)
+    : AUDIO_PREFERENCE_DEFAULTS.replayGainTagTargetLufs;
 }
 
 function mergeAudioPreferences(previousPreferences, nextPreferences) {

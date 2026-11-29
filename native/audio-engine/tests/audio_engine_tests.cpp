@@ -773,6 +773,27 @@ bool discardsQueuedSpectrumBeforeReset() {
   }
   return clean && records == 1;
 }
+bool restartsSpectrumGenerationAfterOverflow() {
+  Session s;
+  const PluginSettings volume{1, "VolumePlugin", 0x66796aa7u, {0}, {}, false};
+  if (!s.open({48000, 0, 2, 128}) || !s.pipeline()->configure({volume}, descriptor({1})))
+    return false;
+  s.spectrum().apply(s.spectrum().prepare(1, true, false, false));
+  std::array<float, 256> samples{};
+  std::vector<std::pair<unsigned, unsigned>> frames;
+  // Blocks 64-102 are not drained, so the 32-block ring overflows and the capture restarts.
+  for (unsigned b = 0; b < 168; ++b) {
+    if (!s.render(samples, 128))
+      return false;
+    if (b < 64 || b >= 103)
+      s.spectrum().drain(
+          [&](const SpectrumFrame &f) { frames.emplace_back(f.generation, f.index); });
+  }
+  // The renderer drops a frame unless (generation, index) increases, so every frame must.
+  return frames.size() > 4 && frames.front().first != frames.back().first &&
+         std::adjacent_find(frames.begin(), frames.end(),
+                            [](const auto &a, const auto &b) { return b <= a; }) == frames.end();
+}
 } // namespace
 
 int main() {
@@ -786,6 +807,10 @@ int main() {
     return 1;
   if (!discardsQueuedSpectrumBeforeReset()) {
     std::cerr << "Spectrum retained pre-reset samples\n";
+    return 1;
+  }
+  if (!restartsSpectrumGenerationAfterOverflow()) {
+    std::cerr << "Spectrum restart reused a stale generation\n";
     return 1;
   }
   if (!loadsIrAsset(true)) {

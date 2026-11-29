@@ -85,7 +85,7 @@ No aplicativo para desktop, quando o **Driver** em **Configuração de Áudio** 
 
 ## ReplayGain
 
-Em **Configuração de Áudio**, ative o **ReplayGain** para reduzir diferenças de volume entre gravações. O player dá preferência às [medições da biblioteca](music-library.md#loudness-analysis). Na falta de uma medição, usa as tags ReplayGain do arquivo, inclusive `R128_TRACK_GAIN` e `R128_ALBUM_GAIN` no Opus. Sem essas informações, a música toca no volume original.
+Em **Configuração de Áudio**, ative o **ReplayGain** para reduzir diferenças de volume entre gravações. O player usa as [medições da biblioteca](music-library.md#loudness-analysis) e as tags ReplayGain do arquivo, inclusive `R128_TRACK_GAIN` e `R128_ALBUM_GAIN` no Opus. Em **Origem da correção**, escolha qual tem prioridade: **Análise da biblioteca** (padrão) ou **Tags ReplayGain**. A outra só é usada quando a primeira não tem valor para a música. Trocar a origem não apaga as medições. Sem essas informações, a música toca no volume original.
 
 - **Desativado** (padrão) mantém o volume original.
 - **Faixa**: deixa todas as músicas com volume parecido. Indicado para o modo aleatório e para playlists que misturam álbuns.
@@ -96,6 +96,8 @@ Se houver apenas o valor da faixa ou apenas o do álbum, ele será usado nos doi
 Com **Nível alvo** em **Manual** (padrão), o alvo é −18 LUFS. A **Pré-amplificação do ReplayGain** (−15 a +15 dB, padrão 0 dB) permite aumentar ou diminuir esse nível. **Automático** mostra o nível mais alto que a porcentagem de faixas ou álbuns medidos definida em **Cobertura automática (%)** consegue atingir dentro do **Limite de pico (dB)**. A cobertura inicial é de 95%. Aumente-a para que mais faixas atinjam o alvo, ou diminua-a para permitir um alvo mais alto. Sem medições, o alvo automático é −18 LUFS.
 
 **Evitar clipping**, ativado por padrão, reduz o ganho se o pico verdadeiro medido ou o pico indicado na tag ultrapassar o limite. Reduza o limite inicial de 0 dB para deixar margem para efeitos que amplificam o sinal. O modo automático usa o limite para definir o alvo mesmo com a proteção desativada. As alterações têm efeito durante a reprodução.
+
+Ative **Analisar antes de reproduzir** (indisponível no aplicativo Android) para que uma música da biblioteca ainda não medida seja medida antes de começar e nunca toque sem correção. No modo **Álbum**, o restante do álbum também é medido. As medições são salvas e reutilizadas. A música não é analisada quando **Origem da correção** está em **Tags ReplayGain** e as tags dela já têm um valor. O progresso aparece durante a análise; pressione **Parar** para cancelar. Se não for possível analisar uma música, ela não é reproduzida. Quando **Evitar clipping** deixa uma música abaixo do alvo, uma mensagem mostra quantos dB faltam.
 
 O ajuste é aplicado ao som do Player antes de ele entrar na cadeia de efeitos; a posição do controle de volume não muda. O ReplayGain não se aplica à reprodução de MIDI ou MusicXML, à música em rede, à recepção por AirPlay, à reprodução em players OpenHome ou UPnP AV / DLNA nem ao processamento de arquivos offline.
 ## Vídeo {#video}

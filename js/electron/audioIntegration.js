@@ -315,7 +315,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
             <div class="device-section">
               <label for="output-channels">${t('dialog.audioConfig.outputChannels')}</label>
               <select id="output-channels"></select>
-              ${!androidHost ? `<div class="checkbox-container">
+              ${!androidHost ? `<div class="checkbox-container checkbox-row">
                 <input type="checkbox" id="use-wasm-dsp" ${audioPreferences?.useWasmDsp !== false ? 'checked' : ''}>
                 <label for="use-wasm-dsp">${t('dialog.audioConfig.useWasmDsp')}</label>
               </div>` : ''}
@@ -345,6 +345,8 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
             <div class="device-section">
               <label for="replay-gain-mode">${t('dialog.audioConfig.replayGain')}</label>
               <select id="replay-gain-mode"></select>
+              <label for="replay-gain-source">${t('dialog.audioConfig.replayGainSource')}</label>
+              <select id="replay-gain-source"></select>
               <label for="replay-gain-target">${t('dialog.audioConfig.replayGainTarget')} <output id="replay-gain-target-value" aria-live="polite"></output></label>
               <select id="replay-gain-target"></select>
               <label for="replay-gain-preamp">${t('dialog.audioConfig.replayGainPreamp')}</label>
@@ -357,6 +359,12 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
               </div>
               <label for="replay-gain-ceiling">${t('dialog.audioConfig.replayGainPeakCeiling')}</label>
               <input type="number" id="replay-gain-ceiling" min="-15" max="0" step="0.5" value="${audioPreferences.replayGainPeakCeilingDb}">
+              ${androidHost ? '' : `<div class="checkbox-container">
+                <input type="checkbox" id="replay-gain-analyze-before-play" ${audioPreferences.replayGainAnalyzeBeforePlay ? 'checked' : ''}>
+                <label for="replay-gain-analyze-before-play">${t('dialog.audioConfig.replayGainAnalyzeBeforePlay')}</label>
+              </div>`}
+              <label for="replay-gain-tag-target">${t('dialog.audioConfig.replayGainTagTarget')}</label>
+              <input type="number" id="replay-gain-tag-target" min="-60" max="0" step="0.1" value="${audioPreferences.replayGainTagTargetLufs}">
             </div>
           </div>
         </div>
@@ -566,6 +574,10 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         audioPreferences.replayGainMode,
         value => t(`dialog.audioConfig.replayGain.${value}`)
       );
+      const source = document.getElementById('replay-gain-source');
+      replaceValueOptions(source, ['library', 'tags'], audioPreferences.replayGainSource,
+        value => t(`dialog.audioConfig.replayGainSource.${value}`));
+      const analyzeBeforePlay = document.getElementById('replay-gain-analyze-before-play');
       const target = document.getElementById('replay-gain-target');
       const coverage = document.getElementById('replay-gain-coverage');
       const clipping = document.getElementById('replay-gain-prevent-clipping');
@@ -578,6 +590,8 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         const version = ++previewVersion;
         const disabled = replayGainModeSelect.value === 'off';
         const auto = target.value === 'auto';
+        source.disabled = disabled;
+        if (analyzeBeforePlay) analyzeBeforePlay.disabled = disabled;
         target.disabled = disabled;
         document.getElementById('replay-gain-preamp').disabled = disabled || auto;
         coverage.disabled = disabled || !auto;
@@ -637,6 +651,11 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
     let applyInProgress = true;
     let loadingDriver = false, refreshRevision = 0;
     const driverSelect = driverBridge && document.getElementById('audio-driver');
+    const useWasmDspCheckbox = document.getElementById('use-wasm-dsp');
+    const updateWasmDspAvailability = selectedDriver => {
+      if (useWasmDspCheckbox) useWasmDspCheckbox.disabled = selectedDriver !== 'standard';
+    };
+    updateWasmDspAvailability(driver);
     if (driverSelect) {
       replaceValueOptions(driverSelect, ['standard',nativeDriver], driver,
         value => value === 'standard' ? t('dialog.audioConfig.driver.standard') : driverName(platform, initialNative?.backend));
@@ -653,6 +672,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
     const refreshDevices = async () => {
       if (!driverSelect) return;
       const revision = ++refreshRevision, next = driverSelect.value;
+      updateWasmDspAvailability(next);
       const previous = selectedDevices();
       loadingDriver = true;
       applyButton.disabled = true;
@@ -671,7 +691,9 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         updateSystemAudioAvailability();
       } catch (error) {
         console.warn('Audio driver device enumeration failed:',error);
+        if (dialogClosed || revision !== refreshRevision) return;
         driverSelect.value = driver;
+        updateWasmDspAvailability(driver);
       } finally {
         if (revision === refreshRevision) {
           loadingDriver = false;
@@ -750,7 +772,6 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       const sampleRateSelect = document.getElementById('sample-rate');
       const useInputWithPlayerCheckbox = document.getElementById('use-input-with-player');
       const outputChannelsSelect = document.getElementById('output-channels');
-      const useWasmDspCheckbox = document.getElementById('use-wasm-dsp');
       const gaplessPlaybackCheckbox = document.getElementById('gapless-playback');
       const latencySelect = document.getElementById('latency');
       
@@ -806,6 +827,9 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         replayGainAutoCoverage: parseFloat(document.getElementById('replay-gain-coverage').value),
         replayGainPreventClipping: document.getElementById('replay-gain-prevent-clipping').checked,
         replayGainPeakCeilingDb: parseFloat(document.getElementById('replay-gain-ceiling').value),
+        replayGainSource: document.getElementById('replay-gain-source').value,
+        replayGainAnalyzeBeforePlay: document.getElementById('replay-gain-analyze-before-play')?.checked ?? false,
+        replayGainTagTargetLufs: parseFloat(document.getElementById('replay-gain-tag-target').value),
         inputDeviceId: inputDeviceSelect.value,
         outputDeviceId: selectedOutputDeviceId,
         inputDeviceLabel: inputDevice?.label || '',

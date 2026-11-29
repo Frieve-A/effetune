@@ -276,9 +276,13 @@ export class DragDropManager {
 
     setupPluginItemDragEvents(item, plugin) {
         const isMobileLayout = () => window.uiManager?.layoutMode?.isMobile;
+        // A VST 3 list item stands for one class, so the drop needs its catalog entry.
+        const dragData = plugin.catalogEntry
+            ? JSON.stringify({ type: 'vst3', entry: plugin.catalogEntry })
+            : plugin.name;
 
         item.addEventListener('dragstart', (e) => {
-            e.dataTransfer.setData('text/plain', plugin.name);
+            e.dataTransfer.setData('text/plain', dragData);
             item.classList.add('dragging');
         });
 
@@ -377,7 +381,7 @@ export class DragDropManager {
                     dropEvent.clientY = touch.clientY;
                     dropEvent.preventDefault = () => {};
                     dropEvent.dataTransfer = {
-                        getData: (type) => type === 'text/plain' ? plugin.name : '',
+                        getData: (type) => type === 'text/plain' ? dragData : '',
                         dropEffect: 'move'
                     };
                     

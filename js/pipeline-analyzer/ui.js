@@ -6,6 +6,11 @@ import { AnalysisPlot } from '../../features/measurement/ui/analysis-plot.js';
 import { zoomImpulseView } from '../../features/measurement/ui/impulse-response-plot.js';
 import { createPipelineImpulseView } from './result-adapter.js';
 
+const VST3_NOTICE_FALLBACKS = Object.freeze({
+    'vst3.analysis.notIncluded': 'VST 3 plug-ins are not included with this audio driver.',
+    'vst3.processing.someSkipped': 'Some VST 3 plug-ins could not be used and were skipped.'
+});
+
 const MAX_OUTPUT_SLOTS = 4;
 const NARROW_LAYOUT_QUERY = '(max-width: 1180px)';
 const DEFAULT_GRAPH_SIZE = Object.freeze({ width: 1024, height: 480 });
@@ -539,6 +544,8 @@ export class PipelineAnalyzerUI {
         this.runFailure = createElement(this.document, 'p', 'pipeline-analyzer-analysis-message');
         this.runFailure.hidden = true;
         this.runFailure.setAttribute('role', 'status');
+        this.vst3Notice = createElement(this.document, 'p', 'pipeline-analyzer-analysis-message');
+        this.vst3Notice.hidden = true;
         this.displayControls = {
             smoothingOct: this.buildDisplaySettingControl({
                 key: 'smoothingOct',
@@ -563,7 +570,7 @@ export class PipelineAnalyzerUI {
             this.displayControls.impulseRangeMs.row
         );
         this.graphSection.append(this.viewGroup, this.displayControl, this.analysisControls,
-            this.runFailure, this.graphShell, this.analysisMessage);
+            this.runFailure, this.vst3Notice, this.graphShell, this.analysisMessage);
         this.body.appendChild(this.graphSection);
         this.panel.append(header, this.body);
         this.refreshTexts();
@@ -1259,15 +1266,27 @@ export class PipelineAnalyzerUI {
         this.analysisCanvas?.setAttribute?.('aria-busy', String(this.measuring));
     }
 
-    setRunFailure(effectName) {
+    setRunFailure(effectName, vst3Failed = false) {
         if (!this.runFailure) return;
-        const [key, fallback] = effectName
-            ? ['pipelineAnalyzer.error.effect', '{name} could not be analyzed. Check its settings and run the analysis again.']
-            : ['pipelineAnalyzer.error.analysis', 'The pipeline could not be analyzed. Check the effect settings and try again.'];
+        const [key, fallback] = vst3Failed
+            ? ['vst3.processing.failed', 'Processing stopped because a VST 3 plug-in did not work. No result was saved.']
+            : effectName
+                ? ['pipelineAnalyzer.error.effect', '{name} could not be analyzed. Check its settings and run the analysis again.']
+                : ['pipelineAnalyzer.error.analysis', 'The pipeline could not be analyzed. Check the effect settings and try again.'];
         const translated = this.window?.uiManager?.t?.(key, { name: effectName });
         this.runFailure.textContent = translated && translated !== key
             ? translated : replaceTokens(fallback, { name: effectName });
         this.runFailure.hidden = false;
+    }
+
+    // Shows that VST 3 nodes were passed through: all of them with the Standard driver
+    // (plan 1.3), or the ones the offline engine could not use (H-23). `key` null hides it.
+    setVst3Notice(key) {
+        if (!this.vst3Notice) return;
+        const translated = key ? this.window?.uiManager?.t?.(key) : '';
+        this.vst3Notice.textContent = !key ? ''
+            : translated && translated !== key ? translated : VST3_NOTICE_FALLBACKS[key];
+        this.vst3Notice.hidden = !key;
     }
 
     clearRunFailure() {

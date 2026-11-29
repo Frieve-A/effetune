@@ -164,10 +164,16 @@ function categoryOf(effectCategories) {
     return map;
 }
 
+// The effects remote clients can use, sorted. VST 3 nodes host third-party classes that
+// remote clients cannot describe or control yet (VP-13).
+export function remoteEffectNames(pluginManager) {
+    return Object.keys(pluginManager?.pluginClasses || {}).filter(name => name !== 'VST 3').sort();
+}
+
 export function describeEffects(pluginManager, options) {
     const categories = categoryOf(pluginManager.effectCategories);
     const effects = [];
-    for (const name of Object.keys(pluginManager.pluginClasses || {}).sort()) {
+    for (const name of remoteEffectNames(pluginManager)) {
         const category = categories.get(name);
         try {
             effects.push({ ...describeEffect(pluginManager, name, options), ...(category ? { category } : {}) });

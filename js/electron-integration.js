@@ -226,6 +226,7 @@ export class ElectronIntegration {
     });
 
     window.electronAPI.remoteV1?.onOpenPanel?.(() => this.showRemoteControlDialog());
+    window.electronAPI.onIPC('open-vst3-settings', () => window.uiManager?.stateManager?.openVst3Settings?.());
 
     window.electronAPI.onBackupRestore(() => {
       window.uiManager?.stateManager?.openBackupRestore?.();
@@ -420,6 +421,7 @@ export class ElectronIntegration {
             ${updateLinkHTML}
             <div class="about-description">Desktop Audio Effect Processor</div>
             <div class="about-copyright">Copyright © Frieve 2025, 2026</div>
+            <div class="about-copyright">VST is a registered trademark of Steinberg Media Technologies GmbH.</div>
           </div>
           <div class="dialog-buttons">
           <button id="close-button">Close</button>

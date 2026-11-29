@@ -1,5 +1,5 @@
 import { TelemetryFrameType } from '../audio/telemetry-hub.js';
-import { getDspRolloutConfig } from '../audio/dsp-rollout.js';
+import { isWasmDspEnabled } from '../audio/dsp-rollout.js';
 import { guitarAnalysis, NOTE_TEXT_TYPES } from './visualizer-model.js';
 import { MIDI_VISUALIZER_TYPES, MidiVisualizerAdapter } from './visualizer-midi.js';
 import { getMidiEventList } from '../midi/event-list.js';
@@ -371,8 +371,7 @@ export class VisualizerSources {
 
     getStatus() {
         const preference = window.audioPreferences || window.electronIntegration?.audioPreferences || {};
-        const rollout = getDspRolloutConfig({ preference, location: window.location });
-        if (preference.useWasmDsp === false || rollout.forceOff) return 'disabled';
+        if (!isWasmDspEnabled(preference, window.location)) return 'disabled';
         return this.audioManager.isDspReady?.() ? 'ready' : 'unavailable';
     }
 

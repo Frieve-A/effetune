@@ -88,7 +88,7 @@ Multichannel WAV and FLAC files with up to six channels play gaplessly in the de
 
 ## ReplayGain
 
-In **Audio Configuration**, use **ReplayGain** to even out volume differences between recordings. The player uses [Music Library measurements](music-library.md#loudness-analysis) first, then embedded ReplayGain tags, including `R128_TRACK_GAIN` and `R128_ALBUM_GAIN` in Opus files. Songs with neither play at their original level.
+In **Audio Configuration**, use **ReplayGain** to even out volume differences between recordings. The player reads [Music Library measurements](music-library.md#loudness-analysis) and embedded ReplayGain tags, including `R128_TRACK_GAIN` and `R128_ALBUM_GAIN` in Opus files. **Correction Source** chooses which one comes first: **Library Analysis** (default) or **ReplayGain Tags**. The other is used only when the first has no value for the song. Changing the source keeps existing measurements. Songs with neither play at their original level.
 
 - **Off** (default) plays each song at its original level.
 - **Track**: Brings every song to a similar level. Use this for shuffle and playlists that mix albums.
@@ -99,6 +99,8 @@ If only one track or album value is available, the player uses it in either mode
 With **Target** set to **Manual** (default), the target is −18 LUFS. **ReplayGain Preamp** (−15 to +15 dB, default 0 dB) raises or lowers that target. Choose **Auto** to see the highest target that **Auto Coverage (%)** of measured tracks or albums can reach within the **Peak Ceiling (dB)**. The default coverage is 95%. Increase it for more tracks to reach the target, or reduce it for a potentially louder target. Until the first measurements are available, Auto uses −18 LUFS.
 
 **Prevent Clipping** (on by default) reduces gain when the measured true peak or tagged peak would exceed **Peak Ceiling (dB)**. Lower the ceiling from its default of 0 dB to leave room for effects that boost the signal. Auto also uses the ceiling to choose its target when **Prevent Clipping** is off. Changes take effect during playback.
+
+Turn on **Analyze Before Playback** (not available in the Android app) to measure a library song that has no measurement yet before it starts, so it never plays uncorrected. In **Album** mode, the rest of its album is measured too. Measurements are saved and reused. A song is not analyzed when **Correction Source** is **ReplayGain Tags** and its tags already have a value. A progress message appears while it runs; press **Stop** to cancel. If a song cannot be analyzed, it is not played. When **Prevent Clipping** keeps a song below the target, a message shows how many dB it falls short.
 
 The adjustment is applied to the Player's sound before it enters the effect chain; the volume slider position does not change. ReplayGain does not apply to MIDI or MusicXML playback, network music, AirPlay reception, playback on OpenHome or UPnP AV / DLNA players, or offline file processing.
 

@@ -20,6 +20,9 @@ js/vendor/sqlite/sqlite3.mjs whitespace=-trailing-space
 # Preserve the upstream miniaudio header byte-for-byte.
 native/audio-engine/vendor/miniaudio/miniaudio.h whitespace=-trailing-space
 
+# Preserve upstream VST 3 SDK whitespace.
+native/audio-engine/vendor/vst3sdk/** whitespace=-trailing-space,-space-before-tab
+
 # Preserve the generated offline encoder bundle's embedded FLAC data byte-for-byte.
 js/vendor/offline-audio-encoders.mjs whitespace=-trailing-space,-space-before-tab
 

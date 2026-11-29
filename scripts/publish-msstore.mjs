@@ -6,6 +6,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { retryAcquisition } from './retry-acquisition.mjs';
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -147,9 +148,13 @@ async function downloadEvidence(github, { tag, commit }, env) {
   const temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'effetune-store-')));
   try {
     const packageDirectory = path.join(temporary, 'store-msix-x64');
-    await execute('gh', ['run', 'download', String(run.id), '--repo', repository,
-      '--name', 'store-msix-x64', '--dir', packageDirectory],
-    { env, timeout: 300_000, maxBuffer: 1024 * 1024, windowsHide: true });
+    await retryAcquisition(async () => {
+      // gh skips existing files. Discard any partial extraction before starting again.
+      await fs.rm(packageDirectory, { recursive: true, force: true });
+      await execute('gh', ['run', 'download', String(run.id), '--repo', repository,
+        '--name', 'store-msix-x64', '--dir', packageDirectory],
+      { env, timeout: 300_000, maxBuffer: 1024 * 1024, windowsHide: true });
+    }, { shouldRetry: error => error.code > 0 || error.killed });
     const metadata = JSON.parse(await fs.readFile(path.join(packageDirectory, 'store-package.json'), 'utf8'));
     const filename = `EffeTune-${tag.slice(1)}-Store-x64.msix`;
     const packagePath = path.join(packageDirectory, filename);

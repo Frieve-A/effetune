@@ -944,10 +944,15 @@ export class UIEventHandler {
 
         const dataText = e.dataTransfer.getData('text/plain');
         
-        // Try to parse as JSON to check if it's a preset
+        let pluginName = dataText;
+        let vst3Entry = null;
+        // Try to parse as JSON to check if it's a preset or a VST 3 class
         try {
             const data = JSON.parse(dataText);
-            if (data.type === 'preset' && data.name) {
+            if (data.type === 'vst3' && data.entry) {
+                pluginName = 'VST 3';
+                vst3Entry = data.entry;
+            } else if (data.type === 'preset' && data.name) {
                 // Handle system preset drop
                 await this.handlePresetDrop(e, data.name);
                 return;
@@ -960,7 +965,6 @@ export class UIEventHandler {
             // Not JSON, continue with plugin handling
         }
 
-        const pluginName = dataText;
         // Access pluginManager safely
         if (pluginName && this.pipelineManager.pluginManager?.pluginClasses[pluginName]) {
             // Access createPlugin safely
@@ -969,6 +973,7 @@ export class UIEventHandler {
                 console.error(`Failed to create plugin instance: ${pluginName}`);
                 return; 
             }
+            if (vst3Entry) plugin.applyCatalogEntry(vst3Entry);
             
             // Ensure expandedPlugins and audioManager exist before using them
             if (!this.pipelineManager.expandedPlugins || !this.pipelineManager.audioManager) {

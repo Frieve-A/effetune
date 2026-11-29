@@ -85,7 +85,7 @@ Dans l’application de bureau, lorsque le **Pilote** de **Configuration audio**
 
 ## ReplayGain
 
-Dans **Configuration audio**, activez **ReplayGain** pour réduire les écarts de volume entre enregistrements. Le lecteur utilise en priorité les [mesures de la bibliothèque](music-library.md#loudness-analysis), puis les balises ReplayGain du fichier, dont `R128_TRACK_GAIN` et `R128_ALBUM_GAIN` pour Opus. En l’absence de mesure et de balise, le morceau conserve son volume d’origine.
+Dans **Configuration audio**, activez **ReplayGain** pour réduire les écarts de volume entre enregistrements. Le lecteur utilise les [mesures de la bibliothèque](music-library.md#loudness-analysis) et les balises ReplayGain du fichier, dont `R128_TRACK_GAIN` et `R128_ALBUM_GAIN` pour Opus. **Source de correction** détermine laquelle passe en premier : **Analyse de la bibliothèque** (par défaut) ou **Balises ReplayGain**. L’autre ne sert que si la première n’a pas de valeur pour le morceau. Changer de source n’efface pas les mesures. En l’absence de mesure et de balise, le morceau conserve son volume d’origine.
 
 - **Désactivé** (par défaut) conserve le volume d’origine.
 - **Piste** : amène tous les morceaux à un volume comparable. À choisir pour la lecture aléatoire et les listes qui mélangent plusieurs albums.
@@ -96,6 +96,8 @@ Si seule la valeur de piste ou celle d’album est disponible, elle sert dans le
 Avec **Niveau cible** réglé sur **Manuel** (par défaut), la cible est de −18 LUFS. Le **Préampli ReplayGain** (−15 à +15 dB, 0 dB par défaut) permet de la relever ou de l’abaisser. **Automatique** affiche la cible la plus élevée que la proportion de pistes ou d’albums mesurés définie par **Couverture automatique (%)** peut atteindre sans dépasser le **Plafond de crête (dB)**. La couverture initiale est de 95 %. Augmentez-la pour que davantage de morceaux atteignent la cible, ou réduisez-la pour permettre une cible plus élevée. Sans mesure, la cible automatique est de −18 LUFS.
 
 **Éviter l’écrêtage**, activé par défaut, réduit le gain si la crête vraie mesurée ou la crête indiquée dans les balises risque de dépasser le plafond. Abaissez le plafond, initialement à 0 dB, pour laisser de la marge aux effets qui amplifient le signal. Le mode automatique tient compte du plafond même si la protection est désactivée. Les réglages prennent effet pendant la lecture.
+
+Activez **Analyser avant la lecture** (non disponible dans l’application Android) pour qu’un morceau de la bibliothèque encore non mesuré soit analysé avant de démarrer et ne soit jamais lu sans correction. En mode **Album**, le reste de l’album est aussi mesuré. Les mesures sont enregistrées et réutilisées. Le morceau n’est pas analysé si **Source de correction** est réglé sur **Balises ReplayGain** et que ses balises contiennent déjà une valeur. La progression s’affiche pendant l’analyse ; appuyez sur **Arrêter** pour annuler. Un morceau qui ne peut pas être analysé n’est pas lu. Lorsque **Éviter l’écrêtage** maintient un morceau sous la cible, un message indique l’écart en dB.
 
 La correction s’applique au son du lecteur avant son entrée dans la chaîne d’effets ; la position du curseur de volume ne change pas. ReplayGain ne s’applique pas à la lecture MIDI ou MusicXML, à la musique en réseau, à la réception AirPlay, à la lecture sur des lecteurs OpenHome ou UPnP AV / DLNA, ni au traitement de fichiers hors ligne.
 ## Vidéo {#video}

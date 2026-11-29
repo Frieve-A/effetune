@@ -5,8 +5,10 @@ import { midiBeatAt } from '../../midi/smf-timeline.js';
 import { MidiFileOutput } from '../../midi/midi-file-output.js';
 import { audibleContextTime } from '../../audio/visual-sync.js';
 import { readMidiWrdBytes } from './midi-wrd-source.js';
+import { isMidiTarget, isVst3Instrument } from '../../audio/audio-manager-live-midi.js';
 
-const MIDI_INSTRUMENT_TYPE = 'SoundFontPlayerPlugin';
+// The MIDI target whose state is checkpointed with the song (H-17).
+const MIDI_CHECKPOINT_TYPE = 'SoundFontPlayerPlugin';
 const MIDI_BANK_READINESS_POLL_MS = 25;
 // Renderers report the MIDI position this often; extrapolation never runs further ahead.
 const MIDI_POSITION_REPORT_SECONDS = 1 / 30;
@@ -23,7 +25,7 @@ function* enabledMidiInstruments(pipeline) {
   let sectionEnabled = true;
   for (const plugin of pipeline) {
     if (plugin.constructor.name === 'SectionPlugin') { sectionEnabled = plugin.enabled !== false; continue; }
-    if (plugin.constructor.name === MIDI_INSTRUMENT_TYPE && plugin.enabled && sectionEnabled) yield plugin;
+    if (isMidiTarget(plugin) && plugin.enabled && sectionEnabled) yield plugin;
   }
 }
 
@@ -121,7 +123,7 @@ export const midiPlaybackMethods = {
     if (mode === 'reset' || mode === 'live') {
       if (this.audioManager.visualSyncEnabled) this.audioManager.telemetryHub?.clearVisualSyncQueue?.();
       this.midiCheckpointRequest?.finish(false);
-      this.audioManager.clearSfzRuntimeCheckpoints?.({ types: [MIDI_INSTRUMENT_TYPE] });
+      this.audioManager.clearSfzRuntimeCheckpoints?.({ types: [MIDI_CHECKPOINT_TYPE] });
       this.midiRebindCheckpoint = null;
       this.midiCheckpointAvailable = false;
       this.midiCheckpointTimeline = null;
@@ -222,12 +224,16 @@ export const midiPlaybackMethods = {
       .filter(target => target.node === node && !isRuntimeRetiredMidiTarget(this.audioManager, target.plugin, node))
       .map(target => target.plugin.id));
     return (this.audioManager.getSfzRuntimeCheckpoints?.(node) ?? [])
-      .filter(record => record.type === MIDI_INSTRUMENT_TYPE && eligible.has(record.pluginId));
+      .filter(record => record.type === MIDI_CHECKPOINT_TYPE && eligible.has(record.pluginId));
   },
 
   hasHealthyMidiInstruments() {
     const manager = this.audioManager;
     for (const { node, plugin } of this.getMidiInstrumentTargets()) {
+      if (isVst3Instrument(plugin)) {
+        if (plugin._running) return true;
+        continue;
+      }
       if (!plugin.sf || isRuntimeRetiredMidiTarget(manager, plugin, node) ||
           manager.getSfzSamplePreparation?.(plugin, node)) continue;
       const snapshot = manager.getEffectiveActiveWasmAssetSnapshot?.(plugin, [0], { primaryWorklet: node });
@@ -449,7 +455,7 @@ export const midiPlaybackMethods = {
         speed: this.midiSpeed, generation: this.midiGeneration });
       this.midiStartedTimeline = this.midiTimeline;
     }
-    this.audioManager.clearSfzRuntimeCheckpoints?.({ types: [MIDI_INSTRUMENT_TYPE] });
+    this.audioManager.clearSfzRuntimeCheckpoints?.({ types: [MIDI_CHECKPOINT_TYPE] });
     this.midiCheckpointAvailable = false;
     this.midiCheckpointTimeline = null;
   },
@@ -538,6 +544,11 @@ export const midiPlaybackMethods = {
       let unavailable = false;
       let selectedBankLoading = false;
       for (const { node, plugin } of this.getMidiInstrumentTargets()) {
+        if (isVst3Instrument(plugin)) {
+          if (plugin._running) readyTargets++;
+          else unavailable = true;
+          continue;
+        }
         if (isRuntimeRetiredMidiTarget(manager, plugin, node)) { runtimeFailed = true; continue; }
         const snapshot = manager.getEffectiveActiveWasmAssetSnapshot?.(plugin, [0], { primaryWorklet: node });
         const selected = plugin.sf && !plugin._missing && !plugin._error && !snapshot?.stale;

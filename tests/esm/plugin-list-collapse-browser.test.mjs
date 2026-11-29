@@ -95,6 +95,25 @@ test('plugin list and pull tab stay aligned throughout both toggle animations', 
             assert.equal(mobile.top, 0);
             assert.equal(mobile.left, 0);
             assert.ok(Math.abs(mobile.width - mobile.viewportWidth) < 1.5);
+
+            const categoryDisplays = await page.evaluate(() => {
+                const row = document.createElement('div');
+                row.className = 'category-row';
+                row.dataset.category = 'EQ';
+                row.innerHTML = '<h3><span class="collapse-indicator"></span>EQ</h3><div class="right-column-content">' +
+                    '<div class="category-effects-count"></div><div class="plugin-category-items"><div class="plugin-item">A</div></div></div>';
+                document.querySelector('.plugin-list').append(row);
+                const items = row.querySelector('.plugin-category-items');
+                const display = collapsed => {
+                    window.collapseManager.collapsedCategories = { EQ: collapsed };
+                    window.collapseManager.updateCategoryVisibility('EQ');
+                    return getComputedStyle(items).display;
+                };
+                const mobile = [display(true), display(false)];
+                document.body.classList.remove('layout-mobile');
+                return { mobile, desktop: [display(true), display(false)] };
+            });
+            assert.deepEqual(categoryDisplays, { mobile: ['none', 'grid'], desktop: ['none', 'flex'] });
             await page.close();
         }
     } finally {

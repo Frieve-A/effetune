@@ -383,7 +383,8 @@ test('registered Electron IPC keeps a drifted renderer mirror out of the stored 
     latencyHint: 'interactive'
   };
   const normalizedPreferences = { ...storedPreferences, audioDriver: 'standard',
-    replayGainTarget: 'manual', replayGainAutoCoverage: 95, replayGainPeakCeilingDb: 0 };
+    replayGainTarget: 'manual', replayGainAutoCoverage: 95, replayGainPeakCeilingDb: 0,
+    replayGainSource: 'library', replayGainAnalyzeBeforePlay: false, replayGainTagTargetLufs: -18 };
 
   try {
     await fs.writeFile(preferencesPath, JSON.stringify(storedPreferences));

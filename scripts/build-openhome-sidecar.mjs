@@ -14,7 +14,9 @@ import {
 import { get as httpsGet } from 'node:https';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { retryAcquisition } from './retry-acquisition.mjs';
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(scriptDirectory, '..');
@@ -199,38 +201,33 @@ function assertInside(parent, candidate) {
   }
 }
 
-function download(url, destination, redirects = 0) {
+async function download(url, destination, redirects = 0) {
   if (redirects > 5) {
-    return Promise.reject(new Error('Dependency download exceeded the redirect limit.'));
+    throw new Error('Dependency download exceeded the redirect limit.');
   }
   const parsed = new URL(url);
   if (parsed.protocol !== 'https:') {
-    return Promise.reject(new Error('Dependency downloads must use HTTPS.'));
+    throw new Error('Dependency downloads must use HTTPS.');
   }
 
-  return new Promise((resolveDownload, rejectDownload) => {
-    const request = httpsGet(parsed, { headers: { 'User-Agent': 'effetune-openhome-build' } }, (response) => {
-      if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
-        response.resume();
-        const redirected = new URL(response.headers.location, parsed).toString();
-        download(redirected, destination, redirects + 1).then(resolveDownload, rejectDownload);
-        return;
-      }
-      if (response.statusCode !== 200) {
-        response.resume();
-        rejectDownload(new Error(`Dependency download returned HTTP ${response.statusCode}.`));
-        return;
-      }
-
-      const output = createWriteStream(destination, { flags: 'wx' });
-      response.pipe(output);
-      output.on('finish', () => output.close(resolveDownload));
-      output.on('error', rejectDownload);
-      response.on('error', rejectDownload);
-    });
-    request.setTimeout(60_000, () => request.destroy(new Error('Dependency download timed out.')));
-    request.on('error', rejectDownload);
+  const response = await new Promise((resolveResponse, rejectResponse) => {
+    const request = httpsGet(parsed, {
+      headers: { 'User-Agent': 'effetune-openhome-build' }, signal: AbortSignal.timeout(300_000)
+    }, resolveResponse);
+    request.setTimeout(60_000, () => request.destroy(
+      Object.assign(new Error('Dependency download timed out.'), { code: 'ETIMEDOUT' })));
+    request.on('error', rejectResponse);
   });
+  if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
+    response.destroy();
+    return download(new URL(response.headers.location, parsed), destination, redirects + 1);
+  }
+  if (response.statusCode !== 200) {
+    response.destroy();
+    throw Object.assign(new Error(`Dependency download returned HTTP ${response.statusCode}.`),
+      { status: response.statusCode });
+  }
+  await pipeline(response, createWriteStream(destination, { flags: 'wx' }));
 }
 
 async function ensureArchive(entry) {
@@ -238,13 +235,14 @@ async function ensureArchive(entry) {
   if (!existsSync(archivePath)) {
     const partialPath = `${archivePath}.partial-${process.pid}`;
     console.log(`Downloading ${entry.name} ${entry.commit}...`);
-    try {
-      await download(entry.url, partialPath);
-      renameSync(partialPath, archivePath);
-    } catch (error) {
-      rmSync(partialPath, { force: true });
-      throw error;
-    }
+    await retryAcquisition(async () => {
+      try {
+        await download(entry.url, partialPath);
+        renameSync(partialPath, archivePath);
+      } finally {
+        rmSync(partialPath, { force: true });
+      }
+    });
   }
 
   const actualHash = sha256(archivePath);

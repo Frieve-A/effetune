@@ -707,7 +707,7 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       await page.locator('.network-library-main .library-paged-entity-open').click();
       await page.waitForFunction(() => fixture.view.libraryRows?.length === 3);
       assert.equal(await page.locator('.network-library-main .library-paged-play').innerText(), japanese['library.action.play']);
-      assert.match(await page.locator('.network-library-main .library-paged-detail-head').innerText(), new RegExp(japanese['library.status.tracks']));
+      assert.match(await page.locator('.network-library-main .library-paged-detail-head').innerText(), new RegExp(japanese['library.count.tracks.other'].replace('{count}', '\\d+')));
       await page.locator('.network-library-main .library-back').click();
       await page.evaluate(() => { window.uiManager.t = key => key; fixture.view.updateUITexts(); });
       // The real local renderer remains the presentation reference after extraction.

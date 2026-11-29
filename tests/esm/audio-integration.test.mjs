@@ -965,6 +965,9 @@ test('showAudioConfigDialog applies preferences through audioManager and callbac
     replayGainPeakCeilingDb: 0,
     replayGainPreampDb: 0,
     replayGainPreventClipping: true,
+    replayGainSource: 'library',
+    replayGainAnalyzeBeforePlay: false,
+    replayGainTagTargetLufs: -18,
     outputChannels: 6,
     latencyHint: 'balanced'
   });
@@ -1151,7 +1154,10 @@ test('showAudioConfigDialog persists only player fields when no AudioManager exi
       replayGainAutoCoverage: 95,
       replayGainPeakCeilingDb: 0,
       replayGainPreampDb: 0,
-      replayGainPreventClipping: true
+      replayGainPreventClipping: true,
+      replayGainSource: 'library',
+      replayGainAnalyzeBeforePlay: false,
+      replayGainTagTargetLufs: -18
     },
     { applyInPlace: 'player-preferences' }
   ]]);

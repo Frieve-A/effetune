@@ -96,7 +96,7 @@ test('network setup controls and recovery guidance are available in every select
   const keys = [...source.matchAll(/'networkMusic\.settings\.([A-Za-z]+)'/g)].map(match => match[1]);
   keys.push('gateway', 'gatewayHelp', 'allowLibraries', 'allowPlayers', 'subsonic', 'subsonicHelp', 'directHelp', 'name',
     'serverUrl', 'user', 'password', 'manual', 'manualHelp', 'descriptorUrl', 'https', 'httpsHelp', 'endpoint', 'certificate', 'key',
-    'expired', 'hostnameMismatch', 'invalidCertificate', 'unreachable', 'connectionOk', 'connectionFailed', 'subsonicConnection', 'subsonicAuthentication');
+    'expired', 'hostnameMismatch', 'invalidCertificate', 'unreachable', 'connectionOk', 'connectionFailed', 'subsonicConnection', 'subsonicAuthentication', 'subsonicHttpsRequired');
   for (const language of SELECTABLE_LANGUAGE_CODES) {
     const locale = parseCommentedJSON(readFileSync(new URL(`../../js/locales/${language}.json5`, import.meta.url), 'utf8'));
     for (const key of new Set(keys)) assert.equal(typeof locale[`networkMusic.settings.${key}`], 'string', `${language}: ${key}`);

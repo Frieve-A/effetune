@@ -692,7 +692,7 @@ body.layout-mobile .category-effects-count {
 }
 
 body.layout-mobile .plugin-category-items {
-    display: grid !important;
+    display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
     gap: 8px;
 }
@@ -1653,6 +1653,7 @@ body.layout-mobile .graph-container svg {
 
 body.layout-mobile .responsive-graph-container {
     height: auto !important;
+    max-height: none !important;
 }
 
 body.layout-mobile .responsive-graph-container[style*="--mobile-aspect-ratio"] {
@@ -1718,7 +1719,8 @@ body.layout-mobile .config-dialog {
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
-.remote-control-overlay {
+.remote-control-overlay,
+.vst3-settings-overlay {
     padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 

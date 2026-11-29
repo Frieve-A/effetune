@@ -227,7 +227,8 @@ test('standalone listening guides preserve their page when switching languages',
     'pipeline-analyzer',
     'controller-mapping',
     'browser-extension',
-    'openhome'
+    'openhome',
+    'vst3'
   ]) {
     for (const language of languageCodes) {
       const pathname = language === 'en'

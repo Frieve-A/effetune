@@ -5,7 +5,8 @@
 .fifteen-band-peq-plugin-ui .fifteen-band-peq-graph {
     position: relative;
     width: 100%;
-    max-width: 1024px;
+    max-width: 2048px;
+    max-height: 480px;
     aspect-ratio: 1024 / 480;
     background-color: var(--et-graph-bg-deep);
 }
@@ -142,6 +143,7 @@
 
 body.layout-mobile .fifteen-band-peq-graph {
     aspect-ratio: 4 / 3;
+    max-height: none;
 }
 
 .fifteen-band-peq-plugin-ui .fifteen-band-peq-grid {

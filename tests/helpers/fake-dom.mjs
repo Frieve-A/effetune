@@ -40,6 +40,12 @@ export class FakeElement {
     this.eventListeners = new Map();
     this.attributes = {};
     this.className = '';
+    this.classList = {
+      add: (...tokens) => {
+        const classes = this.className.match(/\S+/g) || [];
+        this.className = [...new Set([...classes, ...tokens])].join(' ');
+      }
+    };
     this.id = '';
     this.name = '';
     this.value = '';
@@ -61,6 +67,10 @@ export class FakeElement {
 
   get innerHTML() {
     return this._innerHTML;
+  }
+
+  get lastElementChild() {
+    return this.children.at(-1) ?? null;
   }
 
   setAttribute(name, value) {

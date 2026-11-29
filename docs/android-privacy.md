@@ -17,7 +17,7 @@ This policy applies to the EffeTune app for Android (`com.frieve.effetune`). It 
 ## Summary
 
 - EffeTune plays and processes audio on your device. It has no accounts, advertising, or analytics, and it does not send your music, audio, settings, or other data to the EffeTune operator.
-- The microphone or another audio input is used only after you select an input device or start an acoustic measurement. Input audio is processed on your device in real time and is not recorded or sent anywhere. Only measurement results that you choose to keep are saved, on your device.
+- The microphone or another audio input is used only after you select an input device or start an acoustic measurement. Input audio is processed on your device in real time and is not recorded. It leaves your device only when you send EffeTune's sound to network speakers you have chosen. Only measurement results that you choose to keep are saved, on your device.
 - The camera is used only while you scan a pairing QR code. The image is read on your device and is not saved or sent.
 - Network features that you configure or turn on, such as network music servers, playback on network speakers, library sharing, and remote control, exchange data directly between your device and the servers or devices you choose.
 - Ask ChatGPT, Ask Perplexity, and other external links open in your web browser only when you choose them.
@@ -30,7 +30,7 @@ When you open music files or add a folder to Music Library, Android asks which f
 
 ### Audio input and measurements
 
-EffeTune requests microphone access when you select an input device for live processing or start an acoustic measurement. Input from the microphone or a connected audio interface is processed through your effect pipeline in real time and played back on your device. It is not recorded or saved, except for measurement results that you choose to keep, such as frequency responses and impulse responses. Those results are stored on your device.
+EffeTune requests microphone access when you select an input device for live processing or start an acoustic measurement. Input from the microphone or a connected audio interface is processed through your effect pipeline in real time and played back on your device, and on any network speakers you have chosen to send sound to. It is not recorded or saved, except for measurement results that you choose to keep, such as frequency responses and impulse responses. Those results are stored on your device.
 
 Live processing can continue when you switch to another app or turn off the screen. While input is in use, a notification remains visible. To stop input, set **Input Device** to **None (music file player only)** in **Audio Configuration**.
 
@@ -50,8 +50,8 @@ When you add a network music server, EffeTune stores the server address and the 
 
 EffeTune connects to other servers and devices only for features you use. These connections go directly between your device and the server or device you choose. The EffeTune operator does not run, receive, or relay them.
 
-- **Network music servers (Subsonic / OpenSubsonic):** EffeTune sends your sign-in information and requests for music and artwork to the server you add. That server's operator handles this information under its own policy. If the server address begins with `http://` rather than `https://`, data, including sign-in information, is sent without encryption.
-- **Network speakers:** When you play to a UPnP AV / DLNA, OpenHome, or Chromecast device, EffeTune sends the audio and track information, such as the title, artist, album, and artwork, to that device. To find devices, EffeTune sends discovery messages on your local network.
+- **Network music servers (Subsonic / OpenSubsonic):** EffeTune sends your sign-in information and requests for music and artwork to the server you add. That server's operator handles this information under its own policy. EffeTune connects to these servers only over HTTPS, so this information is encrypted in transit.
+- **Network speakers:** When you play to a UPnP AV / DLNA, OpenHome, or Chromecast device, EffeTune sends the audio and track information, such as the title, artist, album, and artwork, to that device. While **Send audio to network speakers** is on and an input device is in use, the audio sent includes the sound from that input. To find devices, EffeTune sends discovery messages on your local network.
 - **Receiving music:** When you enable OpenHome or UPnP AV / DLNA reception, controller apps on your local network can send music to EffeTune, view playback information, and control playback without signing in. Reception is off by default.
 - **Library sharing:** When you share music folders, other devices on your local network can browse and play the music in those folders without signing in. Sharing is off by default and includes only the folders you select.
 - **Remote control:** When you allow remote control, a device that has your pairing link can view and change playback, the music library, and effect settings. Keep the pairing link private. Remote control is off by default. When you join another EffeTune, your device sends your edits to that EffeTune.
@@ -70,7 +70,7 @@ Documentation, support, and other external links also open in your web browser. 
 - **Microphone** (`RECORD_AUDIO`): live input processing and acoustic measurement, after you choose them.
 - **Camera** (`CAMERA`): scanning pairing QR codes, after you choose to scan.
 - **Notifications** (`POST_NOTIFICATIONS`): the playback and processing notification with its controls.
-- **Foreground service** (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_MICROPHONE`): keeps playback, live input processing, music reception, and library sharing running while the app is in the background or the screen is off.
+- **Foreground service** (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_MICROPHONE`): keeps playback and live input processing running while the app is in the background or the screen is off.
 - **Network access** (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_LOCAL_NETWORK`, `CHANGE_WIFI_MULTICAST_STATE`): connecting to the servers and devices described under [Network features](#network-features), and finding devices on your local network.
 
 ## Sharing, sale, advertising, and analytics
@@ -95,7 +95,7 @@ EffeTune is not directed to children and does not provide accounts, advertising,
 
 ## Security
 
-The app's data is kept in storage that Android protects for EffeTune. Protect access to your device. Connections to servers use the security of the address you enter: `https://` connections are encrypted and `http://` connections are not. No storage or transmission method can be guaranteed to be completely secure.
+The app's data is kept in storage that Android protects for EffeTune. Protect access to your device. Subsonic / OpenSubsonic servers are reached only over HTTPS. Data sent to `http://` addresses or over unencrypted local-network protocols is not encrypted. No storage or transmission method can be guaranteed to be completely secure.
 
 ## Changes to this policy
 

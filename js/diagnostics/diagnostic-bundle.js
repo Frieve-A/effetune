@@ -1,5 +1,6 @@
 import { isAndroidHost } from '../android/bridge.js';
 import { NO_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
+import { createTrackFromMetadata, sourceBitDepth } from '../library/metadata/metadata-mapper.js';
 import { diagnosticTrackFormat } from '../ui/audio-player/state-manager.js';
 import { diagnosticDictionary, diagnosticTrackNames, getDiagnosticLog, NATIVE_COUNTERS, redactEventFields } from './diagnostic-log.js';
 import { addDiagnosticWord, redactDiagnosticText } from './diagnostic-redaction.js';
@@ -195,6 +196,22 @@ async function optional(read) {
     try { return await read(); } catch { return null; }
 }
 
+// Playback does not always carry the source format, so it comes from the tag read of the shown
+// track, the library catalog, or one header read of an opened file, kept for later diagnostics.
+const sourceFormats = new WeakMap();
+function sourceFormat(win, track) {
+    const key = track.presentationTrack ?? track;
+    if (key.sourceFormat) return key.sourceFormat;
+    if (!sourceFormats.has(key)) sourceFormats.set(key, optional(async () => {
+        if (key.libraryTrackId) return win.uiManager?.libraryManager?.getTrack(key.libraryTrackId);
+        if (typeof Blob === 'undefined' || !(key.file instanceof Blob)) return null;
+        const { parseBlob } = await import('../vendor/music-metadata-browser.mjs');
+        return createTrackFromMetadata({ fileName: key.file.name, size: key.file.size },
+            await parseBlob(key.file, { duration: false, skipCovers: true }));
+    }));
+    return sourceFormats.get(key);
+}
+
 export async function collectDiagnosticFile(win = window, translate = (_, fallback) => fallback) {
     const now = new Date();
     const manager = win.audioManager;
@@ -240,6 +257,8 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
     const native = api && !android ? manager?.getDiagnosticNativeState?.() : null;
     const versions = browserVersions(win.navigator?.userAgent);
     const playerState = playerSection(player, state);
+    const browserTrack = io?.browserInput?.active ? io.browserInput.stream?.getAudioTracks()[0] : null;
+    const browserRate = browserTrack?.getSettings?.().sampleRate;
     const bundle = {
         format: 'effetune-diagnostics', formatVersion: 1, savedAtEpochMs: now.getTime(),
         utcOffsetMinutes: -now.getTimezoneOffset(), rendererStartedAtEpochMs: log.startedAtEpochMs,
@@ -262,7 +281,8 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
                 destination: pick(context.destination, 'channelCount maxChannelCount') } : UNAVAILABLE,
             route: { ...pick(contextManager, 'useMediaStreamOutput'), ...pick(io, 'audioContextSinkMode directOutputMode'),
                 ...pick(deviceStatus, noInput ? 'outputMatch route' : 'inputMatch outputMatch route') },
-            input: pick(io?.getInputSnapshot?.(), 'state inputAvailability inputGeneration inputRouteConnected trackState'),
+            input: { ...pick(io?.getInputSnapshot?.(), 'state inputAvailability inputGeneration inputRouteConnected trackState'),
+                ...(browserRate > 0 && { browserSampleRate: browserRate }) },
             lastInputInitializationError: error ? { name: error.name, message: text(error.message)?.slice(0, 500) } : null,
             output: outputSection(manager)
         },
@@ -282,9 +302,16 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
         }),
         console: log.console.map(entry => ({ ...pick(entry, 'origin epochMs level count lastEpochMs'), args: entry.args.map(text) }))
     };
+    const format = state?.currentTrack ? playerState.format : null;
+    if (format) {
+        // The saved file and the summary describe the same completed source format.
+        const source = format.sampleRate > 0 && format.bitsPerSample > 0 ? null : await sourceFormat(win, state.currentTrack);
+        format.sampleRate ||= source?.sampleRate ?? null;
+        format.bitsPerSample = sourceBitDepth(format.bitsPerSample || source?.bitsPerSample, `${format.codec} ${source?.codec ?? ''}`);
+    }
     const summary = diagnosticSummary({ win, environment: main?.environment, android, native, versions, preferences: selection,
-        manager, context, outputLabel, inputLabel, trackRate: state?.currentTrack && playerState.format.sampleRate,
-        androidEngine: androidState?.engine }, translate);
+        manager, context, outputLabel, inputLabel, trackRate: format?.sampleRate, trackBits: format?.bitsPerSample,
+        browserRate, androidEngine: androidState?.engine }, translate);
     const timestamp = now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
     return { name: `effetune-diagnostics-${timestamp}.txt`, text: JSON.stringify(bundle, null, 2), summary };
 }

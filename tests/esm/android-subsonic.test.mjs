@@ -6,7 +6,7 @@ import { PwaNetworkMusicTransport } from '../../js/network-music/pwa-transport.j
 import { PwaSubsonicSource } from '../../js/network-music/subsonic-source.js';
 
 test('Android Subsonic retains Android-owned registrations and uses credential-free native references', async () => {
-  const source = { id: 'subsonic:test', name: 'Home', url: 'http://music.local:4533/', user: 'listener' };
+  const source = { id: 'subsonic:test', name: 'Home', url: 'https://music.local:4533/', user: 'listener' };
   const calls = [];
   let saved = false;
   const window = { location: { origin: ANDROID_ORIGIN }, effetuneAndroid: {

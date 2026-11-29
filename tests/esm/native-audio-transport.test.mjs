@@ -191,7 +191,9 @@ test('native endpoints route the complete worklet command vocabulary and preserv
   const source = await readFile(new URL('../../plugins/audio-processor.js',import.meta.url),'utf8');
   const handler = source.slice(source.indexOf('    handlePortMessage(data) {'),source.indexOf('    updateNetworkRoute() {'));
   const commands = [...handler.matchAll(/(?:data\.type\s*===\s*|case\s+)'([a-zA-Z]+)'/g)].map(match => match[1]);
-  assert.deepEqual([...new Set(commands)].sort(),[...ENGINE_PORT_ROUTES.keys()].sort());
+  // VST 3 commands exist only on the native engine; the Web worklet never receives them.
+  const workletRoutes = [...ENGINE_PORT_ROUTES.keys()].filter(type => !type.startsWith('vst3'));
+  assert.deepEqual([...new Set(commands)].sort(),workletRoutes.sort());
   const sent = [], received = [];
   const port = new EnginePort({send:m => sent.push(m)},1);
   port.addEventListener('message',event => received.push(event.data));

@@ -11,7 +11,7 @@ import { openSf2Source } from '../../js/sf2/source.js';
 import { sfzSampleCacheFootprint } from '../../js/sfz/asset.js';
 import { samplePlayerPreparationData } from '../../js/sfz/effect-cost.js';
 import { builtExecutableDirectory, executableNames, requireExecutableEnv, withAudioEngine } from '../../tools/audio-engine-session.mjs';
-import { createMultisampleSf2 } from '../helpers/sf2-fixture.mjs';
+import { createChordSmf, createMultisampleSf2 } from '../helpers/sf2-fixture.mjs';
 import { createSampleWorkerPool } from '../helpers/sf2-runtime-fixture.mjs';
 
 const rate = 48000;
@@ -19,24 +19,7 @@ const keys = Array.from({length:12}, (_, i) => 48 + i);
 const framesPerSample = 98304;
 const block = 1024;
 
-function chordScore() {
-  // Real SMFs often explicitly set tempo and meter at the parser's default tick zero.
-  const events = [0, 255, 81, 3, 7, 161, 32, 0, 255, 88, 4, 4, 2, 24, 8];
-  // Chords change every half second. Four pedal tones continue across the changes.
-  // The opening rest lasts exactly as long as the normal 1.5-second forecast.
-  for (const [i,pitch] of keys.slice(0, 4).entries())
-    events.push(...(i === 0 ? [0x82, 0x20] : [0]), 0x90, pitch, 96);
-  for (let chord = 0; chord < 8; ++chord) {
-    const pitches = keys.slice(4 + chord % 2 * 4, 8 + chord % 2 * 4);
-    for (const pitch of pitches) events.push(0, 0x91, pitch, 90);
-    pitches.forEach((pitch, index) => events.push(index === 0 ? 96 : 0, 0x81, pitch, 0));
-  }
-  for (const pitch of keys.slice(0, 4)) events.push(0, 0x80, pitch, 0);
-  events.push(0, 255, 47, 0);
-  const header = Buffer.from('4d546864000000060000000100604d54726b00000000','hex');
-  header.writeUInt32BE(events.length, 18);
-  return parseSmf(Buffer.concat([header, Buffer.from(events)]));
-}
+const chordScore = () => parseSmf(createChordSmf(keys));
 
 async function play(executable, asset, song, {resident = false, loadScoreFirst = false}) {
   return withAudioEngine(executable, ['--backend','null'], async session => {

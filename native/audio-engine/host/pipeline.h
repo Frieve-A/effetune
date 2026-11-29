@@ -16,6 +16,7 @@
 
 namespace effetune {
 class Engine;
+struct KernelDescriptor;
 struct RuntimeEventState;
 namespace audio {
 struct NetworkPaths;
@@ -32,6 +33,24 @@ struct PluginSettings {
   std::uint32_t noteAnalysisSource = 0;
   std::string sf{};
   unsigned midiChannelMask = 0;
+  // VST 3 class ID; part of the node identity like the type.
+  std::string cid{};
+  bool instrument = false; // VST 3 kind 'inst'
+  // VST 3: the width the node's channel selection routes to it (H-24); 0 = session width.
+  std::uint32_t channelCount = 0;
+};
+
+// Kernel types the engine executable supplies outside the registry, such as the
+// VST 3 proxy (H-14). The host library stays OS-independent and installs none.
+class ExternalKernels {
+public:
+  virtual ~ExternalKernels() = default;
+  virtual const KernelDescriptor *find(const std::string &type) const noexcept = 0;
+  // Creates an instance of a found type for one node on the control thread.
+  virtual std::uint32_t create(Engine &engine, const PluginSettings &settings) = 0;
+  // The readiness of a created node's instrument, which the audio thread reads while
+  // the instance exists; nullptr when the node has no such state (H-17).
+  virtual const std::atomic<bool> *instrumentReady(std::uint32_t) const noexcept { return nullptr; }
 };
 
 struct AssetData {
@@ -121,6 +140,7 @@ public:
                    std::uint64_t page, std::span<const float> pcm, std::uint32_t frames,
                    std::uint32_t channels, bool resident);
   MidiScheduler midi;
+  ExternalKernels *external = nullptr;
   bool prepareMidi();
   void renderMidi(std::uint64_t frame, unsigned frames, unsigned rate) noexcept;
   bool hydrateMidi(unsigned id, unsigned token, unsigned generation,
@@ -155,6 +175,8 @@ private:
     bool pendingUpdate = false;
     std::uint32_t kernel = 0;
     std::uint32_t passthrough = 0;
+    // Set with the kernel of an external instrument (H-17).
+    const std::atomic<bool> *instrumentReady = nullptr;
     std::vector<float> dryParameters;
     bool holdAsset = false;
     struct Freeze {
@@ -168,6 +190,13 @@ private:
     bool streaming = false;
     unsigned announcedHandle = 0, announcedToken = 0;
   };
+  // The single type lookup for validation and creation (H-14).
+  const KernelDescriptor *type(const std::string &name) const noexcept;
+  bool validParameters(const PluginSettings &settings) const;
+  std::uint32_t create(Slot &slot, const PluginSettings &settings);
+  static bool sameNode(const PluginSettings &a, const PluginSettings &b) noexcept {
+    return a.type == b.type && a.cid == b.cid;
+  }
   bool stage(Slot &slot, const PluginSettings &settings, bool force);
   bool applyAsset(std::uint32_t id, std::uint32_t kernel, std::uint32_t slot,
                   const AssetData &asset, bool sampler);

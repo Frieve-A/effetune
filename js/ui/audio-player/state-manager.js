@@ -22,6 +22,7 @@ export function diagnosticTrackFormat(track, decision, ready, mediaDuration) {
     container: format?.toLowerCase() || 'unknown',
     codec: codec?.toLowerCase() || 'unknown',
     sampleRate: number(ready?.sourceSampleRate, ready?.sampleRate, metadata?.sourceSampleRate, metadata?.sampleRate, track?.sampleRate, meta.sampleRate),
+    bitsPerSample: number(ready?.bitsPerSample, metadata?.bitsPerSample, track?.bitsPerSample, meta.bitsPerSample),
     channels: number(ready?.channelCount, metadata?.channelCount, track?.channels, track?.channelCount, meta.channels),
     durationSec: number(ready?.durationSec, mediaDuration, metadata?.durationSec, track?.durationSec, meta.durationSec)
   };

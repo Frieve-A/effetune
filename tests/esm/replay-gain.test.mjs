@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createTrackFromMetadata } from '../../js/library/metadata/metadata-mapper.js';
-import { computeAutoTarget, computeReplayGainFactor, readReplayGain } from '../../js/ui/audio-player/replay-gain.js';
+import { tagValues } from '../../js/library/loudness/tag-formats.js';
+import { findPlaybackLoudnessWork, preparePlaybackLoudness } from '../../js/ui/audio-player/playback-loudness.js';
+import {
+  computeAutoTarget, computeReplayGainFactor, readReplayGain, resolveReplayGain
+} from '../../js/ui/audio-player/replay-gain.js';
+import { withGlobals } from '../helpers/global-test-utils.mjs';
 
 function mapReplayGain(native, common = {}) {
   return createTrackFromMetadata({ fileName: 'song.flac' }, { common, native, format: {} }).replayGain;
@@ -63,6 +68,31 @@ test('ReplayGain factor follows mode fallback, preamp, and clipping prevention',
   close(computeReplayGainFactor({ ...both, albumPeak: null }, { mode: 'album', preampDb: 14, preventClipping: true }), 2);
 });
 
+test('ReplayGain reports how far the peak ceiling holds the gain below the target', () => {
+  const values = { trackGainDb: -2, trackPeak: 0.5 };
+  const settings = { mode: 'track', preampDb: 10, preventClipping: true, peakCeilingDb: -1 };
+  const { factor, limitedDb } = resolveReplayGain(values, settings);
+  // -1 dBTP ceiling over a 0.5 peak allows about +5.02 dB of the requested +8 dB.
+  assert.ok(Math.abs(factor - 10 ** (-1 / 20) / 0.5) < 1e-12);
+  assert.ok(Math.abs(limitedDb - (8 - 20 * Math.log10(10 ** (-1 / 20) / 0.5))) < 1e-9);
+  assert.equal(resolveReplayGain(values, { ...settings, preventClipping: false }).limitedDb, 0);
+  assert.equal(resolveReplayGain(values, { ...settings, preampDb: 0 }).limitedDb, 0);
+});
+
+test('Tag gains follow the tag target and stay under the peak ceiling only for a custom target', () => {
+  const track = { integrated: -20, truePeak: -3, albumIntegrated: -10, albumTruePeak: -0.5 };
+  assert.deepEqual(tagValues(track), {
+    REPLAYGAIN_TRACK_GAIN: '+2.00 dB', REPLAYGAIN_TRACK_PEAK: (10 ** (-3 / 20)).toFixed(9),
+    REPLAYGAIN_ALBUM_GAIN: '-8.00 dB', REPLAYGAIN_ALBUM_PEAK: (10 ** (-0.5 / 20)).toFixed(9)
+  });
+  // The ReplayGain reference ignores the ceiling; -14 LUFS asks for +6 dB but -1 dBTP allows +2 dB.
+  assert.equal(tagValues({ ...track, peakCeilingDb: -1 }).REPLAYGAIN_TRACK_GAIN, '+2.00 dB');
+  const custom = tagValues({ ...track, targetLufs: -14, peakCeilingDb: -1 });
+  assert.equal(custom.REPLAYGAIN_TRACK_GAIN, '+2.00 dB');
+  assert.equal(custom.REPLAYGAIN_ALBUM_GAIN, '-4.00 dB');
+  assert.equal(tagValues({ ...track, targetLufs: -14 }).REPLAYGAIN_TRACK_GAIN, '+6.00 dB');
+});
+
 test('ReplayGain reads Electron paths once per file and skips non-local sources', async () => {
   const requests = [];
   globalThis.window = {
@@ -90,6 +120,71 @@ test('ReplayGain reads Electron paths once per file and skips non-local sources'
   } finally {
     delete globalThis.window;
   }
+});
+
+test('a library measurement can fall back for playback but only file tags skip pending album analysis', async () => {
+  const requests = [];
+  const manager = { client: {
+    getTrackLoudness: async () => ({ integrated: -23, truePeak: -1 }),
+    async listPendingLoudness(request) {
+      requests.push(request);
+      return { totalCount: 1 };
+    }
+  } };
+  const contextManager = {
+    audioPlayer: { replayGain: { mode: 'album', source: 'tags', analyzeBeforePlay: true } },
+    isMidiTrack: () => false
+  };
+  await withGlobals({ window: {
+    uiManager: { libraryManager: manager },
+    electronAPI: { readReplayGain: async path => path.endsWith('\\tagged-album.flac') ? { trackGainDb: -3 } : null }
+  } }, async () => {
+    const untagged = { libraryTrackId: 'measured-track', path: 'C:\\Music\\untagged-album.flac' };
+    const tagged = { libraryTrackId: 'tagged-track', path: 'C:\\Music\\tagged-album.flac' };
+    assert.equal((await readReplayGain(untagged, { source: 'tags' })).trackGainDb, 5);
+    assert.equal((await readReplayGain(tagged, { source: 'tags' })).trackGainDb, -3);
+    assert.deepEqual(await findPlaybackLoudnessWork(untagged, contextManager), {
+      manager, scope: { trackUid: 'measured-track', album: true }
+    });
+    assert.equal(await findPlaybackLoudnessWork(tagged, contextManager), null);
+    assert.deepEqual(requests, [{ trackUid: 'measured-track', album: true, limit: 1 }]);
+  });
+});
+
+test('unsupported library tracks need an embedded gain before playback, including on repeat', async () => {
+  const pending = { trackUid: 'dsd', relativePath: 'untagged.dsf' };
+  const statuses = new Map([['tagged', 'unsupported'], ['quiet', 'measured']]);
+  const warnings = [];
+  const client = {
+    async listPendingLoudness({ trackUid, afterTrackUid }) {
+      return trackUid === pending.trackUid && !afterTrackUid && !statuses.has(trackUid)
+        ? { tracks: [pending], totalCount: 1 } : { tracks: [], totalCount: 0 };
+    },
+    async saveTrackLoudness({ measurements: [saved] }) { statuses.set(saved.trackUid, saved.status); },
+    async getTrackLoudness({ trackUid, statusOnly }) {
+      return statusOnly ? { status: statuses.get(trackUid) } : null;
+    }
+  };
+  const contextManager = {
+    audioPlayer: { replayGain: { mode: 'track', analyzeBeforePlay: true } },
+    isMidiTrack: () => false,
+    readPlaybackReplayGain: readReplayGain
+  };
+  await withGlobals({ window: {
+    uiManager: { libraryManager: { client, async refreshLoudness() {} }, setError: key => warnings.push(key) },
+    electronAPI: { readReplayGain: async path => path.endsWith('files-tagged.dsf') ? { trackGainDb: 0 } : null }
+  } }, async () => {
+    const untagged = { libraryTrackId: 'dsd', path: 'C:\\Music\\files-untagged.dsf' };
+    const tagged = { libraryTrackId: 'tagged', path: 'C:\\Music\\files-tagged.dsf' };
+    const quiet = { libraryTrackId: 'quiet', path: 'C:\\Music\\quiet.flac' };
+    assert.equal(await preparePlaybackLoudness(untagged, contextManager), 'failed');
+    assert.equal(statuses.get('dsd'), 'unsupported');
+    assert.deepEqual(await findPlaybackLoudnessWork(untagged, contextManager), { unsupported: true });
+    assert.equal(await preparePlaybackLoudness(untagged, contextManager), 'failed');
+    assert.equal(await preparePlaybackLoudness(tagged, contextManager), 'ready');
+    assert.equal(await preparePlaybackLoudness(quiet, contextManager), 'ready');
+    assert.deepEqual(warnings, ['player.loudness.failed', 'player.loudness.failed']);
+  });
 });
 
 test('Auto chooses the mode percentile and peak ceiling, independently of preamp and clipping prevention', () => {

@@ -27,6 +27,11 @@ const HEADPHONE_EQ_PARSE_ERROR = 'This file could not be read as a frequency res
 const HEADPHONE_EQ_NO_MEASUREMENT = 'Load a headphone measurement to start.';
 const HEADPHONE_EQ_NO_TARGET = 'Load a target curve to apply the correction.';
 const HEADPHONE_EQ_AUTOEQ_RESULTS = 'https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results';
+// AutoEQ results from this source publish only EQ settings (a GraphicEQ file), no measurement.
+const HEADPHONE_EQ_EQ_ONLY_SOURCE = 'crinacle';
+// Marks the search entries of that source.
+const HEADPHONE_EQ_EQ_ONLY_NOTE = 'estimated from EQ';
+const HEADPHONE_EQ_ESTIMATED = 'The measurement is estimated from published EQ settings.';
 const HEADPHONE_EQ_LIST_LOADING = 'Loading the headphone list…';
 const HEADPHONE_EQ_LIST_ERROR = 'The headphone list could not be downloaded. ' +
   'Check your internet connection, or load a file instead.';
@@ -73,9 +78,10 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
     return result;
   }
 
-  // Reads an AutoEq CSV (header with frequency/raw/target columns) or a headerless
-  // "frequency level" text into the storage grid. In 'target' mode the target column wins
-  // over raw. Throws when the file holds no usable response.
+  // Reads an AutoEq CSV (header with frequency/raw/target columns), a GraphicEQ correction,
+  // or a headerless "frequency level" text into the storage grid. In 'target' mode the target
+  // column wins over raw. estimated marks a measurement inferred from a GraphicEQ correction.
+  // Throws when the file holds no usable response.
   static parseResponseFile(text, mode = 'measurement') {
     const lines = String(text).replace(/^﻿/, '').split(/\r?\n/);
     const split = line => line.trim().split(/\s*[,;\t]\s*|\s+/);
@@ -93,6 +99,18 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
       return HeadphoneEQPlugin._interpolateLog(points, HEADPHONE_EQ_GRID)
         .map(value => Math.round(value * 10) / 10 + 0);
     };
+    // A GraphicEQ line ("GraphicEQ: f g; f g; ...") is a correction toward the target it was
+    // made for. Its inverse stands in for the measurement relative to that target, which is
+    // then the 0 dB line, so measurement minus target is the inverse correction.
+    const graphicEq = /^graphiceq:(.*)$/i.exec(lines[first].trim());
+    if (graphicEq) {
+      if (mode === 'target') throw new Error('A GraphicEQ file holds a correction, not a target.');
+      const response = finish(graphicEq[1].split(';').map(pair => {
+        const [frequency, gain] = split(pair).map(number);
+        return [frequency, -gain];
+      }));
+      return { response, target: response.map(() => 0), estimated: true };
+    }
     const rows = (header.includes('frequency') ? lines.slice(first + 1) : lines)
       .filter(line => line.trim() !== '')
       .map(split);
@@ -112,22 +130,29 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
 
   // Reads the AutoEQ results/INDEX.md lines "- [<Model>](./<source>/<rig form>/<Model, encoded>)
   // by <source>[ on <rig>]" into search entries; the link may hold unencoded parentheses, so it
-  // ends at ") by ". crinacle results are left out; other lines and repeated labels are skipped.
+  // ends at ") by ". Entries of the EQ-only source load its GraphicEQ file and are marked in the
+  // list. Other lines and repeated labels are skipped.
   static parseAutoEqIndex(text) {
     const entries = new Map();
     for (const line of String(text).split(/\r?\n/)) {
       const match = /^- \[(.+?)\]\(\.\/(.+)\) by (.+?)(?: on (.+))?$/.exec(line.trim());
-      if (!match || match[3] === 'crinacle') continue;
+      if (!match) continue;
       const [, model, path, source, rig] = match;
-      const label = rig ? `${model} — ${source} on ${rig}` : `${model} — ${source}`;
+      const note = source === HEADPHONE_EQ_EQ_ONLY_SOURCE ? ` (${HEADPHONE_EQ_EQ_ONLY_NOTE})` : '';
+      const label = `${model} — ${source}${rig ? ` on ${rig}` : ''}${note}`;
       if (entries.has(label)) continue;
       entries.set(label, {
         label,
-        url: `${HEADPHONE_EQ_AUTOEQ_RESULTS}/${path}/${encodeURIComponent(model)}.csv`,
+        url: `${HEADPHONE_EQ_AUTOEQ_RESULTS}/${path}/${HeadphoneEQPlugin._autoEqFile(source, encodeURIComponent(model))}`,
         name: `${model} (${source})`
       });
     }
     return [...entries.values()];
+  }
+
+  // The file an AutoEQ result folder of the given source loads, for a URL-encoded model name.
+  static _autoEqFile(source, model) {
+    return source === HEADPHONE_EQ_EQ_ONLY_SOURCE ? `${model}%20GraphicEQ.txt` : `${model}.csv`;
   }
 
   // GitHub page links to a file (blob) or an AutoEQ result folder (tree) become the raw file
@@ -137,7 +162,9 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
     if (!match) return url;
     const [, owner, repo, kind, path] = match;
     const raw = `https://raw.githubusercontent.com/${owner}/${repo}/${path}`;
-    return kind === 'blob' ? raw : `${raw}/${path.split('/').pop()}.csv`;
+    if (kind === 'blob') return raw;
+    const source = /\/results\/([^/]+)\//.exec(path)?.[1];
+    return `${raw}/${HeadphoneEQPlugin._autoEqFile(source, path.split('/').pop())}`;
   }
 
   // The AutoEQ index, downloaded once per page on first use and shared by every instance;
@@ -180,6 +207,8 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
     this.mt = [];
     this.mn = '';
     this.tn = '';
+    // The measurement is estimated from a GraphicEQ correction over its 0 dB target.
+    this.me = false;
     this.parameterRows = {};
     this._statusMessage = HEADPHONE_EQ_NO_MEASUREMENT;
     this._statusState = 'ready';
@@ -198,21 +227,24 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
     parameters.mt = this.mt.slice();
     parameters.mn = this.mn;
     parameters.tn = this.tn;
+    parameters.me = this.me;
     return parameters;
   }
 
-  // Empty curves and names are left out, as Room EQ does with its measurement keys.
+  // Empty curves and names and a measured (not estimated) origin are left out, as Room EQ
+  // does with its measurement keys.
   getSerializableParameters() {
     const serialized = super.getSerializableParameters();
     for (const key of ['mr', 'mt', 'mn', 'tn']) {
       if (!serialized[key].length) delete serialized[key];
     }
+    if (!serialized.me) delete serialized.me;
     return serialized;
   }
 
   // A state without curves (undo, presets) clears the loaded ones.
   setSerializedParameters(params) {
-    super.setSerializedParameters({ mr: [], mt: [], mn: '', tn: '', ...params });
+    super.setSerializedParameters({ mr: [], mt: [], mn: '', tn: '', me: false, ...params });
   }
 
   _setDesignParameters(params) {
@@ -220,6 +252,7 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
       if (params[key] !== undefined) this[key] = this.parseFiniteNumber(params[key], min, max, this[key]);
     }
     if (params.ah !== undefined) this.ah = Boolean(params.ah);
+    if (params.me !== undefined) this.me = Boolean(params.me);
     HEADPHONE_EQ_ADJUST_FREQUENCIES.forEach((_, band) => {
       if (params['ea' + band] !== undefined) this['ea' + band] = Boolean(params['ea' + band]);
       const type = this['ta' + band] =
@@ -296,10 +329,11 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
     if (!this.mr.length) return [HEADPHONE_EQ_NO_MEASUREMENT, 'ready'];
     if (!this.mt.length) return [HEADPHONE_EQ_NO_TARGET, 'ready'];
     const status = super._readyStatus();
-    if (status[1] === 'warning') return status;
+    const estimated = this.me ? ` ${HEADPHONE_EQ_ESTIMATED}` : '';
+    if (status[1] === 'warning') return [status[0] + estimated, 'warning'];
     const headroom = this._lastDesign?.previews?.[0]?.headroomDb ?? 0;
     const headroomText = this.ah && headroom <= -0.05 ? ` Headroom: ${headroom.toFixed(1)} dB.` : '';
-    return [`Correction for ${this.mn} toward ${this.tn} is ready.${headroomText}`, 'ready'];
+    return [`Correction for ${this.mn} toward ${this.tn} is ready.${headroomText}${estimated}`, 'ready'];
   }
 
   updateResponse() {
@@ -322,10 +356,16 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
     try {
       text = await text;
       if (load !== null && load !== this._measurementLoad) return false;
-      const { response, target } = HeadphoneEQPlugin.parseResponseFile(text, mode);
+      const { response, target, estimated = false } = HeadphoneEQPlugin.parseResponseFile(text, mode);
+      // A measurement without its own target keeps the loaded one, except the 0 dB line that
+      // came with an estimated measurement: it fits no other measurement.
+      const estimatedTarget = this.me && this.tn === `${this.mn} target`;
       this.setParameters(mode === 'target'
         ? { mt: response, tn: name }
-        : { mr: response, mn: name, ...(target && { mt: target, tn: `${name} target` }) });
+        : {
+          mr: response, mn: name, me: estimated,
+          ...(target ? { mt: target, tn: `${name} target` } : estimatedTarget && { mt: [], tn: '' })
+        });
       // Loading again retries a failed design even when the design input is unchanged.
       if (!this._designStaged && !this._designPending) this._scheduleDesign(0);
       return true;
@@ -514,7 +554,8 @@ class HeadphoneEQPlugin extends FirAssetEqPlugin {
     container.appendChild(parameters);
 
     const graph = this.createResponsiveGraph({
-      maxWidth: 1024,
+      maxWidth: 2048,
+      maxHeight: 410,
       aspectRatio: '2.5 / 1',
       mobileAspectRatio: '4 / 3',
       className: 'headphone-eq-graph',

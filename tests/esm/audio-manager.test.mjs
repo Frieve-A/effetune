@@ -1783,6 +1783,9 @@ test('Web and Electron input None switch locally only while pipeline configurati
     replayGainAutoCoverage: 95,
     replayGainPreventClipping: true,
     replayGainPeakCeilingDb: 0,
+    replayGainSource: 'library',
+    replayGainAnalyzeBeforePlay: false,
+    replayGainTagTargetLufs: -18,
     outputChannels: 2,
     latencyHint: 'interactive'
   };
@@ -1989,7 +1992,7 @@ test('Web reset applies Player settings changed together with the sample rate be
   assert.deepEqual(events, [
     ['gapless', false],
     ['replay-gain', { mode: 'track', preampDb: 3, preventClipping: true,
-      target: 'manual', autoCoverage: 95, peakCeilingDb: 0 }],
+      target: 'manual', autoCoverage: 95, peakCeilingDb: 0, source: 'library', analyzeBeforePlay: false }],
     ['rebuild']
   ]);
 });

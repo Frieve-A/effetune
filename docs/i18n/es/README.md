@@ -4,7 +4,7 @@
   <a class="button button-primary" href="https://effetune.frieve.com/effetune.html">Abrir aplicación web</a>
   <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">Instalar versión PWA</a></install>
   <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">Descargar aplicación de escritorio</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Descargar versión VST</a>
+  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Descargar versión VST®</a>
   <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Instalar extensión para Chrome</a>
   <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Instalar extensión para Edge</a>
   <a class="button button-secondary" href="/dsp/">DSP Library</a>
@@ -22,7 +22,7 @@ Un procesador de efectos de audio en tiempo real, diseñado para entusiastas del
 
 EffeTune ha sido creado para los entusiastas del audio que quieren elevar su experiencia musical. Ya sea que escuches música en streaming o desde un medio físico, EffeTune te permite añadir efectos de alta calidad para ajustar el sonido a tu gusto. Transforma tu computadora en un potente procesador de efectos de audio que se sitúa entre tu fuente de audio y tus altavoces o amplificador.
 
-Sin mitos audiophiles, solo pura ciencia.
+Sin mitos audiófilos, solo pura ciencia.
 
 ## Características
 
@@ -144,6 +144,12 @@ Ajusta la **Tasa de muestreo** de los efectos como siempre. Si el dispositivo de
 EffeTune utiliza los canales que el sistema operativo detecta en el dispositivo de entrada seleccionado. Para capturar hasta 16 canales a la vez, elige una interfaz que el sistema muestre como un único dispositivo multicanal. Activa **Entrada de audio incluso cuando se usa el reproductor** para mezclar la entrada con el reproductor. En Windows, **System Audio (sonido de otras aplicaciones)** requiere un dispositivo de salida distinto al predeterminado de Windows.
 
 Si el audio no se inicia, elige **Reiniciar audio** o vuelve al controlador **Estándar**. En macOS, si quieres usar un dispositivo de entrada, permite que EffeTune acceda al micrófono cuando se te solicite.
+
+### Plugins VST 3
+
+Con un controlador de audio nativo, la aplicación de escritorio puede usar en la cadena de efectos los efectos VST 3 y los instrumentos VST 3 instalados en tu equipo. Los plugins encontrados aparecen en la lista de efectos según la clasificación que declara cada plugin: los efectos en categorías como **VST 3: EQ** y los instrumentos en categorías como **VST 3 Instruments: Synth**. Elige **Editor** en un nodo para abrir la ventana propia del plugin. En **Configuración > Plugins VST 3...** puedes añadir carpetas de plugins, usar **Volver a escanear** y **Reintentar** los plugins que no se pudieron cargar. Consulta [Plugins VST 3](vst3.md) para más detalles.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Uso
 
@@ -534,6 +540,7 @@ Si está disponible, adjunta el archivo de diagnóstico siguiendo los pasos de l
 | Spatial   | Phase Select EQ | Realza o atenúa componentes de frecuencia según la diferencia de fase L/R y Balance | [Detalles](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Separa sonido Direct, Diffuse y Residual para un enrutamiento multicanal flexible | [Detalles](plugins/spatial.md#spatial-mapper) |
 | Spatial   | Stereo Blend | Controla la anchura estéreo desde polaridad lateral invertida, pasando por mono, hasta estéreo ampliado | [Detalles](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | (plugins instalados) | Usa los efectos VST 3 y los instrumentos VST 3 instalados con un controlador de audio nativo en la aplicación de escritorio. VST is a registered trademark of Steinberg Media Technologies GmbH. | [Detalles](vst3.md) |
 | Others    | Distortion Correction | Reduce la distorsión de tus propios altavoces a partir de una medición hecha en EffeTune | [Detalles](plugins/others.md#distortion-correction) |
 | Others    | Oscillator | Generador de tonos de prueba y ruido para comprobar altavoces/auriculares | [Detalles](plugins/others.md#oscillator) |
 | Others    | SoundFont Note Player | Reproduce las notas detectadas con SoundFonts SF2/SF3 e instrumentos SFZ | [Detalles](plugins/others.md#sfz-note-player) |

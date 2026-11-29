@@ -61,7 +61,7 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - name: Install verified toolchain
         run: |
-          sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.31.6'
+          node scripts/retry-acquisition.mjs sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.31.6'
           # The emulator runner creates AVDs with cmdline-tools/latest. The runner image ships an
           # avdmanager there that cannot parse the API 37 image metadata and writes a 96 MB AVD.
           sdkmanager_path="$(command -v sdkmanager)"
@@ -89,7 +89,8 @@ jobs:
           done
       - name: Inspect candidate package
         run: |
-          curl --fail --location --output out/android/bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          curl --fail --location --retry 4 --retry-all-errors --retry-max-time 180 --max-time 120 \
+            --output out/android/bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
           echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  out/android/bundletool.jar' | sha256sum --check
           python3 tools/android/verify-package.py android/app/build/outputs/apk/release/app-release.apk --bundle android/app/build/outputs/bundle/release/app-release.aab --bundletool out/android/bundletool.jar
       - name: Latest Android and Release native acceptance
@@ -107,11 +108,13 @@ jobs:
             adb shell pm grant com.frieve.effetune.development android.permission.RECORD_AUDIO
             ANDROID_SERIAL=emulator-5554 node tools/android/test-device.mjs --record-webview out/android/acceptance/webview-api37.json
             ANDROID_SERIAL=emulator-5554 node tools/test-android-remote.mjs --instrument
-            ANDROID_SERIAL=emulator-5554 node tools/android/test-lan.mjs
             ANDROID_SERIAL=emulator-5554 node tools/android/test-device.mjs --class com.frieve.effetune.AndroidUpgradeTest --arg upgradePhase=seed
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             ANDROID_SERIAL=emulator-5554 node tools/android/test-device.mjs --class com.frieve.effetune.AndroidUpgradeTest --arg upgradePhase=verify
             ANDROID_SERIAL=emulator-5554 ANDROID_NATIVE_DIR="$(dirname "$(find android/app/build/intermediates/cxx/RelWithDebInfo -path '*/obj/x86_64/android_runtime_test' -print -quit)")" node --expose-gc tools/android/verify-native.mjs --all
+            # Let the standalone LAN test observe the first permission request from a clean app.
+            adb shell pm clear com.frieve.effetune.development
+            ANDROID_SERIAL=emulator-5554 node tools/android/test-lan.mjs
             java -jar out/android/bundletool.jar build-apks --bundle=android/app/build/outputs/bundle/release/app-release.aab --output=out/android/candidate.apks --ks="$HOME/.android/debug.keystore" --ks-key-alias=androiddebugkey --ks-pass=pass:android --key-pass=pass:android --overwrite
             java -jar out/android/bundletool.jar install-apks --apks=out/android/candidate.apks --device-id=emulator-5554
       - name: Minimum Android with supported WebView and Debug native acceptance

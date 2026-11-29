@@ -730,6 +730,9 @@ test('registers core handlers and delegates file, config, update, path, and URL 
         replayGainPeakCeilingDb: 0,
         replayGainPreampDb: 0,
         replayGainPreventClipping: true,
+        replayGainSource: 'library',
+        replayGainAnalyzeBeforePlay: false,
+        replayGainTagTargetLufs: -18,
         outputChannels: 2,
         latencyHint: 'interactive'
       }
@@ -832,7 +835,7 @@ test('read-track-tags validates the path before artwork and closes both worker p
       if (!path.isAbsolute(request.path)) {
         throw Object.assign(new Error('invalid'), { code: 'invalidMetadataRequest' });
       }
-      return { title: 'PENIA', artist: 'Frieve-A', album: 'Album', year: 2026 };
+      return { title: 'PENIA', artist: 'Frieve-A', album: 'Album', year: 2026, sampleRate: 96000, bitsPerSample: 24, codec: 'FLAC' };
     }
     async close() {
       poolCalls.push(['metadata.close']);
@@ -865,6 +868,7 @@ test('read-track-tags validates the path before artwork and closes both worker p
       title: 'PENIA',
       artist: 'Frieve-A',
       album: 'Album',
+      sourceFormat: { sampleRate: 96000, bitsPerSample: 24, codec: 'FLAC' },
       picture: { data: new Uint8Array([1, 2, 3]), format: 'image/jpeg' }
     });
     assert.deepEqual(poolCalls.splice(0), [
@@ -1225,7 +1229,7 @@ test('IPC handlers manage stable-ID menu state, tray presets, and default menu c
         {
           id: 'menu.settings',
           submenu: [
-            'settings.config', 'settings.remoteControl', 'settings.audioDevices',
+            'settings.config', 'settings.remoteControl', 'settings.audioDevices', 'settings.vst3',
             'settings.performanceBenchmark', 'settings.frequencyResponseMeasurement'
           ]
         },
@@ -1266,7 +1270,7 @@ test('IPC handlers manage stable-ID menu state, tray presets, and default menu c
       'view.visualizerFeed', 'view.visualizerFeedOff', 'view.visualizerFeedShowWhileInactive',
       'toggle-fullscreen', 'view.miniPlayer',
       'menu.settings',
-      'settings.config', 'settings.remoteControl', 'settings.audioDevices', 'settings.performanceBenchmark',
+      'settings.config', 'settings.remoteControl', 'settings.audioDevices', 'settings.vst3', 'settings.performanceBenchmark',
       'settings.frequencyResponseMeasurement',
       'menu.help',
       'help.help', 'help.tour', 'help.discord', 'help.support', 'help.diagnostics', 'help.about'
@@ -1288,6 +1292,10 @@ test('IPC handlers manage stable-ID menu state, tray presets, and default menu c
     assert.deepEqual(
       calls.find(call => call[0] === 'webContents.send' && call[1] === 'start-onboarding-tour'),
       ['webContents.send', 'start-onboarding-tour']
+    );
+    assert.deepEqual(
+      calls.find(call => call[0] === 'webContents.send' && call[1] === 'open-vst3-settings'),
+      ['webContents.send', 'open-vst3-settings']
     );
 
     assert.deepEqual(handlers.get('hide-application-menu')(), { success: true });
@@ -1721,7 +1729,10 @@ test('audio preference IPC skips reload only for a verified renderer-managed sil
         replayGainAutoCoverage: 95,
         replayGainPeakCeilingDb: 0,
         replayGainPreampDb: 0,
-        replayGainPreventClipping: true
+        replayGainPreventClipping: true,
+        replayGainSource: 'library',
+        replayGainAnalyzeBeforePlay: false,
+        replayGainTagTargetLufs: -18
       }
     );
 
@@ -1795,7 +1806,10 @@ test('audio preference IPC persists a verified output-device fallback without re
         replayGainAutoCoverage: 95,
         replayGainPeakCeilingDb: 0,
         replayGainPreampDb: 0,
-        replayGainPreventClipping: true
+        replayGainPreventClipping: true,
+        replayGainSource: 'library',
+        replayGainAnalyzeBeforePlay: false,
+        replayGainTagTargetLufs: -18
       }
     );
 

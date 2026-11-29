@@ -120,6 +120,7 @@ export async function updateApplicationMenu(isElectron) {
       'settings.config': { label: t('menu.settings.config') },
       'settings.remoteControl': { label: t('menu.settings.remoteControl') },
       'settings.audioDevices': { label: t('menu.settings.audioDevices') },
+      'settings.vst3': { label: t('menu.settings.vst3') },
       'settings.performanceBenchmark': { label: t('menu.settings.performanceBenchmark') },
       'settings.frequencyResponseMeasurement': { label: t('menu.settings.frequencyResponseMeasurement') },
       'menu.help': { label: t('menu.help') },

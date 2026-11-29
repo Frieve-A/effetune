@@ -5,7 +5,7 @@
   <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">Instalar versão PWA</a></install>
   <a class="button button-secondary" href="/dsp/">DSP Library</a>
   <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">Baixar Desktop App</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Baixar versão VST</a>
+  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Baixar versão VST®</a>
   <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Instalar extensão para Chrome</a>
   <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Instalar extensão para Edge</a>
 </div>
@@ -144,6 +144,12 @@ Ajuste a **Taxa de Amostragem** dos efeitos normalmente. Se a saída usar outra 
 O EffeTune usa os canais que o sistema operacional reconhece no dispositivo de entrada selecionado. Para capturar até 16 canais juntos, escolha uma interface que apareça no sistema como um único dispositivo multicanal. Ative **Entrada de áudio mesmo ao usar o Player** para misturar a entrada com o som do player. No Windows, **System Audio (som de outros aplicativos)** exige um dispositivo de saída diferente do padrão do Windows.
 
 Se o áudio não iniciar, escolha **Redefinir Áudio** ou volte ao driver **Padrão**. No macOS, permita que o EffeTune acesse o microfone quando solicitado se você quiser usar um dispositivo de entrada.
+
+### Plug-ins VST 3
+
+Com um driver de áudio nativo, o aplicativo desktop pode usar na cadeia de efeitos os efeitos VST 3 e os instrumentos VST 3 instalados no seu computador. Os plug-ins encontrados aparecem na lista de efeitos conforme a classificação que cada um declara: os efeitos em categorias como **VST 3: EQ** e os instrumentos em categorias como **VST 3 Instruments: Synth**. Escolha **Editor** em um nó para abrir a janela do próprio plug-in. Em **Configurações > Plug-ins VST 3...**, você pode adicionar pastas de plug-ins, usar **Reescanear** e **Tentar novamente** os plug-ins que não puderam ser carregados. Veja [Plug-ins VST 3](vst3.md) para mais detalhes.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Uso
 
@@ -534,6 +540,7 @@ Se o recurso estiver disponível, anexe o arquivo de diagnóstico seguindo as in
 | Spatial   | Phase Select EQ | Realça ou atenua componentes de frequência conforme a diferença de fase L/R e Balance | [Detalhes](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Separa o som Direct, Diffuse e Residual para roteamento multicanal flexível | [Detalhes](plugins/spatial.md#spatial-mapper) |
 | Spatial   | Stereo Blend | Controla a largura estéreo, do estéreo com polaridade invertida, passando pelo mono, até o estéreo ampliado | [Detalhes](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | (plug-ins instalados) | Usa os efeitos VST 3 e os instrumentos VST 3 instalados com um driver de áudio nativo no aplicativo desktop. VST is a registered trademark of Steinberg Media Technologies GmbH. | [Detalhes](vst3.md) |
 | Others    | Distortion Correction | Reduz a distorção dos seus próprios alto-falantes com base em uma medição feita no EffeTune | [Detalhes](plugins/others.md#distortion-correction) |
 | Others    | Oscillator | Gerador de tons de teste e ruído para verificar alto-falantes/fones | [Detalhes](plugins/others.md#oscillator) |
 | Others    | SoundFont Note Player | Toca as notas detectadas com SoundFonts SF2/SF3 e instrumentos SFZ | [Detalhes](plugins/others.md#sfz-note-player) |

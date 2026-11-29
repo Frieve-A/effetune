@@ -1,3 +1,4 @@
+#include "convolver_pool.h"
 #include "device/null/null_device.h"
 #include "device_host.h"
 #include "effetune/abi.h"
@@ -11,6 +12,7 @@
 #include "output_control.h"
 #include "power_control.h"
 #include "sampler_control.h"
+#include "vst3_control.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -140,6 +142,9 @@ PluginSettings pluginSettings(const Frame &frame, const JsonValue &message) {
   settings.noteAnalysisSource = readNumber(message, "noteAnalysisSource", 0);
   settings.sf = message.GetString("sf").value_or("");
   settings.midiChannelMask = readNumber(message, "midiChannelMask", 0);
+  settings.cid = message.GetString("cid").value_or("");
+  settings.instrument = message.GetString("kind").value_or("") == "inst";
+  settings.channelCount = readNumber(message, "channelCount", 0);
   return settings;
 }
 
@@ -159,20 +164,23 @@ Configuration configuration(const Frame &frame) {
                                 readNumber(frame.message, "descriptorBytes", 0));
   return {std::move(plugins), {descriptor.begin(), descriptor.end()}};
 }
-void pipelineApplied(const Frame &frame, const char *path) {
+void pipelineApplied(DeviceHost &device, const Frame &frame, const char *path) {
+  const auto branch = readNumber(frame.message, "branch", 0);
+  auto &vst3 = branch ? device.vst3Parallel : device.vst3;
+  vst3.retainCopies(frame.message.Find("plugins")->AsArray());
   send({{"type", "pipelineApplied"},
-        {"branch", double(readNumber(frame.message, "branch", 0))},
+        {"branch", double(branch)},
         {"revision", double(readNumber(frame.message, "revision", 0))},
         {"path", path}});
 }
-void configurePipeline(Session &session, const Frame &frame) {
+void configurePipeline(DeviceHost &device, Session &session, const Frame &frame) {
   auto config = configuration(frame);
   if (!session.pipeline() ||
       !session.pipeline()->configure(std::move(config.plugins), std::move(config.descriptor)))
     throw std::runtime_error("pipeline configuration failed");
   session.setMasterBypass(frame.message.GetBool("masterBypass").value_or(false));
   session.io()->markTapChanged();
-  pipelineApplied(frame, "control");
+  pipelineApplied(device, frame, "control");
 }
 
 class PendingTopology {
@@ -702,6 +710,11 @@ void handleControl(DeviceHost &device, Frame &frame) {
   if (handleMeasurement(device, frame))
     return;
   const auto type = frame.message.GetString("type");
+  if (type && isVst3Control(*type)) {
+    handleVst3Control(device, frame);
+    notifyVst3(device, readNumber(frame.message, "branch", 0));
+    return;
+  }
   const auto branchId = readNumber(frame.message, "branch", 0);
   Session *branch = device.session.branch(branchId);
   if (!branch)
@@ -799,9 +812,9 @@ void handleControl(DeviceHost &device, Frame &frame) {
       published = result == PendingTopology::Progress::Done;
     }
     if (published)
-      pipelineApplied(frame, "continuous");
+      pipelineApplied(device, frame, "continuous");
     else
-      configurePipeline(*branch, frame);
+      configurePipeline(device, *branch, frame);
     reportNetworkPaths(device, branchId);
   } else if (type == "resetProcessingState") {
     auto ok = std::make_shared<bool>(false);
@@ -854,6 +867,8 @@ void handleControl(DeviceHost &device, Frame &frame) {
       throw std::runtime_error("null render on physical backend");
     std::uint64_t processingNs = 0;
     auto result = NullDevice::render(device.session, frame.attachment, frames, &processingNs);
+    // Make a failed VST 3 block visible before the renderer can accept its samples.
+    notifyVst3(device, branchId);
     send({{"type", "nullOutput"},
           {"frames", double(frames)},
           {"channelCount", double(device.session.format().width())},
@@ -891,6 +906,7 @@ void handleControl(DeviceHost &device, Frame &frame) {
   if (auto *active = device.session.branch(branchId); active && active->isOpen()) {
     notifySampleStreams(*active, branchId);
     notifyMidi(*active, branchId);
+    notifyVst3(device, branchId);
     notifyPower(device, *active, branchId);
   }
   for (unsigned i = 0; i < 2; ++i)
@@ -917,6 +933,10 @@ int run(int argc, char **argv) {
     else
       throw std::runtime_error("unknown command-line option");
   }
+  // Declared first so it outlives every convolver the device's sessions own. The
+  // null backend (benchmarks, also with its real-time timer) keeps every tail on
+  // the rendering thread, so its timings stay those of one thread.
+  ConvolverPool convolverPool(backend == "null" ? 0u : ConvolverPool::defaultThreadCount());
   DeviceHost device(backend, muteOutput);
   if (list) {
     const auto devices = [](const std::vector<DeviceInfo> &items) {
@@ -1060,6 +1080,7 @@ int run(int argc, char **argv) {
           notifySampleStreams(*s, i);
           sendAssetNotices(device, *s, i);
           notifyMidi(*s, i);
+          notifyVst3(device, i);
           sendTelemetry(device, *s, i);
           notifyPower(device, *s, i);
           sendSpectrum(device, *s, i);
@@ -1144,7 +1165,7 @@ int run(int argc, char **argv) {
           continue;
         if (progress == PendingTopology::Progress::Done) {
           topology.reset();
-          pipelineApplied(*pending, "continuous");
+          pipelineApplied(device, *pending, "continuous");
           reportNetworkPaths(device, readNumber(pending->message, "branch", 0));
           pending.reset();
           continue;
@@ -1161,7 +1182,8 @@ int run(int argc, char **argv) {
            type != "releaseRecovery" && type != "setPluginAsset" && type != "clearPluginAsset" &&
            type != "resetPluginState" && type != "setVisualSync" &&
            type != "setNetworkOutputLocalDelay" &&
-           (!type || (!isOutputControl(*type) && !isPowerControl(*type) && !isMidiControl(*type))));
+           (!type || (!isOutputControl(*type) && !isPowerControl(*type) && !isMidiControl(*type) &&
+                      !isVst3Control(*type))));
       if (needsOwnership && !device.acquire())
         continue;
       topology.reset();

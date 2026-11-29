@@ -131,11 +131,17 @@ export function getDspRuntimeFlags(locationOrSearch = globalThis.location) {
     };
 }
 
+// "Use WebAssembly audio processing" applies only to the Standard driver; the
+// dialog locks it for native drivers, so a stored `false` must not apply there.
+export function isWasmDspPreferenceOff(preference) {
+    return preference?.useWasmDsp === false && (preference.audioDriver ?? 'standard') === 'standard';
+}
+
 export function isWasmDspEnabled(preference = true, locationOrSearch = globalThis.location) {
-    const preferenceValue = typeof preference === 'object' && preference !== null
-        ? preference.useWasmDsp
-        : preference;
-    return preferenceValue !== false && !getDspRuntimeFlags(locationOrSearch).forceOff;
+    const off = typeof preference === 'object' && preference !== null
+        ? isWasmDspPreferenceOff(preference)
+        : preference === false;
+    return !off && !getDspRuntimeFlags(locationOrSearch).forceOff;
 }
 
 export function filterEnabledDspTypes({

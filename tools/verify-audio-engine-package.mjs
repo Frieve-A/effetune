@@ -8,6 +8,7 @@ import {
 } from './audio-engine-session.mjs';
 
 const notice = 'THIRD_PARTY_NOTICES.txt';
+const scanTimeoutMs = 15_000;
 const expectedNotice = new URL(`../native/audio-engine/${notice}`, import.meta.url);
 
 async function verifyNullSession(executable, allowUnsupportedCpu) {
@@ -34,13 +35,25 @@ async function verifyNullSession(executable, allowUnsupportedCpu) {
   });
 }
 
+// Starts the VST 3 host in scan mode on a module that does not exist, so no real plug-in is loaded.
+function verifyHostScan(host, directory) {
+  const result = spawnSync(host, ['--scan', join(directory, 'missing.vst3')], {
+    encoding: 'utf8', timeout: scanTimeoutMs, windowsHide: true,
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.signal, null, result.stderr);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { ok: false, reason: 'load' });
+}
+
 export async function verifyAudioEngineResources(resources, platform, architecture, verifySignature = false) {
   const directory = join(resources, 'audio-engine');
   assert.ok(lstatSync(directory).isDirectory(), `${directory} must be a resource directory`);
   const { baseline, v3 } = executableNames(platform, architecture);
-  const names = v3 ? [baseline, v3] : [baseline];
+  const host = `effetune-vst3-host${platform === 'win32' ? '.exe' : ''}`;
+  const names = [baseline, ...(v3 ? [v3] : []), host];
   assert.deepEqual(readdirSync(directory).sort(), [...names, notice].sort(),
-    `${directory} must contain only the engine executable(s) and third-party notices`);
+    `${directory} must contain only the engine executable(s), the VST 3 host and third-party notices`);
   for (const name of [...names, notice]) {
     const entry = lstatSync(join(directory, name));
     assert.ok(entry.isFile() && entry.size > 0, `Missing or empty audio engine resource: ${name}`);
@@ -65,6 +78,7 @@ export async function verifyAudioEngineResources(resources, platform, architectu
     }
   }
   await verifyNullSession(join(directory, baseline), false);
+  verifyHostScan(join(directory, host), directory);
   if (v3) {
     const optimized = join(directory, v3);
     await verifyNullSession(optimized, true);

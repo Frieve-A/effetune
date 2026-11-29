@@ -264,6 +264,15 @@ test('describeEffects sorts effects, adds categories and survives a failing UI o
     assert.equal(effects[2].category, 'Basics');
 });
 
+test('describeEffects leaves out VST 3 nodes', () => {
+    const window = loadClasses();
+    const manager = createPluginManager({
+        Volume: window.VolumePlugin,
+        'VST 3': class { constructor() { throw new Error('must not be constructed'); } }
+    }, { 'VST 3': { description: 'VST 3 plug-ins', plugins: ['VST 3'] } });
+    assert.deepEqual(describeEffects(manager).map(effect => effect.nm), ['Volume']);
+});
+
 const d = (fields) => ({ element: 0, containerKey: '', memberKey: '', kind: 'float', normalization: 'linear', step: 1, unit: '', ...fields });
 const HINTS = { CatalogDescribePlugin: { cm: { format: 'text', label: 'Comment' }, f0: { format: 'ignored' } } };
 const CATALOG = {

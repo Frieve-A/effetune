@@ -55,7 +55,10 @@ export const PLAYER_PREFERENCE_KEYS = Object.freeze([
   'replayGainPreampDb',
   'replayGainAutoCoverage',
   'replayGainPreventClipping',
-  'replayGainPeakCeilingDb'
+  'replayGainPeakCeilingDb',
+  'replayGainSource',
+  'replayGainAnalyzeBeforePlay',
+  'replayGainTagTargetLufs'
 ]);
 
 export function pickPlayerPreferences(preferences) {

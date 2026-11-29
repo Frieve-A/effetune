@@ -5,7 +5,7 @@
   <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">安装 PWA 版</a></install>
   <a class="button button-secondary" href="/dsp/">DSP Library</a>
   <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">下载桌面应用</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">下载 VST 版</a>
+  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">下载 VST® 版</a>
   <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">安装 Chrome 扩展</a>
   <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">安装 Edge 扩展</a>
 </div>
@@ -144,6 +144,12 @@ EffeTune 专为想要获得更理想听音体验的音频爱好者而设计。�
 EffeTune 使用操作系统为选定输入设备识别出的声道。要一次采集最多 16 个声道，请选择在系统中显示为单个多声道设备的音频接口。打开**使用播放器时仍启用音频输入**，可将该输入与播放器声音混合。在 Windows 上，使用 **System Audio（其他应用的声音）**时，需要选择 Windows 默认输出以外的设备。
 
 如果音频无法启动，请选择**重置音频**或将驱动程序切换回**标准**。在 macOS 上使用输入设备时，请在系统询问时允许 EffeTune 访问麦克风。
+
+### VST 3 插件
+
+使用原生音频驱动程序时，桌面版可以在效果链中运行电脑上安装的 VST 3 效果器和 VST 3 乐器。找到的插件会按其声明的分类显示在效果列表中，效果器位于 **VST 3: EQ** 等类别，乐器位于 **VST 3 Instruments: Synth** 等类别。在节点上选择 **编辑器** 即可打开插件自己的窗口。在 **设置 > VST 3 插件…** 中可以添加插件文件夹、**重新扫描**，以及对加载失败的插件选择 **重试**。详情请参阅 [VST 3 插件](vst3.md)。
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## 使用方法
 
@@ -535,6 +541,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Phase Select EQ | 按 L/R 相位差和 Balance 选择并提升或衰减频率成分 | [详情](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | 将声音分为 Direct、Diffuse 和 Residual，以便灵活进行多通道路由 | [详情](plugins/spatial.md#spatial-mapper) |
 | Spatial   | Stereo Blend | 从极性互换的立体声经单声道到增强立体声，控制声场宽度 | [详情](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | （已安装的插件） | 在桌面版中使用原生音频驱动程序运行已安装的 VST 3 效果器和 VST 3 乐器。VST is a registered trademark of Steinberg Media Technologies GmbH. | [详情](vst3.md) |
 | Others    | Distortion Correction | 根据在 EffeTune 中对自己扬声器的测量结果降低扬声器失真 | [详情](plugins/others.md#distortion-correction) |
 | Others    | Oscillator | 用于检查扬声器/耳机的测试音和噪声发生器 | [详情](plugins/others.md#oscillator) |
 | Others    | SoundFont Note Player | 使用 SF2/SF3 SoundFont 和 SFZ 乐器演奏检测到的音符 | [详情](plugins/others.md#sfz-note-player) |

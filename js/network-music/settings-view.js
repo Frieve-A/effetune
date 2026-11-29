@@ -54,7 +54,7 @@ export class NetworkMusicSettings {
     } catch (error) {
       console.error('Network settings operation failed:', error);
       let key = 'networkMusic.settings.failed';
-      if (['subsonicConnection', 'subsonicAuthentication', 'gatewayRequired', 'unreachable'].includes(error.code)) key = `networkMusic.settings.${error.code}`;
+      if (['subsonicConnection', 'subsonicAuthentication', 'subsonicHttpsRequired', 'gatewayRequired', 'unreachable'].includes(error.code)) key = `networkMusic.settings.${error.code}`;
       if (error.code === 'invalid-port' && this.remoteSettings?.api?.requiresUnprivilegedPort) key = 'networkMusic.settings.unprivilegedPort';
       if (isLocalNetworkPermissionError(error)) key = 'dialog.config.localNetworkPermission';
       if (!this.closed) this.status.textContent = this.translate(key);

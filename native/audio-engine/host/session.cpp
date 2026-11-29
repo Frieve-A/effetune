@@ -2,15 +2,13 @@
 #include "allocation_guard.h"
 #include "engine.h"
 #include "file_fifo.h"
+#include "flush_to_zero.h"
 #include "io_pipeline.h"
 #include "pipeline.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
-#if defined(__x86_64__) || defined(_M_X64)
-#include <xmmintrin.h>
-#endif
 
 namespace effetune::audio {
 std::uint32_t SessionFormat::width() const noexcept {
@@ -55,6 +53,7 @@ bool Session::open(SessionFormat format) {
       this);
   pipeline_ =
       std::make_unique<Pipeline>(*engine_, format.sampleRate, std::max(format.periodFrames, 32u));
+  pipeline_->external = external_;
   output_.open(format.sampleRate, format.width());
   telemetry_ = std::make_unique<Telemetry>();
   power_ = std::make_unique<PowerControl>();
@@ -112,6 +111,7 @@ bool Session::startParallel(bool selectB) {
     return false;
   auto path = std::make_unique<Parallel>();
   path->b = std::unique_ptr<Session>(new Session(true));
+  path->b->external_ = parallelExternal_;
   auto branchFormat = format_;
   branchFormat.periodFrames = maxBlock_;
   if (!path->b->open(branchFormat))
@@ -255,20 +255,20 @@ bool Session::renderDevice(std::span<float> output, unsigned frames,
                            synchronousInput.empty() ? nullptr : synchronousInput.data(), discard);
 }
 
+void Session::setExternalKernels(ExternalKernels *kernels, ExternalKernels *parallel) noexcept {
+  external_ = kernels;
+  parallelExternal_ = parallel;
+  if (pipeline_)
+    pipeline_->external = kernels;
+}
+
 bool Session::render(std::span<float> planar, std::uint32_t frames,
                      std::optional<FeedTime> feedTime, bool sourceActive,
                      RenderRoute route) noexcept {
   if (!engine_ || frames == 0 || planar.size() != std::size_t(frames) * format_.width())
     return false;
   const bool measuring = route == RenderRoute::Measurement;
-#if defined(__x86_64__) || defined(_M_X64)
-  _mm_setcsr(_mm_getcsr() | 0x8040u);
-#elif defined(__aarch64__)
-  std::uint64_t fpcr;
-  __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
-  fpcr |= std::uint64_t{1} << 24;
-  __asm__ volatile("msr fpcr, %0" : : "r"(fpcr));
-#endif
+  enableFlushToZero();
   for (std::uint32_t offset = 0; offset < frames;) {
     const auto started = std::chrono::steady_clock::now();
     if (latencyGate_ && output_.topologySilent() && !needsLatencyReservation()) {

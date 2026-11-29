@@ -41,7 +41,7 @@ test('MSIX manifest derives all associations from package.json and escapes ident
   }
 });
 
-test('MSIX payload rejects Portable data and missing VMP signatures', async t => {
+test('MSIX payload rejects Portable data, a missing VST 3 host and missing VMP signatures', async t => {
   const temporary = await realpath(await mkdtemp(join(tmpdir(), 'effetune-msix-')));
   t.after(() => rm(temporary, { recursive: true, force: true }));
   const executable = Buffer.alloc(256);
@@ -51,7 +51,7 @@ test('MSIX payload rejects Portable data and missing VMP signatures', async t =>
   executable.writeUInt16LE(0x8664, 132);
   for (const name of ['EffeTune.exe', 'EffeTune.exe.sig', 'resources/app.asar',
     'resources/audio-engine/effetune-audio-engine.exe', 'resources/audio-engine/effetune-audio-engine-v3.exe',
-    'resources/audio-engine/THIRD_PARTY_NOTICES.txt',
+    'resources/audio-engine/effetune-vst3-host.exe', 'resources/audio-engine/THIRD_PARTY_NOTICES.txt',
     'resources/openhome/effetune-openhome-sidecar.exe', 'resources/openhome/THIRD_PARTY_NOTICES.txt',
     'resources/renderer-power/effetune-renderer-power.exe',
     'LICENSE.electron.txt', 'LICENSES.chromium.html']) {
@@ -62,6 +62,13 @@ test('MSIX payload rejects Portable data and missing VMP signatures', async t =>
   await mkdir(join(temporary, 'effetune_settings'));
   await assert.rejects(inspectPayload(temporary), /local settings or cache/);
   await rm(join(temporary, 'effetune_settings'), { recursive: true });
+  // packMsix runs this same check on its input and on the unpacked package.
+  const host = join(temporary, 'resources/audio-engine/effetune-vst3-host.exe');
+  await writeFile(host, '');
+  await assert.rejects(inspectPayload(temporary), /Missing or empty MSIX input: resources\/audio-engine\/effetune-vst3-host\.exe/);
+  await rm(host);
+  await assert.rejects(inspectPayload(temporary), /ENOENT.*effetune-vst3-host\.exe/);
+  await writeFile(host, 'fixture');
   await rm(join(temporary, 'EffeTune.exe.sig'));
   await assert.rejects(inspectPayload(temporary), /ENOENT/);
 });

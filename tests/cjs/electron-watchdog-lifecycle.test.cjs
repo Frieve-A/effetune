@@ -54,6 +54,7 @@ function createMainHarness() {
     disposeAirPlayIpc: null,
     networkOutputHost: null,
     disposeNetworkOutputIpc: null,
+    disposeVst3Ipc: null,
     disposeAudioEngineIpc: null,
     disposeOpenHomeIpc: null,
     networkMusicHost: null,
@@ -166,6 +167,19 @@ test('service shutdown releases the Network Output IPC and disposes its host onc
   assert.deepEqual(events, ['ipc', 'dispose']);
   assert.equal(context.networkOutputHost, null);
   assert.equal(context.disposeNetworkOutputIpc, null);
+});
+
+test('service shutdown releases VST 3 IPC, offline engines, and the catalog once', async () => {
+  const { context } = createMainHarness();
+  const events = [];
+  context.disposeVst3Handlers = () => events.push('ipc');
+  context.vst3Offline = { close: () => events.push('offline') };
+  context.vst3Catalog = { close: () => events.push('catalog') };
+  vm.runInContext(sourceBetween('  disposeVst3Ipc = () => {', '  void vst3Catalog.rescan();'),
+    context, { filename: mainPath });
+  await Promise.all([context.closeApplicationServices(), context.closeApplicationServices()]);
+  assert.deepEqual(events, ['ipc', 'offline', 'catalog']);
+  assert.equal(context.disposeVst3Ipc, null);
 });
 
 test('application quit waits for the native audio process after removing its IPC', async () => {

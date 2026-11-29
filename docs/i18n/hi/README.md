@@ -5,7 +5,7 @@
   <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">PWA संस्करण इंस्टॉल करें</a></install>
   <a class="button button-secondary" href="/dsp/">DSP Library</a>
   <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">डेस्कटॉप ऐप डाउनलोड करें</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST संस्करण डाउनलोड करें</a>
+  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST® संस्करण डाउनलोड करें</a>
   <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Chrome एक्सटेंशन इंस्टॉल करें</a>
   <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Edge एक्सटेंशन इंस्टॉल करें</a>
 </div>
@@ -144,6 +144,12 @@ CD प्लेयर, नेटवर्क प्लेयर या अन्
 EffeTune चुने गए इनपुट डिवाइस के वे चैनल इस्तेमाल करता है जिन्हें ऑपरेटिंग सिस्टम पहचानता है। एक साथ 16 चैनलों तक कैप्चर करने के लिए ऐसा इंटरफ़ेस चुनें जो सिस्टम में एक मल्टीचैनल डिवाइस के रूप में दिखता हो। इनपुट को प्लेयर की आवाज़ के साथ मिलाने के लिए **प्लेयर का उपयोग करते समय भी ऑडियो इनपुट** चालू करें। Windows में **System Audio (दूसरे ऐप्स की आवाज़)** के लिए Windows के डिफ़ॉल्ट आउटपुट से अलग डिवाइस चुनें।
 
 अगर ऑडियो शुरू न हो, तो **ऑडियो रीसेट करें** चुनें या **मानक** ड्राइवर पर लौटें। macOS पर इनपुट डिवाइस इस्तेमाल करने के लिए जब पूछा जाए, तब EffeTune को माइक्रोफ़ोन की अनुमति दें।
+
+### VST 3 प्लग-इन
+
+नेटिव ऑडियो ड्राइवर के साथ, डेस्कटॉप ऐप आपके कंप्यूटर पर इंस्टॉल किए गए VST 3 इफ़ेक्ट और VST 3 इंस्ट्रूमेंट को इफ़ेक्ट चेन में चला सकता है। मिले हुए प्लग-इन इफ़ेक्ट सूची में हर प्लग-इन की घोषित श्रेणी के अनुसार दिखते हैं: इफ़ेक्ट **VST 3: EQ** जैसी श्रेणियों में और इंस्ट्रूमेंट **VST 3 Instruments: Synth** जैसी श्रेणियों में। प्लग-इन की अपनी विंडो खोलने के लिए नोड पर **एडिटर** चुनें। **सेटिंग्स > VST 3 प्लग-इन...** में प्लग-इन फ़ोल्डर जोड़ें, **फिर से स्कैन करें** चुनें, और लोड न हो सके प्लग-इन के लिए **फिर कोशिश करें** चुनें। विवरण के लिए [VST 3 प्लग-इन](vst3.md) देखें।
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## उपयोग
 
@@ -534,6 +540,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Phase Select EQ | L/R phase difference और Balance से चुने गए frequency components को boost या cut करता है | [विवरण](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Direct, Diffuse और Residual ध्वनि को अलग करके flexible multichannel routing करता है | [विवरण](plugins/spatial.md#spatial-mapper) |
 | Spatial   | Stereo Blend | polarity-swapped stereo से mono होते हुए enhanced stereo तक stereo width control करता है | [विवरण](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | (इंस्टॉल किए गए प्लग-इन) | डेस्कटॉप ऐप में नेटिव ऑडियो ड्राइवर के साथ इंस्टॉल किए गए VST 3 इफ़ेक्ट और VST 3 इंस्ट्रूमेंट चलाता है। VST is a registered trademark of Steinberg Media Technologies GmbH. | [विवरण](vst3.md) |
 | Others    | Distortion Correction | EffeTune में किए गए माप से आपके अपने स्पीकरों की विकृति घटाता है | [विवरण](plugins/others.md#distortion-correction) |
 | Others    | Oscillator | speakers/headphones जांचने के लिए test tone और noise generator | [विवरण](plugins/others.md#oscillator) |
 | Others    | SoundFont Note Player | पहचाने गए नोटों को SF2/SF3 SoundFont और SFZ वाद्य से बजाता है | [विवरण](plugins/others.md#sfz-note-player) |

@@ -277,11 +277,12 @@ test('all desktop packages include native runtimes and their tracked notices', (
       `openhome/effetune-openhome-sidecar${platform === 'win' ? '.exe' : ''}`,
     ];
     if (platform === 'win') expectedDestinations.push('renderer-power/effetune-renderer-power.exe',
-      'audio-engine/effetune-audio-engine.exe', 'audio-engine/effetune-audio-engine-v3.exe');
+      'audio-engine/effetune-audio-engine.exe', 'audio-engine/effetune-audio-engine-v3.exe',
+      'audio-engine/effetune-vst3-host.exe');
     else {
       expectedDestinations.push('audio-engine');
       assert.deepEqual(resources.find(resource => resource.to === 'audio-engine').filter,
-        ['effetune-audio-engine', 'effetune-audio-engine-v3']);
+        ['effetune-audio-engine', 'effetune-audio-engine-v3', 'effetune-vst3-host']);
     }
     if (platform === 'linux') {
       expectedDestinations.push(

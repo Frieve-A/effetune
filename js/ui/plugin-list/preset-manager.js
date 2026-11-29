@@ -181,7 +181,7 @@ export class PresetManager {
             itemsContainer.style.display = 'none';
             countDisplay.style.display = 'block';
         } else {
-            itemsContainer.style.display = 'flex';
+            itemsContainer.style.display = '';
             countDisplay.style.display = 'none';
         }
 

@@ -17,6 +17,7 @@ namespace effetune {
 class Engine;
 namespace audio {
 class Pipeline;
+class ExternalKernels;
 struct PluginSettings;
 class ClockedFifo;
 class FileFifo;
@@ -84,6 +85,9 @@ public:
   void stopParallel() noexcept;
   void selectParallel(bool selectB, double duration = .03) noexcept;
   Session *branch(unsigned index) noexcept;
+  // Kernel types outside the registry for this session's pipelines and for its parallel
+  // branch, kept across reopen.
+  void setExternalKernels(ExternalKernels *kernels, ExternalKernels *parallel = nullptr) noexcept;
 
 private:
   explicit Session(bool secondary);
@@ -102,6 +106,8 @@ private:
   std::atomic<Parallel *> published_{nullptr}, inUse_{nullptr};
   std::unique_ptr<Engine> engine_;
   std::unique_ptr<Pipeline> pipeline_;
+  ExternalKernels *external_ = nullptr;
+  ExternalKernels *parallelExternal_ = nullptr;
   std::unique_ptr<ClockedFifo> feed_;
   FileFifo *file_ = nullptr;
   std::unique_ptr<IoPipeline> io_;

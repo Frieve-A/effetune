@@ -391,11 +391,17 @@ class SoundFontPlayerPlugin extends SFZInstrumentPlugin {
             : waiting ? 'Waiting for sample data…' : limited
             ? this._t('soundFontPlayer.status.limitedPreloading', 'Limited preloading. Some notes may start late.')
             : 'Ready to play.';
-        this._status.textContent = error || (this.sf || this._pending ? ready && !this._pending
-            ? playbackStatus : 'Preparing SoundFont and samples…' : 'Choose a SoundFont to play MIDI.');
-        this._status.dataset.state = error ? 'error' : waiting || limited ? 'warning' : ready && !this._pending ? 'ready' : this.sf || this._pending ? 'preparing' : '';
+        const loaded = ready && !this._pending;
+        // Native preparation advances only while the worklet processes this plugin, so a
+        // disabled instance cannot finish it until the effect is turned on.
+        const paused = !error && !loaded && (this.sf || this._pending) &&
+            (this.enabled === false || this._sectionEnabled === false);
+        this._status.textContent = error || (paused ? 'Turn on this effect to finish preparing the SoundFont.'
+            : this.sf || this._pending ? loaded ? playbackStatus : 'Preparing SoundFont and samples…'
+            : 'Choose a SoundFont to play MIDI.');
+        this._status.dataset.state = error ? 'error' : paused ? 'paused' : waiting || limited ? 'warning' : loaded ? 'ready' : this.sf || this._pending ? 'preparing' : '';
         this._status.hidden = false;
-        this._renderPreparationProgress(ready && !this._pending, error);
+        this._renderPreparationProgress(loaded || paused, error);
         this._updateMidiMetering();
         if (this._selectedBankName && this.sf && !this._name && (this._pending || !error)) {
             this._selectedBankName.textContent = 'SoundFont';
@@ -481,6 +487,7 @@ class SoundFontPlayerPlugin extends SFZInstrumentPlugin {
             ...Array.from({ length: 16 }, (_, channel) => [channel + 1, String(channel + 1),
                 checked => setMask(checked ? this.mco & ~(1 << channel) : this.mco | 1 << channel)])
         ]);
+        row.lastElementChild.classList.add('midi-channel-options');
         const [all, ...channels] = checkboxes;
         const apply = mask => {
             all.checked = mask === 0;
@@ -867,9 +874,10 @@ class SoundFontPlayerPlugin extends SFZInstrumentPlugin {
         else this.renderPowerUiOnce?.(() => this._renderMixer());
     }
 
-    startAnimation() { this._updateMidiMetering(); this._renderMixer(); }
+    // Both run whenever the plugin or its section is toggled, which also changes the status.
+    startAnimation() { this._renderStatus(); }
     stopAnimation() {
-        this._updateMidiMetering();
+        this._renderStatus();
         if (!this.enabled || this._sectionEnabled === false) {
             this._stopPreview();
             this._clearVoiceDisplay();

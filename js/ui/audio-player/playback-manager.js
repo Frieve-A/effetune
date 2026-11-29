@@ -12,6 +12,7 @@ import {
   PendingTransportSlot,
   SequenceQueueProvider
 } from './playback-sequence.js';
+import { findPlaybackLoudnessWork, preparePlaybackLoudness } from './playback-loudness.js';
 import { isValidPlaybackSpeed } from './playback-speed.js';
 import { snapshotPlaybackSessionQueue } from './playback-session.js';
 
@@ -583,6 +584,15 @@ export class PlaybackManager {
     };
     if (!this.isPlannedAutomaticMoveCurrent(plan)) return null;
     const contextManager = this.audioPlayer.contextManager;
+    // A track that needs analysis first is not prepared ahead; the ordinary move at
+    // the end of the current track analyzes it with progress and cancellation.
+    try {
+      if (await findPlaybackLoudnessWork(nextTrack, contextManager)) return null;
+    } catch (error) {
+      console.warn('Loudness check before the next track failed:', error);
+      return null;
+    }
+    if (!this.isPlannedAutomaticMoveCurrent(plan)) return null;
     try {
       let playableTrack = contextManager?.resolveTrackProvider?.(nextTrack) ?? nextTrack;
       if (playableTrack instanceof Promise) playableTrack = await playableTrack;
@@ -953,10 +963,10 @@ export class PlaybackManager {
         if (failures.length > 0) this.#reportSkippedTracks(failures, sequence);
         return failures.length > 0 ? { ...result, skippedCount: failures.length } : result;
       }
-      if (!['source-unavailable', 'media-load-failed'].includes(result.reason)) return result;
+      if (!['source-unavailable', 'media-load-failed', 'loudness-failed'].includes(result.reason)) return result;
       if (result.error?.code === 'alacRequiresMacDesktop') return result;
       if (!skipUnavailable) {
-        if (userInitiated) {
+        if (userInitiated && result.reason !== 'loudness-failed') {
           globalThis.window?.uiManager?.setError?.('error.playbackCommandFailed', true);
         }
         return result;
@@ -1007,14 +1017,21 @@ export class PlaybackManager {
       if (play && ready === false) return { committed: false, resumeFailed: true };
       const entry = await sequence.getEntry(ordinal);
       if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
+      let source;
       try {
-        const source = await sequence.resolveEntrySource(entry, resolutionScope, signal);
-        if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
-        return { committed: true, entry, source, play };
+        source = await sequence.resolveEntrySource(entry, resolutionScope, signal);
       } catch (error) {
         if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
         return { committed: false, unavailable: true, error };
       }
+      if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
+      if (play) {
+        const loudness = await preparePlaybackLoudness(createResolvedSequenceTrack(entry, source),
+          this.audioPlayer.contextManager, signal);
+        if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
+        if (loudness !== 'ready') return { committed: false, loudnessFailed: loudness === 'failed' };
+      }
+      return { committed: true, entry, source, play };
     });
     if (!result.accepted) {
       this.audioPlayer.contextManager?.invalidatePendingTransitionRequests?.();
@@ -1025,6 +1042,7 @@ export class PlaybackManager {
       return { accepted: false, reason: 'source-unavailable', error: resolution.error };
     }
     if (resolution?.resumeFailed) return { accepted: false, reason: 'audio-resume-failed' };
+    if (resolution?.loudnessFailed) return { accepted: false, reason: 'loudness-failed' };
     if (!resolution?.committed) return { accepted: false, reason: 'stale' };
     const isCurrent = () => this.pendingTransport.isGenerationCurrent(result.generation) &&
       sequence === this.sequence && isRequestCurrent();
@@ -1293,6 +1311,7 @@ export class PlaybackManager {
     resolveSource,
     signal,
     onStage,
+    onAnalysisStateChange,
     provisionalUnavailable = false,
     resolutionScope = createPlaybackSourceResolutionScope()
   } = {}) {
@@ -1321,6 +1340,14 @@ export class PlaybackManager {
     };
     this.activeBulkPlay = operation;
     if (provisionalUnavailable) return { accepted: true, operationId: receipt.operationId, playbackGeneration };
+    const provisionalEntry = {
+      ...entry,
+      trackUid,
+      sequenceId: `provisional:${receipt.operationId}`,
+      canonicalOrdinal: 0,
+      transportOrdinal: 0
+    };
+    const contextManager = this.audioPlayer.contextManager;
     let resolution;
     try {
       onStage?.('sourceResolve');
@@ -1332,7 +1359,10 @@ export class PlaybackManager {
         priority: 3
       }, async ({ isCurrent, signal }) => {
         const source = await resolveSource(entry, resolutionScope, signal);
-        return isCurrent() ? source : null;
+        if (!isCurrent() || !source) return null;
+        const track = createResolvedSequenceTrack(provisionalEntry, source);
+        const loudness = await preparePlaybackLoudness(track, contextManager, signal, onAnalysisStateChange);
+        return { track, loudness };
       });
     } catch (error) {
       if (operation !== this.activeBulkPlay || playbackGeneration !== this.playbackGeneration) {
@@ -1340,22 +1370,19 @@ export class PlaybackManager {
       }
       throw error;
     }
-    if (!resolution.accepted || !resolution.value || playbackGeneration !== this.playbackGeneration) {
+    if (operation.phase === 'cancel-requested') return { accepted: false, reason: 'playbackCancelled' };
+    if (!resolution.accepted || !resolution.value || signal?.aborted || playbackGeneration !== this.playbackGeneration) {
       return { accepted: false, reason: resolution.reason ?? 'stale' };
     }
-    const provisionalEntry = {
-      ...entry,
-      trackUid,
-      sequenceId: `provisional:${receipt.operationId}`,
-      canonicalOrdinal: 0,
-      transportOrdinal: 0
-    };
-    const provisionalTrack = createResolvedSequenceTrack(provisionalEntry, resolution.value);
+    const { track: provisionalTrack, loudness } = resolution.value;
+    if (loudness !== 'ready') return { accepted: false, reason: loudness === 'failed' ? 'loudness-failed' : 'stale' };
     this.loadFiles([provisionalTrack], false, null, {
       deferInitialLoad: true,
       preserveSessionTransportUndo: true,
       saveSession: false
     });
+    // Earlier media work can delay this load, so a native player must stop showing the replaced track now.
+    const replacedSelection = contextManager?.replaceShownSelection?.();
     operation.provisionalInstalled = true;
     const loadedTrack = this.playlist[0];
     const mediaOperation = async () => {
@@ -1371,7 +1398,8 @@ export class PlaybackManager {
         ...(previousSessionState.kind === 'native' && { bulkPlayId: receipt.operationId })
       });
     };
-    const mediaPromise = this.transportMediaChain.then(mediaOperation, mediaOperation);
+    const mediaPromise = this.transportMediaChain.then(mediaOperation, mediaOperation)
+      .finally(() => replacedSelection && contextManager.settleShownSelection(replacedSelection));
     this.transportMediaChain = mediaPromise.catch(() => {});
     const played = await mediaPromise;
     if (played === false || playbackGeneration !== this.playbackGeneration) {
@@ -2004,6 +2032,12 @@ export class PlaybackManager {
   async stop({ saveSession = true } = {}) {
     this.invalidateActivePlayRequest();
     this.audioPlayer.openHomePlaybackAdapter?.networkLive?.stop();
+    const operation = this.activeBulkPlay;
+    const pending = this.pendingTransport.current;
+    if (operation?.phase === 'building' && pending?.kind === 'play-replace' &&
+        pending.playbackGeneration === operation.playbackGeneration) {
+      operation.phase = 'cancel-requested';
+    }
     this.pendingTransport.invalidate();
     this.cancelPlaybackPending();
     const graphRebuildActive = this.audioPlayer.contextManager?.hasActiveGraphRebuildRequest?.() === true;

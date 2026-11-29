@@ -655,6 +655,16 @@ export class UIManager {
         const active = select.value === 'current';
         setTranslatedText(document.getElementById('effectPipelineHelp'), available ? 'help:effectPipeline'
             : 'help:effectPipelineUnavailable');
+        // VST 3 nodes are passed through: all with the Standard driver (plan 1.3), or the
+        // ones the offline engine cannot use (H-23).
+        const vst3Notice = document.getElementById('effectPipelineVst3Notice');
+        const vst3NoticeKey = measurementController.pipelineHandoff?.vst3Skipped
+            ? 'help:effectPipelineVst3NotIncluded'
+            : snapshot?.vst3SomeSkipped ? 'help:effectPipelineVst3SomeSkipped' : null;
+        if (vst3Notice) {
+            vst3Notice.hidden = !(active && vst3NoticeKey);
+            if (vst3NoticeKey) setTranslatedText(vst3Notice, vst3NoticeKey);
+        }
         setTranslatedText(document.getElementById('outputChannelLabel'),
             active ? 'label:pipelineInputChannel' : 'label:outputChannel');
         setTranslatedText(document.getElementById('outputChannelHelp'),

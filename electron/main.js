@@ -77,6 +77,10 @@ const { NetworkOutputHost, sanitizeConfiguration: sanitizeNetworkOutputConfigura
 const { registerNetworkOutputIpc } = require('./network-output-ipc.cjs');
 const { AudioEngineHost, nativeDriverFor, validDriver } = require('./audio-engine-host.cjs');
 const { registerAudioEngineIpc } = require('./audio-engine-ipc.cjs');
+const { Vst3Catalog } = require('./vst3-catalog.cjs');
+const { registerVst3Ipc } = require('./vst3-ipc.cjs');
+const { createVst3Preset } = require('./vst3-preset.cjs');
+const { createVst3Offline } = require('./vst3-offline.cjs');
 const { initializeAudioPreferences } = require('./audio-preferences-policy.cjs');
 const { RemoteControlHost, registerRemoteControlIpc } = require('./remote-control-host.cjs');
 const { LocalOpenHomePlayer } = require('./pwa-network-host.cjs');
@@ -179,6 +183,7 @@ let disposeAirPlayIpc = null;
 let networkOutputHost = null;
 let disposeNetworkOutputIpc = null;
 let disposeAudioEngineIpc = null;
+let disposeVst3Ipc = null;
 let windowSystemAudioCapture = null;
 let networkMusicHost = null;
 let disposeNetworkMusicIpc = null;
@@ -315,6 +320,8 @@ async function closeApplicationServices() {
   disposeAirPlayIpc = null;
   disposeNetworkOutputIpc?.();
   disposeNetworkOutputIpc = null;
+  disposeVst3Ipc?.();
+  disposeVst3Ipc = null;
   const audioEngineClosed = disposeAudioEngineIpc?.();
   disposeAudioEngineIpc = null;
   disposeNetworkMusicIpc?.();
@@ -1547,6 +1554,41 @@ async function initializeApp() {
       } catch { return 'standard'; }
     }
   });
+  const vst3Catalog = new Vst3Catalog({
+    file: path.join(path.dirname(configPath), 'vst3-catalog.json'),
+    hostPath: path.join(path.dirname(nativeAudio.paths.at(-1)), `effetune-vst3-host${process.platform === 'win32' ? '.exe' : ''}`)
+  });
+  nativeAudio.setVst3Modules(vst3Catalog.modules());
+  const recordVst3Failure = (cid, modulePath, reason) => vst3Catalog.recordFailure(cid, modulePath, reason);
+  nativeAudio.onVst3Failure = recordVst3Failure;
+  nativeAudio.editorOwner = () => constants.getMainWindow()?.getNativeWindowHandle();
+  const vst3Offline = createVst3Offline({
+    createHost: () => Object.assign(new AudioEngineHost({
+      offline: true, redactDiagnosticText,
+      root: path.resolve(__dirname, '..'), resources: app.isPackaged ? process.resourcesPath : null
+    }), { onVst3Failure: recordVst3Failure }),
+    MessageChannelMain, getMainWindow: () => constants.getMainWindow(), getModules: () => vst3Catalog.modules()
+  });
+  vst3Catalog.onChange(() => {
+    nativeAudio.setVst3Modules(vst3Catalog.modules());
+    vst3Offline.setModules(vst3Catalog.modules());
+  });
+  const disposeVst3Handlers = registerVst3Ipc({
+    ipcMain, getMainWindow: () => constants.getMainWindow(), catalog: vst3Catalog,
+    showOpenDialog: (window, options) => dialog.showOpenDialog(window, options),
+    preset: createVst3Preset({
+      engine: nativeAudio, getMainWindow: () => constants.getMainWindow(),
+      showOpenDialog: (window, options) => dialog.showOpenDialog(window, options),
+      showSaveDialog: (window, options) => dialog.showSaveDialog(window, options)
+    }),
+    offline: vst3Offline
+  });
+  disposeVst3Ipc = () => {
+    disposeVst3Handlers();
+    vst3Offline.close();
+    vst3Catalog.close();
+  };
+  void vst3Catalog.rescan();
   disposeNetworkOutputIpc = registerNetworkOutputIpc({
     nativeAudio,
     ipcMain, MessageChannelMain, host: networkOutputHost,

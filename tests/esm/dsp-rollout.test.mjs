@@ -24,6 +24,9 @@ test('user preference and support URL independently disable WASM DSP', () => {
   assert.equal(isWasmDspEnabled({ useWasmDsp: true }, ''), true);
   assert.equal(isWasmDspEnabled(false, ''), false);
   assert.equal(isWasmDspEnabled({ useWasmDsp: false }, ''), false);
+  assert.equal(isWasmDspEnabled({ useWasmDsp: false, audioDriver: 'standard' }, ''), false);
+  // Native drivers lock the setting, so a stored `false` must not apply.
+  assert.equal(isWasmDspEnabled({ useWasmDsp: false, audioDriver: 'wasapi' }, ''), true);
   assert.equal(isWasmDspEnabled(true, '?dsp=off'), false);
 });
 

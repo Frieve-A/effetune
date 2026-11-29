@@ -282,7 +282,7 @@ test('loads, saves, toggles, and applies category collapsed state', async () => 
     assert.equal(dom.pluginList.querySelector('.category-row[data-category="alpha"]').querySelector('.category-effects-count').style.display, 'block');
 
     manager.updateCategoryVisibility('beta');
-    assert.equal(dom.pluginList.querySelector('.category-row[data-category="beta"]').querySelector('.plugin-category-items').style.display, 'flex');
+    assert.equal(dom.pluginList.querySelector('.category-row[data-category="beta"]').querySelector('.plugin-category-items').style.display, '');
     assert.equal(dom.pluginList.querySelector('.category-row[data-category="beta"]').querySelector('.collapse-indicator').textContent, '\u2335');
     assert.equal(dom.pluginList.querySelector('.category-row[data-category="beta"]').querySelector('.category-effects-count').style.display, 'none');
 

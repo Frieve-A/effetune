@@ -1,11 +1,11 @@
 {
   "abiVersion": 1,
-  "sourceDigest": "sha256:c667893520a2584b04fe1a2f14a7a9d5a9f26371c9dee94d27acedddc64e52bd",
+  "sourceDigest": "sha256:9d6764d00dfccdb26077f9afa5bbeef156857f30374ae6f36733ca0d82191901",
   "emsdkVersion": "6.0.13",
   "g726PerformanceInput": {
     "contract": "g726-production-performance-input-sha256-v2",
     "hashAlgorithm": "SHA-256 over the contract and ordered UTF-8 components as id\\0content\\0; CRLF and CR normalize to LF",
-    "digest": "sha256:de5bb227b79b161fff086406132f58acec2c488f7bf625b003abcc32819fe9c3",
+    "digest": "sha256:478389e963981eae83d939e04dcf06dff36491b90702cb21c27f0d198a9728b0",
     "inputs": [
       {
         "id": "dsp/core/abi.cpp",
@@ -35,12 +35,12 @@
       {
         "id": "dsp/core/engine.cpp",
         "kind": "file",
-        "sha256": "sha256:9c5220dd3c8add48ac4300f92f63ec03a8331a214c1fb9a603d4d65c0ae8814b"
+        "sha256": "sha256:b1fa52fd82ac94f7cb35ef71c7a846f32a18481991a7ece6e2cf4dbc11745f5e"
       },
       {
         "id": "dsp/core/engine.h",
         "kind": "file",
-        "sha256": "sha256:feac3ec920c0e5e72da5c53ba5f28f2667084569ad424d22e7c977819fb5f72a"
+        "sha256": "sha256:953019d5a69aa4670209ac5006e403d739a09fd0bddf7b6285a421435c4cf136"
       },
       {
         "id": "dsp/core/registry.cpp",
@@ -1179,7 +1179,7 @@
     }
   ],
   "sizes": {
-    "baseline": 4968383,
-    "simd": 5197343
+    "baseline": 4971024,
+    "simd": 5200551
   }
 }

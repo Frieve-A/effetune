@@ -35,10 +35,20 @@ export function libraryFolderMain(title, caption) {
   </button>`;
 }
 
-export function libraryDetailHeading(title, count, tracksLabel, backLabel) {
+export function libraryDetailHeading(title, countText, backLabel) {
   return `${libraryButton(backLabel, { className: 'library-back', icon: ICONS.back, iconOnly: true })}
     <div class="library-paged-artwork library-paged-detail-artwork" aria-hidden="true"><span></span></div>
-    <div><h2>${escapeHtml(title)}</h2><p>${count ?? '…'} ${escapeHtml(tracksLabel)}</p></div>`;
+    <div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(countText)}</p></div>`;
+}
+
+// Formats a "{count} …" message in the plural form the page language selects for count.
+// A form the locale does not define falls back to its "other" form.
+export function libraryCount(translate, key, count) {
+  const language = globalThis.document?.documentElement?.lang || 'en';
+  const formKey = `${key}.${Number.isSafeInteger(count) ? new Intl.PluralRules(language).select(count) : 'other'}`;
+  const params = { count: count ?? '…' };
+  const text = translate(formKey, params);
+  return text === formKey ? translate(`${key}.other`, params) : text;
 }
 
 export function createLibraryBreadcrumbs(crumbs, title, current, navigate) {

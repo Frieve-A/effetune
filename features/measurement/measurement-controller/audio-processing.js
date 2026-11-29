@@ -15,7 +15,7 @@ import {
     releaseMeasurementOutputRoute
 } from '../audio-utils/output-routing.js';
 import i18n from '../i18n.js';
-import { activePipelineSnapshot, renderThroughPipeline } from './pipeline-render.js';
+import { activePipelineSnapshot, pipelineRenderFailureKey, renderThroughPipeline } from './pipeline-render.js';
 import { createEssCapturePlan, analyzeEssRecording } from '../../../js/utils/measurement-dsp/ess.js';
 import { isAndroidHost } from '../../../js/android/bridge.js';
 import { captureAndroidBuffer, captureAndroidSweep,
@@ -23,6 +23,7 @@ import { captureAndroidBuffer, captureAndroidSweep,
 import { channelIndexOf } from '../audio-utils/channel-selection.js';
 
 const SWEEP_START_DELAY_SECONDS = 0.05;
+const noticedVst3Skips = new WeakSet();
 
 export class SweepCancelledError extends Error {
     constructor() {
@@ -148,8 +149,24 @@ const AudioProcessing = {
      * Render test-signal channels offline through the handed-over effect pipeline.
      * The input arrays are transferred to the worker and must not be reused.
      */
-    renderPipelineSignal(input, signal) {
-        return renderThroughPipeline(this.pipelineHandoff.snapshot, input, { signal });
+    async renderPipelineSignal(input, signal) {
+        const { snapshot } = this.pipelineHandoff;
+        const measurement = this.currentMeasurement;
+        let skippedVst3 = false;
+        const rendered = await renderThroughPipeline(snapshot, input, {
+            signal,
+            onVst3Skipped: () => { skippedVst3 = true; }
+        });
+        if (skippedVst3 && measurement) {
+            // The UI manager imports the controller that installs this mixin.
+            const { default: uiManager } = await import('../ui/ui-manager.js');
+            if (!signal?.aborted && this.currentMeasurement === measurement && this.pipelineHandoff?.snapshot === snapshot &&
+                !noticedVst3Skips.has(measurement)) {
+                noticedVst3Skips.add(measurement);
+                uiManager.showNotification(i18n.t('help:effectPipelineVst3SomeSkipped'));
+            }
+        }
+        return rendered;
     },
 
     createSweepMeasurementResult(processed, details) {
@@ -279,7 +296,7 @@ const AudioProcessing = {
                 } catch (error) {
                     if (!abort.signal.aborted) {
                         console.error('The sweep could not be rendered through the effect pipeline:', error);
-                        failureKey = 'error:pipelineRenderFailed';
+                        failureKey = pipelineRenderFailureKey(error);
                     }
                 } finally {
                     elements.cancelAnalysis = null;

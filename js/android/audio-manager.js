@@ -1,7 +1,7 @@
 import { AudioManager } from '../audio-manager.js';
 import { getAndroidBridge, base64ToBytes, bytesToBase64 } from './bridge.js';
 import { prepareAndroidPipeline, ANDROID_PREVIEW_KEYS } from './pipeline.js';
-import { unpackSpectrumOverlay } from '../native/engine-endpoint.js';
+import { unpackSpectrumOverlay, VST3_TYPE } from '../native/engine-endpoint.js';
 import { applySerializedState, getSerializablePluginStateLong } from '../utils/serialization-utils.js';
 import { AndroidAssets } from './assets.js';
 import { NO_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
@@ -219,7 +219,7 @@ export class AndroidAudioManager extends AudioManager {
         const applyStartupConfig = mode === 'default' || mode === 'preset';
         let startup;
         if (!this.catalogPublished) {
-            const effects = Object.entries(pluginManager.pluginClasses);
+            const effects = Object.entries(pluginManager.pluginClasses).filter(([, Plugin]) => Plugin.name !== VST3_TYPE);
             startup = await this.bridge.request('pipeline.catalog', { effects: effects.map(([name, Plugin]) => ({ name, type: Plugin.name })),
                 offered: effects.map(([name]) => name), applyStartupConfig });
             this.catalogPublished = true;

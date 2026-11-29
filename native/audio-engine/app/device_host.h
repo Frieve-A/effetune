@@ -4,6 +4,7 @@
 #include "host/file_fifo.h"
 #include "host/session.h"
 #include "measurement.h"
+#include "vst3_proxy.h"
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -17,6 +18,9 @@ public:
   ~DeviceHost();
   FileFifo file;
   Session session;
+  // One kernel set per branch, because both branches may hold the same node IDs.
+  Vst3Kernels vst3{0};
+  Vst3Kernels vst3Parallel{1};
   DeviceList list();
   DeviceError openMeasurement(unsigned rate, const std::string &outputId, unsigned channels,
                               const std::string &inputId, std::vector<unsigned> indices,

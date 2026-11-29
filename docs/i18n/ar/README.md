@@ -5,7 +5,7 @@
   <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">تثبيت إصدار PWA</a></install>
   <a class="button button-secondary" href="/dsp/">DSP Library</a>
   <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">نزّل تطبيق سطح المكتب</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">نزّل إصدار VST</a>
+  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">نزّل إصدار VST®</a>
   <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">تثبيت إضافة Chrome</a>
   <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">تثبيت إضافة Edge</a>
 </div>
@@ -144,6 +144,12 @@
 يستخدم EffeTune القنوات التي يتعرّف عليها نظام التشغيل في جهاز الإدخال المحدد. لالتقاط ما يصل إلى 16 قناة معاً، اختر واجهة صوتية يعرضها النظام كجهاز واحد متعدد القنوات. فعّل **استخدام إدخال الصوت حتى عند استخدام المشغل** لمزج الإدخال مع صوت المشغل. يتطلب **System Audio (صوت التطبيقات الأخرى)** على Windows اختيار جهاز إخراج غير الجهاز الافتراضي في Windows.
 
 إذا لم يبدأ الصوت، اختر **إعادة تعيين الصوت** أو عد إلى برنامج التشغيل **قياسي**. على macOS، اسمح لتطبيق EffeTune بالوصول إلى الميكروفون عند مطالبتك بذلك إذا أردت استخدام جهاز إدخال.
+
+### مكونات VST 3 الإضافية
+
+مع برنامج تشغيل صوت أصلي، يستطيع تطبيق سطح المكتب تشغيل مؤثرات VST 3 وآلات VST 3 المثبّتة على جهازك داخل سلسلة التأثيرات. تظهر المكونات الإضافية التي عُثر عليها في قائمة المؤثرات حسب التصنيف الذي يعلنه كل مكوّن، فالمؤثرات في فئات مثل **VST 3: EQ** والآلات في فئات مثل **VST 3 Instruments: Synth**. اختر **المحرر** في العقدة لفتح نافذة المكوّن الإضافي الخاصة. ومن **الإعدادات > مكونات VST 3 الإضافية...** يمكنك إضافة مجلدات المكونات الإضافية واستخدام **إعادة الفحص** و**إعادة المحاولة** للمكونات التي تعذّر تحميلها. للتفاصيل، راجع [مكونات VST 3 الإضافية](vst3.md).
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## الاستخدام
 
@@ -534,6 +540,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial | Phase Select EQ | يعزز أو يخفض مكونات التردد المحددة حسب فرق الطور بين L/R وBalance | [تفاصيل](plugins/spatial.md#phase-select-eq) |
 | Spatial | Spatial Mapper | يفصل الصوت إلى Direct وDiffuse وResidual لتوجيه مرن متعدد القنوات | [تفاصيل](plugins/spatial.md#spatial-mapper) |
 | Spatial | Stereo Blend | يتحكم في عرض الستيريو من ستيريو معكوس القطبية مرورًا بـ mono وصولًا إلى ستيريو معزز | [تفاصيل](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | (المكونات الإضافية المثبّتة) | يشغّل مؤثرات VST 3 وآلات VST 3 المثبّتة مع برنامج تشغيل صوت أصلي في تطبيق سطح المكتب. VST is a registered trademark of Steinberg Media Technologies GmbH. | [تفاصيل](vst3.md) |
 | Others | Distortion Correction | يقلل تشوه سماعاتك الخاصة باستخدام قياس يُجرى في EffeTune | [تفاصيل](plugins/others.md#distortion-correction) |
 | Others | Oscillator | مولد نغمات وضوضاء اختبار لفحص السماعات أو سماعات الرأس | [تفاصيل](plugins/others.md#oscillator) |
 | Others | SoundFont Note Player | يعزف النغمات المكتشفة باستخدام SoundFont SF2/SF3 وآلات SFZ | [تفاصيل](plugins/others.md#sfz-note-player) |

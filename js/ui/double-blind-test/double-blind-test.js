@@ -297,6 +297,9 @@ export class DoubleBlindTest {
             ui.urlReflectionEnabled = true;
             try { ui.updateURL(); } catch (_) { /* ignore */ }
         }
+        // Effect windows outside the pipeline display (VST 3 editors) hide with it.
+        const plugins = new Set([...(this.audioManager.pipelineA || []), ...(this.audioManager.pipelineB || [])]);
+        for (const plugin of plugins) plugin.setBlindTestHidden?.(on);
         // Analyzers pause while the test panel replaces the Effect Pipeline.
         ui.updateEffectPipelineVisibility?.();
     }

@@ -106,6 +106,19 @@ export function getSerializablePluginStateLong(plugin, useDeepCopy = false) {
     return result;
 }
 
+/**
+ * Drop the opaque VST 3 state body from a short-format state (H-19).
+ * The URL bar, the Web autosave, and Undo copies keep only the body hash `sh`;
+ * every other path carries the body.
+ * @param {Object} state - Short-format plugin state
+ * @returns {Object} The same state, or a copy without `st` for VST 3
+ */
+export function omitStateBody(state) {
+    if (state?.nm !== 'VST 3' || state.st === undefined) return state;
+    const { st, ...rest } = state;
+    return rest;
+}
+
 // Reserved host UI keys stay outside effect/DSP parameters. Defaults cost no space.
 function getPluginUIState(plugin) {
     return {

@@ -133,8 +133,10 @@ final class PcmDecoder implements AutoCloseable {
             boolean knownMedia = mediaMime(mimeHint) || (network && (source == extractorSource || mediaMime(type)));
             if ((dsd || !knownMedia)
                     && tryDecodeDsd(uri, headers, dsd, source, positionUs, speed, preservePitch, endUs, generation, signal)) return;
-            if (network) extractor.setDataSource(uri.toString(), headers);
-            else try (AssetFileDescriptor asset = context.getContentResolver().openAssetFileDescriptor(uri, "r", signal)) {
+            if (network) {
+                SubsonicHost.restrictMediaRedirects(source, headers);
+                extractor.setDataSource(uri.toString(), headers);
+            } else try (AssetFileDescriptor asset = context.getContentResolver().openAssetFileDescriptor(uri, "r", signal)) {
                 if (asset == null) throw new IOException("Missing audio source");
                 signal.throwIfCanceled();
                 extractor.setDataSource(asset);

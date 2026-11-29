@@ -55,6 +55,36 @@ public final class AndroidWebHostTest {
         });
     }
 
+    @Test public void unavailableVstKeepsStateDuringNativeRepack() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            awaitReady(scenario);
+            execute(scenario, """
+                (async () => {
+                    const { getAndroidBridge } = await import('https://appassets.androidplatform.net/assets/web/js/android/bridge.js');
+                    const { prepareAndroidPipeline } = await import('https://appassets.androidplatform.net/assets/web/js/android/pipeline.js');
+                    const bridge = getAndroidBridge(), manager = window.audioManager;
+                    const prepare = pipeline => ({ ...prepareAndroidPipeline(pipeline, {
+                        sampleRate: manager.snapshot.sampleRate, masterBypass: manager.masterBypass }), slot: manager.currentPipeline });
+                    const saved = prepare(manager.pipeline);
+                    const vst = window.pluginManager.createPlugin('VST 3', { audioHostActive: false });
+                    vst.setParameters({ cid: 'EFFE7E01000000000000000000000001', st: 'c3RhdGU=' });
+                    try {
+                        await bridge.request('pipeline.set', prepare([vst]));
+                        await bridge.request('pipeline.bypass', { bypass: true });
+                        const snapshot = await bridge.request('snapshot.get');
+                        return snapshot.pipelines[snapshot.slot][0];
+                    } finally {
+                        await bridge.request('pipeline.set', saved);
+                    }
+                })()
+                """);
+            JSONObject restored = result(scenario);
+            assertEquals("Vst3Plugin", restored.getString("type"));
+            assertTrue(restored.getBoolean("skip"));
+            assertEquals("c3RhdGU=", restored.getJSONObject("parameters").getString("st"));
+        }
+    }
+
     @Test public void webMessagePipelineAudioAndRecreationUseServiceState() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             awaitReady(scenario);

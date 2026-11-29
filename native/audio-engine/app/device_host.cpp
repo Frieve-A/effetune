@@ -11,6 +11,7 @@
 namespace effetune::audio {
 DeviceHost::DeviceHost(std::string_view backend, bool muteOutput) : muteOutput_(muteOutput) {
   session.setFileInput(&file);
+  session.setExternalKernels(&vst3, &vst3Parallel);
   [[maybe_unused]] DeviceCallbacks callbacks{this, render, capture, reset};
   if (backend == "null") {
 #if defined(_MSC_VER)

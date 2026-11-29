@@ -51,7 +51,7 @@ const ports = [
     telemetryKind: 2,
     measurement: 'gains',
     memberKeys: ['fa', 'fr', 'sa', 'sr', 'gt', 'gs', 'sm'],
-    jsEngineHash: '5a962e622dbe3d6aa2f9e2edc9ce72f022e7747757791045606c4e4e30847b2f'
+    jsEngineHash: '98d4c97254affa9de0f6758dea2c0b3517425063fcc4ca40c829d862ab0bc320'
   }
 ];
 

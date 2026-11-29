@@ -24,7 +24,15 @@ export async function waitForNativeObservation(read, matches, {
   assert.fail(`${description} timed out. Last observation: ${JSON.stringify(observation)}`);
 }
 
-export async function launchNativeAudioFixture(t, {pipeline = [], config = {}, preferences = {}} = {}) {
+// Windows keeps one of the environment keys that differ only in case, so an override must
+// replace the inherited key however it is spelt (Git Bash spells CommonProgramFiles in capitals).
+function withoutKeys(source, keys) {
+  const names = new Set(keys.map(key => key.toUpperCase()));
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !names.has(key.toUpperCase())));
+}
+
+// `files` adds profile files by name; `env` adds to the app's environment.
+export async function launchNativeAudioFixture(t, {pipeline = [], config = {}, preferences = {}, files = {}, env = {}} = {}) {
   const binaries = Object.values(executableNames(process.platform,process.arch)).filter(Boolean);
   if (binaries.some(name => !existsSync(path.join(builtExecutableDirectory(),name)))) {
     const reason = 'Build the native audio driver before running this test.';
@@ -47,11 +55,13 @@ export async function launchNativeAudioFixture(t, {pipeline = [], config = {}, p
       inputDeviceId:'__effetune_no_audio_input__',outputDeviceId:'default',sampleRate:48000,
       useWasmDsp:true,...preferences
     })),
-    writeFile(path.join(profile,'pipeline-state.json'),JSON.stringify(pipeline))
+    writeFile(path.join(profile,'pipeline-state.json'),JSON.stringify(pipeline)),
+    ...Object.entries(files).map(([name,content]) => writeFile(path.join(profile,name),content))
   ]);
   const main = fileURLToPath(new URL('./desktop-browser-electron-main.cjs',import.meta.url));
   application = await electron.launch({args:[main,`--user-data-dir=${profile}`],
-    env:{...process.env,EFFETUNE_AUDIO_ENGINE_NULL:'1',EFFETUNE_BROWSER_TEST_NATIVE_INPUT:'0'}});
+    env:{...withoutKeys(process.env,Object.keys(env)),EFFETUNE_AUDIO_ENGINE_NULL:'1',
+      EFFETUNE_BROWSER_TEST_NATIVE_INPUT:'0',...env}});
   const isMain = win => win.url().includes('effetune.html');
   let page;
   for (let i = 0; i < 300 && !page; ++i) {

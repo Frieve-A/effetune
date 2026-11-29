@@ -357,11 +357,13 @@ extern "C" PluginKernel *et_engine_instance_kernel_for_testing(Engine *engine,
 #endif
 
 et_instance Engine::createInstance(const char *type_name) noexcept {
-  if (!prepared_) {
-    return 0;
-  }
   const KernelDescriptor *descriptor = registry::find(type_name);
-  if (descriptor == nullptr || descriptor->objectSize > kKernelStorageBytes ||
+  return descriptor == nullptr ? 0 : createInstance(*descriptor);
+}
+
+et_instance Engine::createInstance(const KernelDescriptor &type) noexcept {
+  const KernelDescriptor *descriptor = &type;
+  if (!prepared_ || descriptor->objectSize > kKernelStorageBytes ||
       descriptor->objectAlignment > alignof(std::max_align_t)) {
     return 0;
   }

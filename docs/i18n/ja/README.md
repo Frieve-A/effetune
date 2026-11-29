@@ -5,7 +5,7 @@
   <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">PWA版をインストール</a></install>
   <a class="button button-secondary" href="/dsp/">DSP Library</a>
   <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">デスクトップアプリをダウンロード</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST版をダウンロード</a>
+  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST®版をダウンロード</a>
   <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Chrome拡張版をインストール</a>
   <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Edge拡張版をインストール</a>
 </div>
@@ -144,6 +144,12 @@ CDプレーヤー、ネットワークプレーヤー、またはその他の外
 入力には、選んだデバイスで OS が認識しているチャンネルを使います。最大 16 チャンネルをまとめて取り込むには、OS に 1 台のマルチチャンネルデバイスとして表示される機器を選んでください。**プレーヤー使用時も音声入力を有効にする**をオンにすると、入力とプレーヤーの音が混ざります。Windows の **System Audio（他のアプリの音）**を使う場合は、Windows の既定とは別の出力デバイスを選んでください。
 
 音が出ない場合は、**オーディオをリセット**を選ぶか、ドライバーを**標準**に戻してください。macOS で入力デバイスを使うときは、求められたら EffeTune のマイクへのアクセスを許可してください。
+
+### VST 3 プラグイン
+
+ネイティブのオーディオドライバーを使っている場合、デスクトップ版ではコンピューターにインストールした VST 3 エフェクトと VST 3 インストゥルメントをエフェクトパイプラインで使えます。見つかったプラグインは、プラグインが宣言する分類に応じて、エフェクト一覧の **VST 3: EQ** などのカテゴリ（エフェクト）や **VST 3 Instruments: Synth** などのカテゴリ（インストゥルメント）に表示されます。ノードの**エディター**を選ぶと、プラグイン自身の画面が開きます。**設定 > VST 3 プラグイン...**では、プラグインのフォルダーの追加、**再スキャン**、読み込めなかったプラグインの**再試行**ができます。詳しくは [VST 3 プラグイン](vst3.md)をご覧ください。
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## 使用方法
 
@@ -541,6 +547,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Phase Select EQ | L/R位相差とBalanceで選んだ周波数成分をブーストまたはカット | [詳細](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | 音をDirect、Diffuse、Residualに分けて柔軟にマルチチャンネルへルーティング | [詳細](plugins/spatial.md#spatial-mapper) |
 | Spatial   | Stereo Blend | 極性反転ステレオからモノラルを経て拡張ステレオまでステレオ幅を制御 | [詳細](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | （インストール済みのプラグイン） | インストール済みの VST 3 エフェクトと VST 3 インストゥルメントを、デスクトップ版でネイティブのオーディオドライバーを使って動かす。VST is a registered trademark of Steinberg Media Technologies GmbH. | [詳細](vst3.md) |
 | Others    | Distortion Correction | EffeTuneでの測定結果を使って、お使いのスピーカーの歪みを低減 | [詳細](plugins/others.md#distortion-correction) |
 | Others    | Oscillator | スピーカーやヘッドホン確認用のテストトーン/ノイズジェネレーター | [詳細](plugins/others.md#oscillator) |
 | Others    | SoundFont Note Player | 検出した音符をSF2/SF3 SoundFontやSFZ音源で再生 | [詳細](plugins/others.md#sfz-note-player) |

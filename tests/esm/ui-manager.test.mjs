@@ -1961,6 +1961,36 @@ test('share success only shows copy confirmation for external Measurement and IR
   }
 });
 
+test('VST 3 state bodies stay out of the address bar but travel in a share URL that fits', async () => {
+  const copied = [];
+  await withUIHarness({
+    clipboardWrite(text) {
+      copied.push(text);
+      return Promise.resolve();
+    }
+  }, async ({ calls, manager, timers }) => {
+    const vst3 = state => ({ ...createPlugin('VST 3'), getSerializableParameters: () => ({ cid: 'C', sh: 'h', st: state }) });
+    manager.audioManager.pipeline = [vst3('Qk9EWQ==')];
+    manager.urlReflectionEnabled = true;
+    manager.updateURL();
+    timers.splice(0).forEach(timer => timer.fn());
+    const reflected = calls.find(call => call[0] === 'history.replaceState')[3];
+    const [barState] = decodePipelineState(reflected.searchParams.get('p'));
+    assert.equal(barState.st, undefined);
+    assert.equal(barState.sh, 'h');
+    assert.equal(barState.cid, 'C');
+
+    await manager.shareButton.click();
+    assert.equal(decodePipelineState(new URL(copied[0]).searchParams.get('p'))[0].st, 'Qk9EWQ==');
+
+    manager.audioManager.pipeline = [vst3('A'.repeat(2 * 1024 * 1024))];
+    await manager.shareButton.click();
+    assert.equal(copied.length, 1, 'a URL too long to open is not shared');
+    // The harness shows keys it has no translation for.
+    assert.equal(manager.stateManager.errorDisplay.textContent, 'vst3.share.tooLarge');
+  });
+});
+
 test('only the latest pipeline share attempt can publish completion feedback', async () => {
   const scenarios = [
     {

@@ -169,6 +169,10 @@ export class CatalogPlaybackBridge {
       signal,
       ...(provisionalUnavailable && { provisionalUnavailable }),
       onStage: stage => { operation.stage = stage; },
+      onAnalysisStateChange: analyzing => {
+        operation.waitingForUser = analyzing;
+        this.#setWaitingForUser(operation, analyzing);
+      },
       resolveSource: androidSource === undefined ? resolveSource : () => androidSource
     });
     if (!provisionalResult.accepted) {
@@ -405,7 +409,7 @@ export class CatalogPlaybackBridge {
     if (operation.terminal || operation.controller.signal.aborted) return;
     if (error?.name === 'AbortError') {
       error = playbackBridgeError('playbackCancelled', 'Playback was cancelled');
-    } else if (error?.code !== 'library-files-missing') {
+    } else if (!['library-files-missing', 'loudness-failed', 'playbackCancelled'].includes(error?.code)) {
       this.#reportError(error);
     }
     this.#abortOperation(operation, error);

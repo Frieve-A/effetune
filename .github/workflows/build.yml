@@ -357,7 +357,8 @@ jobs:
           $before = (Get-FileHash -LiteralPath dist/win-unpacked/EffeTune.exe -Algorithm SHA256).Hash
           $audioBefore = Get-FileHash -Algorithm SHA256 -LiteralPath @(
             'dist/win-unpacked/resources/audio-engine/effetune-audio-engine.exe',
-            'dist/win-unpacked/resources/audio-engine/effetune-audio-engine-v3.exe'
+            'dist/win-unpacked/resources/audio-engine/effetune-audio-engine-v3.exe',
+            'dist/win-unpacked/resources/audio-engine/effetune-vst3-host.exe'
           )
           node scripts/pack-ecs.mjs --prepackaged dist/win-unpacked --output dist
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer packaging failed.' }

@@ -52,11 +52,38 @@ struct ConvolverScheduleTrace {
 };
 #endif
 
+class ConvolverTask {
+public:
+  virtual void run() noexcept = 0;
+
+protected:
+  ~ConvolverTask() = default;
+};
+
+// Optional host thread pool for the longest tail partitions. Without one, every
+// partition runs on the calling (audio) thread exactly as before.
+class ConvolverExecutor {
+public:
+  // Called from the audio thread: queues task.run() on another thread without
+  // blocking or allocating. Returning false leaves the task to the caller. An
+  // accepted task must be run exactly once, even while the host shuts down. The
+  // same task can be posted again before its previous run completes, so run()
+  // once for every accepted post; never coalesce them.
+  virtual bool post(ConvolverTask &task) noexcept = 0;
+
+protected:
+  ~ConvolverExecutor() = default;
+};
+
 class PartitionedConvolver {
 private:
   class Impl;
 
 public:
+  // Applies to convolvers reserved afterwards. Install before the first reserve
+  // and clear only after every convolver reserved with it has been destroyed.
+  static void setExecutor(ConvolverExecutor *executor) noexcept;
+
   PartitionedConvolver() noexcept;
   ~PartitionedConvolver();
   PartitionedConvolver(PartitionedConvolver &&) noexcept;

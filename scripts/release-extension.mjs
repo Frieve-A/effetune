@@ -6,6 +6,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { retryAcquisition } from './retry-acquisition.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const execute = promisify(execFile);
@@ -71,14 +72,16 @@ async function request(fetcher, label, url, options = {}) {
   });
   if (!response.ok) {
     // Never print authentication responses, request headers, or credential bodies.
-    throw new Error(`${label} failed (HTTP ${response.status}). Check the store dashboard and API credentials.`);
+    await response.body?.cancel();
+    throw Object.assign(new Error(`${label} failed (HTTP ${response.status}). Check the store dashboard and API credentials.`),
+      { status: response.status });
   }
   return response;
 }
 
 async function poll(readState, pending, success, label, wait) {
   for (let attempt = 0; attempt < 60; attempt++) {
-    const state = await readState();
+    const state = await retryAcquisition(readState, { wait });
     if (state === success) return;
     if (state !== pending) throw new Error(`${label} failed. Check the store dashboard for validation errors.`);
     if (attempt < 59) await wait(10_000);

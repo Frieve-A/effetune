@@ -354,7 +354,7 @@ public final class AudioService extends Service {
             engine = new NativeEngine(SAMPLE_RATES.contains(savedRate) ? savedRate : 48000, 128, width);
             ssdp = new Ssdp(this, control, packet -> send("upnp-device", packet));
             networkOutput = new NetworkOutput(this, control, this::send, this::sessionState);
-            openHome = new OpenHomeHost(this, control, ssdp, mediaGateway, lanHttp, this::send, this::updateForeground);
+            openHome = new OpenHomeHost(this, control, ssdp, mediaGateway, lanHttp, this::send);
             useInputWithPlayer = getSharedPreferences("audio", MODE_PRIVATE).getBoolean("useInputWithPlayer", false);
             gapless = getSharedPreferences("audio", MODE_PRIVATE).getBoolean("gaplessPlayback", true);
             latencyMode =getSharedPreferences("audio", MODE_PRIVATE).getInt("latencyMode", 1);
@@ -435,7 +435,7 @@ public final class AudioService extends Service {
             } catch (Exception error) { Log.w("EffeTune", "Stored queue could not be restored", error); }
             MainActivity.deleteUnusedImports(this, queue, created);
             publishMetadata();
-            libraryShare = new LibraryShareServer(this, control, ssdp, mediaGateway, this::send, this::updateForeground);
+            libraryShare = new LibraryShareServer(this, control, ssdp, mediaGateway, this::send);
             libraryShare.restore();
             control.post(tick);
         });
@@ -1248,9 +1248,10 @@ public final class AudioService extends Service {
             int id = record.getInt("id");
             if (!descriptorIds.add(id)) throw new IllegalArgumentException("Duplicate effect id");
             chain.ids.add(Integer.toString(id));
-            chain.types.add(record.getString("type"));
+            String type = record.getString("type");
+            chain.types.add(type);
             // A skipped effect has no kernel, so it takes no parameters even after a Service-side repack.
-            boolean skip = record.optBoolean("skip");
+            boolean skip = NativeParameterPacker.VST3_TYPE.equals(type) || record.optBoolean("skip");
             JSONArray values = skip ? new JSONArray() : record.getJSONArray("parameterValues");
             if (values.length() > 4096) throw new IllegalArgumentException("Too many parameters");
             float[] packed = new float[values.length()];
@@ -2128,6 +2129,7 @@ public final class AudioService extends Service {
                         if (key.equalsIgnoreCase("Authorization") || key.equalsIgnoreCase("User-Agent")) headers.put(key, values.getString(key));
                     }
                 }
+                SubsonicHost.restrictMediaRedirects(requested, headers);
                 retriever.setDataSource(uri.toString(), headers);
             }
             title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
@@ -3163,8 +3165,6 @@ public final class AudioService extends Service {
     private boolean needsForeground(boolean startingOutput) {
         return startingOutput || playing || microphone || resumeOnFocus || resumeEngineOnFocus
                 || (running && (source == null || temporalMustProcess || !previews.isEmpty()))
-                || (libraryShare != null && libraryShare.isEnabled())
-                || (openHome != null && openHome.isEnabled())
                 || (networkOutput != null && networkOutput.sending());
     }
 

@@ -5,7 +5,7 @@
   <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">PWA 버전 설치</a></install>
   <a class="button button-secondary" href="/dsp/">DSP Library</a>
   <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">데스크톱 앱 다운로드</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST 버전 다운로드</a>
+  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST® 버전 다운로드</a>
   <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Chrome 확장 프로그램 설치</a>
   <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Edge 확장 프로그램 설치</a>
 </div>
@@ -143,6 +143,12 @@ CD 플레이어, 네트워크 플레이어 또는 기타 외부 오디오 기기
 EffeTune은 선택한 입력 장치에서 운영체제가 인식하는 채널을 사용합니다. 최대 16채널을 함께 받으려면 운영체제에서 하나의 멀티채널 장치로 표시되는 인터페이스를 선택하세요. 입력을 플레이어 소리와 섞으려면 **플레이어 사용 시에도 오디오 입력 사용**을 켜세요. Windows에서 **System Audio(다른 앱의 소리)**를 사용하려면 Windows 기본 출력과 다른 장치를 선택해야 합니다.
 
 오디오가 시작되지 않으면 **오디오 재설정**을 선택하거나 드라이버를 **표준**으로 되돌리세요. macOS에서 입력 장치를 사용하려면 권한 요청이 표시될 때 EffeTune의 마이크 접근을 허용하세요.
+
+### VST 3 플러그인
+
+네이티브 오디오 드라이버를 사용하면 데스크톱 앱에서 컴퓨터에 설치된 VST 3 이펙트와 VST 3 악기를 이펙트 체인에서 사용할 수 있습니다. 찾은 플러그인은 플러그인이 선언한 분류에 따라 이펙트 목록에 표시됩니다. 이펙트는 **VST 3: EQ** 같은 카테고리에, 악기는 **VST 3 Instruments: Synth** 같은 카테고리에 들어갑니다. 노드에서 **에디터**를 선택하면 플러그인 자체 창이 열립니다. **설정 > VST 3 플러그인...**에서는 플러그인 폴더를 추가하고, **다시 스캔**을 실행하고, 불러오지 못한 플러그인을 **다시 시도**할 수 있습니다. 자세한 내용은 [VST 3 플러그인](vst3.md)을 참고하세요.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## 사용법
 
@@ -537,6 +543,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial | Phase Select EQ | L/R 위상차와 Balance로 선택한 주파수 성분을 부스트 또는 컷 | [세부 정보](plugins/spatial.md#phase-select-eq) |
 | Spatial | Spatial Mapper | Direct, Diffuse, Residual 소리를 분리해 유연하게 멀티채널로 라우팅 | [세부 정보](plugins/spatial.md#spatial-mapper) |
 | Spatial | Stereo Blend | 극성이 바뀐 스테레오에서 모노를 거쳐 확장 스테레오까지 스테레오 폭 제어 | [세부 정보](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | (설치된 플러그인) | 데스크톱 앱에서 네이티브 오디오 드라이버로 설치된 VST 3 이펙트와 VST 3 악기를 실행합니다. VST is a registered trademark of Steinberg Media Technologies GmbH. | [세부 정보](vst3.md) |
 | Others | Distortion Correction | EffeTune에서 측정한 내 스피커의 결과로 스피커 왜곡을 줄임 | [세부 정보](plugins/others.md#distortion-correction) |
 | Others | Oscillator | 스피커나 헤드폰 확인용 테스트 톤/노이즈 제너레이터 | [세부 정보](plugins/others.md#oscillator) |
 | Others | SoundFont Note Player | 감지한 음을 SF2/SF3 SoundFont와 SFZ 악기로 재생 | [세부 정보](plugins/others.md#sfz-note-player) |

@@ -1,5 +1,6 @@
 import { getSettingsStorage } from '../../settings-storage.js';
 import { isAndroidHost } from '../../android/bridge.js';
+import { normalizeWebAudioPreferences } from '../../electron/webSettingsStorage.js';
 import {
   MUSIC_LIBRARY_UI_STORAGE_KEY,
   UNKNOWN_ALBUM,
@@ -19,7 +20,7 @@ import {
   systemPlaylistLabelKey
 } from '../../library/playlists/system-playlists.js';
 import { escapeHtml } from '../../utils/escape-html.js';
-import { VIEW_LABELS, LIBRARY_NAV_VIEWS, FILE_SORT_COLUMNS, libraryNavItem, libraryDetailHeading, libraryEntityCard, libraryFolderMain, createLibraryEntityGridGeometry, createLibrarySortControl, librarySortHeader, TRACK_COLUMNS, libraryButton, libraryMain, librarySectionHeading, libraryTrackHeader, libraryTrackCells, createLibraryMessage, bindLibraryTrackPointer, bindLibrarySearchInput } from './library-view-components.js';
+import { VIEW_LABELS, LIBRARY_NAV_VIEWS, FILE_SORT_COLUMNS, libraryNavItem, libraryDetailHeading, libraryCount, libraryEntityCard, libraryFolderMain, createLibraryEntityGridGeometry, createLibrarySortControl, librarySortHeader, TRACK_COLUMNS, libraryButton, libraryMain, librarySectionHeading, libraryTrackHeader, libraryTrackCells, createLibraryMessage, bindLibraryTrackPointer, bindLibrarySearchInput } from './library-view-components.js';
 import { folderBrowseMethods } from './library-view-folder-browse.js';
 import { navigationMethods } from './library-view-navigation.js';
 import { menusMethods } from './library-view-menus.js';
@@ -1610,21 +1611,25 @@ export class LibraryView {
     );
   }
 
-  getPagedResultTypeLabel() {
-    const query = this.getPagedQuery();
-    if (query.endpoint === 'tracks') return this.t('library.status.tracks');
-    const view = DETAIL_VIEW_BY_TYPE[query.entityType];
+  getPagedEntityTypeLabel() {
+    const view = DETAIL_VIEW_BY_TYPE[this.getPagedQuery().entityType];
     return view && VIEW_LABELS[view] ? this.t(VIEW_LABELS[view]) : '';
   }
 
-  getPagedCountStatusText(state, totalCount, fallbackLabel = '') {
+  countText(key, count) {
+    return libraryCount(this.t.bind(this), key, count);
+  }
+
+  getPagedCountStatusText(state, totalCount, entityLabel = '') {
     if (this.detail?.type === 'playlist' &&
         Number.isSafeInteger(state.resolvedCount) && Number.isSafeInteger(state.unresolvedCount)) {
-      return `${state.resolvedCount} ${this.t('library.status.tracks')}${state.unresolvedCount
+      return `${this.countText('library.count.tracks', state.resolvedCount)}${state.unresolvedCount
         ? ` · ${state.unresolvedCount} ${this.t('library.status.unresolved')}`
         : ''}`;
     }
-    return `${totalCount ?? '…'} ${fallbackLabel}`.trim();
+    return this.getPagedQuery().endpoint === 'tracks'
+      ? this.countText('library.count.tracks', totalCount)
+      : `${totalCount ?? '…'} ${entityLabel}`.trim();
   }
 
   createPagedAttemptShell(state) {
@@ -1640,7 +1645,7 @@ export class LibraryView {
     const announcementId = state.liveAnnouncementId;
     if (announcementId && !this.pagedPublishedAnnouncementIds.has(announcementId)) {
       live.textContent = state.phase === 'committed' && Number.isSafeInteger(state.totalCount)
-        ? this.getPagedCountStatusText(state, state.totalCount, this.getPagedResultTypeLabel())
+        ? this.getPagedCountStatusText(state, state.totalCount, this.getPagedEntityTypeLabel())
         : state.liveAnnouncement || '';
       this.pagedPublishedAnnouncementIds.clear();
       this.pagedPublishedAnnouncementIds.add(announcementId);
@@ -1812,7 +1817,7 @@ export class LibraryView {
       this.announcePagedStatus(this.getPagedCountStatusText(
         state,
         state.totalCount,
-        this.getPagedResultTypeLabel()
+        this.getPagedEntityTypeLabel()
       ));
       this.pagedPublishedAnnouncementIds.clear();
       this.pagedPublishedAnnouncementIds.add(announcementId);
@@ -2222,17 +2227,13 @@ export class LibraryView {
 
   createPagedSectionHeader(state, totalCount, isTrackQuery) {
     const hasDetailArtwork = PAGED_ARTWORK_DETAIL_TYPES.includes(this.detail?.type);
-    const statusText = this.getPagedCountStatusText(
-      state,
-      totalCount,
-      isTrackQuery ? this.t('library.status.tracks') : ''
-    );
+    const statusText = this.getPagedCountStatusText(state, totalCount);
     const header = document.createElement('div');
     header.className = hasDetailArtwork
       ? 'library-detail-head library-paged-detail-head'
       : 'library-section-head';
     if (hasDetailArtwork) {
-      header.innerHTML = libraryDetailHeading(this.getPagedTitle(), totalCount, this.t('library.status.tracks'), this.t('library.paged.previous'));
+      header.innerHTML = libraryDetailHeading(this.getPagedTitle(), this.countText('library.count.tracks', totalCount), this.t('library.paged.previous'));
       const representativeTrack = state.rows.find(row => typeof (row.trackUid ?? row.id) === 'string');
       const representativeTrackUid = typeof this.detail.representativeTrackUid === 'string'
         ? this.detail.representativeTrackUid
@@ -3406,10 +3407,10 @@ export class LibraryView {
 
   getPagedEntityCaption(item, entityType) {
     const trackCount = Number.isSafeInteger(item?.trackCount)
-      ? `${item.trackCount} ${this.t('library.status.tracks')}`
+      ? this.countText('library.count.tracks', item.trackCount)
       : '';
     const playlistCount = Number.isSafeInteger(item?.itemCount)
-      ? `${item.itemCount} ${this.t('library.status.tracks')}`
+      ? this.countText('library.count.tracks', item.itemCount)
       : '';
     if (entityType === 'album') {
       return [item?.artist, trackCount].filter(Boolean).join(' · ');
@@ -3593,7 +3594,11 @@ export class LibraryView {
       await api.discardLoudnessTagSnapshot(snapshotId);
       return;
     }
-    const result = await api.writeLoudnessTags({ snapshotId, scanOptions: this.manager.getScanOptions() });
+    const preferences = normalizeWebAudioPreferences(window.audioPreferences || window.electronIntegration?.audioPreferences || {});
+    const result = await api.writeLoudnessTags({ snapshotId, scanOptions: this.manager.getScanOptions(), tagTarget: {
+      targetLufs: preferences.replayGainTagTargetLufs,
+      peakCeilingDb: preferences.replayGainPreventClipping ? preferences.replayGainPeakCeilingDb : null
+    } });
     const messages = [this.t('library.loudness.writeResult', result)];
     for (const reason of ['unsupported', 'changed', 'unavailable']) {
       const count = result.reasons?.[reason];
@@ -3687,8 +3692,8 @@ export class LibraryView {
     const parts = [];
     if (counts) {
       parts.push(
-        `${counts.tracks ?? 0} ${this.t('library.status.tracks')}`,
-        `${counts.albums ?? 0} ${this.t('library.status.albums')}`
+        this.countText('library.count.tracks', counts.tracks ?? 0),
+        this.countText('library.count.albums', counts.albums ?? 0)
       );
     }
     const selection = this.getPagedSelectionProjection();
@@ -3978,9 +3983,11 @@ function fallbackText(key, params = {}) {
     'library.prompt.queuePlaylistName': 'Queue',
     'library.prompt.playlistName': 'Playlist name',
     'library.prompt.renamePlaylist': 'Rename playlist',
-    'library.status.tracks': 'tracks',
+    'library.count.tracks.one': `${params.count} track`,
+    'library.count.tracks.other': `${params.count} tracks`,
+    'library.count.albums.one': `${params.count} album`,
+    'library.count.albums.other': `${params.count} albums`,
     'library.status.unresolved': 'unresolved',
-    'library.status.albums': 'albums',
     'library.unknownArtist': UNKNOWN_ARTIST,
     'library.unknownAlbum': UNKNOWN_ALBUM,
     'library.status.selected': `${params.count || 0} selected`,

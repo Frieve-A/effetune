@@ -5,7 +5,7 @@ import { NetworkMusicSettings } from './settings-view.js';
 import { isPwaNetworkArtworkUrl } from './pwa-connection.js';
 import { escapeHtml } from '../utils/escape-html.js';
 import { ICONS, LIBRARY_SEARCH_DEBOUNCE_MS, PAGED_DEFAULT_SELECT_ALL_LIMIT, getLibraryEnterOperation, isMobileLayout } from '../ui/library/library-view-shared.js';
-import { LIBRARY_NAV_VIEWS, VIEW_LABELS, FILE_SORT_COLUMNS, libraryNavItem, libraryEntityCard, libraryFolderMain, libraryDetailHeading, createLibraryBreadcrumbs, createLibraryEntityGridGeometry, createLibrarySortControl, librarySortHeader, TRACK_COLUMNS, libraryButton, libraryMain, librarySectionHeading, libraryTrackHeader, libraryTrackCells, libraryFolderCells, createLibraryMessage, bindLibraryTrackPointer, bindLibrarySearchInput } from '../ui/library/library-view-components.js';
+import { LIBRARY_NAV_VIEWS, VIEW_LABELS, FILE_SORT_COLUMNS, libraryNavItem, libraryEntityCard, libraryFolderMain, libraryDetailHeading, libraryCount, createLibraryBreadcrumbs, createLibraryEntityGridGeometry, createLibrarySortControl, librarySortHeader, TRACK_COLUMNS, libraryButton, libraryMain, librarySectionHeading, libraryTrackHeader, libraryTrackCells, libraryFolderCells, createLibraryMessage, bindLibraryTrackPointer, bindLibrarySearchInput } from '../ui/library/library-view-components.js';
 
 const LABELS = {
   'networkMusic.player': 'Playback device', 'networkMusic.library': 'Library',
@@ -24,7 +24,8 @@ const LABELS = {
   'library.paged.loading': 'Loading library…', 'library.paged.loadFailed': 'Unable to load the library page.',
   'library.paged.retry': 'Retry', 'library.state.emptyFolder': 'This folder is empty.',
   'library.queue.previousPage': 'Previous page', 'library.queue.nextPage': 'Next page',
-  'library.search.results': 'Search Results', 'library.status.tracks': 'tracks',
+  'library.search.results': 'Search Results',
+  'library.count.tracks.one': '{count} track', 'library.count.tracks.other': '{count} tracks',
   'library.paged.selectTrack': 'Select {title}', 'library.state.noResults': 'No results for "{query}"',
   'networkMusic.search': 'Search {name}', 'networkMusic.pwa.addDevice': 'Add device…'
 };
@@ -425,7 +426,7 @@ export class NetworkMusicView {
       const row = this.element('div', `library-paged-row library-paged-entity-card${mediaCards ? ' library-paged-media-card' : ' library-paged-folder-row'}`);
       row.setAttribute('role', 'listitem');
       const title = item.title || this.label('networkMusic.untitled');
-      const count = Number.isSafeInteger(item.trackCount) ? `${item.trackCount} ${this.label('library.status.tracks')}` : '';
+      const count = Number.isSafeInteger(item.trackCount) ? libraryCount(this.label.bind(this), 'library.count.tracks', item.trackCount) : '';
       const caption = [containerType(item) === 'album' ? item.artist : item.displayPath, count].filter(Boolean).join(' · ');
       const knownCollection = this.controller.state.libraries.find(server => server.id === this.controller.selectedLibraryId)?.browseViews?.length > 0;
       row.innerHTML = mediaCards ? libraryEntityCard(title, caption, { playLabel: knownCollection ? this.label('library.action.play') : '' }) : libraryFolderMain(title, caption);
@@ -614,7 +615,7 @@ export class NetworkMusicView {
     const hasDetailArtwork = !location.query && ['album', 'artist', 'genre', 'subfolder'].includes(detailType);
     const header = this.element('div', hasDetailArtwork ? 'library-detail-head library-paged-detail-head' : 'library-section-head');
     const heading = location.query ? this.label('library.search.results') : location.container?.title || (location.viewId ? this.label(VIEW_LABELS[location.viewId]) : location.title) || server?.name || this.label('networkMusic.library');
-    header.innerHTML = hasDetailArtwork ? libraryDetailHeading(heading, total, this.label('library.status.tracks'), this.label('networkMusic.back'))
+    header.innerHTML = hasDetailArtwork ? libraryDetailHeading(heading, libraryCount(this.label.bind(this), 'library.count.tracks', total), this.label('networkMusic.back'))
       : librarySectionHeading(heading, total === null ? range : `${range} / ${total}`, location.trail.length ? this.label('networkMusic.back') : '');
     this.setLibraryArtwork(header.querySelector('.library-paged-detail-artwork'), location.container?.artwork || page.items.find(item => item.artwork)?.artwork);
     header.querySelector('.library-back')?.addEventListener('click', () => this.run(() => {

@@ -159,6 +159,10 @@ export class FileProcessor {
                 window.uiManager.setError('error.selectAudioFiles', true);
                 return;
             }
+            if (!this._confirmVst3Skip()) {
+                fileInput.value = '';
+                return;
+            }
 
             try {
                 if (files.length === 1) {
@@ -179,6 +183,11 @@ export class FileProcessor {
         }, () => {
             fileInput.value = '';
         }));
+    }
+
+    // The confirmation is synchronous so the gesture still opens the output picker.
+    _confirmVst3Skip() {
+        return window.Vst3Plugin?.confirmFileProcessing(this.audioManager.pipeline) ?? true;
     }
 
     _runSingleFlight(operation, onBusy = null) {
@@ -408,6 +417,7 @@ export class FileProcessor {
     showProgress() {
         this.offlineTailLimitReached = false;
         this.offlineTailLimitSeconds = null;
+        this.offlineVst3Skipped = false;
         // Reset cancellation flag
         this.isCancelled = false;
 
@@ -510,6 +520,7 @@ export class FileProcessor {
             this.offlineTailLimitReached = true;
             this.offlineTailLimitSeconds = output.tailLimitSeconds;
         }
+        if (output?.vst3Skipped) this.offlineVst3Skipped = true;
         const definition = getOfflineOutputFormat(outputSettings.format);
         if (!output || !(output.blob instanceof Blob) || output.blob.size === 0 ||
             output.format !== definition.id || output.extension !== definition.extension ||
@@ -596,7 +607,7 @@ export class FileProcessor {
         if (dropMessage) dropMessage.style.display = 'none';
 
         this.downloadContainer.appendChild(msg);
-        this.showTailLimitNotice();
+        this.showProcessingNotices();
         this.downloadContainer.style.display = 'block';
         this.dropArea.classList.add('file-processing-active');
     }
@@ -883,19 +894,27 @@ export class FileProcessor {
      * @param {string} originalName - The original file name
      * @param {boolean} isZip - Whether the blob is a zip file
      */
-    showTailLimitNotice() {
+    showProcessingNotices() {
+        if (this.offlineVst3Skipped) {
+            this._appendProcessingNotice('vst3.processing.someSkipped',
+                'Some VST 3 plug-ins could not be used and were skipped.');
+        }
         if (!this.offlineTailLimitReached) return;
-        const notice = document.createElement('div');
-        notice.className = 'processing-warning';
-        notice.setAttribute('role', 'status');
-        const key = 'sfzPlayer.offlineTailLimit';
-        const translated = window.uiManager?.t?.(key);
-        notice.textContent = translated && translated !== key ? translated :
-            'The maximum ending length was reached. Sound continuing beyond that limit was omitted.';
+        const notice = this._appendProcessingNotice('sfzPlayer.offlineTailLimit',
+            'The maximum ending length was reached. Sound continuing beyond that limit was omitted.');
         if (Number.isFinite(this.offlineTailLimitSeconds)) notice.textContent += ` (${new Intl.NumberFormat(
             window.uiManager?.userLanguage, { style: 'unit', unit: 'second', unitDisplay: 'long' }
         ).format(this.offlineTailLimitSeconds)})`;
+    }
+
+    _appendProcessingNotice(key, fallback) {
+        const notice = document.createElement('div');
+        notice.className = 'processing-warning';
+        notice.setAttribute('role', 'status');
+        const translated = window.uiManager?.t?.(key);
+        notice.textContent = translated && translated !== key ? translated : fallback;
         this.downloadContainer.appendChild(notice);
+        return notice;
     }
 
     showDownloadLink(output, originalName, isZip = false) {
@@ -1038,7 +1057,7 @@ export class FileProcessor {
 
         // Add to container
         this.downloadContainer.appendChild(downloadLink);
-        this.showTailLimitNotice();
+        this.showProcessingNotices();
         this.downloadContainer.style.display = 'block';
         this.dropArea.classList.add('file-processing-active');
     }
@@ -1063,6 +1082,7 @@ export class FileProcessor {
                     window.uiManager.setError('error.selectAudioFiles', true);
                     return;
                 }
+                if (!this._confirmVst3Skip()) return;
 
                 if (audioFiles.length === 1) {
                     this.showProgress();

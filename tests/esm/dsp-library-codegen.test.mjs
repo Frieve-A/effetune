@@ -117,7 +117,8 @@ test('frozen catalog selects every approved source-backed effect in canonical or
     .split(/\r?\n/).filter(line => !line.trim().startsWith('#') && line.includes('|'))
     .map(line => line.split('|')[2].trim())
     // Section only groups effects and passes audio through; it has no DSP implementation.
-    .filter(type => type !== 'SectionPlugin').sort();
+    // VST 3 runs through the native plug-in host, not a DSP kernel.
+    .filter(type => type !== 'SectionPlugin' && type !== 'Vst3Plugin').sort();
   assert.deepEqual(registeredTypes, webTypes, 'Every Web audio effect must have a native DSP kernel');
   assert.deepEqual(
     catalog.effects.map(effect => effect.implementation.internalType).sort(),

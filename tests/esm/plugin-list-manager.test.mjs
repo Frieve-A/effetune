@@ -439,7 +439,7 @@ test('initPluginList builds categorized plugin rows and loading state', async ()
     assert.equal(rows.length, 2);
     assert.equal(rows[0].querySelector('.plugin-category-items').style.display, 'none');
     assert.equal(rows[0].querySelector('.category-effects-count').style.display, 'block');
-    assert.equal(rows[1].querySelector('.plugin-category-items').style.display, 'flex');
+    assert.equal(rows[1].querySelector('.plugin-category-items').style.display, '');
     assert.equal(rows[1].querySelector('.category-effects-count').style.display, 'none');
     await rows[0].querySelector('h3').dispatchEvent('click');
     assert.deepEqual(dragSetupCalls.at(-1), ['toggleCategoryCollapse', 'Tone']);
@@ -884,5 +884,32 @@ test('delegating methods forward to child managers', async () => {
       ['initPresetManager'],
       ['addUserPresetToPipeline', 'Preset', 2]
     ]);
+  });
+});
+
+test('VST 3 catalog changes rebuild the list only on Effects and keep the search filter', async () => {
+  await withPluginListGlobals(async () => {
+    let catalogChanged;
+    const pluginManager = createPluginManager();
+    pluginManager.pluginClasses['VST 3'] = { hostUnavailableReason: () => null };
+    window.electronAPI = {
+      vst3V1: { onCatalogChanged: callback => { catalogChanged = callback; }, catalog: async () => ({ classes: [] }) }
+    };
+    const manager = new PluginListManager(pluginManager);
+    const calls = [];
+    manager.initPluginList = () => calls.push('initPluginList');
+    manager.searchManager.applySearchFilter = text => calls.push(['filter', text]);
+    await manager.loadVst3Catalog();
+    assert.deepEqual(calls, ['initPluginList']);
+
+    calls.length = 0;
+    manager.searchManager.currentTab = 'userPresets';
+    catalogChanged({ classes: [] });
+    assert.deepEqual(calls, []);
+
+    manager.searchManager.currentTab = 'effects';
+    manager.searchManager.searchInput.value = 'reverb';
+    catalogChanged({ classes: [] });
+    assert.deepEqual(calls, ['initPluginList', ['filter', 'reverb']]);
   });
 });

@@ -472,8 +472,9 @@
         let SAMPLE_RATE = 96000;
         const BUFFER_SIZE = 128;
         const CHANNEL_COUNT = 2;
-        // Routing and network-I/O plugins do not process audio and are not benchmarked.
-        const BENCHMARK_EXCLUDED_PLUGINS = new Set(['Section', 'Live Audio Send', 'Live Audio Receive']);
+        // Routing and network-I/O plugins do not process audio and are not benchmarked;
+        // VST 3 nodes host third-party classes outside the fixed benchmark set.
+        const BENCHMARK_EXCLUDED_PLUGINS = new Set(['Section', 'Live Audio Send', 'Live Audio Receive', 'VST 3']);
         let benchmarkAudioPreferences = {};
         let benchmarkRunning = false;
         let scoreSimdAvailable = null;

@@ -37,7 +37,7 @@ public:
   void drain(const std::function<void(const SpectrumFrame &)> &send);
 
 private:
-  unsigned rate_, maxFrames_, generation_ = 0;
+  unsigned rate_, maxFrames_;
   std::map<unsigned, std::shared_ptr<Track>> control_;
   struct Active {
     unsigned id, instance, remaining;

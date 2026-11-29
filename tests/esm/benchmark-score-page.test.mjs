@@ -214,6 +214,29 @@ test('benchmark loads the shared support scripts before registering dependent ef
   assert.equal(pluginClasses['SoundFont Player'].name, 'SoundFontPlayerPlugin');
 });
 
+test('benchmark enumeration leaves out VST 3 nodes', async () => {
+  const h = createHarness({ stubPluginLoader: false });
+  const loads = [];
+  const catalog = [
+    '[categories]', 'EQ: Equalizers', 'VST 3: VST 3 plug-ins', '[plugins]',
+    'eq/five_band_fir_peq: 5Band FIR PEQ | EQ | FiveBandFIRPEQPlugin',
+    'vst3/vst3_plugin: VST 3 | VST 3 | Vst3Plugin'
+  ].join('\n');
+  Object.assign(h.context, {
+    PLUGIN_SUPPORT_SCRIPTS,
+    fetch: async () => ({ text: async () => catalog }),
+    async loadClassicScript(source) {
+      loads.push(source);
+      vm.runInContext(readFileSync(new URL(source, new URL('../../features/', import.meta.url)), 'utf8'), h.context);
+    },
+    async waitForStylesheets() {}
+  });
+  const { pluginClasses, pluginDefinitions } = await h.run('new TestPluginManager().loadPlugins()');
+  assert.deepEqual(Object.keys(pluginClasses), ['5Band FIR PEQ']);
+  assert.equal(pluginDefinitions.has('VST 3'), false);
+  assert.equal(loads.some(source => source.includes('vst3')), false);
+});
+
 test('initial JavaScript preference and engine changes immediately gate score display and controls', async () => {
   const h = createHarness({ useWasmDsp: false });
   await h.events.load();

@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter, once } = require('node:events');
 const { PassThrough, Readable } = require('node:stream');
-const { AudioEngineHost, executablePaths } = require('../../electron/audio-engine-host.cjs');
+const { AudioEngineHost, executablePaths, SHUTDOWN_MS } = require('../../electron/audio-engine-host.cjs');
 const { kinds, encodeFrame, frameReader, instrumentFrames, CHUNK_BYTES } = require('../../electron/audio-engine-protocol.cjs');
 const { registerAudioEngineIpc } = require('../../electron/audio-engine-ipc.cjs');
 
@@ -158,6 +158,48 @@ test('sidecar failure releases native capture only after the process closes',asy
   assert.deepEqual(messages,['engineFailure','restore']);
 });
 
+test('a failed VST 3 preset write settles pending requests and bounds shutdown', { timeout: 3000 }, async t => {
+  const child = childProcess(), control = new Port(), feed = new Port();
+  const diagnostics = [];
+  const host = new AudioEngineHost({ root: '.', platform: 'linux', arch: 'arm64',
+    diagnostic: (...args) => diagnostics.push(args), processFactory() {
+      child.stdout.write(encodeFrame(kinds.control, { type: 'hello', version: 1, backends: ['null'] }));
+      return child;
+    } });
+  t.after(async () => {
+    child.finish(1);
+    await host.stop();
+  });
+  const read = frameReader(child.stdin);
+  await host.start('null', control, feed);
+  await read();
+
+  child.stdin.removeAllListeners('finish');
+  t.mock.method(child, 'kill', () => child.emit('kill'));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = host.vst3Request({ type: 'vst3PresetExport', id: 1 });
+  assert.equal((await read()).message.id, 1);
+
+  const error = new Error('Preset pipe closed');
+  t.mock.method(child.stdin, 'write', () => { throw error; });
+  const failure = once(control, 'sent');
+  assert.equal(await host.vst3Request({ type: 'vst3PresetImport', id: 2 }, Uint8Array.of(7)), null);
+  assert.equal(await pending, null);
+  assert.deepEqual(await failure, [{ type: 'engineFailure', reason: 'stopped' }]);
+  assert.ok(control.closed && feed.closed);
+  assert.deepEqual(diagnostics, [['Audio engine stopped:', error]]);
+
+  const stopped = host.stop();
+  const killed = once(child, 'kill');
+  t.mock.timers.tick(SHUTDOWN_MS);
+  await killed;
+  t.mock.timers.tick(SHUTDOWN_MS);
+  await stopped;
+  assert.equal(host.stopping, null);
+  assert.equal(diagnostics[1][0], 'Audio engine shutdown:');
+  assert.match(diagnostics[1][1].message, /timed out/);
+});
+
 test('the feed survives ordinary pipe backpressure and drops only after reaching its bounded queue',async () => {
   const child = childProcess(), feed = new Port();
   const host = new AudioEngineHost({root:'.',platform:'win32',arch:'arm64',testBackend:'null',diagnostic() {},
@@ -301,6 +343,21 @@ test('instrument checkpoint frames reassemble in order and reject incomplete tra
   assert.deepEqual(result.attachment,bytes);
   assert.equal(await read(),null);
   await assert.rejects(frameReader(Readable.from(frames.slice(0,1)))(),/chunk/);
+});
+
+test('VST 3 state bodies and preset files reassemble from attachment parts',async () => {
+  const bytes = Buffer.alloc(2*CHUNK_BYTES + 5,7);
+  bytes[CHUNK_BYTES+1] = 9;
+  for (const type of ['vst3SetState','vst3StateBody','vst3PresetImport','vst3PresetData']) {
+    const message = {type,id:3,requestId:4};
+    const frames = [...instrumentFrames(message,bytes)];
+    assert.equal(frames.length,3);
+    const result = await frameReader(Readable.from(frames))();
+    assert.deepEqual(result.message,message);
+    assert.deepEqual(result.attachment,bytes);
+  }
+  const other = [...instrumentFrames({type:'vst3Params',id:3},bytes)];
+  await assert.rejects(frameReader(Readable.from(other))(),/Invalid instrument attachment/);
 });
 
 test('only the main frame owns the driver and a full navigation releases its ports', async () => {

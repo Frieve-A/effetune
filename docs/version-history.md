@@ -6,9 +6,11 @@ lang: en
 
 # Version History
 
-### Version 2.20.1 (TBD, 2026)
+### Version 2.21.0 (Dec 4, 2026)
+- Added VST 3 plug-in support, running installed VST 3 effects and instruments in the pipeline with a native audio driver (desktop version)
+- Various minor improvements
 
-### Version 2.20.0 (Nov 27, 2026)
+### Version 2.20.1 (Nov 28, 2026)
 - Supports native audio device output and native high-speed DSP processing (desktop version)
 - Added loudness analysis for Music Library, automatic playback level matching, and ReplayGain tag writing in the desktop app
 - Added playback and Music Library support for MIDI and MusicXML inside archives, plus MIDI playback from shared libraries

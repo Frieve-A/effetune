@@ -66,26 +66,24 @@ public:
       }
     }
 
-    std::array<std::uint32_t, MaxSlots> group_begin{};
-    std::array<std::uint32_t, MaxSlots> group_end{};
+    // Contiguous groups share boundaries. Unused offsets already mark the end of the stages.
+    slot_stage_offsets_[0] = 0u;
     std::array<std::uint64_t, MaxSlots> group_weight{};
     std::uint32_t group_count = 1u;
     for (std::uint32_t index = 0u; index < stage_count_; ++index) {
       const std::uint64_t weight = stages_[index].weight;
       if (group_weight[group_count - 1u] != 0u && group_weight[group_count - 1u] + weight > lower) {
-        group_end[group_count - 1u] = index;
-        group_begin[group_count] = index;
+        slot_stage_offsets_[group_count] = index;
         ++group_count;
       }
       group_weight[group_count - 1u] += weight;
     }
-    group_end[group_count - 1u] = stage_count_;
-
     while (group_count < slot_count) {
       std::uint32_t candidate = group_count;
       std::uint64_t candidate_weight = 0u;
       for (std::uint32_t group = 0u; group < group_count; ++group) {
-        if (group_end[group] - group_begin[group] > 1u && group_weight[group] > candidate_weight) {
+        if (slot_stage_offsets_[group + 1u] - slot_stage_offsets_[group] > 1u &&
+            group_weight[group] > candidate_weight) {
           candidate = group;
           candidate_weight = group_weight[group];
         }
@@ -97,8 +95,8 @@ public:
       std::uint64_t prefix_weight = 0u;
       std::uint64_t best_left_weight = 0u;
       std::uint64_t best_peak = candidate_weight + 1u;
-      std::uint32_t split = group_begin[candidate] + 1u;
-      for (std::uint32_t boundary = group_begin[candidate] + 1u; boundary < group_end[candidate];
+      std::uint32_t split = slot_stage_offsets_[candidate] + 1u;
+      for (std::uint32_t boundary = split; boundary < slot_stage_offsets_[candidate + 1u];
            ++boundary) {
         prefix_weight += stages_[boundary - 1u].weight;
         const std::uint64_t right_weight = candidate_weight - prefix_weight;
@@ -111,23 +109,15 @@ public:
       }
 
       for (std::uint32_t group = group_count; group > candidate + 1u; --group) {
-        group_begin[group] = group_begin[group - 1u];
-        group_end[group] = group_end[group - 1u];
+        slot_stage_offsets_[group] = slot_stage_offsets_[group - 1u];
         group_weight[group] = group_weight[group - 1u];
       }
-      const std::uint32_t original_end = group_end[candidate];
-      group_end[candidate] = split;
+      slot_stage_offsets_[candidate + 1u] = split;
       group_weight[candidate] = best_left_weight;
-      group_begin[candidate + 1u] = split;
-      group_end[candidate + 1u] = original_end;
       group_weight[candidate + 1u] = candidate_weight - best_left_weight;
       ++group_count;
     }
 
-    for (std::uint32_t group = 0u; group < group_count; ++group) {
-      slot_stage_offsets_[group] = group_begin[group];
-    }
-    slot_stage_offsets_[group_count] = stage_count_;
     return true;
   }
 

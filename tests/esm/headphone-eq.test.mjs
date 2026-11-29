@@ -132,6 +132,16 @@ test('Headphone EQ reads headerless text with mixed separators, comments, and un
   assert.equal(response[60], 1.5);
 });
 
+test('Headphone EQ reads a GraphicEQ correction as its inverse over a 0 dB target', () => {
+  const Plugin = loadPlugin();
+  const text = `GraphicEQ: 20 -4.0; ${MIDDLE} 2; 20000 -6.0\r\n`;
+  const { response, target } = Plugin.parseResponseFile(text);
+
+  assert.deepEqual([response[0], response[120], response[240]], [4, -2, 6]);
+  assert.deepEqual(plain(target), new Array(GRID_SIZE).fill(0));
+  assert.throws(() => Plugin.parseResponseFile(text, 'target'));
+});
+
 test('Headphone EQ rejects files without a usable response', () => {
   const Plugin = loadPlugin();
   for (const text of [
@@ -323,6 +333,12 @@ test('Headphone EQ reads AutoEQ index entries', () => {
       url: 'https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/oratory1990/in-ear/' +
         '64%20Audio%20A12t%20(m15%20Apex%20module)/64%20Audio%20A12t%20(m15%20Apex%20module).csv',
       name: '64 Audio A12t (m15 Apex module) (oratory1990)'
+    },
+    {
+      label: '64 Audio A12t — crinacle on Bruel & Kjaer 4620 (estimated from EQ)',
+      url: 'https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/crinacle/' +
+        'Bruel%20&%20Kjaer%204620%20in-ear/64%20Audio%20A12t/64%20Audio%20A12t%20GraphicEQ.txt',
+      name: '64 Audio A12t (crinacle)'
     }
   ]);
 });
@@ -334,6 +350,10 @@ test('Headphone EQ turns GitHub page links into raw file links', () => {
     'over-ear/HD%20650/HD%20650.csv'), `${raw}/HD%20650.csv`);
   assert.equal(Plugin.toRawUrl('https://github.com/jaakkopasanen/AutoEq/tree/master/results/oratory1990/' +
     'over-ear/HD%20650'), `${raw}/HD%20650.csv`);
+  // An EQ-only result folder loads the same GraphicEQ file as its search entry.
+  assert.equal(Plugin.toRawUrl('https://github.com/jaakkopasanen/AutoEq/tree/master/results/crinacle/' +
+    'Bruel%20&%20Kjaer%204620%20in-ear/64%20Audio%20A12t'), Plugin.parseAutoEqIndex(
+    '- [64 Audio A12t](./crinacle/Bruel%20&%20Kjaer%204620%20in-ear/64%20Audio%20A12t) by crinacle')[0].url);
   for (const url of [`${raw}/HD%20650.csv`, 'https://example.com/hd650.txt']) {
     assert.equal(Plugin.toRawUrl(url), url);
   }
@@ -347,6 +367,38 @@ test('Headphone EQ loads named text into the measurement and its target', async 
     ['HD 650 (oratory1990)', 'HD 650 (oratory1990) target', 90, 1]);
   assert.equal(await plugin._loadText('PK', 'broken', 'measurement'), false);
   assert.equal(plugin.mn, 'HD 650 (oratory1990)');
+});
+
+test('Headphone EQ marks an estimated measurement however it is loaded and drops its 0 dB target', async () => {
+  const { Plugin, plugin } = createPlugin();
+  const estimated = 'The measurement is estimated from published EQ settings.';
+  const graphicEq = 'GraphicEQ: 20 -4; 20000 2';
+  const raw = 'frequency,raw\n20,80\n20000,80';
+  await plugin._loadFile({ name: 'A GraphicEQ.txt', text: async () => graphicEq }, 'measurement');
+  plugin._lastDesign = { previews: [] };
+  assert.deepEqual(plain([plugin.mn, plugin.tn, plugin.me]), ['A GraphicEQ', 'A GraphicEQ target', true]);
+  assert.deepEqual(plain(plugin._readyStatus()),
+    [`Correction for A GraphicEQ toward A GraphicEQ target is ready. ${estimated}`, 'ready']);
+  plugin._lastDesign = { qualityWarnings: ['filterAccuracy'] };
+  assert.ok(plugin._readyStatus()[0].endsWith(estimated));
+
+  // Presets keep the origin.
+  const copy = new Plugin();
+  copy._scheduleDesign = () => {};
+  copy.setSerializedParameters(plugin.getSerializableParameters());
+  assert.equal(copy.me, true);
+
+  // Another measurement without a target waits for one instead of using the 0 dB line.
+  await plugin._loadText(raw, 'B', 'measurement');
+  assert.deepEqual(plain([plugin.mn, plugin.me, plugin.mt, plugin.tn]), ['B', false, [], '']);
+  assert.equal(plugin._readyStatus()[0], 'Load a target curve to apply the correction.');
+  assert.equal('me' in plugin.getSerializableParameters(), false);
+
+  // A target loaded on purpose stays in use.
+  await plugin._loadText(graphicEq, 'A', 'measurement');
+  await plugin._loadText(raw, 'Harman', 'target');
+  await plugin._loadText(raw, 'B', 'measurement');
+  assert.deepEqual(plain([plugin.tn, plugin.me]), ['Harman', false]);
 });
 
 test('Headphone EQ downloads the index once and loads a picked headphone', async () => {

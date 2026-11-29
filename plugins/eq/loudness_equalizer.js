@@ -335,7 +335,8 @@ class LoudnessEqualizerPlugin extends PluginBase {
 
         // Define canvas here so it's available for event handlers
         const { container: graphContainer, canvas } = this.createResponsiveGraph({
-            maxWidth: 600,
+            maxWidth: 2048,
+            maxHeight: 240,
             aspectRatio: '5 / 2',
             mobileAspectRatio: '2 / 1',
             className: 'loudness-equalizer-graph',

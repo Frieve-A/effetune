@@ -13,6 +13,7 @@ import org.json.JSONObject;
 
 /** Interprets the existing generator's normalized parameter schema. */
 final class NativeParameterPacker {
+    static final String VST3_TYPE = "Vst3Plugin";
     private final HashMap<String, JSONObject> specifications = new HashMap<>();
     private JSONObject names = new JSONObject();
     private JSONObject temporal;
@@ -27,7 +28,7 @@ final class NativeParameterPacker {
             JSONArray specs = contract.getJSONArray("specs");
             for (int i = 0; i < specs.length(); i++) specifications.put(specs.getJSONObject(i).getString("type"), specs.getJSONObject(i));
             JSONObject displayNames = contract.optJSONObject("names");
-            if (displayNames != null) { java.util.Iterator<String> types = displayNames.keys(); while (types.hasNext()) { String type = types.next(); names.put(displayNames.getString(type), type); } }
+            if (displayNames != null) { java.util.Iterator<String> types = displayNames.keys(); while (types.hasNext()) { String type = types.next(); if (specifications.containsKey(type)) names.put(displayNames.getString(type), type); } }
             names.put("Section", "SectionPlugin");
         }
     }
@@ -96,8 +97,9 @@ final class NativeParameterPacker {
     }
 
     boolean mustProcess(JSONObject record) throws Exception {
-        if (!record.optBoolean("enabled", true) || record.getString("type").equals("SectionPlugin")) return false;
-        JSONObject policy = temporal.getJSONObject(record.getString("type"));
+        String type = record.getString("type");
+        if (!record.optBoolean("enabled", true) || type.equals("SectionPlugin") || type.equals(VST3_TYPE)) return false;
+        JSONObject policy = temporal.getJSONObject(type);
         JSONArray conditions = policy.optJSONArray("mustProcessWhen");
         if (conditions == null) return policy.getString("capability").equals("must-process") || policy.getString("capability").equals("age-by-skipped-frames");
         JSONObject params = record.getJSONObject("parameters");
@@ -124,6 +126,7 @@ final class NativeParameterPacker {
     void packRecord(JSONObject record) throws Exception {
         String type = record.getString("type");
         if (type.equals("SectionPlugin")) { record.put("parameterValues", new JSONArray()).put("layoutHash", 0); return; }
+        if (type.equals(VST3_TYPE)) { record.put("parameterValues", new JSONArray()).put("skip", true); return; }
         JSONObject spec = specifications.get(type);
         if (spec == null) throw new IllegalArgumentException("Unknown effect type");
         JSONObject params = record.getJSONObject("parameters");

@@ -10,10 +10,19 @@ bool historyPending(Engine &engine, unsigned instance) noexcept {
           (ET_MIDI_STATE_HISTORY_PENDING | ET_MIDI_STATE_SCRIPT_ERROR)) ==
          ET_MIDI_STATE_HISTORY_PENDING;
 }
+// The node's MIDI Channel setting: bit n of channelMask turns channel n + 1 off, and the
+// scheduler does not deliver that channel's messages. Note-offs still pass so that notes
+// held when the channel was turned off end; a kernel ignores a note-off it does not hold.
+bool masked(const et_midi_event &e, unsigned channelMask) noexcept {
+  const auto kind = e.message & 0xf0u;
+  return kind >= 0x80u && kind < 0xf0u && ((channelMask >> (e.message & 15u)) & 1u) &&
+         kind != 0x80u && !(kind == 0x90u && !(e.message & 0x7f0000u));
+}
 } // namespace
 void MidiScheduler::reset() noexcept {
   states_ = {};
   liveCount_ = 0;
+  lastLiveFrame_ = 0;
   pending_ = false;
   prepared_.store(0);
   preparedNotified_ = false;
@@ -44,8 +53,14 @@ bool MidiScheduler::enqueue(unsigned generation, std::span<const LiveEvent> even
     return false;
   std::copy(events.begin(), events.end(), liveEvents_.begin() + liveCount_);
   ++batchSerial_;
-  for (std::size_t i = 0; i < events.size(); ++i)
-    liveEvents_[liveCount_ + i].batch = batchSerial_;
+  // Arrival order is the performed order. A later batch can be stamped earlier (the
+  // renderer's lead changes per flush), so frames never step back; otherwise a note-off
+  // could reach the kernel a block before its note-on.
+  for (std::size_t i = 0; i < events.size(); ++i) {
+    auto &e = liveEvents_[liveCount_ + i];
+    e.batch = batchSerial_;
+    e.frame = lastLiveFrame_ = std::max(e.frame, lastLiveFrame_);
+  }
   liveCount_ += events.size();
   pending_ = true;
   return true;
@@ -83,10 +98,13 @@ bool MidiScheduler::configure(Transport &next) noexcept {
 MidiScheduler::State &MidiScheduler::state(const Instrument &target) noexcept {
   // Engine handles encode their 1-based slot index in the low word; the host
   // may reuse a plugin ID with a different handle or a new asset revision.
+  // A channel-mask change replays song history; live input keeps its hydrated state
+  // because the renderer sends that state only once per instrument token.
   auto &entry = states_[(target.instance & 0xffffu) - 1];
   if (entry.instance != target.instance || entry.token != target.token ||
-      entry.channelMask != target.channelMask)
+      (!live_ && entry.channelMask != target.channelMask))
     entry = {target.instance, target.token, target.channelMask};
+  entry.channelMask = target.channelMask;
   return entry;
 }
 bool MidiScheduler::hydrate(Engine &engine, const Instrument &target, unsigned generation,
@@ -173,8 +191,11 @@ bool MidiScheduler::restore(Engine &engine, const Instrument &target, State &s, 
     return static_cast<std::uint64_t>(std::round(t * rate / transport_.speed));
   };
   unsigned count = 0;
-  while (count < 256 && s.cursor < events.size() && events[s.cursor].seconds < seconds) {
+  for (unsigned scanned = 0;
+       scanned < 256 && s.cursor < events.size() && events[s.cursor].seconds < seconds; ++scanned) {
     const auto &e = events[s.cursor++];
+    if (masked(e.data, target.channelMask))
+      continue;
     auto data = e.data;
     if (!(data.flags & (ET_MIDI_SYSTEM_RESET | ET_MIDI_DRUM_MODE))) {
       const auto eventFrame = songFrame(e.seconds);
@@ -402,7 +423,7 @@ bool MidiScheduler::joinPlaying(Engine &engine, const Instrument &target, State 
   unsigned count = 0;
   while (s.cursor < end && transport_.events[s.cursor].seconds < seconds) {
     const auto &data = transport_.events[s.cursor++].data;
-    if ((data.message & 0xe0) != 0x80)
+    if ((data.message & 0xe0) != 0x80 && !masked(data, target.channelMask))
       batch_[count++] = data;
   }
   if (count && engine.setInstanceMidiEvents(target.instance, batch_.data(), count, generation(),
@@ -506,10 +527,10 @@ void MidiScheduler::render(Engine &engine, std::span<const Instrument> targets, 
           break;
         }
         target->delivered = true;
-        if (!t.ready && (e.data.message & 0xe0) == 0x80)
+        if ((!t.ready && (e.data.message & 0xe0) == 0x80) || masked(e.data, t.channelMask))
           continue;
         auto data = e.data;
-        data.offset_frames = at > frame ? static_cast<unsigned>(at - frame) : 0;
+        data.offset_frames = at > frame ? static_cast<unsigned>(at - frame) : 0u;
         batch_[count++] = data;
       }
     } else if (transport_.playing && t.ready) {
@@ -542,11 +563,18 @@ void MidiScheduler::render(Engine &engine, std::span<const Instrument> targets, 
                                         transport_.duration,
                                         ET_MIDI_TRANSPORT_ENABLED | ET_MIDI_TRANSPORT_PLAYING);
       }
-      while (s.cursor < transport_.events.size() && count + 2 < batch_.size()) {
+      const auto boundary =
+          pausing_ ? std::min(frame + frames, pauseFrame_ + t.inputLatency) : frame + frames;
+      const auto eventDue = [&] {
+        return s.cursor < transport_.events.size() &&
+               atFrame(transport_.events[s.cursor].seconds) < boundary;
+      };
+      for (auto scanned = count; scanned + 2 < batch_.size() && eventDue(); ++scanned) {
         const auto &e = transport_.events[s.cursor];
         const auto at = atFrame(e.seconds);
-        if (at >= frame + frames || (pausing_ && at >= pauseFrame_ + t.inputLatency))
-          break;
+        ++s.cursor;
+        if (masked(e.data, t.channelMask))
+          continue;
         auto data = e.data;
         data.offset_frames = at > frame ? static_cast<unsigned>(at - frame) : 0;
         if (!(data.flags & (ET_MIDI_SYSTEM_RESET | ET_MIDI_DRUM_MODE))) {
@@ -555,10 +583,11 @@ void MidiScheduler::render(Engine &engine, std::span<const Instrument> targets, 
           data.render_frame_high = static_cast<unsigned>(eventClock >> 32);
         }
         batch_[count++] = data;
-        ++s.cursor;
       }
       const auto end = atFrame(transport_.duration);
-      if (pausing_ && pauseFrame_ + t.inputLatency < frame + frames) {
+      // Publish transport markers only after all events before them have been delivered.
+      const bool caughtUp = !eventDue();
+      if (caughtUp && pausing_ && pauseFrame_ + t.inputLatency < frame + frames) {
         const auto at = pauseFrame_ + t.inputLatency;
         const auto n = at > frame ? static_cast<unsigned>(at - frame) : 0;
         const auto pauseClock = clockAt(std::max(at, frame));
@@ -571,7 +600,7 @@ void MidiScheduler::render(Engine &engine, std::span<const Instrument> targets, 
                            static_cast<unsigned>(pauseClock),
                            static_cast<unsigned>(pauseClock >> 32)};
         s.paused = true;
-      } else if (!pausing_ && !s.ended && end < frame + frames) {
+      } else if (caughtUp && !pausing_ && !s.ended && end < frame + frames) {
         const auto endClock = clockAt(std::max(end, frame));
         batch_[count++] = {end > frame ? static_cast<unsigned>(end - frame) : 0,
                            0,

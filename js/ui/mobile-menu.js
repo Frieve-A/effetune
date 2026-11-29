@@ -67,6 +67,9 @@ export class MobileMenu {
             this.effectsActions.forEach(button => this.panel.appendChild(button));
             this.panel.appendChild(this.createLocalizedAction('dialog.config.title', 'Config', () => this.uiManager.stateManager?.openConfig?.()));
             this.panel.appendChild(this.createLocalizedAction('dialog.audioConfig.title', 'Audio Configuration', () => this.uiManager.stateManager?.openAudioConfig?.()));
+            const vst3Settings = this.createLocalizedAction('vst3.settings.title', 'VST 3 Plug-ins', () => this.uiManager.stateManager?.openVst3Settings?.());
+            vst3Settings.hidden = !globalThis.window?.electronAPI?.vst3V1;
+            this.panel.appendChild(vst3Settings);
             this.panel.appendChild(this.createLocalizedAction('menu.settings.performanceBenchmark', 'Performance Benchmark', () => this.uiManager.stateManager?.openFeaturePage?.('features/effetune_bench.html')));
             this.panel.appendChild(this.createLocalizedAction('menu.settings.frequencyResponseMeasurement', 'Acoustic Measurement', () => this.uiManager.stateManager?.openFeaturePage?.('features/measurement/measurement.html')));
             this.panel.appendChild(this.createLocalizedAction('menu.settings.backupRestore', 'Backup / Restore', () => this.uiManager.stateManager?.openBackupRestore?.()));
@@ -83,7 +86,7 @@ export class MobileMenu {
     }
 
     moveSharedSettingsElementsToPanel() {
-        ['webUpdateSettingsButton', 'installAppElement', 'installAppButton'].forEach(id => {
+        ['webUpdateSettingsButton', 'installAppElement', 'installAppButton', 'privacyPolicySettingsButton'].forEach(id => {
             const element = document.getElementById(id);
             if (!element) return;
             const closeMenu = () => this.close();

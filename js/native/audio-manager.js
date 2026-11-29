@@ -795,7 +795,19 @@ export class NativeAudioManager extends AudioManager {
     if (!target) return false;
     const expected = this._replayPipelineWasmAssets(endpoint,snapshot.plugins,{generation,
       assetMaps:target.assetMaps,assetReadinessPlugins:snapshot.assetReadinessPlugins,trackState:!port.branch});
-    return expected !== null && this._waitForWasmAssetsActive(endpoint,expected,generation,deadline - Date.now());
+    if (expected === null || !await this._waitForWasmAssetsActive(endpoint,expected,generation,deadline - Date.now()))
+      return false;
+    return this._waitForVst3Settled(port,deadline);
+  }
+  // Each branch has its own VST 3 host processes; a branch is ready once none is still loading.
+  async _waitForVst3Settled(port,deadline) {
+    while (!port.vst3Settled()) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return false;
+      try { await this.waitFor('vst3State',data => (data.branch || 0) === port.branch,remaining); }
+      catch { return false; }
+    }
+    return true;
   }
   async enableParallelPipelines(selection = 'A') {
     if (!this.isDspReady()) return false;
