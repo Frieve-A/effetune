@@ -385,8 +385,9 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
     // Soft Karaoke stores timed syllables as Text events, rather than Lyric events.
     // Only an explicit KAR file/identifier opts in: ordinary MIDI text is metadata.
     const texts = allEvents.filter(event => event.type === 'meta' && event.meta === 1 && event.text);
-    const karaoke = /\.kar$/i.test(fileName) || texts.some(event => event.text.startsWith('@KMIDI')) ||
-        texts.some(event => /^@L[A-Z0-9]/.test(event.text)) && texts.some(event => /^@T/.test(event.text));
+    const tune1000 = texts.some(event => /^@L[A-Z0-9]/.test(event.text)) &&
+        texts.some(event => /^@T/.test(event.text));
+    const karaoke = /\.kar$/i.test(fileName) || texts.some(event => event.text.startsWith('@KMIDI')) || tune1000;
     const headers = karaoke ? texts.filter(event => event.text.startsWith('@')) : [];
     const karaokeTitle = headers.find(event => event.text.startsWith('@T'))?.text.slice(2).trim();
     const karaokeLanguage = headers.find(event => event.text.startsWith('@L'))?.text.slice(2).trim();
@@ -428,7 +429,7 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
         events, tempoMap, timeSignatures, displayEvents: allEvents, ...(sysex.length ? { sysex } : {}),
         ...(xfMetadata ? { xf: xfMetadata } : {}),
         ...(cues.length ? { lyrics: { source: useXf ? 'xf' : useLyric ? 'midi' : 'kar',
-            ...(karaoke && !useXf ? { karControls: true } : {}),
+            ...(tune1000 && !useXf ? { karControls: true } : {}),
             ...(useXf ? (xfDisplayLanguage ? { language: xfDisplayLanguage } : {}) : karaokeLanguage ? { language: karaokeLanguage } : {}),
             cues: cues.map((cue, index) => ({ ...cue, endSeconds: cues[index + 1]?.seconds ?? duration })) } } : {}) };
 }
