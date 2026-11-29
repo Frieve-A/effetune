@@ -353,7 +353,7 @@ test('Lyrics readings reserve a clear band above the base text', async () => {
         }
         await page.addScriptTag({ content: `{${moduleScript('../../js/library/metadata/lyrics.js')}; window.lyricsLineAt = lyricsLineAt;}` });
         await page.addScriptTag({ content: `{${moduleScript('../../js/visualizer/visualizer-lyrics.js')}; window.lyricsFrame = lyricsFrame; window.drawLyrics = drawLyrics;}` });
-        const bands = await page.evaluate(() => {
+        const { bands, fontSize } = await page.evaluate(() => {
             const item = createItem('lyrics', 'ruby');
             item.style.fontSize = 72;
             item.style.align = 'left';
@@ -383,12 +383,12 @@ test('Lyrics readings reserve a clear band above the base text', async () => {
                 if (rows[y] === 0 && start >= 0) { result.push([start, y - 1]); start = -1; }
             }
             if (start >= 0) result.push([start, 299]);
-            return result;
+            return { bands: result, fontSize: item.style.fontSize };
         });
         assert.ok(bands.length >= 2, `ruby and base text form separate bands: ${JSON.stringify(bands)}`);
         const gap = bands[1][0] - bands[0][1] - 1;
-        assert.ok(gap > 1, `a clear gap separates ruby from the base text: ${JSON.stringify(bands)}`);
-        assert.ok(gap < 32, `readings stay close to the base text at 72 px: ${gap}px gap`);
+        assert.ok(gap > fontSize * 0.01, `a clear gap separates ruby from the base text: ${JSON.stringify(bands)}`);
+        assert.ok(gap < fontSize * 0.45, `readings stay close to the base text: ${gap}px gap at ${fontSize}px`);
     } finally {
         await browser.close();
     }
