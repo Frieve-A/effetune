@@ -26,18 +26,23 @@ function checksum(bytes) {
 
 async function page(read, offset, size, serial = null) {
   if (offset < 0 || offset + 27 > size) throw failure('sample-format');
-  const header = await read(offset, 27), view = new DataView(header.buffer, header.byteOffset, header.length);
+  // An Ogg page is at most 65307 bytes. Read it once instead of issuing three
+  // range requests for the header, lace table and body.
+  const bytes = await read(offset, Math.min(MAX_PAGE, size - offset));
+  if (bytes.length < 27) throw failure('sample-format');
+  const header = bytes.subarray(0, 27), view = new DataView(header.buffer, header.byteOffset, header.length);
   if (!signature(header) || header[4] !== 0 || header[5] & ~7 || !header[26] || serial !== null && view.getUint32(14, true) !== serial) throw failure('sample-format');
-  const laces = await read(offset + 27, header[26]);
+  const laceBytes = header[26];
+  if (27 + laceBytes > bytes.length) throw failure('sample-format');
+  const laces = bytes.subarray(27, 27 + laceBytes);
   const length = 27 + laces.length + laces.reduce((sum, value) => sum + value, 0);
-  if (offset + length > size) throw failure('sample-format');
-  const bytes = await read(offset, length);
-  if (checksum(bytes) !== view.getUint32(22, true)) throw failure('sample-format');
+  if (offset + length > size || length > bytes.length) throw failure('sample-format');
+  if (checksum(bytes.subarray(0, length)) !== view.getUint32(22, true)) throw failure('sample-format');
   const granule = view.getBigUint64(6, true);
   if (granule !== 0xffffffffffffffffn && granule > BigInt(Number.MAX_SAFE_INTEGER)) throw failure('sample-format');
   return { offset, next: offset + length, flags: header[5], serial: view.getUint32(14, true),
     sequence: view.getUint32(18, true), granule: granule === 0xffffffffffffffffn ? -1 : Number(granule),
-    laces, body: bytes.subarray(27 + laces.length) };
+    laces, body: bytes.subarray(27 + laces.length, length) };
 }
 
 // At most one Ogg page is read by a probe. Sync-shaped bytes in packet payloads
@@ -94,12 +99,13 @@ export async function readOggVorbisMetadata(read, size) {
   if (sampleRate < 1 || sampleRate > 768000 || smallBlock < 6 || largeBlock < smallBlock || largeBlock > 13) throw failure('sample-format');
   // MuseScore writes an exclusive SHDR end; other writers use an inclusive
   // end. EOS framing resolves both, permitting only the one boundary byte.
-  const tail = await read(Math.max(offset, size - MAX_PAGE - 1), size - Math.max(offset, size - MAX_PAGE - 1));
+  const tailStart = Math.max(offset, size - MAX_PAGE - 1), tail = await read(tailStart, size - tailStart);
+  const readTail = async (offset, length) => tail.subarray(offset - tailStart, offset - tailStart + length);
   let final;
   for (let at = 0; at + 27 <= tail.length; at++) {
     if (!signature(tail, at)) continue;
     try {
-      const candidate = await page(read, Math.max(offset, size - MAX_PAGE - 1) + at, size, serial);
+      const candidate = await page(readTail, tailStart + at, size, serial);
       if (candidate.flags & 4 && size - candidate.next <= 1 && candidate.granule > 0) { final = candidate; break; }
     } catch (error) { if (error.code !== 'sample-format') throw error; }
   }
