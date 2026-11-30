@@ -29,9 +29,12 @@ async function page(read, offset, size, serial = null) {
   // An Ogg page is at most 65307 bytes. Read it once instead of issuing three
   // range requests for the header, lace table and body.
   const bytes = await read(offset, Math.min(MAX_PAGE, size - offset));
+  if (bytes.length < 27) throw failure('sample-format');
   const header = bytes.subarray(0, 27), view = new DataView(header.buffer, header.byteOffset, header.length);
   if (!signature(header) || header[4] !== 0 || header[5] & ~7 || !header[26] || serial !== null && view.getUint32(14, true) !== serial) throw failure('sample-format');
-  const laces = bytes.subarray(27, 27 + header[26]);
+  const laceBytes = header[26];
+  if (27 + laceBytes > bytes.length) throw failure('sample-format');
+  const laces = bytes.subarray(27, 27 + laceBytes);
   const length = 27 + laces.length + laces.reduce((sum, value) => sum + value, 0);
   if (offset + length > size || length > bytes.length) throw failure('sample-format');
   if (checksum(bytes.subarray(0, length)) !== view.getUint32(22, true)) throw failure('sample-format');

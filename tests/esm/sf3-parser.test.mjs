@@ -71,7 +71,13 @@ test('SF3 reads each Ogg page once and reuses the EOS tail buffer', async () => 
   }, bytes.length);
   assert.equal(metadata.frames, 16384);
   assert.equal(metadata.sampleRate, 44100);
-  assert.equal(calls, 3, 'three header pages plus EOS are read once each, with no duplicate EOS reads');
+  assert.equal(calls, 3, 'two header pages plus the EOS tail are read once each, with no duplicate EOS reads');
+});
+
+test('SF3 rejects a truncated lace table before computing page length', async () => {
+  const bytes = createVorbisFramingFixture();
+  bytes[26] = 255;
+  await assert.rejects(readOggVorbisMetadata(reader(bytes).readRange, bytes.length), { code: 'sample-format' });
 });
 
 test('SF3 rejects damaged Ogg framing and non-mono compression before publishing sample geometry', async () => {

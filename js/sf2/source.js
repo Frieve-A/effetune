@@ -24,8 +24,15 @@ export async function openSf2Source(reader) {
   };
   await Promise.all(Array.from({ length: Math.min(8, tableSamples.length) }, async () => {
     while (nextSample < tableSamples.length) {
-      const sample = tableSamples[nextSample++];
-      await prepareSample(sample);
+      try {
+        const sample = tableSamples[nextSample++];
+        await prepareSample(sample);
+      } catch (error) {
+        // Stop the pool taking new samples; other workers may finish the reads
+        // already in flight, but must not keep issuing new I/O after failure.
+        nextSample = tableSamples.length;
+        throw error;
+      }
     }
   }));
   const compiled = compileSf2(parsed), views = new Map();
