@@ -87,7 +87,16 @@ export class SfzSamplePageProvider {
         this.onProgress?.({ phase: 'metadata', completedCount: paths.length, totalCount: paths.length });
         return knownPcm;
       }
-      for (let sample = this.samples.length; sample < paths.length; sample++) {
+      const prepared = this.samples.slice(), total = paths.length;
+      let next = prepared.length, completed = prepared.length, lastProgress = 0;
+      const report = () => {
+        const now = globalThis.performance?.now?.() ?? Date.now();
+        if (completed >= total || now - lastProgress >= 100) {
+          lastProgress = now;
+          this.onProgress?.({ phase: 'metadata', completedCount: completed, totalCount: total });
+        }
+      };
+      const prepareSample = async sample => {
         const reader = await this.createReader(paths[sample]);
         if (this.closed) throw failure('sample-cancelled');
         const rawPcm = reader.pcm?.format === 'sf2-pcm';
@@ -106,13 +115,22 @@ export class SfzSamplePageProvider {
         const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', identity));
         if (this.closed) throw failure('sample-cancelled');
         const revision = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-        this.samples.push(Object.freeze({ sample, frames: metadata.frames, channels: metadata.channels,
+        prepared[sample] = Object.freeze({ sample, frames: metadata.frames, channels: metadata.channels,
           sampleRate: metadata.sampleRate, revision,
           ...(this.storageModes && { storageMode: this.storageModes[sample] }),
           ...(rawPcm && { rawPcm: true }),
-          ...(sourceGeometry && { sourceGeometry: true, sourceRevision: reader.revision, sourceSize: reader.size }) }));
-        this.onProgress?.({ phase: 'metadata', completedCount: this.samples.length, totalCount: paths.length });
-      }
+          ...(sourceGeometry && { sourceGeometry: true, sourceRevision: reader.revision, sourceSize: reader.size }) });
+        completed++;
+        report();
+      };
+      const workers = Array.from({ length: Math.min(8, total - next) }, async () => {
+        while (next < total && !this.closed) {
+          const sample = next++;
+          await prepareSample(sample);
+        }
+      });
+      await Promise.all(workers);
+      this.samples = prepared;
       return Object.freeze([...this.samples]);
     } finally { this.preparing = false; }
   }

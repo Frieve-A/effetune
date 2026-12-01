@@ -62,6 +62,24 @@ test('SF3 uses byte sample bounds and decoded-local loop geometry for inclusive 
   }
 });
 
+test('SF3 reads each Ogg page once and reuses the EOS tail buffer', async () => {
+  const bytes = createVorbisFramingFixture();
+  let calls = 0;
+  const metadata = await readOggVorbisMetadata(async (offset, length) => {
+    calls++;
+    return new Uint8Array(bytes.subarray(offset, offset + length));
+  }, bytes.length);
+  assert.equal(metadata.frames, 16384);
+  assert.equal(metadata.sampleRate, 44100);
+  assert.equal(calls, 3, 'two header pages plus the EOS tail are read once each, with no duplicate EOS reads');
+});
+
+test('SF3 rejects a truncated lace table before computing page length', async () => {
+  const bytes = createVorbisFramingFixture();
+  bytes[26] = 255;
+  await assert.rejects(readOggVorbisMetadata(reader(bytes).readRange, bytes.length), { code: 'sample-format' });
+});
+
 test('SF3 rejects damaged Ogg framing and non-mono compression before publishing sample geometry', async () => {
   const ogg = createVorbisFramingFixture(); ogg[30] ^= 1;
   await assert.rejects(readOggVorbisMetadata(reader(ogg).readRange, ogg.length), { code: 'sample-format' });
