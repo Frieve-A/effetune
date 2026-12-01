@@ -8,7 +8,9 @@ const MAX_CHARACTERS = 32768;
 const MAX_LINE_CHARACTERS = 4096;
 const MAX_WORDS = 2048;
 const MAX_RUBY = 2048;
-const LRC_READING = /^[\p{Script=Hiragana}\p{Script=Katakana}ーA-Za-z0-9\s'’・.-]+$/u;
+const LRC_KANA_READING = /^[\p{Script=Hiragana}\p{Script=Katakana}ー\s'’・.-]+$/u;
+const LRC_LATIN_READING = /^[\p{Script=Hiragana}\p{Script=Katakana}ーA-Za-z0-9\s'’・.-]+$/u;
+const LRC_KANA_CONTENT = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const LRC_READING_CONTENT = /[\p{Script=Hiragana}\p{Script=Katakana}A-Za-z]/u;
 const LRC_RUBY_BASE = /([\p{Script=Han}\p{Script=Katakana}]+)$/u;
 const LRC_HAN = /\p{Script=Han}/u;
@@ -34,11 +36,14 @@ function enhancedWords(text, lineTime) {
   return words;
 }
 
-const isLrcReading = value => value.length <= 32 && LRC_READING.test(value) && LRC_READING_CONTENT.test(value);
+const isLrcReading = (value, allowLatin) => value.length <= 32 &&
+  (allowLatin ? LRC_LATIN_READING : LRC_KANA_READING).test(value) &&
+  (allowLatin ? LRC_READING_CONTENT : LRC_KANA_CONTENT).test(value);
 
-// LRC has no single ruby standard. Treat "(...)", "[...]" and the Japanese
-// "《...》" form as readings when they follow a Japanese word and contain kana,
-// Latin letters or digits, so ordinary parentheses and brackets stay literal.
+// LRC has no single ruby standard. "(...)" and "[...]" are readings only when
+// they contain kana, so ordinary Chinese lyrics and Latin annotations stay
+// literal. The unambiguous Japanese "《...》" form may also carry a Latin
+// reading.
 function parseLrcRuby(text) {
   let base = '';
   const ruby = [];
@@ -49,7 +54,7 @@ function parseLrcRuby(text) {
       const end = text.indexOf(close, index + 1);
       const reading = end > index + 1 ? text.slice(index + 1, end) : '';
       const match = LRC_RUBY_BASE.exec(base);
-      if (match && LRC_HAN.test(match[1]) && isLrcReading(reading)) {
+      if (match && LRC_HAN.test(match[1]) && isLrcReading(reading, character === '《')) {
         ruby.push({ start: base.length - match[1].length, end: base.length, text: reading });
         index = end + 1;
         continue;

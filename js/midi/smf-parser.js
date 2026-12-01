@@ -143,9 +143,17 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
         return events;
     };
     while (position + 8 <= bytes.length) {
-        const chunk = tag(), size = u32();
-        requireBytes(size);
-        const end = position + size;
+        let chunk, size, end;
+        try {
+            chunk = tag(); size = u32();
+            requireBytes(size);
+            end = position + size;
+        } catch (error) {
+            // Real files sometimes carry padding or junk after the declared
+            // tracks. Once every declared track is present, stop quietly.
+            if (tracksRead >= trackCount) break;
+            throw error;
+        }
         if (chunk === 'XFIH') {
             for (const event of readXfEvents(end)) {
                 if (event.meta === 1 && event.data.length) xfHeaderBytes.push({ data: event.data, priority: 2 });
@@ -162,8 +170,12 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
             position = end;
             continue;
         }
-        if (chunk !== 'MTrk') { position = end; continue; }
-        if (tracksRead >= trackCount) fail('midi-corrupt', 'This MIDI file contains too many tracks.');
+        if (chunk !== 'MTrk') {
+            if (tracksRead >= trackCount) break;
+            position = end;
+            continue;
+        }
+        if (tracksRead >= trackCount) break;
         const track = tracksRead++;
         let tick = 0, runningStatus = 0, order = 0, ended = false;
         while (position < end) {
@@ -385,7 +397,8 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
     // Soft Karaoke stores timed syllables as Text events, rather than Lyric events.
     // Only an explicit KAR file/identifier opts in: ordinary MIDI text is metadata.
     const texts = allEvents.filter(event => event.type === 'meta' && event.meta === 1 && event.text);
-    const tune1000 = texts.some(event => /^@L[A-Z0-9]/.test(event.text)) &&
+    const tune1000 = !texts.some(event => event.text.startsWith('@K')) &&
+        texts.some(event => /^@L[A-Z0-9]/.test(event.text)) &&
         texts.some(event => /^@T/.test(event.text));
     const karaoke = /\.kar$/i.test(fileName) || texts.some(event => event.text.startsWith('@KMIDI')) || tune1000;
     const headers = karaoke ? texts.filter(event => event.text.startsWith('@')) : [];
@@ -403,8 +416,18 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
             ? karaokeCues.map(cue => ({ ...cue, part: String(cue.track), verse: '1' })) : [];
     const useXf = isXf && (useXfChunk || useLyric);
     if (useXf && xfLyricsHeader?.offset) {
-        const startTempo = tempoMap.findLast(event => event.tick === 0)?.microsecondsPerQuarter ?? 500000;
-        const offsetSeconds = xfLyricsHeader.offset * (secondsPerTick ?? startTempo / (division * 1000000));
+        let offsetSeconds;
+        if (secondsPerTick !== null) offsetSeconds = xfLyricsHeader.offset * secondsPerTick;
+        else {
+            const quarter = xfLyricsHeader.offset / division;
+            let low = 0, high = tempoMap.length;
+            while (low < high) {
+                const middle = (low + high) >>> 1;
+                if (tempoMap[middle].quarter <= quarter) low = middle + 1; else high = middle;
+            }
+            const at = tempoMap[Math.max(0, low - 1)];
+            offsetSeconds = at.seconds + (quarter - at.quarter) * at.microsecondsPerQuarter / 1000000;
+        }
         for (const cue of cues) cue.seconds = Math.max(0, cue.seconds - offsetSeconds);
     }
     const xfLanguageHeader = xf?.languages.find(header => header.language === xfLanguage) ?? xf?.languages[0] ?? null;

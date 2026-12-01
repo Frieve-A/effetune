@@ -56,6 +56,15 @@ test('LRC literal brackets and non-reading parentheses stay in the displayed tex
   ]);
 });
 
+test('LRC readings require kana unless the unambiguous 《》 form is used', () => {
+  assert.deepEqual(parseLrc('[00:01]我爱你(I love you)\n[00:02]副歌[Chorus]\n[00:03]夢(dream)\n[00:04]夢《dream》').lines, [
+    { time: 1, text: '我爱你(I love you)' },
+    { time: 2, text: '副歌[Chorus]' },
+    { time: 3, text: '夢(dream)' },
+    { time: 4, text: '夢', ruby: [{ start: 0, end: 1, text: 'dream' }] }
+  ]);
+});
+
 test('repeated enhanced tags bound word expansion while retaining late CUE lines', () => {
   const lrc = '[00:01]'.repeat(1000) + '<00:01>x'.repeat(1000) +
     '\n[40:00]<40:00>Late <40:01>line';
