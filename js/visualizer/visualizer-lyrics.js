@@ -7,6 +7,9 @@ const identities = new WeakMap();
 let nextIdentity = 1;
 const clamp = value => Math.max(0, Math.min(1, value));
 const ADVANCE_SECONDS = 0.18;
+const RUBY_SCALE = 0.5;
+const RUBY_HEIGHT = 0.8;
+const RUBY_GAP = 0.12;
 const stepProgress = (time, start, gap, duration) => {
     if (duration === 0) return 1;
     const u = clamp((time - start) / Math.min(duration, gap || duration));
@@ -84,6 +87,41 @@ export function lyricsFrame(item, lyrics, editing) {
         key: JSON.stringify([identities.get(data), params, current, Math.round(p * 1000), fill === null ? null : Math.round(fill * 100), Math.round(progress * 1000)]) };
 }
 
+function drawRuby(ctx, row, style, scale, width, x, rowTop, rubyHeight, fill, paintFill) {
+    if (!row.ruby?.length || !row.text) return;
+    const outline = (style.outlineWidth ?? 0) * scale;
+    const spacing = (style.letterSpacing ?? 0) * scale;
+    const measured = measureStyledText(ctx, row.text, style, scale);
+    const drawnWidth = Math.min(measured, Math.max(1, width - outline * 2));
+    const scaleX = measured > 0 ? drawnWidth / measured : 1;
+    const left = x + (style.align === 'center' ? (width + spacing) / 2 - drawnWidth / 2
+        : style.align === 'right' ? width - outline + spacing - drawnWidth : outline);
+    const rubyStyle = { ...style, align: 'left', verticalAlign: 'bottom' };
+    const spans = row.ruby.filter(span => span.end > span.start && span.text).map(span => ({
+        ...span,
+        baseLeft: left + measureStyledText(ctx, row.text.slice(0, span.start), style, scale) * scaleX,
+        baseWidth: measureStyledText(ctx, row.text.slice(span.start, span.end), style, scale) * scaleX
+    }));
+    for (let index = 0; index < spans.length;) {
+        let end = index + 1;
+        while (end < spans.length && spans[end].start === spans[end - 1].end) end++;
+        const group = spans.slice(index, end);
+        const baseLeft = group[0].baseLeft;
+        const baseWidth = group.at(-1).baseLeft + group.at(-1).baseWidth - baseLeft;
+        const text = group.map(span => span.text).join('');
+        const rubyWidth = measureStyledText(ctx, text, rubyStyle, scale * RUBY_SCALE);
+        if (rubyWidth > 0 && baseWidth > 0) {
+            // JIS X 4051 / JLReq: center the reading over its base run, allow
+            // overhang, and align it to the line head/end when it would overflow.
+            const centered = baseLeft + (baseWidth - rubyWidth) / 2;
+            const rubyLeft = Math.max(left, Math.min(left + drawnWidth - rubyWidth, centered));
+            drawStyledText(ctx, text, rubyStyle, rubyWidth, rubyHeight, scale * RUBY_SCALE, fill,
+                undefined, undefined, rowTop, paintFill, rubyLeft);
+        }
+        index = end;
+    }
+}
+
 export function drawLyrics(ctx, item, frame, w, h, scale, fill, glyphMask, measurements = {}) {
     // Native fillText(maxWidth) compresses gradients along with the glyphs.
     // Paint the glyph mask in item coordinates, then color only its alpha.
@@ -151,7 +189,12 @@ export function drawLyrics(ctx, item, frame, w, h, scale, fill, glyphMask, measu
         }
         return;
     }
-    const rowHeight = item.style.fontSize * scale * TEXT_LINE_HEIGHT;
+    const rubyVisible = item.params.lyricsRuby !== false;
+    const rubyHeight = rubyVisible && frame.rows.some(row => row.ruby?.length)
+        ? item.style.fontSize * scale * RUBY_HEIGHT : 0;
+    const rubyGap = rubyHeight ? item.style.fontSize * scale * RUBY_GAP : 0;
+    const textHeight = item.style.fontSize * scale * TEXT_LINE_HEIGHT;
+    const rowHeight = textHeight + rubyHeight + rubyGap;
     const lineAdvance = rowHeight * (item.params.lyricsLineSpacing ?? 1);
     const blockHeight = rowHeight + (!frame.list && frame.next ? lineAdvance : 0);
     const align = item.style.verticalAlign || 'middle';
@@ -209,16 +252,21 @@ export function drawLyrics(ctx, item, frame, w, h, scale, fill, glyphMask, measu
         if (frame.synced && frame.rows[index].text) hits.push({ left: x, top: rowTop, right: x + rowWidth,
             bottom: rowTop + rowHeight, time: frame.rows[index].time + item.params.lyricsOffset });
         const active = frame.synced && index === frame.current;
+        const textTop = rowTop + rubyHeight + rubyGap;
         ctx.save();
         // Keep paint coordinates in the item box; translating a row also translates its gradient.
         ctx.globalAlpha *= !frame.synced || (active && frame.fill === null) ? 1 : 0.35;
-        const measured = drawStyledText(ctx, frame.rows[index].text, style, rowWidth, rowHeight, scale, fill,
-            undefined, active && frame.fill !== null ? frame.fill : undefined, rowTop, paintFill, x);
+        const measured = drawStyledText(ctx, frame.rows[index].text, style, rowWidth, textHeight, scale, fill,
+            undefined, active && frame.fill !== null ? frame.fill : undefined, textTop, paintFill, x);
+        if (rubyHeight) drawRuby(ctx, frame.rows[index], style, scale, rowWidth, x,
+            rowTop, rubyHeight, fill, paintFill);
         if (measured?.filled > 0) {
             ctx.save();
             ctx.beginPath(); ctx.rect(measured.left, rowTop, measured.filled, rowHeight); ctx.clip();
             ctx.globalAlpha /= 0.35;
-            drawStyledText(ctx, frame.rows[index].text, style, rowWidth, rowHeight, scale, fill, undefined, undefined, rowTop, paintFill, x);
+            drawStyledText(ctx, frame.rows[index].text, style, rowWidth, textHeight, scale, fill, undefined, undefined, textTop, paintFill, x);
+            if (rubyHeight) drawRuby(ctx, frame.rows[index], style, scale, rowWidth, x,
+                rowTop, rubyHeight, fill, paintFill);
             ctx.restore();
         }
         ctx.restore();

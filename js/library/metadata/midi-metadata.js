@@ -7,7 +7,8 @@ export { SMF_MAX_BYTES, SCORE_MAX_BYTES, isScoreFile };
 export async function createScoreTrackMetadata(candidate, bytes, now = Date.now(), languageHints = null, signal = null) {
   try {
     const timeline = await parseScoreAsync(bytes, { fileName: candidate.fileName, languageHints, signal });
-    return { ...createFallbackTrack(candidate, now), title: timeline.title,
+    const fallback = createFallbackTrack(candidate, now);
+    return { ...fallback, title: timeline.title || fallback.title, artist: timeline.artist || fallback.artist,
       durationSec: timeline.duration, codec: isMusicXmlFile(candidate.fileName) ? 'MusicXML' : 'MIDI' };
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
@@ -38,7 +39,8 @@ export function scoreMetadataError(error) {
 export function createMidiTrackMetadata(candidate, bytes, now = Date.now(), languageHints = null) {
   try {
     const timeline = parseSmf(bytes, { fileName: candidate.fileName, languageHints });
-    return { ...createFallbackTrack(candidate, now), title: timeline.title,
+    const fallback = createFallbackTrack(candidate, now);
+    return { ...fallback, title: timeline.title || fallback.title, artist: timeline.artist || fallback.artist,
       durationSec: timeline.duration, codec: 'MIDI' };
   } catch (error) {
     const mapped = new Error('The MIDI file could not be read.', { cause: error });

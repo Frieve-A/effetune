@@ -403,6 +403,7 @@ export function normalizeParams(type, input) {
             lyricsVerse: typeof params.lyricsVerse === 'string' ? params.lyricsVerse.slice(0, 128) : '',
             lyricsView: choice(params.lyricsView, ['list', 'line'], 'list'),
             lyricsNext: params.lyricsNext !== false,
+            lyricsRuby: params.lyricsRuby !== false,
             lyricsMotion: choice(params.lyricsMotion, ['step', 'smooth', 'step-horizontal', 'smooth-horizontal'], 'step'),
             lyricsStepDuration: Math.round(number(params.lyricsStepDuration, 0.18, 0, 2) * 100) / 100,
             lyricsPosition: Math.round(number(params.lyricsPosition, 50, 0, 100)),
@@ -719,7 +720,7 @@ export function validateLayout(value) {
     const addedParams = {
         spectrum: ['kl', 'cf', 'pk', 'ph', 'pf', 'sm', 'bc', 'ds', 'mf'], spectrogram: ['kl', 'mf'], notes: ['kl', 'ck', 'preferMidi'],
         guitar: ['preferMidi'], drums: ['preferMidi'],
-        lyrics: ['lyricsPart', 'lyricsVerse'],
+        lyrics: ['lyricsPart', 'lyricsVerse', 'lyricsRuby'],
         midi: ['knobValuePosition', 'knobSize', 'knobStyle', 'knobFillColor', 'knobOutlineColor',
             'knobIndicatorColor', 'flashChanges', 'flashColor', 'keyboardActiveColor', 'levelMeter', 'levelPalette'],
         'midi-event-list': ['scrollMode'],
