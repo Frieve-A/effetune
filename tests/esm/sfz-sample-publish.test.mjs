@@ -46,6 +46,30 @@ test('page ACKs overlap within four slots, retain same-key dedupe and accept out
   assert.deepEqual(h.acks.map(ack => ack.page.sample), [0, 1, 2, 3, 4, 5, 6, 7]);
 });
 
+test('stateless compressed reads start independent samples in parallel', async t => {
+  const gates = new Map();
+  let active = 0, maximum = 0;
+  const provider = new SfzSamplePageProvider({ assetId: 'a'.repeat(24), generation: 1, createReader() {},
+    worker: {
+      statelessPcmReads: true, statelessCompressedReads: true,
+      async readPage(sample, pageIndex) {
+        active++; maximum = Math.max(maximum, active);
+        await new Promise(resolve => gates.set(sample, resolve));
+        active--;
+        return { pageIndex, firstFrame: 0, frames: 4096, channels: 1, pcm: new Float32Array(4096) };
+      },
+      close() {}
+    },
+    publish() { return true; } });
+  provider.samples = Array.from({ length: 7 }, () => ({ frames: 4096, channels: 1, sampleRate: 48000, revision: 'test' }));
+  const task = provider.requestPages([0, 1, 2, 3, 4, 5, 6].map(sample => ({ generation: 1, sample, pageIndex: 0 })));
+  await until(() => gates.size === 7);
+  assert.equal(maximum, 7, 'a seven-note chord decodes its independent compressed zones concurrently');
+  for (const resolve of gates.values()) resolve();
+  await task;
+  provider.close();
+});
+
 test('a host publish window widens the acknowledgement overlap', async t => {
   const h = fixture(1, -1, 6); t.after(() => h.close());
   const task = h.request(); await until(() => h.acks.length === 6);

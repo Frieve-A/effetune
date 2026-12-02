@@ -5,6 +5,15 @@ import { SFZ_MAX_SAMPLES } from './limits.js';
 
 const failure = code => Object.assign(new Error('The instrument samples could not be prepared. Reload the instrument.'), { code });
 const MAX_IN_FLIGHT = 4;
+// A Cmaj13 voicing can request seven independent zones at once. Keep PCM at
+// four readers, but allow one compressed page per chord tone so the whole
+// chord decodes in the same wave.
+const MAX_COMPRESSED_IN_FLIGHT = 8;
+// Slow or briefly busy storage can fail a single range read. Retry transient
+// I/O before treating the whole instrument stream as dead.
+const READ_RETRY_ATTEMPTS = 3;
+const READ_RETRY_DELAY_MS = 50;
+const RETRYABLE_READ_ERRORS = new Set(['sample-read', 'sample-changed', 'source-changed']);
 const pageKey = (sample, pageIndex, resident = false) => `${sample}:${pageIndex}:${resident ? 1 : 0}`;
 
 // Capture granted readers before returning the factory. A later instrument
@@ -134,18 +143,30 @@ export class SfzSamplePageProvider {
       return Object.freeze([...this.samples]);
     } finally { this.preparing = false; }
   }
+  async readWithRetry(read) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await read(); }
+      catch (error) {
+        if (attempt >= READ_RETRY_ATTEMPTS || this.closed || !RETRYABLE_READ_ERRORS.has(error?.code)) throw error;
+        await new Promise(resolve => setTimeout(resolve, READ_RETRY_DELAY_MS * attempt));
+      }
+    }
+  }
+
   openSample(sample) {
     if (!this.samples[sample]?.sourceGeometry) return Promise.resolve();
     let opened = this.openSamples.get(sample);
     if (!opened) {
-      opened = (async () => {
+      opened = this.readWithRetry(async () => {
         const reader = await this.createReader(this.paths[sample]);
         if (this.closed) throw failure('sample-cancelled');
         const metadata = await this.worker.open(sample, reader), expected = this.samples[sample];
         if (reader.revision !== expected.sourceRevision || metadata.frames !== expected.frames ||
             metadata.channels !== expected.channels || metadata.sampleRate !== expected.sampleRate) throw failure('sample-generation');
-      })();
+      });
       this.openSamples.set(sample, opened);
+      // A transient read failure must not pin the rejected promise for later pages.
+      opened.catch(() => { if (this.openSamples.get(sample) === opened) this.openSamples.delete(sample); });
     }
     return opened;
   }
@@ -199,7 +220,7 @@ export class SfzSamplePageProvider {
       result = { pageIndex: job.pageIndex, firstFrame: job.pageIndex * SFZ_SAMPLE_PAGE_FRAMES, frames, channels: metadata.channels, pcm };
     } else {
       if (metadata.sourceGeometry) await this.openSample(job.sample);
-      result = await this.worker.readPage(job.sample, job.pageIndex);
+      result = await this.readWithRetry(() => this.worker.readPage(job.sample, job.pageIndex));
       if (persistent && !this.closed) {
         const channelData = Array.from({ length: metadata.channels }, (_, channel) => {
           const pcm = new Float32Array(frames);
@@ -230,7 +251,7 @@ export class SfzSamplePageProvider {
         if (batch.length === 1) decoded = await this.load(job);
         else {
           if (this.samples[job.sample].sourceGeometry) await this.openSample(job.sample);
-          decoded = await this.worker.readPages(job.sample, job.pageIndex, batch.length);
+          decoded = await this.readWithRetry(() => this.worker.readPages(job.sample, job.pageIndex, batch.length));
         }
         for (const item of batch) {
           while (publications.size >= this.publishWindow && !this.closed) await Promise.race(publications);
@@ -254,9 +275,13 @@ export class SfzSamplePageProvider {
     try {
       while ((this.queue.length || decoding.size || publications.size) && !this.closed) {
         const job = this.queue[0];
-        // The local Worker adapter identifies stateless PCM. Stateful decoders
-        // retain their existing serial path.
-        const capacity = job && this.samples[job.sample].rawPcm && this.worker.statelessPcmReads ? MAX_IN_FLIGHT : 1;
+        // The local Worker adapter identifies stateless source reads. A single
+        // sample still serializes inside the worker to protect its seek index;
+        // independent samples (for example a chord's zones) decode in parallel.
+        const capacity = job && this.worker.statelessPcmReads
+          ? this.samples[job.sample].rawPcm ? MAX_IN_FLIGHT
+            : this.worker.statelessCompressedReads ? MAX_COMPRESSED_IN_FLIGHT : 1
+          : 1;
         if (!job || decoding.size >= capacity) {
           await Promise.race([...decoding, ...publications]); continue;
         }

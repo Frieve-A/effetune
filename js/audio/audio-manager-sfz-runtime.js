@@ -436,8 +436,11 @@ export const audioManagerSfzRuntimeMethods = {
             this._stopSfzSampleStream(node, data.pluginId, data.generation);
             plugin.onWasmAssetRejected?.(0, 'sample-read', data.operationRevision);
         };
+        // A loaded bank can keep the audio worklet busy with page decoding far
+        // longer than an ordinary control round trip. The old five-second
+        // deadline turned that backlog into a fatal sample-read error.
         const request = async (type, replyType, payload, transfer) => {
-            const pending = this._requestDspControl(node, type, replyType, payload, 5000, transfer);
+            const pending = this._requestDspControl(node, type, replyType, payload, 15000, transfer);
             const id = this._dspControlRequestSequence;
             stream.requests.add(id);
             try { return await pending; } finally { stream.requests.delete(id); }
@@ -452,7 +455,16 @@ export const audioManagerSfzRuntimeMethods = {
                     const answer = await request('sfzPublishPage', 'sfzStreamPagesPublished',
                         { pluginId: data.pluginId, operationRevision: data.operationRevision, replayEpoch: data.replayEpoch,
                             generation: data.generation, page }, [page.pcm.buffer]);
-                    return current() && answer?.ok === true;
+                    if (answer === null) {
+                        if (!stream.publishTimeoutLogged) {
+                            stream.publishTimeoutLogged = true;
+                            console.warn('SFZ sample page publication timed out; the engine will request missing pages again.');
+                        }
+                        // An unknown acknowledgement is not a rejected page. Keep the
+                        // stream alive and let the next miss request it again.
+                        return current();
+                    }
+                    return current() && answer.ok === true;
                 } });
             if (!current()) { this._stopSfzSampleStream(node, data.pluginId, data.generation); return; }
             if (node.port.directSampleSupply !== false && stream.provider?.startSupply && typeof MessageChannel === 'function') {
@@ -487,7 +499,10 @@ export const audioManagerSfzRuntimeMethods = {
                         const answer = await request('sfzPollPages', 'sfzStreamRequests',
                             { pluginId: data.pluginId, generation: data.generation });
                         if (!current()) { this._stopSfzSampleStream(node, data.pluginId, data.generation); return; }
-                        if (!answer?.ok) throw new Error('The sample request channel was closed');
+                        // A timed-out poll means the worklet was busy, not that the
+                        // instrument is broken. The next render notification retries.
+                        if (answer === null) continue;
+                        if (!answer.ok) throw new Error('The sample request channel was closed');
                         await stream.provider.requestPages(answer.requests);
                     }
                 } catch (error) { fail(error); }
