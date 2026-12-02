@@ -253,20 +253,20 @@ const networkOutputV1 = Object.freeze({
   onStatus: callback => addSingleArgIpcListener('network-output-v1:status', callback)
 });
 
-// VST 3 (vst3-v1). The catalog and module paths stay in main; the renderer sees class
+// Plug-in host. The catalog and module paths stay in main; the renderer sees class
 // descriptions, folder labels and failure summaries only.
-const vst3V1 = Object.freeze({
+const pluginHostV1 = Object.freeze({
   apiVersion: 1,
-  catalog: () => ipcRenderer.invoke('vst3-v1:catalog'),
-  rescan: () => ipcRenderer.invoke('vst3-v1:rescan'),
-  addFolder: () => ipcRenderer.invoke('vst3-v1:add-folder'),
-  removeFolder: id => ipcRenderer.invoke('vst3-v1:remove-folder', { id }),
-  retry: fid => ipcRenderer.invoke('vst3-v1:retry', { fid }),
-  importPreset: id => ipcRenderer.invoke('vst3-v1:import-preset', { id }),
-  exportPreset: id => ipcRenderer.invoke('vst3-v1:export-preset', { id }),
-  offlineStart: slot => ipcRenderer.invoke('vst3-v1:offline-start', { slot }),
-  offlineStop: slot => ipcRenderer.invoke('vst3-v1:offline-stop', { slot }),
-  onCatalogChanged: callback => addSingleArgIpcListener('vst3-v1:catalog-changed', callback)
+  catalog: () => ipcRenderer.invoke('plugin-host-v1:catalog'),
+  rescan: () => ipcRenderer.invoke('plugin-host-v1:rescan'),
+  addFolder: () => ipcRenderer.invoke('plugin-host-v1:add-folder'),
+  removeFolder: id => ipcRenderer.invoke('plugin-host-v1:remove-folder', { id }),
+  retry: fid => ipcRenderer.invoke('plugin-host-v1:retry', { fid }),
+  importPreset: (id, format) => ipcRenderer.invoke('plugin-host-v1:import-preset', { id, format }),
+  exportPreset: (id, format) => ipcRenderer.invoke('plugin-host-v1:export-preset', { id, format }),
+  offlineStart: slot => ipcRenderer.invoke('plugin-host-v1:offline-start', { slot }),
+  offlineStop: slot => ipcRenderer.invoke('plugin-host-v1:offline-stop', { slot }),
+  onCatalogChanged: callback => addSingleArgIpcListener('plugin-host-v1:catalog-changed', callback)
 });
 
 ipcRenderer.on('sfz-library-v1:range-port', (event, token) => {
@@ -289,8 +289,8 @@ ipcRenderer.on('audio-engine:ports', (event, {token,variant}) => {
   if (event.ports?.length === 3) window.postMessage({ type: 'effetune-audio-engine-ports', token, variant }, '*', event.ports);
 });
 
-ipcRenderer.on('vst3-v1:offline-ports', (event, { slot, variant }) => {
-  if (event.ports?.length === 3) window.postMessage({ type: 'effetune-vst3-offline-ports', slot, variant }, '*', event.ports);
+ipcRenderer.on('plugin-host-v1:offline-ports', (event, { slot, variant }) => {
+  if (event.ports?.length === 3) window.postMessage({ type: 'effetune-plugin-host-offline-ports', slot, variant }, '*', event.ports);
 });
 
 // LAN remote control (remote-v1). The WebSocket server lives in main; the
@@ -365,7 +365,7 @@ const ALLOWED_IPC_LISTENER_CHANNELS = new Set([
   'open-frequency-response-measurement',
   'open-library-view',
   'open-visualizer-view',
-  'open-vst3-settings',
+  'open-plugin-host-settings',
   'reload-with-pipeline-state',
   'request-tray-menu-update',
   'rescan-library',
@@ -509,7 +509,7 @@ contextBridge.exposeInMainWorld(
     openHomeV1,
     airPlayV1,
     networkOutputV1,
-    vst3V1,
+    pluginHostV1,
     audioEngine: Object.freeze({
       startupDriver: () => ipcRenderer.sendSync('audio-engine:startup-driver'),
       available: () => ipcRenderer.invoke('audio-engine:available'),

@@ -92,9 +92,12 @@ public:
       const double random_value = random_.nextFloat01();
       const double positive_random = random_value >= 0.0 ? random_value : -random_value;
       const double jitter_samples = positive_random * current_scale_ * nanoseconds_to_samples;
-      const double delay_position = std::fmod(static_cast<double>(position) - jitter_samples +
-                                                  static_cast<double>(buffer_size_),
-                                              static_cast<double>(buffer_size_));
+      // The largest jitter excursion is under 18 ms; the history holds 20 ms.
+      double delay_position =
+          static_cast<double>(position) - jitter_samples + static_cast<double>(buffer_size_);
+      if (delay_position >= static_cast<double>(buffer_size_)) {
+        delay_position -= static_cast<double>(buffer_size_);
+      }
       const std::uint32_t delay_index = static_cast<std::uint32_t>(delay_position);
       const double fraction = delay_position - static_cast<double>(delay_index);
       std::uint32_t next_index = delay_index + 1u;

@@ -97,6 +97,8 @@ No PC, clique duas vezes na linha de uma faixa para reproduzir a partir dela, ou
 
 Use **Reescanear** após adicionar, remover, renomear ou editar tags de arquivos nas suas pastas de música. A nova varredura atualiza as faixas modificadas, remove do catálogo os arquivos excluídos e reconecta itens de playlists quando arquivos correspondentes são encontrados.
 
+No Android, o EffeTune mantém a tela ligada durante a varredura enquanto o aplicativo está em primeiro plano. O status mostra quantos itens já foram verificados e é atualizado conforme as informações das faixas são lidas.
+
 Estado das pastas em **Pastas**:
 - **OK:** Pronta para navegar e reproduzir.
 - **Não escaneado:** Adicionada, mas ainda não indexada.

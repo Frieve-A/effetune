@@ -145,9 +145,11 @@ CDプレーヤー、ネットワークプレーヤー、またはその他の外
 
 音が出ない場合は、**オーディオをリセット**を選ぶか、ドライバーを**標準**に戻してください。macOS で入力デバイスを使うときは、求められたら EffeTune のマイクへのアクセスを許可してください。
 
-### VST 3 プラグイン
+### VST 3 と Audio Unit プラグイン
 
-ネイティブのオーディオドライバーを使っている場合、デスクトップ版ではコンピューターにインストールした VST 3 エフェクトと VST 3 インストゥルメントをエフェクトパイプラインで使えます。見つかったプラグインは、プラグインが宣言する分類に応じて、エフェクト一覧の **VST 3: EQ** などのカテゴリ（エフェクト）や **VST 3 Instruments: Synth** などのカテゴリ（インストゥルメント）に表示されます。ノードの**エディター**を選ぶと、プラグイン自身の画面が開きます。**設定 > VST 3 プラグイン...**では、プラグインのフォルダーの追加、**再スキャン**、読み込めなかったプラグインの**再試行**ができます。詳しくは [VST 3 プラグイン](vst3.md)をご覧ください。
+ネイティブのオーディオドライバーを使っている場合、デスクトップ版ではコンピューターにインストールした VST 3 エフェクトと VST 3 インストゥルメントをエフェクトパイプラインで使えます。見つかったプラグインは、プラグインが宣言する分類に応じて、エフェクト一覧の **VST 3: EQ** などのカテゴリ（エフェクト）や **VST 3 Instruments: Synth** などのカテゴリ（インストゥルメント）に表示されます。ノードの **Editor**を選ぶと、プラグイン自身の画面が開きます。**設定 > VST 3 プラグイン...** (macOS では **設定 > VST 3 / Audio Unit プラグイン...**)では、プラグインのフォルダーの追加、**再スキャン**、読み込めなかったプラグインの**再試行**ができます。詳しくは [VST 3 プラグイン](vst3.md)をご覧ください。
+
+macOS で **Core Audio** を選ぶと、メーカー別に並ぶ Audio Unit エフェクトやインストゥルメントも追加できます。プラグインの再スキャンや読み込みの再試行は **設定 > VST 3 / Audio Unit プラグイン...** から行えます。詳しくは [Audio Unit プラグイン](au.md) をご覧ください。
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 
@@ -446,6 +448,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer  | Spectrogram         | 時間経過に伴う周波数スペクトルの変化を表示                                         | [詳細](plugins/analyzer.md#spectrogram)               |
 | Analyzer  | Spectrum Analyzer   | 低域・中域・高域の強さをリアルタイムに表示                                                  | [詳細](plugins/analyzer.md#spectrum-analyzer)         |
 | Analyzer  | Stereo Meter        | ステレオバランスとチャンネル相関を可視化                                              | [詳細](plugins/analyzer.md#stereo-meter)              |
+| Audio Unit / Audio Unit Instruments | （インストール済みのプラグイン） | Mac にインストールした Audio Unit エフェクトやインストゥルメントを Core Audio で使用します。 | [詳細](au.md) |
 | Basics    | Bass Management     | 低域を1台以上のサブウーファーへ振り分け、LFEをメインチャンネルの低域と合算 | [詳細](plugins/basics.md#bass-management)             |
 | Basics    | Channel Divider     | ステレオ信号を周波数帯域に分割し、各帯域を別々のステレオ出力ペアへルーティング                         | [詳細](plugins/basics.md#channel-divider)             |
 | Basics    | DC Offset           | DCオフセットの調整                                                        | [詳細](plugins/basics.md#dc-offset)                   |
@@ -512,6 +515,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Chorus | コーラス、アンサンブル、フランジャー、ビブラートの揺らぎを追加 | [詳細](plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | スピーカーコーンの微細な動きによる自然でダイナミックな音変化をシミュレート | [詳細](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | 周波数移動、リング変調、バーバーポールシフトを適用 | [詳細](plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | 練習用の音源や MIDI 伴奏の音程を純正律に近づける | [詳細](plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | クラシックまたはバーバーポール方式のピークとノッチの動きを生成 | [詳細](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | テンポを変えずに音楽のピッチを上げ下げ | [詳細](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 位相の乱れによる音のにじみを抑えてピッチを上げ下げ | [詳細](plugins/modulation.md#pitch-shifter-hq) |

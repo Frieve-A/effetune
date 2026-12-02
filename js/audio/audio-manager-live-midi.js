@@ -1,3 +1,4 @@
+import { isPluginHostType } from '../native/plugin-host-formats.js';
 import { MidiInputState } from '../midi/smf-timeline.js';
 import { musicPlayerOwnsMidi } from '../midi/live-input.js';
 import { audibleContextTime } from './visual-sync.js';
@@ -6,11 +7,11 @@ const INPUT_CAPACITY = 4096;
 const INPUT_TIMEOUT_MS = 5000;
 const JITTER_SECONDS = 0.01;
 
-// A VST 3 instrument is ready while the engine runs its plug-in; it has no asset (H-17).
-export const isVst3Instrument = plugin => plugin.constructor.name === 'Vst3Plugin' && plugin.kd === 'inst';
+// A hosted instrument is ready while the engine runs its plug-in; it has no asset (H-17).
+export const isHostedInstrument = plugin => isPluginHostType(plugin.constructor.name) && plugin.kd === 'inst';
 
 // An instrument live input and file playback are delivered to (H-17).
-export const isMidiTarget = plugin => plugin.constructor.name === 'SoundFontPlayerPlugin' || isVst3Instrument(plugin);
+export const isMidiTarget = plugin => plugin.constructor.name === 'SoundFontPlayerPlugin' || isHostedInstrument(plugin);
 
 export const audioManagerLiveMidiMethods = {
     nextMidiGeneration(previous = 0) {
@@ -49,7 +50,7 @@ export const audioManagerLiveMidiMethods = {
             for (const plugin of this._wasmAssetMembershipByNode?.get(node)?.values() ?? []) {
                 if (plugin.constructor.name === 'SectionPlugin') { enabled = plugin.enabled !== false; continue; }
                 if (!isMidiTarget(plugin) || !enabled || plugin.enabled === false) continue;
-                if (isVst3Instrument(plugin)) {
+                if (isHostedInstrument(plugin)) {
                     targets.push({ node, plugin, id: plugin.id, token: 0, ready: plugin._running });
                     continue;
                 }
@@ -64,7 +65,7 @@ export const audioManagerLiveMidiMethods = {
         return targets;
     },
 
-    // A VST 3 instrument keeps token 0 across host restarts, so its channel state is
+    // A hosted instrument keeps token 0 across host restarts, so its channel state is
     // sent again whenever it becomes ready (ruling 16).
     refreshLiveMidiTarget(pluginId) {
         const live = this._liveMidi;
@@ -163,7 +164,7 @@ export const audioManagerLiveMidiMethods = {
             // Arrival-time targets survive a context wake. A newly loaded font
             // never acquires events which arrived while it was unavailable.
             const pendingPlugins = new Map(live.queue.flatMap(event => event.targets.map(target => [target.plugin, target.token])));
-            for (const { node, plugin } of this._liveMidiTargets()) if (pendingPlugins.has(plugin) && !isVst3Instrument(plugin))
+            for (const { node, plugin } of this._liveMidiTargets()) if (pendingPlugins.has(plugin) && !isHostedInstrument(plugin))
                 await this.waitForEffectiveActiveWasmAssets?.(plugin, [0], { primaryWorklet: node, timeoutMs: INPUT_TIMEOUT_MS });
             if (this._liveMidi !== live || !live.sourceKey || musicPlayerOwnsMidi(this.powerPolicyController)) return;
             this._syncLiveMidiInputTargets();

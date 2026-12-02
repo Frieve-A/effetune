@@ -20,7 +20,8 @@ import {
   createRoomEqBenchmarkAssets,
   createDspBenchmarkRuntime,
   getBandwidthExtenderBenchmarkWarmupFrames,
-  getFirBenchmarkWarmupFrames
+  getFirBenchmarkWarmupFrames,
+  measureBenchmarkUnderrunRisk
 } from '../../features/effetune-benchmark.js';
 import { decodeDspPipelineDescriptor } from '../../js/audio/dsp-pipeline-descriptor.js';
 import { IR_ASSET_FORMAT_TAG, IR_ASSET_TOPOLOGY } from '../../js/ir-library/ir-asset-payload.js';
@@ -57,6 +58,34 @@ class VolumePlugin {
 }
 
 class UnknownPlugin extends VolumePlugin {}
+
+test('risk trials align their seed and start after Noise Reduction learning, separating one clock tick from a larger spike', t => {
+  class NoiseReductionPlugin {}
+  let ticks = 0;
+  t.mock.method(performance, 'now', () => ticks++ * 0.1);
+  const sessions = [];
+  let spikeTicks = 1;
+  const runtime = {
+    createPluginSession(_plugin, { seed }) {
+      const state = { blocks: 0, seed };
+      sessions.push(state);
+      return {
+        prepareAssets() {},
+        process() {
+          if (state.blocks++ % 256 === 0) ticks += spikeTicks;
+        },
+        close() {}
+      };
+    }
+  };
+  const options = { sampleRate: 96000, blockSize: 128, channelCount: 2, warmupFrames: 128 };
+  const measure = () => measureBenchmarkUnderrunRisk(runtime, new NoiseReductionPlugin(), new Float32Array(256), options);
+  assert.equal(measure().belowTimerResolution, true);
+  spikeTicks = 3;
+  assert.equal(measure().belowTimerResolution, false);
+  assert.equal(sessions.length, 10);
+  assert.ok(sessions.every(s => s.seed === 1 && s.blocks === 1575 + 512));
+});
 
 function createWasmHarness({ simd = false } = {}) {
   const calls = [];
@@ -108,6 +137,10 @@ function createWasmHarness({ simd = false } = {}) {
     createInstance(typeName) {
       calls.push(['createInstance', typeName]);
       return 17;
+    },
+    instanceSetSeed(instanceId, seed) {
+      calls.push(['instanceSetSeed', instanceId, seed]);
+      return 0;
     },
     instanceSetTap(instanceId, tapId) {
       calls.push(['instanceSetTap', instanceId, tapId]);
@@ -594,7 +627,8 @@ test('WebAssembly sessions use one pipeline call with packed and structured para
     ['setTelemetryRate', BENCHMARK_DSP_TELEMETRY_RATE]
   );
 
-  const session = runtime.createPluginSession(plugin, { channelCount: 2 });
+  const session = runtime.createPluginSession(plugin, { channelCount: 2, seed: 1 });
+  assert.deepEqual(harness.calls.find(call => call[0] === 'instanceSetSeed'), ['instanceSetSeed', 17, 1]);
   const expectedParameters = {
     gain: 2,
     curve: [3, 4],

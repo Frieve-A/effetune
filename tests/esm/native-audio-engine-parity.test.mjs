@@ -1,3 +1,4 @@
+import { isPluginHostType } from '../../js/native/plugin-host-formats.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +16,7 @@ let catalog;
 
 function catalogSchemas() {
   catalog ??= readPluginManifest().then(plugins => Promise.all(plugins
-    .filter(plugin => plugin.type !== 'SectionPlugin' && plugin.type !== 'Vst3Plugin')
+    .filter(plugin => plugin.type !== 'SectionPlugin' && !isPluginHostType(plugin.type))
     .map(async plugin => {
       const schema = await readParamsSchema(new URL(`../../dsp/plugins/${plugin.path}/params.json`, import.meta.url));
       return { type: plugin.type, tolerance: schema.tolerance };

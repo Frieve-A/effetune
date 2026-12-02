@@ -24,13 +24,6 @@ export async function waitForNativeObservation(read, matches, {
   assert.fail(`${description} timed out. Last observation: ${JSON.stringify(observation)}`);
 }
 
-// Windows keeps one of the environment keys that differ only in case, so an override must
-// replace the inherited key however it is spelt (Git Bash spells CommonProgramFiles in capitals).
-function withoutKeys(source, keys) {
-  const names = new Set(keys.map(key => key.toUpperCase()));
-  return Object.fromEntries(Object.entries(source).filter(([key]) => !names.has(key.toUpperCase())));
-}
-
 // `files` adds profile files by name; `env` adds to the app's environment.
 export async function launchNativeAudioFixture(t, {pipeline = [], config = {}, preferences = {}, files = {}, env = {}} = {}) {
   const binaries = Object.values(executableNames(process.platform,process.arch)).filter(Boolean);
@@ -60,7 +53,7 @@ export async function launchNativeAudioFixture(t, {pipeline = [], config = {}, p
   ]);
   const main = fileURLToPath(new URL('./desktop-browser-electron-main.cjs',import.meta.url));
   application = await electron.launch({args:[main,`--user-data-dir=${profile}`],
-    env:{...withoutKeys(process.env,Object.keys(env)),EFFETUNE_AUDIO_ENGINE_NULL:'1',
+    env:{...process.env,EFFETUNE_AUDIO_ENGINE_NULL:'1',
       EFFETUNE_BROWSER_TEST_NATIVE_INPUT:'0',...env}});
   const isMain = win => win.url().includes('effetune.html');
   let page;

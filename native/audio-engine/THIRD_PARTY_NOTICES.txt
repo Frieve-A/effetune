@@ -95,8 +95,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-The VST 3 SDK v3.8.1_build_84 is statically linked into the VST 3 host
-(effetune-vst3-host) on all platforms. The included part of its source is
+The VST 3 SDK v3.8.1_build_84 is statically linked into the plug-in host
+(effetune-plugin-host) on all platforms. The included part of its source is
 available at https://github.com/Frieve-A/effetune/tree/main/native/audio-engine/vendor/vst3sdk.
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 

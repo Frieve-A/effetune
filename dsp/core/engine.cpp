@@ -7,6 +7,9 @@
 
 #if defined(__EMSCRIPTEN__)
 #include "effetune/dsp/denormal_noise.h"
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#endif
 #endif
 
 #include <algorithm>
@@ -57,6 +60,7 @@ private:
 };
 
 #if defined(__EMSCRIPTEN__)
+template <bool Canonicalize>
 void addDenormalNoise(float *audio, std::uint32_t channel_count, std::uint32_t frame_count,
                       double time_seconds, float sample_rate) noexcept {
   const auto frame_origin =
@@ -64,11 +68,32 @@ void addDenormalNoise(float *audio, std::uint32_t channel_count, std::uint32_t f
   const float first =
       static_cast<float>(((frame_origin & 1u) == 0u) ? dsp::NyquistDenormalNoise::kAmplitude
                                                      : -dsp::NyquistDenormalNoise::kAmplitude);
+  constexpr float limit =
+      static_cast<float>(dsp::NyquistDenormalNoise::kMaximumOutputNoiseAmplitude);
+#if defined(__wasm_simd128__)
+  const auto alternating = wasm_f32x4_make(first, -first, first, -first);
+#endif
   for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
-    const std::uint32_t offset = channel * frame_count;
+    float *samples = audio + channel * frame_count;
+    std::uint32_t frame = 0u;
+#if defined(__wasm_simd128__)
+#pragma clang loop unroll_count(4)
+    for (; frame + 4u <= frame_count; frame += 4u) {
+      auto input = wasm_v128_load(samples + frame);
+      if constexpr (Canonicalize) {
+        const auto quiet = wasm_f32x4_le(wasm_f32x4_abs(input), wasm_f32x4_splat(limit));
+        input = wasm_v128_andnot(input, quiet);
+      }
+      wasm_v128_store(samples + frame, wasm_f32x4_add(input, alternating));
+    }
+#endif
     float noise = first;
-    for (std::uint32_t frame = 0u; frame < frame_count; ++frame) {
-      audio[offset + frame] += noise;
+    for (; frame < frame_count; ++frame) {
+      float input = samples[frame];
+      if constexpr (Canonicalize) {
+        input = (input >= -limit && input <= limit) ? 0.0F : input;
+      }
+      samples[frame] = input + noise;
       noise = -noise;
     }
   }
@@ -77,22 +102,15 @@ void addDenormalNoise(float *audio, std::uint32_t channel_count, std::uint32_t f
 void prepareDenormalProtectedInput(float *audio, std::uint32_t channel_count,
                                    std::uint32_t frame_count, double time_seconds,
                                    float sample_rate, bool add_noise) noexcept {
-  const auto frame_origin =
-      static_cast<std::uint64_t>(std::llround(time_seconds * static_cast<double>(sample_rate)));
-  const float first =
-      static_cast<float>(((frame_origin & 1u) == 0u) ? dsp::NyquistDenormalNoise::kAmplitude
-                                                     : -dsp::NyquistDenormalNoise::kAmplitude);
-  const float limit = static_cast<float>(dsp::NyquistDenormalNoise::kMaximumOutputNoiseAmplitude);
-  for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
-    const std::uint32_t offset = channel * frame_count;
-    float noise = first;
-    for (std::uint32_t frame = 0u; frame < frame_count; ++frame) {
-      const std::uint32_t sample = offset + frame;
-      const float input = audio[sample];
-      const float canonical = (input >= -limit && input <= limit) ? 0.0F : input;
-      audio[sample] = add_noise ? canonical + noise : canonical;
-      noise = -noise;
-    }
+  if (add_noise) {
+    addDenormalNoise<true>(audio, channel_count, frame_count, time_seconds, sample_rate);
+    return;
+  }
+  constexpr float limit =
+      static_cast<float>(dsp::NyquistDenormalNoise::kMaximumOutputNoiseAmplitude);
+  for (std::uint32_t sample = 0u; sample < channel_count * frame_count; ++sample) {
+    const float input = audio[sample];
+    audio[sample] = (input >= -limit && input <= limit) ? 0.0F : input;
   }
 }
 
@@ -945,7 +963,7 @@ et_status Engine::processOfflineSlot(InstanceSlot &slot, float *audio, std::uint
   }
 #if defined(__EMSCRIPTEN__)
   if (add_noise_after)
-    addDenormalNoise(audio, channel_count, frame_count, info.timeSeconds, sample_rate_);
+    addDenormalNoise<false>(audio, channel_count, frame_count, info.timeSeconds, sample_rate_);
 #endif
   maybeWriteTelemetry(slot, frame_count);
   return ET_OK;
@@ -975,7 +993,7 @@ void Engine::processSlot(InstanceSlot &slot, float *audio, std::uint32_t channel
   slot.kernel->process(audio, channel_count, frame_count, kernel_info);
 #if defined(__EMSCRIPTEN__)
   if (add_noise_after) {
-    addDenormalNoise(audio, channel_count, frame_count, info.timeSeconds, sample_rate_);
+    addDenormalNoise<false>(audio, channel_count, frame_count, info.timeSeconds, sample_rate_);
   }
 #endif
   maybeWriteTelemetry(slot, frame_count);

@@ -74,7 +74,7 @@ public:
     const std::size_t audioSamples = static_cast<std::size_t>(max_channels_) * max_frames_;
     const std::size_t delaySamplesCount = static_cast<std::size_t>(max_channels_) * delay_capacity_;
     if (max_channels_ == 0u || max_frames_ == 0u || !wet_audio_.allocate(audioSamples) ||
-        !dry_delay_.allocate(delaySamplesCount) || !wet_delay_.allocate(delaySamplesCount)) {
+        !dry_delay_.allocate(delaySamplesCount)) {
       releaseStorage();
       return;
     }
@@ -144,9 +144,8 @@ public:
         const std::size_t audioIndex = static_cast<std::size_t>(channel) * frameCount + frame;
         const std::size_t ringBase = static_cast<std::size_t>(channel) * delay_capacity_;
         dry_delay_.data()[ringBase + delay_position_] = audio[audioIndex];
-        wet_delay_.data()[ringBase + delay_position_] = wet_audio_.data()[audioIndex];
         const float dry = readDelay(dry_delay_.data() + ringBase, activeResidentLatency());
-        const float wet = readDelay(wet_delay_.data() + ringBase, 0u);
+        const float wet = wet_audio_.data()[audioIndex];
         const bool assetActive =
             asset_state_ == ET_ASSET_STATE_ACTIVE && channelCount == processing_channels_;
         const float targetMix = assetActive && !replacementDryRequested ? 1.0F : 0.0F;
@@ -432,14 +431,12 @@ private:
   void releaseStorage() noexcept {
     wet_audio_.release();
     dry_delay_.release();
-    wet_delay_.release();
     storage_.payload.release();
   }
 
   void resetRuntime() noexcept {
     const std::size_t delaySamplesCount = static_cast<std::size_t>(max_channels_) * delay_capacity_;
     dry_delay_.clear(delaySamplesCount);
-    wet_delay_.clear(delaySamplesCount);
     delay_position_ = 0u;
     // A reset stream has no earlier output to crossfade from, so an active asset starts wet.
     wet_mix_.fill(asset_state_ == ET_ASSET_STATE_ACTIVE &&
@@ -484,7 +481,6 @@ private:
   dsp::ConvolverAssetStorage storage_;
   CrossoverStorage<float> wet_audio_;
   CrossoverStorage<float> dry_delay_;
-  CrossoverStorage<float> wet_delay_;
   AssetBeginInfo begin_info_{};
   std::uint32_t asset_state_ = ET_ASSET_STATE_NONE;
   std::uint32_t asset_reason_ = 0u;

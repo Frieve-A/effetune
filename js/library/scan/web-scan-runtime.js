@@ -503,7 +503,7 @@ export class WebCatalogScanRuntime {
       );
     }
     try {
-      return await this.filesystemFactory(handle).getFile(track.relativePath);
+      return await this.filesystemFactory(handle).getFile(track.relativePath, undefined, track.fileIdentity);
     } catch (error) {
       if (error?.code !== 'temporary-permission') throw error;
       await this.repository.setFolderAvailability({ folderId: track.folderId, status: 'needs-permission' });
@@ -606,6 +606,11 @@ export class WebCatalogScanRuntime {
         collector: playlistCollector,
         attemptId: scanId,
         signal: controller.signal,
+        onProgress: (processed, total) => this.onProgress({
+          ...(terminalProgress ?? latestProgress),
+          status: 'importing-playlists',
+          playlistProgress: { processed, total }
+        }),
         openSource: async candidate => ({ source: await filesystem.getFile(candidate.relativePath, controller.signal) })
       });
     if (!(source instanceof WebSessionFileSource) && await queryFolderPermission(source) !== 'granted') {

@@ -23,7 +23,7 @@ import { captureAndroidBuffer, captureAndroidSweep,
 import { channelIndexOf } from '../audio-utils/channel-selection.js';
 
 const SWEEP_START_DELAY_SECONDS = 0.05;
-const noticedVst3Skips = new WeakSet();
+const noticedPluginHostSkips = new WeakSet();
 
 export class SweepCancelledError extends Error {
     constructor() {
@@ -152,17 +152,17 @@ const AudioProcessing = {
     async renderPipelineSignal(input, signal) {
         const { snapshot } = this.pipelineHandoff;
         const measurement = this.currentMeasurement;
-        let skippedVst3 = false;
+        let skippedPluginHost = false;
         const rendered = await renderThroughPipeline(snapshot, input, {
             signal,
-            onVst3Skipped: () => { skippedVst3 = true; }
+            onPluginHostSkipped: () => { skippedPluginHost = true; }
         });
-        if (skippedVst3 && measurement) {
+        if (skippedPluginHost && measurement) {
             // The UI manager imports the controller that installs this mixin.
             const { default: uiManager } = await import('../ui/ui-manager.js');
             if (!signal?.aborted && this.currentMeasurement === measurement && this.pipelineHandoff?.snapshot === snapshot &&
-                !noticedVst3Skips.has(measurement)) {
-                noticedVst3Skips.add(measurement);
+                !noticedPluginHostSkips.has(measurement)) {
+                noticedPluginHostSkips.add(measurement);
                 uiManager.showNotification(i18n.t('help:effectPipelineVst3SomeSkipped'));
             }
         }

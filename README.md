@@ -147,9 +147,11 @@ EffeTune uses the channels that the operating system reports for the selected in
 
 If audio does not start, choose **Reset Audio** or return to **Standard**. On macOS, allow microphone access for EffeTune when prompted if you want to use an input device.
 
-### VST 3 plug-ins
+### VST 3 and Audio Unit plug-ins
 
-With a native audio driver, the desktop app can run the VST 3 effects and VST 3 instruments installed on your computer in the effect pipeline. Found plug-ins appear in the effect list under categories such as **VST 3: EQ** for effects and **VST 3 Instruments: Synth** for instruments, based on the category each plug-in declares. Choose **Editor** on a node to open the plug-in's own window. Use **Settings > VST 3 Plug-ins...** to add plug-in folders, **Rescan**, and **Retry** plug-ins that failed to load. See [VST 3 Plug-ins](docs/vst3.md) for details.
+With a native audio driver, the desktop app can run the VST 3 effects and VST 3 instruments installed on your computer in the effect pipeline. Found plug-ins appear in the effect list under categories such as **VST 3: EQ** for effects and **VST 3 Instruments: Synth** for instruments, based on the category each plug-in declares. Choose **Editor** on a node to open the plug-in's own window. Use **Settings > VST 3 Plug-ins...** (on macOS: **Settings > VST 3 / Audio Unit Plug-ins...**) to add plug-in folders, **Rescan**, and **Retry** plug-ins that failed to load. See [VST 3 Plug-ins](docs/vst3.md) for details.
+
+On macOS with **Core Audio**, you can also add Audio Unit effects and instruments, grouped by manufacturer. Open **Settings > VST 3 / Audio Unit Plug-ins...** to scan for plug-ins or retry one that could not load. See [Audio Unit Plug-ins](docs/au.md).
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 
@@ -443,6 +445,7 @@ When available, attach the diagnostic information file described in the FAQ.
 | Analyzer  | Spectrogram | Shows frequency spectrum changes over time | [Details](docs/plugins/analyzer.md#spectrogram) |
 | Analyzer  | Spectrum Analyzer | Shows the strength of bass, mids, and treble in real time | [Details](docs/plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer  | Stereo Meter | Visualizes stereo balance and channel correlation | [Details](docs/plugins/analyzer.md#stereo-meter) |
+| Audio Unit / Audio Unit Instruments | (your installed plug-ins) | Runs your installed Audio Unit effects and instruments on macOS with Core Audio. | [Details](docs/au.md) |
 | Basics    | Bass Management | Redirects low frequencies to one or more subwoofers and sums LFE with main-channel bass | [Details](docs/plugins/basics.md#bass-management) |
 | Basics    | Channel Divider | Splits stereo signal into frequency bands and routes each band to separate stereo output pairs | [Details](docs/plugins/basics.md#channel-divider) |
 | Basics    | DC Offset | DC offset adjustment | [Details](docs/plugins/basics.md#dc-offset) |
@@ -509,6 +512,7 @@ When available, attach the diagnostic information file described in the FAQ.
 | Modulation | Chorus | Adds moving delayed voices for chorus, ensemble, flanging, or vibrato | [Details](docs/plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | Simulates natural, dynamic changes in sound caused by subtle speaker cone movements | [Details](docs/plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | Translates frequencies, applies ring modulation, or creates a barber-pole shift | [Details](docs/plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | Retunes practice recordings and MIDI accompaniments toward just intonation | [Details](docs/plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | Creates moving peaks and notches with classic or barber-pole sweeps | [Details](docs/plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | Raises or lowers music pitch without changing tempo | [Details](docs/plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | Raises or lowers pitch with fewer phase artifacts for careful listening | [Details](docs/plugins/modulation.md#pitch-shifter-hq) |

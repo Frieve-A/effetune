@@ -797,14 +797,14 @@ export class NativeAudioManager extends AudioManager {
       assetMaps:target.assetMaps,assetReadinessPlugins:snapshot.assetReadinessPlugins,trackState:!port.branch});
     if (expected === null || !await this._waitForWasmAssetsActive(endpoint,expected,generation,deadline - Date.now()))
       return false;
-    return this._waitForVst3Settled(port,deadline);
+    return this._waitForPluginHostSettled(port,deadline);
   }
-  // Each branch has its own VST 3 host processes; a branch is ready once none is still loading.
-  async _waitForVst3Settled(port,deadline) {
-    while (!port.vst3Settled()) {
+  // Each branch has its own plug-in host processes; a branch is ready once none is still loading.
+  async _waitForPluginHostSettled(port,deadline) {
+    while (!port.pluginHostSettled()) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) return false;
-      try { await this.waitFor('vst3State',data => (data.branch || 0) === port.branch,remaining); }
+      try { await this.waitFor('pluginHostState',data => (data.branch || 0) === port.branch,remaining); }
       catch { return false; }
     }
     return true;

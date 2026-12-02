@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { AudioManager } from '../../js/audio-manager.js';
 import { AudioContextManager } from '../../js/audio/audio-context-manager.js';
 import { NO_AUDIO_INPUT_DEVICE_ID } from '../../js/audio/audio-device-constants.js';
+import { DSP_PARAM_PACKERS } from '../../js/audio/dsp-params.generated.js';
 import { NativeAudioManager } from '../../js/native/audio-manager.js';
 import { NativeInputAdapter } from '../../js/native/input-adapter.js';
 import { packInstrumentMessage, packLiveMidi, unpackCheckpoints } from '../../js/native/instrument-transport.js';
@@ -14,6 +15,8 @@ import { buildPipelineAnalyzerSnapshot, buildPipelineProcessingSnapshot } from '
 import { PipelineWorkletSync } from '../../js/ui/pipeline/pipeline-worklet-sync.js';
 import { midiPlaybackMethods } from '../../js/ui/audio-player/midi-playback.js';
 import { flushMicrotasks, withGlobals } from '../helpers/global-test-utils.mjs';
+
+const advertisedKernel = name => ({name,hash:DSP_PARAM_PACKERS.get(name).hash});
 
 test('native MIDI presentation excludes Chromium feed latency', () => {
   const native = Object.assign(Object.create(NativeAudioManager.prototype),{
@@ -192,7 +195,7 @@ test('native endpoints route the complete worklet command vocabulary and preserv
   const handler = source.slice(source.indexOf('    handlePortMessage(data) {'),source.indexOf('    updateNetworkRoute() {'));
   const commands = [...handler.matchAll(/(?:data\.type\s*===\s*|case\s+)'([a-zA-Z]+)'/g)].map(match => match[1]);
   // VST 3 commands exist only on the native engine; the Web worklet never receives them.
-  const workletRoutes = [...ENGINE_PORT_ROUTES.keys()].filter(type => !type.startsWith('vst3'));
+  const workletRoutes = [...ENGINE_PORT_ROUTES.keys()].filter(type => !type.startsWith('pluginHost'));
   assert.deepEqual([...new Set(commands)].sort(),workletRoutes.sort());
   const sent = [], received = [];
   const port = new EnginePort({send:m => sent.push(m)},1);
@@ -283,6 +286,7 @@ test('over-capacity native edits preserve the running revision and execution rep
   const sent = [], errors = [], events = [];
   const port = new EnginePort({
     audioContext:{sampleRate:48000},getOutputChannelCount:() => 2,preferences:{},
+    ready:[{kernels:['LevelMeterPlugin','VolumePlugin'].map(advertisedKernel)}],
     send:message => sent.push(message)
   },0);
   port.onmessage = event => events.push(event.data);
@@ -305,7 +309,7 @@ test('native startup and device recovery keep gain gated until a playable pipeli
   const sent = [], errors = [];
   const opened = {type:'sessionState',state:'open',width:2,inputChannels:0,outputChannels:2,
     sampleRate:48000,deviceRate:48000,recoveryId:0};
-  const ready = {type:'dspReady',branch:0,endpointEpoch:1};
+  const ready = {type:'dspReady',branch:0,endpointEpoch:1,kernels:[advertisedKernel('VolumePlugin')]};
   const reply = data => queueMicrotask(() => control.onmessage({data}));
   const control = {postMessage(message) {
     sent.push(message);
@@ -399,6 +403,7 @@ test('master bypass disconnects native note analysis without changing its alloca
   const sent = [];
   const port = new EnginePort({
     audioContext:{sampleRate:48000}, getOutputChannelCount:() => 2, preferences:{},
+    ready:[{kernels:['NoteSpectrogramPlugin','SFZNotePlayerPlugin','VolumePlugin'].map(advertisedKernel)}],
     send:message => sent.push(message)
   },0);
   const parameters = {mn:28,mx:91};
@@ -429,6 +434,7 @@ test('native device recovery replays skipped assets without waiting for an inact
   const audioContext = {sampleRate:48000};
   const manager = Object.assign(Object.create(NativeAudioManager.prototype), {
     audioContext, contextManager:{audioContext,outputChannelCount:2}, preferences:{}, pipeline:[effect],
+    ready:[{kernels:[advertisedKernel('CrosstalkCancellationPlugin')]}],
     applyBranchPipeline:async () => true,
     _syncWasmAssetMembership() {},
     _prepareWasmAssetMapsForTarget:async () => ({assetMaps:new Map()}),
@@ -471,6 +477,101 @@ test('native blind testing applies both effect chains while normal playback stay
   primary.configure();
   assert.deepEqual(sent,[[0,true],[0,false],[1,false],[0,false],[1,false],[0,true]]);
   assert.equal(manager.masterBypass,true);
+});
+
+test('both native pipelines wait for compatible kernels before sending active effects', async () => {
+  const type = 'JustIntonationPlugin';
+  const plugin = {id:1,type,enabled:true,parameters:{ky:'D',md:'Minor'}};
+  const sent = [];
+  const manager = Object.assign(Object.create(NativeAudioManager.prototype),{
+    audioContext:{sampleRate:48000},getOutputChannelCount:() => 2,
+    pipeline:[plugin],pipelineB:[plugin],_buildBlindPluginData:pipeline => pipeline,
+    control:{postMessage:message => sent.push(message)},engineEvents:new EventTarget(),parallelRequest:3,
+    _dspCapabilitiesByNode:new Map(),_nextDspReadyToken() {},dispatchEvent() {},
+    _syncWasmAssetMembership() {},_replayPipelineWasmAssets() {},
+    _postNetworkOutputLocalDelay() {},_postNetworkReceiveSession() {},
+    _postVisualizerSources() {},_installVisualSyncResolver() {},async _applyWorkletOutputDelays() {},
+    getDspTelemetryRate:() => 60
+  });
+  const primary = new EnginePort(manager,0), secondary = new EnginePort(manager,1);
+  manager.endpoints = [{port:primary},{port:secondary}];
+  secondary.pendingCommands = [];
+
+  for (const port of [primary,secondary]) {
+    assert.equal(port.configure(),true);
+    port.postMessage({type:'updatePlugin',plugin});
+  }
+  const configurations = messages => messages.filter(message => message.type === 'configurePipeline')
+    .map(message => [message.branch,message.plugins[0].skip,message.plugins[0].paramsCount,message.endpointEpoch]);
+  assert.deepEqual(configurations(sent),[[0,true,0,undefined],[0,true,0,undefined]]);
+  assert.deepEqual(configurations(secondary.pendingCommands),[[1,true,0,undefined],[1,true,0,undefined]]);
+  assert.equal(sent.some(message => message.type === 'updateParameters'),false);
+  assert.equal(secondary.pendingCommands.some(message => message.type === 'updateParameters'),false);
+
+  const kernels = [advertisedKernel(type)];
+  await withGlobals({window:{}},() => {
+    manager.receive({type:'dspReady',branch:0,endpointEpoch:1,kernels});
+    manager.receive({type:'dspReady',branch:1,endpointEpoch:2,requestId:3,kernels});
+  });
+  assert.deepEqual(configurations(sent).slice(2),[
+    [0,false,2,1],[1,true,0,2],[1,true,0,2],[1,false,2,2]
+  ]);
+  assert.equal(secondary.pendingCommands,undefined);
+});
+
+test('both native pipelines keep playing when Just Intonation is absent or layout-incompatible', () => {
+  const type = 'JustIntonationPlugin';
+  const volume = advertisedKernel('VolumePlugin'), current = advertisedKernel(type);
+  const plugin = {id:2,type,enabled:true,parameters:{ky:'D',md:'Minor'},executionCapabilities:{
+    requiresWasm:true,supportedSampleRates:[48000,96000],supportedChannelModes:['mono','stereo-pair']
+  }};
+  const gain = {id:1,type:volume.name,enabled:true};
+  const sent = [], reports = [];
+  const manager = {
+    ready:[{kernels:[volume]},{kernels:[volume,current]}],
+    masterBypass:false,audioContext:{sampleRate:48000},getOutputChannelCount:() => 2,
+    _parallelActive:true,pipelineA:[gain,plugin],pipelineB:[gain,plugin],
+    _buildBlindPluginData:pipeline => pipeline,send:message => sent.push(message)
+  };
+  const primary = new EnginePort(manager,0), secondary = new EnginePort(manager,1);
+  for (const port of [primary,secondary]) {
+    port.onmessage = ({data}) => {
+      if (data.type === 'dspExecutionState' && data.pluginType === type)
+        reports.push([port.branch,data.state,data.reason]);
+    };
+  }
+
+  assert.equal(primary.configure(),true);
+  assert.deepEqual(sent.at(-1).plugins.map(item => [item.type,item.skip,item.paramsCount]),[
+    [volume.name,false,1],[type,true,0]
+  ]);
+  assert.deepEqual(reports.at(-1),[0,'bypassed','wasmUnavailable']);
+
+  assert.equal(secondary.configure(),true);
+  assert.deepEqual(sent.at(-1).plugins.map(item => [item.type,item.skip,item.paramsCount]),[
+    [volume.name,false,1],[type,false,2]
+  ]);
+  assert.deepEqual(reports.at(-1),[1,'active',null]);
+
+  manager.ready[0].kernels = [volume,{name:type,hash:(current.hash ^ 1) >>> 0}];
+  primary.postMessage({type:'updatePlugin',plugin});
+  assert.equal(sent.at(-1).type,'configurePipeline');
+  assert.equal(sent.at(-1).plugins[1].skip,true);
+
+  manager.ready[0].kernels = [volume,current];
+  manager.audioContext.sampleRate = 96000;
+  primary.postMessage({type:'updatePlugin',plugin});
+  assert.equal(sent.at(-1).type,'configurePipeline');
+  assert.equal(sent.at(-1).plugins[1].skip,false);
+  primary.postMessage({type:'updatePlugin',plugin:{...plugin,parameters:{ky:'E',md:'Major'}}});
+  assert.equal(sent.at(-1).type,'updateParameters');
+
+  manager.audioContext.sampleRate = 44100;
+  assert.equal(primary.configure(),true);
+  assert.deepEqual(reports.at(-1),[0,'bypassed','unsupportedSampleRate']);
+  manager.audioContext.sampleRate = 48000;
+  assert.equal(primary.configure([gain,{...plugin,parameters:{...plugin.parameters,channel:'L'}}]),true);
+  assert.deepEqual(reports.at(-1),[0,'bypassed','unsupportedChannelMode']);
 });
 
 test('a native preset with a continuous effect publishes without a Chromium output keepalive', async () => {

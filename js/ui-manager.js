@@ -1,5 +1,6 @@
 import { beginDiagnosticSelection, diagnosticTrackNames } from './diagnostics/diagnostic-log.js';
 import { getSettingsStorage } from './settings-storage.js';
+import { pluginHostFormatsLabel } from './native/plugin-host-formats.js';
 import { readPlaybackSessionMarker, writePlaybackSessionMarker } from './ui/audio-player/playback-session-marker.js';
 import { initNetworkOutputPicker } from './electron/networkOutputPicker.js';
 import { LIBRARY_STYLESHEET, PIPELINE_ANALYZER_STYLESHEET } from './utils/app-stylesheets.js';
@@ -715,7 +716,7 @@ export class UIManager {
         return encodePipelineStateJson(this.getPipelineStateJson(pipeline, options));
     }
 
-    // H-19: the address bar and the Web autosave leave out VST 3 state bodies.
+    // H-19: the address bar and the Web autosave leave out hosted plug-in state bodies.
     getPipelineStateJson(pipeline = this.audioManager.pipeline, { withStateBodies = true } = {}) {
         return JSON.stringify(pipeline.map(plugin => {
             const state = getSerializablePluginStateShort(plugin);
@@ -1670,16 +1671,16 @@ export class UIManager {
             this.shareButton.addEventListener('click', async () => {
                 const attemptRevision = ++this.shareAttemptRevision;
                 const pipeline = [...this.audioManager.pipeline];
-                const refresh = window.Vst3Plugin?.refreshStateBodies(pipeline);
+                const refresh = window.HostedPlugin?.refreshStateBodies(pipeline);
                 if (refresh) {
                     await refresh;
                     if (attemptRevision !== this.shareAttemptRevision) return;
                 }
                 const state = this.getPipelineState(pipeline);
                 const url = createShareUrl('p', state);
-                // Chromium does not open longer URLs; only VST 3 state bodies can grow this far.
+                // Chromium does not open longer URLs; only hosted plug-in state bodies can grow this far.
                 if (url.length > SHARE_URL_MAX_LENGTH) {
-                    this.setError('vst3.share.tooLarge', true);
+                    this.setError('pluginHost.share.tooLarge', true, { format: pluginHostFormatsLabel(window, pipeline) });
                     return;
                 }
                 if (isAndroidHost()) {

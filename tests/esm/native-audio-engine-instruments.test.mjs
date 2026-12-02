@@ -647,6 +647,7 @@ for (const name of Object.values(executableNames(process.platform, process.arch)
       await session.send({type:'hello',version:1});
       await session.send({type:'openSession',sampleRate:48000,outputChannels:2,periodFrames:128});
       await session.receive('sessionState', m => m.state === 'open');
+      const {message:ready} = await session.receive('dspReady');
       await loadInstrument(session,'SoundFontPlayerPlugin');
       const event = Buffer.alloc(24);
       event.writeUInt32LE(0x90,8);
@@ -684,7 +685,7 @@ for (const name of Object.values(executableNames(process.platform, process.arch)
       const plugin = {id:7,type:'SoundFontPlayerPlugin',enabled:true,parameters:{sf:'test.sfz',mco:0}};
       const writes = [];
       const endpoint = new EnginePort({audioContext:{sampleRate:48000},getOutputChannelCount:() => 2,
-        preferences:{},pipeline:[plugin],_buildBlindPluginData:items => items,
+        preferences:{},ready:[ready],pipeline:[plugin],_buildBlindPluginData:items => items,
         send:({attachment,...wire}) => writes.push(session.send(wire,Buffer.from(attachment)))},0);
       endpoint.configure();
       await Promise.all(writes.splice(0));

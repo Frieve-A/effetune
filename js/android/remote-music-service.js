@@ -1,4 +1,4 @@
-import { ANDROID_MESSAGE_LIMIT } from './bridge.js';
+import { ANDROID_MESSAGE_LIMIT, withAndroidScreenOn } from './bridge.js';
 import { scoreName } from './score.js';
 import { getPlaybackRegion, getRegionStartTime, getRegionEndTime } from '../ui/audio-player/playback-region.js';
 
@@ -111,7 +111,11 @@ export function createAndroidMusicService(bridge, windowRef = globalThis.window,
     };
 }
 
-export async function applyAndroidQueue(bridge, request, entries, resolve, authorize) {
+export function applyAndroidQueue(bridge, request, entries, resolve, authorize) {
+    return withAndroidScreenOn(() => writeAndroidQueue(bridge, request, entries, resolve, authorize));
+}
+
+async function writeAndroidQueue(bridge, request, entries, resolve, authorize) {
     const check = async () => {
         if (!request.isCurrent() || !await authorize()) throw Object.assign(new Error('unauthorized'), { code: 'unauthorized' });
     };

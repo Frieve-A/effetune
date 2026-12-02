@@ -633,18 +633,19 @@ void Encoder::encodeSubframe(const Word *residual, Subframe &subframe,
   Longword best = 0;
   Word lag = 40;
   for (Word candidate = 40; candidate <= 120; ++candidate) {
+    const Word *past = reconstructed - candidate;
     Longword correlation = 0;
+    // The scaled residual is in [-512, 511]. Even doubling the largest possible
+    // sum of 40 products with 16-bit history fits in a Longword without saturation.
     for (std::size_t index = 0u; index < kSubframeSamples; ++index) {
-      correlation = longAdd(
-          correlation, longMultiply(scaled[index],
-                                    reconstructed[static_cast<std::ptrdiff_t>(index) - candidate]));
+      correlation += static_cast<Longword>(scaled[index]) * past[index];
     }
     if (correlation > best) {
       best = correlation;
       lag = candidate;
     }
   }
-  best = arithmeticShiftRight(best, static_cast<unsigned>(6 - scale));
+  best = arithmeticShiftRight(best * 2, static_cast<unsigned>(6 - scale));
   Longword power = 0;
   for (std::size_t index = 0u; index < kSubframeSamples; ++index) {
     const Word value =
@@ -702,22 +703,35 @@ void Encoder::encodeSubframe(const Word *residual, Subframe &subframe,
 }
 
 Frame Encoder::encode(const std::array<Word, kFrameSamples> &input) noexcept {
+  auto samples = input;
+  Frame frame{};
+  beginFrame(samples, frame);
+  for (std::size_t subframe = 0u; subframe < kSubframes; ++subframe)
+    encodeFrameSubframe(samples, frame, subframe);
+  return frame;
+}
+
+void Encoder::beginFrame(std::array<Word, kFrameSamples> &samples, Frame &frame) noexcept {
 #if defined(EFFETUNE_GSM_FR_DIAGNOSTICS)
   active_encoder_counters = &counters_;
 #endif
-  std::array<Word, kFrameSamples> samples = input;
   preprocess(samples);
-  Frame frame{};
   analyzeLpc(samples, frame.lar);
   quantizeLar(frame.lar);
   shortTermAnalysis(frame.lar, samples);
-  Word *history = residual_history_.data() + 120u;
-  for (std::size_t subframe = 0u; subframe < kSubframes; ++subframe) {
-    encodeSubframe(samples.data() + subframe * kSubframeSamples, frame.subframes[subframe],
-                   history + subframe * kSubframeSamples);
-  }
-  std::copy(residual_history_.begin() + 160, residual_history_.end(), residual_history_.begin());
-  return frame;
+}
+
+void Encoder::encodeFrameSubframe(const std::array<Word, kFrameSamples> &samples, Frame &frame,
+                                  std::size_t subframe) noexcept {
+#if defined(EFFETUNE_GSM_FR_DIAGNOSTICS)
+  active_encoder_counters = &counters_;
+#endif
+  const auto offset = subframe * kSubframeSamples;
+  encodeSubframe(samples.data() + offset, frame.subframes[subframe],
+                 residual_history_.data() + 120u + offset);
+  if (subframe + 1u == kSubframes)
+    std::copy(residual_history_.begin() + kFrameSamples, residual_history_.end(),
+              residual_history_.begin());
 }
 
 void Decoder::reset() noexcept {

@@ -13,6 +13,11 @@ constexpr double kTwoPi = 6.283185307179586;
 constexpr double kInversePi = 0.3183098861837907;
 constexpr double kDenormalOffset = 1.0e-25;
 
+double advancePhase(double phase, double increment) noexcept {
+  phase += increment;
+  return std::abs(phase) < kTwoPi ? phase : std::fmod(phase, kTwoPi);
+}
+
 struct FilterCoefficients final {
   double b0 = 0.0;
   double b1 = 0.0;
@@ -108,8 +113,8 @@ public:
     double lfo_phase2 = lfo_phase2_;
     double oscillator_phase = oscillator_phase_;
     for (std::uint32_t frame = 0u; frame < frame_count; ++frame) {
-      lfo_phase1 = std::fmod(lfo_phase1 + lfo_increment1, kTwoPi);
-      lfo_phase2 = std::fmod(lfo_phase2 + lfo_increment2, kTwoPi);
+      lfo_phase1 = advancePhase(lfo_phase1, lfo_increment1);
+      lfo_phase2 = advancePhase(lfo_phase2, lfo_increment2);
       const double combined_lfo = (std::sin(lfo_phase1) + std::sin(lfo_phase2)) * 0.5;
       const double base_frequency = frequency_ramp_.value(frame);
       const double harmonics = harmonics_ramp_.value(frame);
@@ -120,7 +125,7 @@ public:
       const double modulated_frequency =
           base_frequency * (1.0 + combined_lfo * frequency_modulation_depth);
       const double phase_increment = kTwoPi * modulated_frequency * inverse_sample_rate;
-      oscillator_phase = std::fmod(oscillator_phase + phase_increment, kTwoPi);
+      oscillator_phase = advancePhase(oscillator_phase, phase_increment);
       const double oscillator_output = oscillator_phase * kInversePi - 1.0;
       const double amplitude_modulation = 1.0 + combined_lfo * amplitude_modulation_depth;
 
@@ -132,7 +137,9 @@ public:
           if (comb_delay > 0.0 && comb_delay < static_cast<double>(delay_length_ - 1u)) {
             const auto newer_delay = static_cast<std::uint32_t>(comb_delay);
             const double fraction = comb_delay - static_cast<double>(newer_delay);
-            const std::uint32_t newer = (position + delay_length_ - newer_delay) % delay_length_;
+            const std::uint32_t newer = position >= newer_delay
+                                            ? position - newer_delay
+                                            : position + delay_length_ - newer_delay;
             const std::uint32_t older = newer == 0u ? delay_length_ - 1u : newer - 1u;
             const double newer_sample = static_cast<double>(delay_buffers_[delay_offset + newer]);
             const double delayed =

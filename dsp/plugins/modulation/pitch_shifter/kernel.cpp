@@ -29,8 +29,7 @@ public:
     const std::size_t channels = static_cast<std::size_t>(max_channels_);
     input_buffers_.resize(channels * max_window_size_);
     output_buffers_.resize(channels * max_buffer_size_);
-    windowed_frames_.resize(channels * max_window_size_);
-    final_output_.resize(channels * max_frames_);
+    pending_windows_.resize(max_channels_);
     pitch_factors_.resize(max_frames_);
     ramp_frames_ = std::max(1u, static_cast<std::uint32_t>(std::ceil(sample_rate_ * 0.005)));
     input_write_indices_.resize(max_channels_);
@@ -43,8 +42,6 @@ public:
   void reset() noexcept override {
     std::fill(input_buffers_.begin(), input_buffers_.end(), 0.0F);
     std::fill(output_buffers_.begin(), output_buffers_.end(), 0.0F);
-    std::fill(windowed_frames_.begin(), windowed_frames_.end(), 0.0F);
-    std::fill(final_output_.begin(), final_output_.end(), 0.0F);
     clearIndices();
     configured_ = false;
     current_channel_count_ = 0u;
@@ -74,10 +71,10 @@ public:
       }
     }
     retargetPitch(target_pitch_factor);
-    fillPitchFactors(frame_count);
     if (pitch_factor_ == 1.0 && target_pitch_factor_ == 1.0) {
       return;
     }
+    fillPitchFactors(frame_count);
 
     const double raw_window = static_cast<double>(params_.windowSize) * sample_rate_ / 1000.0;
     if (!(raw_window > 0.0)) {
@@ -115,14 +112,43 @@ public:
           input_buffers_.data() + static_cast<std::size_t>(channel) * max_window_size_;
       float *output_buffer =
           output_buffers_.data() + static_cast<std::size_t>(channel) * max_buffer_size_;
-      float *windowed_frame =
-          windowed_frames_.data() + static_cast<std::size_t>(channel) * max_window_size_;
+      auto &pending = pending_windows_[channel];
       std::uint32_t input_write_index = input_write_indices_[channel];
       std::uint32_t process_counter = process_counters_[channel];
       std::uint32_t output_write_index = output_write_indices_[channel];
       const std::size_t input_offset = static_cast<std::size_t>(channel) * frame_count;
 
+      const auto windowSample = [&](std::uint32_t index, std::uint32_t write) {
+        std::uint32_t read = pending.input + index;
+        if (read >= window_size)
+          read -= window_size;
+        const float sample = input_buffer[read];
+        if (index < hop_size) {
+          const float faded = static_cast<float>(
+              sample * std::sqrt(static_cast<double>(index + 1u) * inverse_hop_size));
+          return output_buffer[write] + faded;
+        }
+        if (index >= window_size - hop_size)
+          return static_cast<float>(
+              sample * std::sqrt(static_cast<double>(window_size - index) * inverse_hop_size));
+        return sample;
+      };
+      const auto writeUntil = [&](std::uint32_t end) {
+        for (; pending.next < end; ++pending.next) {
+          std::uint32_t write = pending.output + pending.next;
+          if (write >= buffer_size)
+            write -= buffer_size;
+          output_buffer[write] = windowSample(pending.next, write);
+        }
+      };
+
       for (std::uint32_t frame = 0u; frame < frame_count; ++frame) {
+        // Consume the oldest inputs before overwriting them. Four writes per input
+        // cover the supported pitch ratios and leave room for hop jitter.
+        if (pending.next < window_size) {
+          const auto end = pending.next + 4u;
+          writeUntil(end < window_size ? end : window_size);
+        }
         const double target_unread = static_cast<double>(hop_size) * pitch_factors_[frame] + 1.0;
         input_buffer[input_write_index] = audio[input_offset + frame];
         ++input_write_index;
@@ -140,36 +166,9 @@ public:
         }
 
         while (static_cast<double>(unread) < target_unread && process_counter >= window_size) {
-          for (std::uint32_t index = 0u; index < window_size; ++index) {
-            std::uint32_t read_index = input_write_index + index;
-            if (read_index >= window_size) {
-              read_index -= window_size;
-            }
-            double window_gain;
-            if (index < hop_size) {
-              window_gain = std::sqrt(static_cast<double>(index + 1u) * inverse_hop_size);
-            } else if (index < window_size - hop_size) {
-              window_gain = 1.0;
-            } else {
-              window_gain = std::sqrt(static_cast<double>(window_size - index) * inverse_hop_size);
-            }
-            windowed_frame[index] =
-                static_cast<float>(static_cast<double>(input_buffer[read_index]) * window_gain);
-          }
-
-          for (std::uint32_t index = 0u; index < window_size; ++index) {
-            std::uint32_t write_index = output_write_index + index;
-            if (write_index >= buffer_size) {
-              write_index -= buffer_size;
-            }
-            if (index < hop_size) {
-              output_buffer[write_index] =
-                  static_cast<float>(static_cast<double>(output_buffer[write_index]) +
-                                     static_cast<double>(windowed_frame[index]));
-            } else {
-              output_buffer[write_index] = windowed_frame[index];
-            }
-          }
+          // Closely spaced grains must still overlap in their original order.
+          writeUntil(window_size);
+          pending = {input_write_index, output_write_index, 0u};
 
           output_write_index += window_size - hop_size;
           if (output_write_index >= buffer_size) {
@@ -190,12 +189,18 @@ public:
       input_write_indices_[channel] = input_write_index;
       process_counters_[channel] = process_counter;
       output_write_indices_[channel] = output_write_index;
-    }
 
-    for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
-      const float *output_buffer =
-          output_buffers_.data() + static_cast<std::size_t>(channel) * max_buffer_size_;
-      const std::size_t output_offset = static_cast<std::size_t>(channel) * frame_count;
+      // The block can read a new grain before its incremental writes reach that position.
+      const auto readOutput = [&](std::uint32_t position) {
+        if (pending.next < window_size) {
+          const std::uint32_t index = position >= pending.output
+                                          ? position - pending.output
+                                          : position + buffer_size - pending.output;
+          if (index >= pending.next && index < window_size)
+            return windowSample(index, position);
+        }
+        return output_buffer[position];
+      };
       double read_position = output_read_positions_[channel];
       if (!(read_position >= 0.0 && read_position < static_cast<double>(buffer_size))) {
         read_position = 0.0;
@@ -206,10 +211,9 @@ public:
         const std::uint32_t first = static_cast<std::uint32_t>(read_position);
         const double fraction = read_position - static_cast<double>(first);
         const std::uint32_t second = first + 1u == buffer_size ? 0u : first + 1u;
-        const double sample1 = static_cast<double>(output_buffer[first]);
-        const double sample2 = static_cast<double>(output_buffer[second]);
-        final_output_[output_offset + frame] =
-            static_cast<float>(sample1 + (sample2 - sample1) * fraction);
+        const double sample1 = static_cast<double>(readOutput(first));
+        const double sample2 = static_cast<double>(readOutput(second));
+        audio[input_offset + frame] = static_cast<float>(sample1 + (sample2 - sample1) * fraction);
 
         read_position += pitch_factors_[frame];
         while (read_position >= static_cast<double>(buffer_size)) {
@@ -219,14 +223,14 @@ public:
       output_read_positions_[channel] = read_position;
     }
 
-    const std::size_t sample_count = static_cast<std::size_t>(channel_count) * frame_count;
-    for (std::size_t index = 0u; index < sample_count; ++index) {
-      audio[index] = final_output_[index];
-    }
     advancePitch(frame_count);
   }
 
 private:
+  struct PendingWindow {
+    std::uint32_t input = 0u, output = 0u, next = 0u;
+  };
+
   void retargetPitch(double target) noexcept {
     if (!pitch_initialized_) {
       pitch_factor_ = target_pitch_factor_ = target;
@@ -268,7 +272,7 @@ private:
       const std::size_t input_offset = static_cast<std::size_t>(channel) * max_window_size_;
       const std::size_t output_offset = static_cast<std::size_t>(channel) * max_buffer_size_;
       std::fill_n(input_buffers_.begin() + input_offset, window_size, 0.0F);
-      std::fill_n(windowed_frames_.begin() + input_offset, window_size, 0.0F);
+      pending_windows_[channel].next = window_size;
       std::fill_n(output_buffers_.begin() + output_offset, window_size * 3u, 0.0F);
     }
     clearIndices();
@@ -295,8 +299,7 @@ private:
   std::uint32_t pitch_ramp_remaining_ = 0u;
   std::vector<float> input_buffers_;
   std::vector<float> output_buffers_;
-  std::vector<float> windowed_frames_;
-  std::vector<float> final_output_;
+  std::vector<PendingWindow> pending_windows_;
   std::vector<double> pitch_factors_;
   std::vector<std::uint32_t> input_write_indices_;
   std::vector<std::uint32_t> process_counters_;

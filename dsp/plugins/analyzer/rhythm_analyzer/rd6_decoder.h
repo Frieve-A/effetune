@@ -98,6 +98,7 @@ public:
     std::fill_n(alpha_.data(), states_, uniform);
     std::fill_n(dp_.data(), states_, uniformLog);
     tick_ = committed_ = 0;
+    transitionsReady_ = 0u;
     bestState_ = 0u;
     lastBeat_ = short_ = long_ = 0.0;
     period_ = confidence_ = evidence_ = 0.0;
@@ -105,11 +106,11 @@ public:
     std::fill(marginal_.begin(), marginal_.end(), 0.0);
   }
 
-  void push(float activation, const float *tempo, bool hardSilence = false) noexcept {
-    const double a = activation, off = (1.0 - a) / 15.0;
-    const float onLog = static_cast<float>(dsp::portableLog(a));
-    const float offLog = static_cast<float>(dsp::portableLog(off));
-    for (std::uint32_t d = 0u; d < count_; ++d) {
+  // These transitions depend only on the last completed tick. Keep their
+  // predictions private until the next activation arrives.
+  void prepareTransitions(std::uint32_t quarters) noexcept {
+    const auto end = count_ * quarters / 4u;
+    for (auto d = transitionsReady_; d < end; ++d) {
       double forward = 0.0;
       float best = -std::numeric_limits<float>::infinity();
       std::uint8_t choice = 0u;
@@ -124,22 +125,34 @@ public:
       }
       new_[first_[d]] = forward;
       nextDp_[first_[d]] = best;
-      back_[static_cast<std::uint32_t>(tick_) % kBack][d] = choice;
+      predecessor_[d] = choice;
+    }
+    transitionsReady_ = end;
+  }
+
+  void push(float activation, const float *tempo, bool hardSilence = false) noexcept {
+    const double a = activation, off = (1.0 - a) / 15.0;
+    const float onLog = static_cast<float>(dsp::portableLog(a));
+    const float offLog = static_cast<float>(dsp::portableLog(off));
+    prepareTransitions(4u);
+    transitionsReady_ = 0u;
+    auto &back = back_[static_cast<std::uint32_t>(tick_) % kBack];
+    double total = 0.0;
+    for (std::uint32_t d = 0u; d < count_; ++d) {
+      back[d] = predecessor_[d];
       const double p = tempo[tempo_[d]] < 1e-4f ? 1e-4 : static_cast<double>(tempo[tempo_[d]]);
       const double log = .03 * dsp::portableLog(p);
       prior_[d] = dsp::portableExp(log);
-      logPrior_[d] = static_cast<float>(log);
-    }
-    double total = 0.0;
-    for (std::uint32_t s = 0u; s < states_; ++s) {
-      if (s != first_[chain_[s]]) {
-        new_[s] = alpha_[s - 1u];
-        nextDp_[s] = dp_[s - 1u];
+      const float logPrior = static_cast<float>(log);
+      const auto first = first_[d];
+      new_[first] *= a;
+      total += new_[first];
+      nextDp_[first] = (nextDp_[first] + onLog) + logPrior;
+      for (auto s = first + 1u; s <= last_[d]; ++s) {
+        new_[s] = alpha_[s - 1u] * (beat_[s] ? a : off);
+        total += new_[s];
+        nextDp_[s] = (dp_[s - 1u] + (beat_[s] ? onLog : offLog)) + logPrior;
       }
-      new_[s] *= beat_[s] ? a : off;
-      total += new_[s];
-      const float observed = nextDp_[s] + (beat_[s] ? onLog : offLog);
-      nextDp_[s] = observed + logPrior_[chain_[s]];
     }
     evidence_ = total > 0.0 ? dsp::portableLog(16.0 * total) : -50.0;
     if (!std::isfinite(evidence_))
@@ -158,24 +171,29 @@ public:
     const double inverse = total > 0.0 ? 1.0 / total : 0.0;
     float top = nextDp_[0];
     bestState_ = 0u;
-    for (std::uint32_t s = 0u; s < states_; ++s) {
-      new_[s] *= inverse;
-      new_[s] *= prior_[chain_[s]];
-      priorTotal += new_[s];
-      if (nextDp_[s] > top) {
-        top = nextDp_[s];
-        bestState_ = s;
+    for (std::uint32_t d = 0u; d < count_; ++d) {
+      for (auto s = first_[d]; s <= last_[d]; ++s) {
+        new_[s] *= inverse;
+        new_[s] *= prior_[d];
+        priorTotal += new_[s];
+        if (nextDp_[s] > top) {
+          top = nextDp_[s];
+          bestState_ = s;
+        }
       }
     }
     double cosine = 0.0, sine = 0.0;
-    std::fill_n(marginal_.data(), count_, 0.0);
     const double priorInverse = priorTotal > 0.0 ? 1.0 / priorTotal : 0.0;
-    for (std::uint32_t s = 0u; s < states_; ++s) {
-      alpha_[s] = new_[s] * priorInverse;
-      dp_[s] = nextDp_[s] - top;
-      marginal_[chain_[s]] += alpha_[s];
-      cosine += alpha_[s] * cos_[s];
-      sine += alpha_[s] * sin_[s];
+    for (std::uint32_t d = 0u; d < count_; ++d) {
+      double marginal = 0.0;
+      for (auto s = first_[d]; s <= last_[d]; ++s) {
+        alpha_[s] = new_[s] * priorInverse;
+        dp_[s] = nextDp_[s] - top;
+        marginal += alpha_[s];
+        cosine += alpha_[s] * cos_[s];
+        sine += alpha_[s] * sin_[s];
+      }
+      marginal_[d] = marginal;
     }
     std::uint32_t best = 0u;
     for (std::uint32_t c = 1u; c < count_; ++c)
@@ -309,6 +327,8 @@ private:
     }
   }
   std::uint32_t bestState_ = 0u;
+  std::uint32_t transitionsReady_ = 0u;
+  std::array<std::uint8_t, kChains> predecessor_{};
   std::uint32_t low_ = kMinInterval, high_ = kMaxInterval, count_ = 0u, states_ = 0u;
   std::array<std::uint32_t, kChains> first_{}, last_{}, tempo_{}, edges_{};
   std::array<std::array<std::uint8_t, kChains>, kChains> sources_{};
@@ -322,7 +342,6 @@ private:
   std::array<float, kBack> activation_{};
   std::array<std::uint32_t, kBack> path_{};
   std::array<double, kChains> prior_{}, marginal_{};
-  std::array<float, kChains> logPrior_{};
   std::int64_t tick_ = 0, committed_ = 0, regionPeak_ = 0;
   double minPeriod_ = 0.0, lastBeat_ = 0.0, short_ = 0.0, long_ = 0.0, period_ = 0.0;
   double confidence_ = 0.0, evidence_ = 0.0, regionPeriod_ = 0.0;

@@ -959,9 +959,9 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
                     assert.equal(binding.instanceSetParams(id, packer.pack(plugin.getParameters()), packer.hash), 0);
                     assert.equal(binding.instanceSetAsset(id, 0, new Uint8Array(descriptor.payload), descriptor), 0);
                     // Activate at a block boundary before the pipeline sizes its compensation delays.
-                    const audio = binding.getArenaViews();
-                    audio.scratch.allChannels.fill(0);
-                    assert.equal(binding.instanceProcess(id, binding.pointerForArenaView(audio.scratch.allChannels),
+                    const initial = binding.getArenaViews().scratch.allChannels;
+                    initial.fill(0);
+                    assert.equal(binding.instanceProcess(id, binding.pointerForArenaView(initial),
                         descriptor.processingChannels, frames, 0), 0);
                     const latency = binding.instanceLatency(id);
                     assert.equal(binding.pipelineConfigure(buildDspPipelineDescriptor([
@@ -969,18 +969,21 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
                     ], { getInstanceId: () => id })), 0);
                     const output = Array.from({ length: channels }, () => []);
                     for (let block = 0; block < 5; block++) {
+                        const input = binding.getArenaViews().combined;
                         for (let c = 0; c < channels; c++) for (let f = 0; f < frames; f++) {
-                            audio.combined[c * frames + f] = 0.1 * Math.sin((block * frames + f) * (c + 1) / 30) + 0.02;
+                            input[c * frames + f] = 0.1 * Math.sin((block * frames + f) * (c + 1) / 30) + 0.02;
                         }
                         assert.equal(binding.pipelineProcess(channels, frames, block * frames / 48000), 0);
-                        for (let c = 0; c < channels; c++) output[c].push(...audio.combined.subarray(c * frames, (c + 1) * frames));
+                        const rendered = binding.getArenaViews().combined;
+                        for (let c = 0; c < channels; c++) output[c].push(...rendered.subarray(c * frames, (c + 1) * frames));
                     }
                     binding.instanceAssetAbort(id, 0);
                     assert.equal(binding.instanceLatency(id), 0, 'clearing the asset removes its delay');
-                    audio.scratch.allChannels.fill(0.125);
-                    assert.equal(binding.instanceProcess(id, binding.pointerForArenaView(audio.scratch.allChannels),
+                    const cleared = binding.getArenaViews().scratch.allChannels;
+                    cleared.fill(0.125);
+                    assert.equal(binding.instanceProcess(id, binding.pointerForArenaView(cleared),
                         descriptor.processingChannels, frames, 0), 0);
-                    assert.ok(audio.scratch.allChannels.subarray(0, descriptor.processingChannels * frames)
+                    assert.ok(binding.getArenaViews().scratch.allChannels.subarray(0, descriptor.processingChannels * frames)
                         .every(value => value === 0.125), 'cleared asset passes through');
                     return { output, latency };
                 } finally {

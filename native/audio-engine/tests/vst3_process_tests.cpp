@@ -1,9 +1,11 @@
 // Starts the real host executable in --node mode and exchanges blocks with it.
 // Arguments: the host executable, the test plug-in folder and a writable directory.
-#include "app/vst3_process.h"
+#include "app/plugin_process.h"
 #include "host/deadline_clock.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -16,7 +18,7 @@
 
 using namespace effetune::audio;
 namespace fs = std::filesystem;
-using effetune::vst3frame::JsonValue;
+using effetune::pluginframe::JsonValue;
 using Object = JsonValue::Object;
 using Bytes = std::vector<std::uint8_t>;
 
@@ -51,8 +53,9 @@ constexpr const char *kGain = "EFFE7E01000000000000000000000001";
 constexpr const char *kInstrument = "EFFE7E03000000000000000000000001";
 constexpr const char *kFault = "EFFE7E04000000000000000000000001";
 
-Vst3Launch launch(const std::string &host, const std::string &module, const char *cid = kGain) {
-  Vst3Launch value;
+PluginHostLaunch launch(const std::string &host, const std::string &module,
+                        const char *cid = kGain) {
+  PluginHostLaunch value;
   value.host = host;
   value.module = module;
   value.cid = cid;
@@ -63,10 +66,10 @@ Vst3Launch launch(const std::string &host, const std::string &module, const char
 }
 
 // Sends hello and returns the type of the host's answer, or an empty string.
-std::string greet(Vst3Process &process) {
+std::string greet(PluginHostProcess &process) {
   require(process.send(JsonValue(JsonValue::Object{{"type", "hello"}, {"version", 1.}})),
           "send hello");
-  std::deque<effetune::vst3frame::Message> inbox;
+  std::deque<effetune::pluginframe::Message> inbox;
   std::string type;
   within(10 * kSecondNs, [&] {
     process.poll(inbox);
@@ -83,7 +86,7 @@ std::string greet(Vst3Process &process) {
 
 // A missing module makes the host report the failure; stop() then ends it.
 void checkMissingModule(const std::string &host, const fs::path &root) {
-  Vst3Process process;
+  PluginHostProcess process;
   require(process.start(launch(host, utf8(root / "missing.vst3"))), "start host");
   require(greet(process) == "failed", "host reports the missing module");
   process.stop();
@@ -93,18 +96,19 @@ void checkMissingModule(const std::string &host, const fs::path &root) {
 // A module path with non-ASCII characters reaches the host intact, blocks round
 // trip through shared memory, the heartbeat advances and stop() ends the host.
 void checkRoundTrip(const std::string &host, const fs::path &plugins, const fs::path &root) {
-  const auto folder = root / pathFromUtf8("vst3-process-\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88");
+  const auto folder =
+      root / pathFromUtf8("pluginHost-process-\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88");
   const auto module = folder / "effetune-test-gain.vst3";
   fs::remove_all(folder);
   fs::create_directories(folder);
   fs::copy(plugins / "effetune-test-gain.vst3", module, fs::copy_options::recursive);
 
-  Vst3Process process;
+  PluginHostProcess process;
   require(process.start(launch(host, utf8(module))), "start host");
   require(greet(process) == "ready", "host loads the non-ASCII module path");
   const auto &shm = process.shm();
   auto &header = shm.header();
-  require(header.status.load() == effetune::vst3shm::kReady, "host is ready");
+  require(header.status.load() == effetune::pluginshm::kReady, "host is ready");
 
   for (int block = 0; block < 3; ++block) {
     header.frames = 64;
@@ -131,11 +135,13 @@ void checkRoundTrip(const std::string &host, const fs::path &plugins, const fs::
 
 // A host node with the control frames it sent and not yet consumed.
 struct Node {
-  Vst3Process process;
-  std::deque<effetune::vst3frame::Message> inbox;
+  PluginHostProcess process;
+  std::deque<effetune::pluginframe::Message> inbox;
 
-  Node(const std::string &host, const fs::path &plugins, const char *name, const char *cid) {
-    require(process.start(launch(host, utf8(plugins / name), cid)), "start host");
+  Node(const std::string &host, const fs::path &plugins, const char *name, const char *cid)
+      : Node(launch(host, utf8(plugins / name), cid)) {}
+  explicit Node(const PluginHostLaunch &args) {
+    require(process.start(args), "start host");
     require(greet(process) == "ready", "host loads the plug-in");
   }
   ~Node() { process.stop(); }
@@ -145,8 +151,8 @@ struct Node {
   }
 
   // Removes and returns the first frame of the type, waiting for it if needed.
-  effetune::vst3frame::Message expect(std::string_view type) {
-    effetune::vst3frame::Message found;
+  effetune::pluginframe::Message expect(std::string_view type) {
+    effetune::pluginframe::Message found;
     bool matched = false;
     within(10 * kSecondNs, [&] {
       process.poll(inbox);
@@ -193,7 +199,7 @@ struct Node {
 
 Bytes component(const Bytes &body) {
   Bytes part, controller;
-  require(effetune::vst3frame::unpackBody(body, part, controller), "state body is well formed");
+  require(effetune::pluginframe::unpackBody(body, part, controller), "state body is well formed");
   return part;
 }
 
@@ -342,11 +348,132 @@ void checkPrograms(const std::string &host, const fs::path &plugins) {
   require(text(selected.json, "reason") == "program", "the edit is a program change");
   require(componentValue<std::int32_t>(selected.bytes) == 2, "the program changes the state");
 }
+
+#ifdef __APPLE__
+PluginHostLaunch au(const std::string &host, const char *cid, unsigned channels = 2) {
+  auto args = launch(host, "", cid);
+  args.format = "au";
+  args.channels = channels;
+  return args;
+}
+
+void checkAudioUnits(const std::string &host) {
+  constexpr auto gain = "617566784574476E45745473";
+  constexpr auto latency = "6175667845744C7445745473";
+  constexpr auto instrument = "61756D754574496E45745473";
+  constexpr auto fault = "617566784574467445745473";
+  Node node(au(host, gain));
+  require(node.scales(.5f), "AU gain processes stereo audio");
+  node.send({{"type", "setParam"}, {"pid", 0.}, {"value", .25}, {"end", true}});
+  const auto saved = node.expect("state").bytes;
+  require(saved.size() > 12 && !std::memcmp(saved.data(), "ETAUbplist00", 12) && node.scales(.25f),
+          "AU state captures parameter edits");
+  node.send({{"type", "presetExport"}});
+  const auto preset = node.expect("presetData").bytes;
+  require(preset.size() > 5 && !std::memcmp(preset.data(), "<?xml", 5), "AU exports an XML preset");
+  node.send({{"type", "reset"}, {"rev", 1.}});
+  node.expect("state");
+  require(node.scales(.5f), "AU reset restores defaults");
+  node.send({{"type", "presetImport"}}, preset);
+  require(node.expect("presetResult").json.GetBool("ok").value_or(false) && node.scales(.25f),
+          "AU imports its exported preset");
+  const std::string malformed =
+      R"(<plist version="1.0"><dict><key>type</key><array/></dict></plist>)";
+  node.send({{"type", "presetImport"}}, Bytes(malformed.begin(), malformed.end()));
+  require(text(node.expect("presetResult").json, "reason") == "rejected" && node.scales(.25f),
+          "a malformed AU preset is refused without losing the active state");
+  node.send({{"type", "setState"}, {"rev", 2.}}, saved);
+  require(node.expect("stateApplied").json.GetBool("ok").value_or(false) && node.scales(.25f),
+          "AU restores the tagged binary state");
+
+  for (auto channels : {1u, 16u}) {
+    Node fx(au(host, gain, channels));
+    const auto &shm = fx.process.shm();
+    shm.header().frames = 32;
+    shm.header().channels = channels;
+    for (unsigned c = 0; c < channels; ++c)
+      std::fill_n(shm.input(c), 32, float(c + 1));
+    require(fx.process.submit() && fx.process.await(DeadlineClock::now() + 2 * kSecondNs),
+            "AU renders all channels");
+    for (unsigned c = 0; c < channels; ++c)
+      require(std::all_of(shm.output(c), shm.output(c) + 32,
+                          [c](float v) { return v == .5f * float(c + 1); }),
+              "AU gain processes each plane");
+  }
+  PluginHostProcess unsupported;
+  require(unsupported.start(au(host, fault, 1)) && greet(unsupported) == "failed",
+          "AU rejects unsupported channel count");
+
+  Node delayed(au(host, latency));
+  require(delayed.process.shm().header().latency == 64, "AU latency comes from the unit");
+  delayed.send({{"type", "setParam"}, {"pid", 0.}, {"value", .01}, {"end", true}});
+  require(number(delayed.expect("timingChanged").json, "latency") == 480,
+          "AU publishes changed latency");
+  delayed.send({{"type", "presetImport"}}, preset);
+  require(text(delayed.expect("presetResult").json, "reason") == "classMismatch",
+          "AU rejects another class's preset");
+  Node synth(au(host, instrument));
+  auto &shm = synth.process.shm();
+  shm.header().eventCount = 1;
+  shm.eventList()[0] = {19, 0x7f3c90, 0, 0, 0, 0};
+  auto samples = synth.block();
+  for (unsigned c = 0; c < 2; ++c)
+    for (unsigned i = 0; i < 64; ++i)
+      require(samples[c * 64 + i] == (i < 19 ? 0.f : 1.f), "AU MIDI preserves note sample offset");
+
+  shm.eventList()[0] = {0, 0, 1, 8192, 0, 0}; // The engine's GM system reset marker.
+  samples = synth.block();
+  require(std::all_of(samples.begin(), samples.end(), [](float v) { return v == 0; }),
+          "AU receives the recognized system reset as SysEx");
+  Node delay(au(host, "6175667864656C796170706C"));
+  auto output = delay.block();
+  bool different = false;
+  for (unsigned i = 0; i < output.size(); ++i) {
+    require(std::isfinite(output[i]), "Apple AUDelay output is finite");
+    different |= output[i] != Node::ramp(i);
+  }
+  require(different, "Apple AUDelay processes the signal");
+  Node dls(au(host, "61756D75646C73206170706C"));
+  auto &ds = dls.process.shm();
+  ds.header().eventCount = 1;
+  ds.eventList()[0] = {0, 0x7f4590, 0, 0, 0, 0};
+  bool audible = false;
+  for (unsigned i = 0; i < 128 && !audible; ++i) {
+    const auto block = dls.block();
+    audible =
+        std::any_of(block.begin(), block.end(), [](float v) { return std::abs(v) > 0.00001f; });
+    ds.header().eventCount = 0;
+  }
+  require(audible, "Apple DLSMusicDevice produces a note");
+  Node reverb(au(host, "617566786D7265766170706C"));
+  reverb.send({{"type", "getParams"}});
+  const auto description = reverb.expect("params").json;
+  const auto *programs = description.Find("programs");
+  require(programs && programs->IsObject() && programs->Find("names")->AsArray().size() > 1,
+          "Apple AU factory programs");
+  reverb.send({{"type", "getState"}});
+  const auto original = reverb.expect("state").bytes;
+  reverb.send(
+      {{"type", "setParam"}, {"pid", number(*programs, "pid")}, {"value", 1.}, {"end", true}});
+  require(reverb.expect("state").bytes != original, "Apple AU factory program changes state");
+}
+#endif
 } // namespace
 
 int main(int argc, char **argv) {
+#ifdef __APPLE__
+  if (argc == 3 && std::string_view(argv[2]) == "--au") {
+    try {
+      checkAudioUnits(argv[1]);
+      return 0;
+    } catch (const std::exception &error) {
+      std::cerr << error.what() << '\n';
+      return 1;
+    }
+  }
+#endif
   if (argc < 4) {
-    std::cerr << "usage: vst3-process-tests <host> <plug-ins> <directory>\n";
+    std::cerr << "usage: pluginHost-process-tests <host> <plug-ins> <directory>\n";
     return 2;
   }
   try {

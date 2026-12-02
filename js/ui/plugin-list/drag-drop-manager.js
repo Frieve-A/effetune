@@ -276,9 +276,9 @@ export class DragDropManager {
 
     setupPluginItemDragEvents(item, plugin) {
         const isMobileLayout = () => window.uiManager?.layoutMode?.isMobile;
-        // A VST 3 list item stands for one class, so the drop needs its catalog entry.
+        // A hosted item represents one class, so the drop needs its catalog entry.
         const dragData = plugin.catalogEntry
-            ? JSON.stringify({ type: 'vst3', entry: plugin.catalogEntry })
+            ? JSON.stringify({ type: 'pluginHost', entry: plugin.catalogEntry })
             : plugin.name;
 
         item.addEventListener('dragstart', (e) => {

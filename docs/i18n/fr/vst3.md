@@ -8,6 +8,8 @@ lang: fr
 
 L’application de bureau EffeTune peut utiliser les effets et instruments VST 3 installés sur votre ordinateur dans la chaîne d’effets, aux côtés des effets propres à EffeTune. Si un plug-in plante ou ne répond plus, la lecture de la musique et les autres effets continuent de fonctionner.
 
+Sous macOS, consultez [Plug-ins Audio Unit](au.md) pour utiliser les effets et les instruments dans ce format.
+
 ## Prérequis
 
 - L’application de bureau sous Windows, macOS ou Linux, y compris la version Microsoft Store. Les plug-ins VST 3 ne sont pas disponibles dans l’application web ni dans l’application Android.
@@ -26,7 +28,7 @@ Au démarrage de l’application de bureau, EffeTune recherche les plug-ins en a
 | macOS | `/Library/Audio/Plug-Ins/VST3` et `~/Library/Audio/Plug-Ins/VST3` |
 | Linux | `~/.vst3`, `/usr/lib/vst3` et `/usr/local/lib/vst3` |
 
-Ouvrez **Paramètres > Plug-ins VST 3...** pour gérer la recherche :
+Ouvrez **Paramètres > Plug-ins VST 3...** (sous macOS : **Paramètres > Plug-ins VST 3 / Audio Unit...**) pour gérer la recherche :
 
 - **Dossiers standard** affiche les dossiers ci-dessus.
 - Sous **Dossiers ajoutés**, choisissez **Ajouter** pour parcourir un autre dossier, ou **Retirer** pour ne plus le parcourir.
@@ -77,7 +79,7 @@ Avec **Standard**, ces fonctions s’exécutent sans les plug-ins VST 3. Le trai
 |---|---|
 | Les plug-ins VST 3 ne fonctionnent qu’avec un pilote audio natif. | Le pilote **Standard** est sélectionné. Choisissez un pilote natif dans **Configuration audio**. Les réglages du nœud sont conservés. |
 | Les plug-ins VST 3 ne sont disponibles que dans l’application de bureau. | La chaîne provient de l’application de bureau, par exemple via un lien partagé. Les réglages du nœud sont conservés et fonctionnent de nouveau dans l’application de bureau. |
-| Ce plug-in n’est pas installé sur cet ordinateur. | Le plug-in est introuvable. Installez-le ou ajoutez son dossier dans **Paramètres > Plug-ins VST 3...**. Dès qu’**Analyser à nouveau** le trouve, le nœud se charge automatiquement. |
+| Ce plug-in n’est pas installé sur cet ordinateur. | Le plug-in est introuvable. Installez-le ou ajoutez son dossier dans **Paramètres > Plug-ins VST 3...** (sous macOS : **Paramètres > Plug-ins VST 3 / Audio Unit...**). Dès qu’**Analyser à nouveau** le trouve, le nœud se charge automatiquement. |
 | Chargement du plug-in... | Le plug-in démarre. Jusqu’à ce qu’il soit prêt, un effet laisse passer le son sans modification et un instrument reste muet. |
 | Impossible de charger ce plug-in. | Le plug-in n’a pas pu démarrer ou a refusé ses réglages enregistrés. Les réglages sont conservés. Choisissez **Retry** ou mettez le plug-in à jour. |
 | Ce plug-in ne prend pas en charge les canaux sélectionnés. Choisissez une autre configuration de canaux. | Voir **Canaux** ci-dessus. |

@@ -53,7 +53,7 @@ public:
     captured_ = 0u;
     bin_ = 0u;
     position_ = 0u;
-    s1_ = s2_ = 0.0;
+    history_.fill({});
   }
 
   void capture(float sample) noexcept {
@@ -67,37 +67,47 @@ public:
     if (!active_ || captured_ != kWindow) {
       return;
     }
-    std::uint64_t remaining = static_cast<std::uint64_t>(host_frames) * kStepsPerFrame;
+    std::uint64_t remaining =
+        static_cast<std::uint64_t>(host_frames) * (kStepsPerFrame / kBinGroup);
     while (remaining != 0u && active_) {
-      const double coefficient = coefficients_[bin_];
       const std::uint32_t available = kWindow - position_;
       const auto count = remaining < available ? static_cast<std::uint32_t>(remaining) : available;
       const std::uint32_t end = position_ + count;
+      auto history = history_;
       for (; position_ < end; ++position_) {
-        const double s0 = static_cast<double>(windowed_[position_]) + coefficient * s1_ - s2_;
-        s2_ = s1_;
-        s1_ = s0;
+        const double sample = windowed_[position_];
+        for (std::uint32_t lane = 0u; lane < kBinGroup; ++lane) {
+          auto &state = history[lane];
+          const double s0 = sample + coefficients_[bin_ + lane] * state.s1 - state.s2;
+          state.s2 = state.s1;
+          state.s1 = s0;
+        }
       }
       remaining -= count;
       if (position_ != kWindow) {
+        history_ = history;
         continue;
       }
-      double power = s1_ * s1_ + s2_ * s2_ - coefficient * s1_ * s2_;
-      if (power < 0.0) {
-        power = 0.0;
+      for (std::uint32_t lane = 0u; lane < kBinGroup; ++lane) {
+        const auto [s1, s2] = history[lane];
+        double power = s1 * s1 + s2 * s2 - coefficients_[bin_ + lane] * s1 * s2;
+        if (power < 0.0) {
+          power = 0.0;
+        }
+        double magnitude = std::sqrt(power) * inverse_window_sum_;
+        if (magnitude < 1.0e-7) {
+          magnitude = 1.0e-7;
+        }
+        const float db = static_cast<float>(20.0 * std::log10(magnitude));
+        pending_[bin_ + lane] = db > 20.0F ? 20.0F : db;
       }
-      double magnitude = std::sqrt(power) * inverse_window_sum_;
-      if (magnitude < 1.0e-7) {
-        magnitude = 1.0e-7;
-      }
-      const float db = static_cast<float>(20.0 * std::log10(magnitude));
-      pending_[bin_] = db > 20.0F ? 20.0F : db;
-      if (++bin_ == kBins) {
+      bin_ += kBinGroup;
+      if (bin_ == kBins) {
         completed_ = pending_;
         active_ = false;
       }
       position_ = 0u;
-      s1_ = s2_ = 0.0;
+      history_.fill({});
     }
   }
 
@@ -105,14 +115,19 @@ public:
 
 private:
   static constexpr double kTwoPi = 6.283185307179586476925286766559;
+  // One sample advances eight independent bins, keeping the same per-frame work budget.
+  static constexpr std::uint32_t kBinGroup = 8u;
+  static_assert(kBins % kBinGroup == 0u && kStepsPerFrame % kBinGroup == 0u);
   std::vector<float> windowed_;
   std::vector<float> hann_;
   std::array<double, kBins> coefficients_{};
   std::array<float, kBins> pending_{};
   std::array<float, kBins> completed_{};
   double inverse_window_sum_ = 0.0;
-  double s1_ = 0.0;
-  double s2_ = 0.0;
+  struct BinHistory {
+    double s1, s2;
+  };
+  std::array<BinHistory, kBinGroup> history_{};
   std::uint32_t captured_ = 0u;
   std::uint32_t bin_ = 0u;
   std::uint32_t position_ = 0u;

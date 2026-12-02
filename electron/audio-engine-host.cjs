@@ -13,10 +13,10 @@ const DIAGNOSTIC_STDERR_BYTES = 4096;
 const MAX_FEED_PENDING = 1024 * 1024;
 const MAX_FILE_PENDING = 512 * 1024;
 const FILE_CONTROLS = new Set(['fileStart','fileNext','fileEnd','fileGain','fileFlush','fileCancelNext']);
-const MAIN_ONLY_TYPES = new Set(['vst3Modules','vst3PresetImport','vst3PresetExport',
+const MAIN_ONLY_TYPES = new Set(['pluginHostModules','pluginHostPresetImport','pluginHostPresetExport',
   'attachmentPart','beginPluginAsset','pluginAssetChunk','finishPluginAsset']);
-const MAIN_REPLY_TYPES = new Set(['vst3PresetResult','vst3PresetData']);
-const VST3_REQUEST_MS = 30000;
+const MAIN_REPLY_TYPES = new Set(['pluginHostPresetResult','pluginHostPresetData']);
+const PLUGIN_HOST_REQUEST_MS = 30000;
 
 const carriesPath = record => record !== null && typeof record === 'object' && (Object.hasOwn(record,'path') || Object.hasOwn(record,'module'));
 
@@ -26,7 +26,7 @@ function rendererFrameAllowed(message) {
   if (MAIN_ONLY_TYPES.has(message.type)) return false;
   if (message.type === 'configurePipeline')
     return !carriesPath(message) && !(Array.isArray(message.plugins) && message.plugins.some(carriesPath));
-  return !(typeof message.type === 'string' && message.type.startsWith('vst3') && carriesPath(message));
+  return !(typeof message.type === 'string' && message.type.startsWith('pluginHost') && carriesPath(message));
 }
 
 function *assetFrames(message, bytes, transferId) {
@@ -102,7 +102,7 @@ class AudioEngineHost {
     this.processFactory = processFactory;
     this.testBackend = testBackend;
     this.testMuteOutput = testMuteOutput;
-    // An offline engine (H-22) starts its VST 3 hosts in kOffline and never restarts them.
+    // An offline engine (H-22) starts its plug-in hosts in kOffline and never restarts them.
     this.env = offline ? { ...process.env, EFFETUNE_AUDIO_ENGINE_OFFLINE: '1' } : null;
     this.onSessionExit = onSessionExit;
     this.diagnostic = diagnostic;
@@ -110,13 +110,13 @@ class AudioEngineHost {
     this.redactDiagnosticText = redactDiagnosticText;
     this.lastExit = null;
     this.active = null;
-    this.vst3Modules = null;
+    this.pluginHostModules = null;
     // Receives the class ID, launched module path, and catalog failure reason (assigned by main).
-    this.onVst3Failure = null;
-    // Returns the native handle Buffer of the window that VST 3 editors stay above (assigned
+    this.onPluginHostFailure = null;
+    // Returns the native handle Buffer of the window that plug-in editors stay above (assigned
     // by main).
     this.editorOwner = null;
-    this.vst3RequestId = 0;
+    this.pluginHostRequestId = 0;
   }
 
   // An opening editor window is owned by EffeTune's main window, so it stays above that window
@@ -130,9 +130,9 @@ class AudioEngineHost {
   }
 
   // Replaces the engine's class ID to module path map, now and for every later session.
-  setVst3Modules(modules) {
-    this.vst3Modules = modules;
-    if (this.active?.helloSent) this.write(this.active, kinds.control, { type: 'vst3Modules', modules });
+  setPluginHostModules(modules) {
+    this.pluginHostModules = modules;
+    if (this.active?.helloSent) this.write(this.active, kinds.control, { type: 'pluginHostModules', modules });
   }
 
   async attempts(driver, list, start) {
@@ -178,7 +178,7 @@ class AudioEngineHost {
   async start(driver, control, feed, file) {
     const closed = this.stop();
     const session = { control, feed, file, droppedFeed: 0, ended: false, writes: [], queuedBytes: 0, blocked: false,
-      feedWrites: [], feedBytes: 0, fileWrites: [], fileBytes: 0, sequence: 0, transferId: 0, vst3Requests: new Map() };
+      feedWrites: [], feedBytes: 0, fileWrites: [], fileBytes: 0, sequence: 0, transferId: 0, pluginHostRequests: new Map() };
     this.active = session;
     try {
       await closed;
@@ -209,7 +209,7 @@ class AudioEngineHost {
         if (session.ended) throw new Error('Audio engine start cancelled');
         this.write(session, kinds.control, { type: 'hello', version: VERSION });
         // An initialized empty catalog lets the engine report missing classes immediately.
-        if (this.vst3Modules !== null) this.write(session, kinds.control, { type: 'vst3Modules', modules: this.vst3Modules });
+        if (this.pluginHostModules !== null) this.write(session, kinds.control, { type: 'pluginHostModules', modules: this.pluginHostModules });
         session.helloSent = true;
         return {read:next, variant};
       });
@@ -221,7 +221,7 @@ class AudioEngineHost {
               this.diagnostic('Audio engine dropped a renderer frame that only the main process may send:', message.type);
               return;
             }
-            if (message.type === 'vst3Editor') this.ownEditor(message);
+            if (message.type === 'pluginHostEditor') this.ownEditor(message);
             const actual = kind === kinds.feed && message.type === 'feedSilence' ? kinds.control : kind;
             this.write(session, actual, message, attachment);
           } catch (error) {
@@ -272,7 +272,7 @@ class AudioEngineHost {
     } else if (message.type === 'setPluginAsset' && bytes?.length > CHUNK_BYTES) {
       session.transferId = (session.transferId + 1) >>> 0 || 1;
       session.writes.push({frames:assetFrames(message,bytes,session.transferId),size:0,sequence,allowFeed:true});
-    } else if (['midiTransport','sfzStartRuntime','vst3SetState','vst3PresetImport'].includes(message.type) && bytes?.length > CHUNK_BYTES) {
+    } else if (['midiTransport','sfzStartRuntime','pluginHostSetState','pluginHostPresetImport'].includes(message.type) && bytes?.length > CHUNK_BYTES) {
       session.writes.push({frames:instrumentFrames(message,bytes),size:0,sequence,allowFeed:true});
     } else {
       const frame = encodeFrame(kind,message,bytes);
@@ -351,13 +351,13 @@ class AudioEngineHost {
           if (message.type === 'dspReady' && !message.branch) session.primaryEpoch = message.endpointEpoch;
           if (attachment.length) message.attachment = buffer;
           if (message.type === 'powerObservation') message.droppedFeedPackets = session.droppedFeed;
-          if (message.type === 'vst3State') {
-            if (message.state === 'failed') this.reportVst3Failure(message);
+          if (message.type === 'pluginHostState') {
+            if (message.state === 'failed') this.reportPluginHostFailure(message);
             delete message.cid;
             delete message.modulePath;
           }
           if (MAIN_REPLY_TYPES.has(message.type)) {
-            session.vst3Requests.get(message.requestId)?.(message);
+            session.pluginHostRequests.get(message.requestId)?.(message);
             continue;
           }
           session.control.postMessage(message);
@@ -368,19 +368,19 @@ class AudioEngineHost {
     }
   }
 
-  // main's own VST 3 requests (PROTOCOL 2.2). The reply stays in main; null means no engine answered.
-  vst3Request(message, attachment) {
+  // Main's own plug-in host requests (PROTOCOL 2.2). A null reply means no engine answered.
+  pluginHostRequest(message, attachment) {
     const session = this.active;
     if (!session?.helloSent || session.ended) return Promise.resolve(null);
-    const requestId = this.vst3RequestId = (this.vst3RequestId + 1) >>> 0 || 1;
+    const requestId = this.pluginHostRequestId = (this.pluginHostRequestId + 1) >>> 0 || 1;
     return new Promise(resolve => {
       const settle = reply => {
         clearTimeout(timer);
-        session.vst3Requests.delete(requestId);
+        session.pluginHostRequests.delete(requestId);
         resolve(reply);
       };
-      const timer = setTimeout(() => settle(null), VST3_REQUEST_MS);
-      session.vst3Requests.set(requestId, settle);
+      const timer = setTimeout(() => settle(null), PLUGIN_HOST_REQUEST_MS);
+      session.pluginHostRequests.set(requestId, settle);
       try {
         this.write(session, kinds.control, { ...message, requestId }, attachment);
       } catch (error) {
@@ -394,11 +394,12 @@ class AudioEngineHost {
   // "load" (the module or its component cannot be created) and "class" (the module lacks the
   // class) fail on every start. A host that did not start, a crash, a timeout or a stall may pass,
   // and "setup" and "latency" depend on the session's rate and block size.
-  reportVst3Failure({ cid, modulePath, reason: hostReason }) {
+  reportPluginHostFailure({ cid, modulePath, reason: hostReason }) {
     const reason = hostReason === 'load' ? 'load' : hostReason === 'class' ? 'noClass' : null;
-    if (!reason || typeof cid !== 'string' || typeof modulePath !== 'string' || !this.onVst3Failure) return;
-    Promise.resolve().then(() => this.onVst3Failure(cid, modulePath, reason))
-      .catch(error => this.diagnostic('[VST 3] The load failure could not be recorded:', error));
+    if (!reason || typeof cid !== 'string' || (modulePath !== undefined && typeof modulePath !== 'string')
+        || !this.onPluginHostFailure) return;
+    Promise.resolve().then(() => this.onPluginHostFailure(cid, modulePath, reason))
+      .catch(error => this.diagnostic('[Plug-in host] The load failure could not be recorded:', error));
   }
 
   fail(session, error) {
@@ -442,7 +443,7 @@ class AudioEngineHost {
     session.writes.length = 0;
     session.feedWrites.length = 0;
     session.fileWrites.length = 0;
-    for (const settle of [...session.vst3Requests.values()]) settle(null);
+    for (const settle of [...session.pluginHostRequests.values()]) settle(null);
     session.control.close();
     session.feed.close();
     session.file?.close();

@@ -68,8 +68,8 @@ function frameReader(stream) {
     if (part?.message.type !== 'attachmentPart') return part;
     const {message,byteLength} = part.message;
     if (!['sfzCheckpoints','midiCheckpoints','sfzRuntimeStarted','soundFontMixerActionApplied',
-      'midiTransport','sfzStartRuntime','vst3SetState','vst3StateBody','vst3PresetImport',
-      'vst3PresetData'].includes(message?.type) ||
+      'midiTransport','sfzStartRuntime','pluginHostSetState','pluginHostStateBody','pluginHostPresetImport',
+      'pluginHostPresetData'].includes(message?.type) ||
         !Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > MAX_ATTACHMENT_BYTES)
       throw new Error('Invalid instrument attachment');
     const attachment = Buffer.allocUnsafe(byteLength);

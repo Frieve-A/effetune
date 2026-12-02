@@ -35,7 +35,7 @@ or an unverified Chromium version cutoff.
 
 ## Android builds
 
-The Android application uses the shared Web UI and the same C++ DSP core. Its Service owns realtime audio and uses the desktop host library from `native/audio-engine` with `ET_AUDIO_ENGINE_HOST_ONLY` enabled. Foreground file conversion uses the existing offline Web/WASM processors. Install JDK 17, Android SDK platform 37, Build Tools 36.0.0, NDK 28.2.13676358, and CMake 3.31.6. Set `JAVA_HOME` and `ANDROID_HOME` to those installations (or set `sdk.dir` in the untracked `android/local.properties`). The Gradle wrapper pins Gradle 9.9.2. The project pins Android Gradle Plugin 9.5.3, Oboe 1.11.2, and AndroidX WebKit 1.18.0.
+The Android application uses the shared Web UI and the same C++ DSP core. Its Service owns realtime audio and uses the desktop host library from `native/audio-engine` with `ET_AUDIO_ENGINE_HOST_ONLY` enabled. Foreground file conversion uses the existing offline Web/WASM processors. Install JDK 17, Android SDK platform 37, Build Tools 36.0.0, NDK 28.2.13676358, and CMake 3.31.6. Set `JAVA_HOME` and `ANDROID_HOME` to those installations (or set `sdk.dir` in the untracked `android/local.properties`). The Gradle wrapper pins Gradle 9.9.3. The project pins Android Gradle Plugin 9.5.3, Oboe 1.11.2, and AndroidX WebKit 1.18.0.
 
 Android 10 (API 29) is the minimum, and API 37 is the target. Use an updated Android System WebView with `WEB_MESSAGE_LISTENER` support; an old system-image WebView is not sufficient even when native audio tests pass. The supported APK ABIs are `arm64-v8a` and `x86_64`.
 
@@ -916,7 +916,9 @@ npm run build:audio-engine
 npm run test:audio-engine
 ```
 
-The build produces release executables in `out/native/audio-engine/<platform>-<arch>/`. x64 builds include baseline SSE2 and an AVX2/FMA `-v3` variant. The sidecar checks instruction support before starting the v3 engine, and the desktop host selects the baseline executable if the CPU cannot run v3. Set `EFFETUNE_AUDIO_ENGINE_FORCE_BASELINE=1` to exercise that fallback. `test:audio-engine` verifies Debug and Release for every variant on the host. On Linux or WSL, also run `npm run test:audio-engine -- --gcc` for the GCC Debug warning build.
+The build produces the engine and `effetune-plugin-host` in `out/native/audio-engine/<platform>-<arch>/`. x64 builds include baseline SSE2 and an AVX2/FMA `-v3` variant. The sidecar checks instruction support before starting the v3 engine, and the desktop host selects the baseline executable if the CPU cannot run v3. Set `EFFETUNE_AUDIO_ENGINE_FORCE_BASELINE=1` to exercise that fallback. `test:audio-engine` verifies Debug and Release for every variant on the host. On Linux or WSL, also run `npm run test:audio-engine -- --gcc` for the GCC Debug warning build.
+
+On macOS, run `node tests/helpers/run-au-host-tests.mjs` from a logged-in desktop session after both native commands. The runner registers a temporary Audio Unit in the current user's plug-in folder and removes it at exit. Add `--electron` to include the app and plug-in editor checks.
 
 The native build uses the DSP Core with the PFFFT SIMD path and enables equivalent floating-point transformations in its own build tree. The native test build uses an independent output tree so it can check allocation guards without replacing packaged executables. To isolate numerical differences, configure the sidecar CMake project with `-DET_AUDIO_ENGINE_OPTIMIZE_FP=OFF` and use a separate output directory.
 
@@ -1151,7 +1153,9 @@ The `build.files` array in `package.json` is an explicit allowlist of top-level 
 
 When adding a new top-level directory or root file that must ship with the app, add a matching entry to `build.files`. Otherwise the build will silently omit it.
 
-Application stylesheets in `css/` and root web assets such as `sw.js`, `sw-precache.js`, `manifest.json`, icons, screenshots, and vendor scripts must be included when they are required at runtime.
+Keep the stylesheets, vendor scripts, icons and DSP binaries used by the desktop app and its LAN remote client. The remote server reads `sw-precache.js` to determine which assets it can serve. Desktop help opens the hosted documentation, and the Music Library uses Electron's built-in SQLite.
+
+Production dependencies are bundled separately by electron-builder. When changing dependency exclusions, keep the entry points used by the main process and the corresponding source and license files for redistributed components.
 
 ## Troubleshooting
 

@@ -4206,7 +4206,7 @@ input[type="radio"]:disabled {
 .audio-config-dialog,
 .config-dialog,
 .remote-control-dialog,
-.vst3-settings-dialog,
+.plugin-host-settings-dialog,
 .about-dialog {
     background: var(--et-panel-gradient) !important;
     color: var(--et-text-primary) !important;
@@ -4216,7 +4216,7 @@ input[type="radio"]:disabled {
 .audio-config-dialog h2,
 .config-dialog h2,
 .remote-control-dialog h2,
-.vst3-settings-dialog h2,
+.plugin-host-settings-dialog h2,
 .about-dialog h2 {
     color: var(--et-text-primary) !important;
     text-shadow: 0 1px 0 rgba(255, 255, 255, 0.045), 0 8px 22px rgba(0, 0, 0, 0.28);
@@ -4270,7 +4270,7 @@ input[type="radio"]:disabled {
 }
 
 .remote-control-overlay,
-.vst3-settings-overlay {
+.plugin-host-settings-overlay {
     position: fixed;
     inset: 0;
     display: flex;
@@ -4282,7 +4282,7 @@ input[type="radio"]:disabled {
 }
 
 .remote-control-dialog,
-.vst3-settings-dialog {
+.plugin-host-settings-dialog {
     display: flex;
     flex-direction: column;
     width: 460px;
@@ -4295,7 +4295,7 @@ input[type="radio"]:disabled {
 }
 
 .remote-control-dialog h2,
-.vst3-settings-dialog h2 {
+.plugin-host-settings-dialog h2 {
     margin: 0 0 16px;
 }
 
@@ -4377,7 +4377,7 @@ input[type="radio"]:disabled {
 }
 
 .remote-control-dialog .dialog-buttons,
-.vst3-settings-dialog .dialog-buttons {
+.plugin-host-settings-dialog .dialog-buttons {
     display: flex;
     justify-content: flex-end;
     gap: 10px;
@@ -4387,7 +4387,7 @@ input[type="radio"]:disabled {
 }
 
 .remote-control-dialog .dialog-buttons button,
-.vst3-settings-dialog .dialog-buttons button {
+.plugin-host-settings-dialog .dialog-buttons button {
     padding: 8px 16px;
     margin: 0;
     border-radius: 4px;
@@ -4397,7 +4397,7 @@ input[type="radio"]:disabled {
 }
 
 .remote-control-dialog .dialog-buttons button:disabled,
-.vst3-settings-dialog .dialog-buttons button:disabled {
+.plugin-host-settings-dialog .dialog-buttons button:disabled {
     opacity: 0.5;
     cursor: default;
 }
@@ -4434,47 +4434,47 @@ input[type="radio"]:disabled {
 }
 
 .remote-control-error,
-.vst3-settings-error {
+.plugin-host-settings-error {
     color: var(--et-danger);
     font-size: 12px;
     line-height: 1.45;
 }
 
-.vst3-settings-status {
+.plugin-host-settings-status {
     margin: 0;
     color: var(--et-text-secondary);
 }
 
-.vst3-settings-section {
+.plugin-host-settings-section {
     margin-top: 16px;
 }
 
-.vst3-settings-section h3 {
+.plugin-host-settings-section h3 {
     margin: 0 0 6px;
     font-size: 13px;
     color: var(--et-text-secondary);
 }
 
-.vst3-settings-list {
+.plugin-host-settings-list {
     margin: 0 0 8px;
     padding: 0;
     list-style: none;
 }
 
-.vst3-settings-list li {
+.plugin-host-settings-list li {
     display: flex;
     align-items: center;
     gap: 10px;
     min-height: 32px;
 }
 
-.vst3-settings-label {
+.plugin-host-settings-label {
     flex: 1 1 0;
     min-width: 0;
     overflow-wrap: anywhere;
 }
 
-.vst3-settings-dialog .vst3-settings-footer {
+.plugin-host-settings-dialog .plugin-host-settings-footer {
     margin-top: 16px;
     padding-top: 16px;
     border-top: 1px solid var(--et-surface-20);

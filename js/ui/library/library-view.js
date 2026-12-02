@@ -517,6 +517,9 @@ export class LibraryView {
       ...latest,
       phase: 'scanning',
       folderIds: [...new Set(states.flatMap(getScanStateFolderIds))],
+      enumerated: states.some(state => state.enumerated != null)
+        ? states.reduce((total, state) => total + Number(state.enumerated ?? 0), 0) : null,
+      metadataChecked: states.reduce((total, state) => total + Number(state.metadataChecked ?? state.parsed ?? 0), 0),
       found: states.reduce((total, state) => total + Number(state.found ?? 0), 0),
       parsed: states.reduce((total, state) => total + Number(state.parsed ?? 0), 0)
     };
@@ -3675,10 +3678,15 @@ export class LibraryView {
     const requestVersion = (this.pagedStatusVersion || 0) + 1;
     this.pagedStatusVersion = requestVersion;
     this.syncContentScrollbarInset();
+    if (scanState?.phase === 'scanning') {
+      this.renderPagedStatusContent(scanState, this.lastStatusCounts);
+      return;
+    }
     if (this.removingFolderIds?.size) this.renderPagedStatusContent(scanState);
     try {
       const counts = await this.manager.getCounts();
       if (!this.status || requestVersion !== this.pagedStatusVersion) return;
+      this.lastStatusCounts = counts;
       this.renderPagedStatusContent(scanState, counts);
     } catch (_) {
       if (!this.status || requestVersion !== this.pagedStatusVersion) return;
@@ -3701,7 +3709,18 @@ export class LibraryView {
       parts.push(this.t('library.status.selected', { count: selection.selectedCount }));
     }
     if (scanState?.phase === 'scanning') {
-      parts.push(`${this.t('library.state.scanning')} ${scanState.parsed || 0}/${scanState.found || 0}`);
+      const scanning = this.t('library.state.scanning');
+      if (scanState.enumerated == null) {
+        parts.push(`${scanning} ${scanState.parsed || 0}/${scanState.found || 0}`);
+      } else {
+        parts.push(scanning,
+          this.t('library.status.scanEntries', { count: scanState.enumerated }),
+          this.t('library.status.scanMetadata', { count: scanState.metadataChecked ?? 0 }));
+      }
+      if (scanState.playlistProgress) {
+        const { processed, total } = scanState.playlistProgress;
+        parts.push(`${this.t('library.job.action.importPlaylist')} ${processed}/${total}`);
+      }
     } else if (scanState?.phase === 'error') {
       parts.push(this.t('library.state.scanError'));
     }
@@ -4040,6 +4059,8 @@ function fallbackText(key, params = {}) {
     'library.state.noPlaylists': 'No playlists yet',
     'library.state.noResolvedTracks': 'This playlist has no available tracks.',
     'library.state.scanning': 'Scanning',
+    'library.status.scanEntries': '{count} entries checked',
+    'library.status.scanMetadata': 'Track details read ({count})',
     'library.state.removingFolder': 'Removing folder',
     'library.state.scanError': 'Scan failed',
     'library.state.ok': 'OK',

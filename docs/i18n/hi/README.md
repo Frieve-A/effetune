@@ -145,9 +145,11 @@ EffeTune चुने गए इनपुट डिवाइस के वे �
 
 अगर ऑडियो शुरू न हो, तो **ऑडियो रीसेट करें** चुनें या **मानक** ड्राइवर पर लौटें। macOS पर इनपुट डिवाइस इस्तेमाल करने के लिए जब पूछा जाए, तब EffeTune को माइक्रोफ़ोन की अनुमति दें।
 
-### VST 3 प्लग-इन
+### VST 3 और Audio Unit प्लग-इन
 
-नेटिव ऑडियो ड्राइवर के साथ, डेस्कटॉप ऐप आपके कंप्यूटर पर इंस्टॉल किए गए VST 3 इफ़ेक्ट और VST 3 इंस्ट्रूमेंट को इफ़ेक्ट चेन में चला सकता है। मिले हुए प्लग-इन इफ़ेक्ट सूची में हर प्लग-इन की घोषित श्रेणी के अनुसार दिखते हैं: इफ़ेक्ट **VST 3: EQ** जैसी श्रेणियों में और इंस्ट्रूमेंट **VST 3 Instruments: Synth** जैसी श्रेणियों में। प्लग-इन की अपनी विंडो खोलने के लिए नोड पर **एडिटर** चुनें। **सेटिंग्स > VST 3 प्लग-इन...** में प्लग-इन फ़ोल्डर जोड़ें, **फिर से स्कैन करें** चुनें, और लोड न हो सके प्लग-इन के लिए **फिर कोशिश करें** चुनें। विवरण के लिए [VST 3 प्लग-इन](vst3.md) देखें।
+नेटिव ऑडियो ड्राइवर के साथ, डेस्कटॉप ऐप आपके कंप्यूटर पर इंस्टॉल किए गए VST 3 इफ़ेक्ट और VST 3 इंस्ट्रूमेंट को इफ़ेक्ट चेन में चला सकता है। मिले हुए प्लग-इन इफ़ेक्ट सूची में हर प्लग-इन की घोषित श्रेणी के अनुसार दिखते हैं: इफ़ेक्ट **VST 3: EQ** जैसी श्रेणियों में और इंस्ट्रूमेंट **VST 3 Instruments: Synth** जैसी श्रेणियों में। प्लग-इन की अपनी विंडो खोलने के लिए नोड पर **एडिटर** चुनें। **सेटिंग्स > VST 3 प्लग-इन...** (macOS पर **सेटिंग्स > VST 3 / Audio Unit प्लग-इन...**) में प्लग-इन फ़ोल्डर जोड़ें, **फिर से स्कैन करें** चुनें, और लोड न हो सके प्लग-इन के लिए **फिर कोशिश करें** चुनें। विवरण के लिए [VST 3 प्लग-इन](vst3.md) देखें।
+
+macOS पर **Core Audio** के साथ Audio Unit इफ़ेक्ट और इंस्ट्रूमेंट भी जोड़ सकते हैं। ये निर्माता के हिसाब से दिखते हैं। दोबारा खोजने या लोड करने के लिए **सेटिंग्स > VST 3 / Audio Unit प्लग-इन...** खोलें। देखें [Audio Unit प्लग-इन](au.md)।
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 
@@ -439,6 +441,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer  | Spectrogram | समय के साथ frequency spectrum में बदलाव दिखाता है | [विवरण](plugins/analyzer.md#spectrogram) |
 | Analyzer  | Spectrum Analyzer | bass, mids और treble की strength real time में दिखाता है | [विवरण](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer  | Stereo Meter | stereo balance और channel correlation को visualize करता है | [विवरण](plugins/analyzer.md#stereo-meter) |
+| Audio Unit / Audio Unit Instruments | (इंस्टॉल किए गए प्लग-इन) | Mac पर इंस्टॉल किए गए Audio Unit इफ़ेक्ट और इंस्ट्रूमेंट को Core Audio के साथ चलाता है। | [विवरण](au.md) |
 | Basics    | Bass Management | कम आवृत्तियों को एक या अधिक सबवूफ़र पर भेजता है और LFE को मुख्य चैनलों के बास के साथ जोड़ता है | [विवरण](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider | stereo signal को frequency bands में बांटकर हर band को अलग stereo output pairs पर भेजता है | [विवरण](plugins/basics.md#channel-divider) |
 | Basics    | DC Offset | DC offset को समायोजित करता है | [विवरण](plugins/basics.md#dc-offset) |
@@ -505,6 +508,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Chorus | moving delays से chorus, ensemble, flanger या vibrato जोड़ता है | [विवरण](plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | subtle speaker cone movements से होने वाले natural, dynamic sound changes simulate करता है | [विवरण](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | frequencies को shift करता है, ring modulation या barber-pole shift लगाता है | [विवरण](plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | अभ्यास की रिकॉर्डिंग और MIDI संगत के स्वरों को शुद्ध स्वरानुपात के करीब लाता है | [विवरण](plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | classic या barber-pole sweep से moving peaks और notches बनाता है | [विवरण](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | tempo बदले बिना music pitch ऊपर या नीचे करता है | [विवरण](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | ध्यान से सुनने के लिए कम phase artifacts के साथ pitch ऊपर या नीचे करता है | [विवरण](plugins/modulation.md#pitch-shifter-hq) |

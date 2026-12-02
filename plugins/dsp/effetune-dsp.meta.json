@@ -1,11 +1,11 @@
 {
   "abiVersion": 1,
-  "sourceDigest": "sha256:9d6764d00dfccdb26077f9afa5bbeef156857f30374ae6f36733ca0d82191901",
+  "sourceDigest": "sha256:384948c4d2eb730937cb97c3e29f15c89ea4a06b8f22f8eb153c1ddb8d155040",
   "emsdkVersion": "6.0.13",
   "g726PerformanceInput": {
     "contract": "g726-production-performance-input-sha256-v2",
     "hashAlgorithm": "SHA-256 over the contract and ordered UTF-8 components as id\\0content\\0; CRLF and CR normalize to LF",
-    "digest": "sha256:478389e963981eae83d939e04dcf06dff36491b90702cb21c27f0d198a9728b0",
+    "digest": "sha256:fe75c25e6ec04a5c77fedfb51f98c5b92219db88648d9ea47b74638f9b071609",
     "inputs": [
       {
         "id": "dsp/core/abi.cpp",
@@ -35,7 +35,7 @@
       {
         "id": "dsp/core/engine.cpp",
         "kind": "file",
-        "sha256": "sha256:b1fa52fd82ac94f7cb35ef71c7a846f32a18481991a7ece6e2cf4dbc11745f5e"
+        "sha256": "sha256:73e6ee4b095b6789017a93c4f8a0196bcc87fe3b439c554f74338b31a98f4c50"
       },
       {
         "id": "dsp/core/engine.h",
@@ -85,7 +85,7 @@
       {
         "id": "dsp/include/effetune/dsp/rational_resampler.h",
         "kind": "file",
-        "sha256": "sha256:5e74d6a4f7092736e6653f6f4424c569c63f7b80a72b9befe1338103d9f423e4"
+        "sha256": "sha256:582cf423b149f811e290252d0968f639485ffb1574de0fde8c9cf374e27bb900"
       },
       {
         "id": "dsp/include/effetune/dsp/xorshift_rng.h",
@@ -160,7 +160,7 @@
       {
         "id": "tools/dsp-parity/runners.mjs",
         "kind": "file",
-        "sha256": "sha256:104ea5f552cbddf4960a5a6c9b4aa419085dbcca4fa91be10bfaa4012b29b38a"
+        "sha256": "sha256:993d99ffda81dd89ffa315e7e2853420b6d17691f42c64e2b2cbe070f2dd6238"
       },
       {
         "id": "tools/dsp-parity/stimuli.mjs",
@@ -909,6 +909,12 @@
       "assets": []
     },
     {
+      "name": "JustIntonationPlugin",
+      "hash": 2735695003,
+      "byteCapacity": 0,
+      "assets": []
+    },
+    {
       "name": "PhaserPlugin",
       "hash": 2823426285,
       "byteCapacity": 0,
@@ -1179,7 +1185,7 @@
     }
   ],
   "sizes": {
-    "baseline": 4971024,
-    "simd": 5200551
+    "baseline": 5203969,
+    "simd": 5466448
   }
 }

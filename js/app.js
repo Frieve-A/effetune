@@ -78,9 +78,9 @@ function getPipelineStateForSave() {
     );
 }
 
-// The saved pipeline state with fresh VST 3 state bodies (plan 2.9, H-19).
+// The saved pipeline state with fresh hosted plug-in state bodies (plan 2.9, H-19).
 async function getRefreshedPipelineStateForSave() {
-    await window.Vst3Plugin?.refreshStateBodies(window.audioManager?.getCurrentPipeline?.());
+    await window.HostedPlugin?.refreshStateBodies(window.audioManager?.getCurrentPipeline?.());
     return getPipelineStateForSave();
 }
 
@@ -339,10 +339,10 @@ async function saveMeasurementPipelineHandoff(audioManager, workletSync, speaker
         import('./pipeline-analyzer/pipeline-snapshot.js'),
         import('./pipeline-analyzer/pipeline-handoff-store.js')
     ]);
-    // With the Standard driver the measurement passes enabled VST 3 nodes through (plan 1.3).
-    const vst3Skipped = window.Vst3Plugin?.skippedByStandardDriver?.(
+    // With the Standard driver the measurement passes enabled hosted nodes through (plan 1.3).
+    const pluginHostSkipped = window.HostedPlugin?.skippedByStandardDriver?.(
         audioManager?.getCurrentPipeline?.() ?? audioManager?.pipeline) === true;
-    const put = processing => handoffStore.putPipelineHandoff({ ...processing, speakerDistortion, vst3Skipped });
+    const put = processing => handoffStore.putPipelineHandoff({ ...processing, speakerDistortion, vst3Skipped: pluginHostSkipped });
     try {
         await put(await buildPipelineProcessingSnapshot({
             audioManager,
@@ -438,9 +438,9 @@ class App {
         return getFullPipelineStateForSave(this.audioManager, this.uiManager?.pipelineManager);
     }
 
-    // Plan 2.9: paths that carry VST 3 state bodies first fetch fresh ones from the engine.
-    async refreshVst3StateBodies() {
-        await window.Vst3Plugin?.refreshStateBodies([
+    // Plan 2.9: paths that carry hosted plug-in state bodies first fetch fresh ones from the engine.
+    async refreshPluginHostStateBodies() {
+        await window.HostedPlugin?.refreshStateBodies([
             ...(this.audioManager?.pipelineA || []),
             ...(this.audioManager?.pipelineB || [])
         ]);
@@ -461,7 +461,7 @@ class App {
 
         let pipelineState = null;
         try {
-            await this.refreshVst3StateBodies();
+            await this.refreshPluginHostStateBodies();
             pipelineState = this.getPipelineStateForFeatureNavigation();
         } catch (error) {
             console.error('Failed to prepare the effect pipeline for feature navigation:', error);
@@ -542,7 +542,7 @@ class App {
             }
         };
         try {
-            await this.refreshVst3StateBodies();
+            await this.refreshPluginHostStateBodies();
             const pipelineState = this.getPipelineStateForFeatureNavigation();
             if (!pipelineState) throw new Error('The effect pipeline snapshot is unavailable.');
             this.uiManager.flushPipelineStateToLocalStorage?.();
@@ -565,7 +565,7 @@ class App {
     async reloadWithPipelineState() {
         let pipelineState = null;
         try {
-            await this.refreshVst3StateBodies();
+            await this.refreshPluginHostStateBodies();
             pipelineState = this.getPipelineStateForFeatureNavigation();
         } catch (error) {
             console.error('Failed to prepare the effect pipeline for reload:', error);
@@ -1819,7 +1819,7 @@ class App {
         try {
             const core = window.pipelineManager?.core;
             if (window.electronAPI?.savePipelineStateToFile && core && this.audioManager) {
-                await this.refreshVst3StateBodies();
+                await this.refreshPluginHostStateBodies();
                 const state = getFullPipelineStateForSave(this.audioManager, window.pipelineManager);
                 await window.electronAPI.savePipelineStateToFile(state);
             }
@@ -1864,7 +1864,7 @@ class App {
         try {
             const core = window.pipelineManager?.core;
             if (window.electronAPI?.savePipelineStateToFile && core && this.audioManager) {
-                await this.refreshVst3StateBodies();
+                await this.refreshPluginHostStateBodies();
                 const state = getFullPipelineStateForSave(this.audioManager, window.pipelineManager);
                 await window.electronAPI.savePipelineStateToFile(state);
             } else if (!core) {

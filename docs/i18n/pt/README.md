@@ -145,9 +145,11 @@ O EffeTune usa os canais que o sistema operacional reconhece no dispositivo de e
 
 Se o áudio não iniciar, escolha **Redefinir Áudio** ou volte ao driver **Padrão**. No macOS, permita que o EffeTune acesse o microfone quando solicitado se você quiser usar um dispositivo de entrada.
 
-### Plug-ins VST 3
+### Plug-ins VST 3 e Audio Unit
 
-Com um driver de áudio nativo, o aplicativo desktop pode usar na cadeia de efeitos os efeitos VST 3 e os instrumentos VST 3 instalados no seu computador. Os plug-ins encontrados aparecem na lista de efeitos conforme a classificação que cada um declara: os efeitos em categorias como **VST 3: EQ** e os instrumentos em categorias como **VST 3 Instruments: Synth**. Escolha **Editor** em um nó para abrir a janela do próprio plug-in. Em **Configurações > Plug-ins VST 3...**, você pode adicionar pastas de plug-ins, usar **Reescanear** e **Tentar novamente** os plug-ins que não puderam ser carregados. Veja [Plug-ins VST 3](vst3.md) para mais detalhes.
+Com um driver de áudio nativo, o aplicativo desktop pode usar na cadeia de efeitos os efeitos VST 3 e os instrumentos VST 3 instalados no seu computador. Os plug-ins encontrados aparecem na lista de efeitos conforme a classificação que cada um declara: os efeitos em categorias como **VST 3: EQ** e os instrumentos em categorias como **VST 3 Instruments: Synth**. Escolha **Editor** em um nó para abrir a janela do próprio plug-in. Em **Configurações > Plug-ins VST 3...** (no macOS: **Configurações > Plug-ins VST 3 / Audio Unit...**), você pode adicionar pastas de plug-ins, usar **Reescanear** e **Tentar novamente** os plug-ins que não puderam ser carregados. Veja [Plug-ins VST 3](vst3.md) para mais detalhes.
+
+No macOS, **Core Audio** também permite adicionar efeitos e instrumentos Audio Unit, organizados por fabricante. Para buscar novamente ou tentar recarregar um plug-in, abra **Configurações > Plug-ins VST 3 / Audio Unit...**. Veja [Plug-ins Audio Unit](au.md).
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 
@@ -439,6 +441,7 @@ Se o recurso estiver disponível, anexe o arquivo de diagnóstico seguindo as in
 | Analyzer  | Spectrogram        | Exibe variações do espectro de frequências ao longo do tempo            | [Detalhes](plugins/analyzer.md#spectrogram)          |
 | Analyzer  | Spectrum Analyzer  | Mostra a força dos graves, médios e agudos em tempo real                | [Detalhes](plugins/analyzer.md#spectrum-analyzer)    |
 | Analyzer  | Stereo Meter       | Visualiza o equilíbrio estéreo e a correlação entre canais              | [Detalhes](plugins/analyzer.md#stereo-meter)         |
+| Audio Unit / Audio Unit Instruments | (plug-ins instalados) | Usa os efeitos e instrumentos Audio Unit instalados no Mac com Core Audio. | [Detalhes](au.md) |
 | Basics    | Bass Management    | Redireciona as baixas frequências para um ou mais subwoofers e soma o LFE aos graves dos canais principais | [Detalhes](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider    | Divide o sinal estéreo em bandas de frequência e roteia cada banda para pares de saída estéreo separados | [Detalhes](plugins/basics.md#channel-divider)       |
 | Basics    | DC Offset          | Ajuste de deslocamento DC                                               | [Detalhes](plugins/basics.md#dc-offset)              |
@@ -505,6 +508,7 @@ Se o recurso estiver disponível, anexe o arquivo de diagnóstico seguindo as in
 | Modulation | Chorus | Adiciona chorus, ensemble, flanger ou vibrato com atrasos móveis | [Detalhes](plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | Simula mudanças naturais e dinâmicas no som causadas por sutis movimentos do cone do alto-falante | [Detalhes](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | Desloca frequências, aplica modulação em anel ou efeito barber-pole | [Detalhes](plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | Aproxima gravações de estudo e acompanhamentos MIDI da afinação justa | [Detalhes](plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | Cria picos e vales móveis com varredura clássica ou barber-pole | [Detalhes](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | Sobe ou desce o pitch da música sem mudar o tempo | [Detalhes](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | Sobe ou desce o pitch com menos artefatos de fase para uma audição atenta | [Detalhes](plugins/modulation.md#pitch-shifter-hq) |

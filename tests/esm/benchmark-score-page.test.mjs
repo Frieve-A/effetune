@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { PluginManager } from '../../js/plugin-manager.js';
+import { isPluginHostName } from '../../js/native/plugin-host-formats.js';
 import { PLUGIN_SUPPORT_SCRIPTS } from '../../js/plugin-support-scripts.js';
 import {
   BENCHMARK_DSP_MODES,
-  configureFirBenchmarkWorkload
+  configureFirBenchmarkWorkload,
+  measureBenchmarkUnderrunRisk
 } from '../../features/effetune-benchmark.js';
 import * as scoreModule from '../../features/effetune-benchmark-score.js';
 import { createFakeDocument } from '../helpers/fake-dom.mjs';
@@ -66,6 +68,7 @@ function createHarness({
   }
   // The static sample-rate options are not registered either; the Android rate limit only needs the list.
   document.getElementById('sample-rate').options = [];
+  document.getElementById('sample-rate').value = '96000';
   const events = {};
   const runtimes = [];
   const calls = [];
@@ -80,8 +83,10 @@ function createHarness({
   }[className]]));
   const context = vm.createContext({
     ...scoreModule,
+    isPluginHostName,
     BENCHMARK_DSP_MODES,
     configureFirBenchmarkWorkload,
+    measureBenchmarkUnderrunRisk,
     BENCHMARK_SCORE_REFERENCE: {
       machine: '<reference PC>',
       effects: Object.fromEntries(BENCHMARK_SCORE_EFFECTS.map(({ name }) => [name, 1]))
@@ -214,13 +219,14 @@ test('benchmark loads the shared support scripts before registering dependent ef
   assert.equal(pluginClasses['SoundFont Player'].name, 'SoundFontPlayerPlugin');
 });
 
-test('benchmark enumeration leaves out VST 3 nodes', async () => {
+test('benchmark enumeration leaves out hosted plug-in nodes', async () => {
   const h = createHarness({ stubPluginLoader: false });
   const loads = [];
   const catalog = [
-    '[categories]', 'EQ: Equalizers', 'VST 3: VST 3 plug-ins', '[plugins]',
+    '[categories]', 'Audio Unit: Audio Units', 'EQ: Equalizers', 'VST 3: VST 3 plug-ins', '[plugins]',
     'eq/five_band_fir_peq: 5Band FIR PEQ | EQ | FiveBandFIRPEQPlugin',
-    'vst3/vst3_plugin: VST 3 | VST 3 | Vst3Plugin'
+    'vst3/vst3_plugin: VST 3 | VST 3 | Vst3Plugin',
+    'au/au_plugin: Audio Unit | Audio Unit | AuPlugin'
   ].join('\n');
   Object.assign(h.context, {
     PLUGIN_SUPPORT_SCRIPTS,
@@ -234,7 +240,8 @@ test('benchmark enumeration leaves out VST 3 nodes', async () => {
   const { pluginClasses, pluginDefinitions } = await h.run('new TestPluginManager().loadPlugins()');
   assert.deepEqual(Object.keys(pluginClasses), ['5Band FIR PEQ']);
   assert.equal(pluginDefinitions.has('VST 3'), false);
-  assert.equal(loads.some(source => source.includes('vst3')), false);
+  assert.equal(pluginDefinitions.has('Audio Unit'), false);
+  assert.equal(loads.some(source => source.includes('vst3') || source.includes('au_plugin')), false);
 });
 
 test('initial JavaScript preference and engine changes immediately gate score display and controls', async () => {
@@ -428,6 +435,22 @@ test('full benchmarks close their fixed score runtime before creating the select
   await h.document.getElementById('dsp-mode').dispatchEvent('change');
   await copy.dispatchEvent('click');
   assert.match(h.clipboard[1], /^Category\tEffect\tImplementation\tSamples\/sec/);
+  assert.doesNotMatch(h.clipboard[1], /Dropout risk/);
+  const toggle = descendants(details).find(element => element.type === 'checkbox');
+  assert.ok(!toggle.checked);
+  toggle.checked = true;
+  await toggle.dispatchEvent('change');
+  const table = descendants(details).find(element => element.tagName === 'TABLE');
+  const riskHeader = table.querySelectorAll('th')[6];
+  assert.match(textOf(riskHeader), /Dropout risk/);
+  await riskHeader.children[0].dispatchEvent('click');
+  assert.equal(riskHeader.getAttribute('aria-sort'), 'ascending');
+  await copy.dispatchEvent('click');
+  assert.match(h.clipboard[2], /CPU usage \(%\)\tDropout risk \(%\)\tNote/);
+  toggle.checked = false;
+  await toggle.dispatchEvent('change');
+  await copy.dispatchEvent('click');
+  assert.doesNotMatch(h.clipboard[3], /Dropout risk/);
 });
 
 test('JavaScript detail benchmarks skip FIR effects that require convolution assets', async () => {
@@ -489,7 +512,12 @@ test('96 kHz detail benchmarks skip Adaptive Prediction with supported-rate guid
   assert.ok(Number(supported.children[3].textContent.replaceAll(',', '')) > 0);
   const detailRuntime = h.runtimes.at(-1);
   assert.equal(detailRuntime.options.sampleRate, 96000);
-  assert.equal(detailRuntime.sessions.length, 1);
+  assert.equal(detailRuntime.sessions.length, 6);
+  const [, firstProfile, ...otherProfiles] = detailRuntime.sessions;
+  assert.equal(firstProfile.blocks.length, 513);
+  for (const profile of otherProfiles) {
+    assert.deepEqual(profile.blocks, firstProfile.blocks);
+  }
   assert.ok(detailRuntime.sessions[0].blocks.length > 0);
   assert.ok(detailRuntime.sessions[0].closed);
   assert.ok(h.runtimes.every(runtime => runtime.closed));
@@ -594,4 +622,18 @@ test('benchmark result headers sort every column and toggle ascending and descen
     tbody.children.map(row => row.children[3].textContent),
     ['1,000', '2,000', 'N/A']
   );
+});
+
+test('unresolved browser timings remain labeled and sort after measurable risks', async () => {
+  const h = createHarness();
+  const table = h.run(`createBenchmarkResultsTable([
+    { name: 'Unresolved', samplesPerSecond: 96000, speedupFactor: '1.0', underrunRisk: { riskPercent: 7.5, belowTimerResolution: true } },
+    { name: 'Resolved', samplesPerSecond: 96000, speedupFactor: '1.0', underrunRisk: { riskPercent: 2, meanPercent: 1 } }
+  ], benchmarkTableColumns(true))`);
+  const [thead, tbody] = table.children;
+  const button = thead.children[0].children[6].children[0];
+  for (let click = 0; click < 2; click++) {
+    await button.dispatchEvent('click');
+    assert.deepEqual(tbody.children.map(row => row.children[6].textContent), ['2.00', 'Below timer resolution']);
+  }
 });

@@ -774,9 +774,10 @@
         384000
       ],
       "latency": {
-        "kind": "sampleRateDependent",
+        "kind": "dynamic",
         "dependsOn": [
-          "sampleRate"
+          "sampleRate",
+          "mode"
         ]
       }
     },
@@ -1373,7 +1374,7 @@
     }
   ],
   "contractDigests": {
-    "publicCatalogSha256": "385b9d3b72f26884aac4a2af108e5f9e642c73a576068cb46b6bb2cfb27924dd",
+    "publicCatalogSha256": "148cf5c15c3b1c2f3a7c471239694ef9484bb1114e3a22576f9333309d430740",
     "privateLayoutSha256": "fd1de8e9945a1967a1f4ade46bdeee62dd20aa55c37e3516d82578cec27cf5f9"
   }
 }

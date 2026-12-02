@@ -10,9 +10,9 @@
 #include "midi_control.h"
 #include "network_reports.h"
 #include "output_control.h"
+#include "plugin_control.h"
 #include "power_control.h"
 #include "sampler_control.h"
-#include "vst3_control.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -166,8 +166,8 @@ Configuration configuration(const Frame &frame) {
 }
 void pipelineApplied(DeviceHost &device, const Frame &frame, const char *path) {
   const auto branch = readNumber(frame.message, "branch", 0);
-  auto &vst3 = branch ? device.vst3Parallel : device.vst3;
-  vst3.retainCopies(frame.message.Find("plugins")->AsArray());
+  auto &pluginHost = branch ? device.pluginHostParallel : device.pluginHost;
+  pluginHost.retainCopies(frame.message.Find("plugins")->AsArray());
   send({{"type", "pipelineApplied"},
         {"branch", double(branch)},
         {"revision", double(readNumber(frame.message, "revision", 0))},
@@ -710,9 +710,9 @@ void handleControl(DeviceHost &device, Frame &frame) {
   if (handleMeasurement(device, frame))
     return;
   const auto type = frame.message.GetString("type");
-  if (type && isVst3Control(*type)) {
-    handleVst3Control(device, frame);
-    notifyVst3(device, readNumber(frame.message, "branch", 0));
+  if (type && isPluginHostControl(*type)) {
+    handlePluginHostControl(device, frame);
+    notifyPluginHost(device, readNumber(frame.message, "branch", 0));
     return;
   }
   const auto branchId = readNumber(frame.message, "branch", 0);
@@ -797,6 +797,7 @@ void handleControl(DeviceHost &device, Frame &frame) {
   } else if (type == "stopParallel") {
     clearSampleStreams(1);
     device.session.stopParallel();
+    device.pluginHostParallel.retainCopies({});
     clearPowerRequests(1);
     retireParallelMidiRequests(device);
   } else if (type == "setBlindSelection") {
@@ -868,7 +869,7 @@ void handleControl(DeviceHost &device, Frame &frame) {
     std::uint64_t processingNs = 0;
     auto result = NullDevice::render(device.session, frame.attachment, frames, &processingNs);
     // Make a failed VST 3 block visible before the renderer can accept its samples.
-    notifyVst3(device, branchId);
+    notifyPluginHost(device, branchId);
     send({{"type", "nullOutput"},
           {"frames", double(frames)},
           {"channelCount", double(device.session.format().width())},
@@ -886,10 +887,18 @@ void handleControl(DeviceHost &device, Frame &frame) {
     std::memcpy(blockLoop.data(), frame.attachment.data(), frame.attachment.size());
     const auto timing =
         NullDevice::benchmark(device.session, blockLoop, readNumber(frame.message, "blockSize", 0),
-                              readNumber(frame.message, "warmupBlocks", 0), durationNs);
-    send({{"type", "benchmarkResult"},
-          {"elapsedNanoseconds", double(timing.elapsedNs)},
-          {"blocks", double(timing.blocks)}});
+                              readNumber(frame.message, "warmupBlocks", 0), durationNs,
+                              frame.message.GetBool("profileQuanta").value_or(false));
+    Object result{{"type", "benchmarkResult"},
+                  {"elapsedNanoseconds", double(timing.elapsedNs)},
+                  {"blocks", double(timing.blocks)}};
+    if (!timing.quantumNanoseconds.empty()) {
+      Array profile;
+      for (auto ns : timing.quantumNanoseconds)
+        profile.emplace_back(double(ns));
+      result.emplace("quantumNanoseconds", std::move(profile));
+    }
+    send(std::move(result));
   } else if (!type) {
     throw std::runtime_error("missing control message type");
   } else if (!handleSampleStream(device, *branch, frame) &&
@@ -906,7 +915,7 @@ void handleControl(DeviceHost &device, Frame &frame) {
   if (auto *active = device.session.branch(branchId); active && active->isOpen()) {
     notifySampleStreams(*active, branchId);
     notifyMidi(*active, branchId);
-    notifyVst3(device, branchId);
+    notifyPluginHost(device, branchId);
     notifyPower(device, *active, branchId);
   }
   for (unsigned i = 0; i < 2; ++i)
@@ -1080,7 +1089,7 @@ int run(int argc, char **argv) {
           notifySampleStreams(*s, i);
           sendAssetNotices(device, *s, i);
           notifyMidi(*s, i);
-          notifyVst3(device, i);
+          notifyPluginHost(device, i);
           sendTelemetry(device, *s, i);
           notifyPower(device, *s, i);
           sendSpectrum(device, *s, i);
@@ -1183,7 +1192,7 @@ int run(int argc, char **argv) {
            type != "resetPluginState" && type != "setVisualSync" &&
            type != "setNetworkOutputLocalDelay" &&
            (!type || (!isOutputControl(*type) && !isPowerControl(*type) && !isMidiControl(*type) &&
-                      !isVst3Control(*type))));
+                      !isPluginHostControl(*type))));
       if (needsOwnership && !device.acquire())
         continue;
       topology.reset();

@@ -1,7 +1,7 @@
 import { AudioContextManager } from '../ui/audio-player/audio-context-manager.js';
 import { scoreName, readAndroidScore, packAndroidScore } from './score.js';
 import { AndroidDocuments } from './documents.js';
-import { ANDROID_ORIGIN } from './bridge.js';
+import { ANDROID_ORIGIN, withAndroidScreenOn } from './bridge.js';
 import { isVideoPlaybackSource } from '../ui/audio-player/playback-source-policy.js';
 import { AndroidDocumentFile } from './library-io.js';
 import { computeReplayGainFactor } from '../ui/audio-player/replay-gain.js';
@@ -259,9 +259,9 @@ export class AndroidPlayerContext extends AudioContextManager {
         this.queueGainsOff = false;
         const refresh = this.gainRefresh = Symbol();
         const isCurrent = () => this.gainRefresh === refresh;
-        await this.nativeQueue.updateReplayGainFactors(source => this.nativeReplayGain({
+        await withAndroidScreenOn(() => this.nativeQueue.updateReplayGainFactors(source => this.nativeReplayGain({
             ...source, name: source.title, fileName: source.scoreName || source.title
-        }, source), isCurrent);
+        }, source), isCurrent));
         if (isCurrent()) this.queueGainsOff = off;
     }
 
@@ -334,7 +334,11 @@ export class AndroidPlayerContext extends AudioContextManager {
         return source;
     }
 
-    async loadTrack(track, targetIndex = null, _preparedRequest = null, options = null) {
+    loadTrack(track, targetIndex = null, _preparedRequest = null, options = null) {
+        return withAndroidScreenOn(() => this.loadNativeTrack(track, targetIndex, options));
+    }
+
+    async loadNativeTrack(track, targetIndex, options) {
         const { signal, bulkPlayId } = options ?? {};
         signal?.throwIfAborted();
         this.audioPlayer.openHomePlaybackAdapter?.networkLive?.stop();
@@ -390,7 +394,11 @@ export class AndroidPlayerContext extends AudioContextManager {
         }
     }
 
-    async replaceNativeQueue({ tracks = null, sequence = null, index = 0, preservePlayback = false, play = false, signal, bulkPlayId }) {
+    replaceNativeQueue(options) {
+        return withAndroidScreenOn(() => this.writeNativeQueue(options));
+    }
+
+    async writeNativeQueue({ tracks = null, sequence = null, index = 0, preservePlayback = false, play = false, signal, bulkPlayId }) {
         this.nativeLoadAbort?.abort();
         const abort = new AbortController();
         this.nativeLoadAbort = abort;
@@ -473,7 +481,11 @@ export class AndroidPlayerContext extends AudioContextManager {
         return true;
     }
 
-    async insertNativeQueue({ tracks = null, sequence = null, index = this.audioManager.snapshot.playback.queueLength }) {
+    insertNativeQueue(options) {
+        return withAndroidScreenOn(() => this.appendNativeQueueItems(options));
+    }
+
+    async appendNativeQueueItems({ tracks = null, sequence = null, index = this.audioManager.snapshot.playback.queueLength }) {
         const count = tracks?.length || sequence?.itemCount || 0;
         const gainRefresh = this.gainRefresh;
         let written = 0;

@@ -48,7 +48,7 @@ public:
   int sampleRate() const { return sampleRate_; }
   std::vector<std::uint64_t> benchmark(const std::vector<float> &planarLoop,
                                        std::uint32_t channels, std::uint32_t warmupBlocks,
-                                       std::uint64_t durationNs);
+                                       std::uint64_t durationNs, bool profileQuanta);
   int outputDeviceId() const;
   // Latency mode: 0 interactive, 1 balanced, 2 playback. Applies both settings
   // with one reopen of a running output.

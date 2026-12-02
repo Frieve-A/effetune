@@ -126,6 +126,7 @@ test('native audio engine CI selects its full matrix and requires selected build
   assert.match(scope, /any: .*steps\.changes\.outputs\.audio_engine == 'true'/);
   for (const path of ['native/audio-engine/**', 'dsp/**', 'scripts/build-audio-engine.mjs',
     'electron/audio-engine-*.cjs', 'tests/esm/native-audio-*.test.mjs',
+    'js/audio/midi-offline.js', 'features/measurement/measurement-controller/pipeline-render.js',
     'tests/helpers/native-sampler-worklet.mjs', 'tests/helpers/sfz-effects-asset-fixture.mjs',
     'tests/helpers/sfz-native-acceptance.mjs', 'js/audio/dsp-pipeline-descriptor.js',
     'js/audio/dsp-params.generated.js', 'tools/dsp-parity/cases.mjs', 'tools/dsp-parity/tolerance.mjs', 'package.json',

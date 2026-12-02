@@ -44,16 +44,26 @@ function verifyHostScan(host, directory) {
   assert.equal(result.signal, null, result.stderr);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), { ok: false, reason: 'load' });
+  if (process.platform === 'darwin') {
+    const scan = spawnSync(host, ['--scan-au'], { encoding: 'utf8', timeout: scanTimeoutMs });
+    if (scan.error) throw scan.error;
+    assert.equal(scan.signal, null, scan.stderr);
+    assert.equal(scan.status, 0, scan.stderr);
+    const registry = JSON.parse(scan.stdout);
+    assert.equal(registry.ok, true);
+    assert.equal(registry.source, 'registry');
+    assert.ok(Array.isArray(registry.classes));
+  }
 }
 
 export async function verifyAudioEngineResources(resources, platform, architecture, verifySignature = false) {
   const directory = join(resources, 'audio-engine');
   assert.ok(lstatSync(directory).isDirectory(), `${directory} must be a resource directory`);
   const { baseline, v3 } = executableNames(platform, architecture);
-  const host = `effetune-vst3-host${platform === 'win32' ? '.exe' : ''}`;
+  const host = `effetune-plugin-host${platform === 'win32' ? '.exe' : ''}`;
   const names = [baseline, ...(v3 ? [v3] : []), host];
   assert.deepEqual(readdirSync(directory).sort(), [...names, notice].sort(),
-    `${directory} must contain only the engine executable(s), the VST 3 host and third-party notices`);
+    `${directory} must contain only the engine executable(s), the plug-in host and third-party notices`);
   for (const name of [...names, notice]) {
     const entry = lstatSync(join(directory, name));
     assert.ok(entry.isFile() && entry.size > 0, `Missing or empty audio engine resource: ${name}`);

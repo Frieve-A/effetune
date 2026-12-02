@@ -1,6 +1,8 @@
+import { isHostedInstrument } from './audio-manager-live-midi.js';
 import { isScoreFile, isMusicXmlFile, parseScoreAsync, SCORE_MAX_BYTES } from '../midi/score-file.js';
 import { snapshotMidiPipeline, prepareOfflineMidiSession, prepareOfflineMidiPlayback, processOfflineMidiBlock, engineMidiTail, MIDI_MAX_TAIL_SECONDS } from './midi-offline.js';
-import { OfflineEngine, ENGINE_BLOCK_FRAMES, selectOfflineEngine, collectEngineJob, predictVst3Skipped } from '../native/offline-engine.js';
+import { OfflineEngine, ENGINE_BLOCK_FRAMES, selectOfflineEngine, collectEngineJob, predictPluginHostSkipped } from '../native/offline-engine.js';
+import { isPluginHostType } from '../native/plugin-host-formats.js';
 import { instantiateDsp, loadDspModule } from './dsp-wasm-loader.js';
 import { getDspRolloutConfig, isWasmDspPreferenceOff } from './dsp-rollout.js';
 import { buildOfflineGraphDescriptor } from './offline-graph-descriptor.js';
@@ -55,9 +57,9 @@ export class OfflineProcessor {
      */
     async processAudioFile(file, pipeline, progressCallback = null, outputSettings = null) {
         // Plan 1.3: the notice does not depend on whether the offline engine ran the job.
-        const vst3Skipped = predictVst3Skipped(this.getSectionAwareActivePlugins(pipeline));
+        const pluginHostSkipped = predictPluginHostSkipped(this.getSectionAwareActivePlugins(pipeline));
         const output = await this.renderAudioFile(file, pipeline, progressCallback, outputSettings);
-        return output && vst3Skipped ? { ...output, vst3Skipped } : output;
+        return output && pluginHostSkipped ? { ...output, pluginHostSkipped } : output;
     }
 
     async renderAudioFile(file, pipeline, progressCallback, outputSettings) {
@@ -74,7 +76,7 @@ export class OfflineProcessor {
         let midiTimeline = null;
         const midiInput = isScoreFile(file);
         try {
-            // H-22: with the native driver, enabled VST 3 nodes run in the offline engine.
+            // H-22: with the native driver, enabled hosted nodes run in the offline engine.
             const active = this.getSectionAwareActivePlugins(pipeline);
             const engineJob = selectOfflineEngine(active)
                 ? await collectEngineJob(pipeline, active, globalThis.window.audioManager) : null;
@@ -129,7 +131,7 @@ export class OfflineProcessor {
                 plugin.constructor.name !== 'SectionPlugin' && plugin.enabled
             );
             
-            if (midiTimeline) this.ensureOfflineInstrument(pipeline);
+            if (midiTimeline) this.ensureOfflineInstrument(this.getSectionAwareActivePlugins(pipeline));
             if (!hasEnabledPlugins) {
                 this.ensureRequiredOfflineDspAssetsReady(requiredOfflineDspAssetPlugins, null);
                 let outputBuffer = audioBuffer;
@@ -351,10 +353,10 @@ export class OfflineProcessor {
         throw new Error(`File processing error: ${processingError.message}`);
     }
 
-    ensureOfflineInstrument(pipeline, acceptVst3 = false) {
-        if (this.getSectionAwareActivePlugins(pipeline).some(plugin =>
+    ensureOfflineInstrument(activePlugins, acceptHosted = false) {
+        if (activePlugins.some(plugin =>
             (plugin.constructor.name === 'SoundFontPlayerPlugin' && plugin.sf) ||
-            (acceptVst3 && plugin.constructor.name === 'Vst3Plugin' && plugin.kd === 'inst'))) return;
+            (acceptHosted && isHostedInstrument(plugin)))) return;
         const error = new Error('Add SFZ Player and choose an instrument from SFZ Library before rendering MIDI.');
         error.userMessageKey = 'sfzPlayer.error.offlineInstrument';
         throw error;
@@ -363,18 +365,20 @@ export class OfflineProcessor {
     // Renders the job in the offline engine, which runs for this job only (H-22). Like the
     // WebAssembly path, the output keeps the pipeline latency.
     async processWithEngine(job, { audioBuffer, midiTimeline, pipeline, outputChannelCount, outputSettings, progressCallback }) {
-        if (midiTimeline) this.ensureOfflineInstrument(pipeline, true);
         const { sampleRate } = audioBuffer;
         const engine = await OfflineEngine.open('file', { sampleRate, channelCount: outputChannelCount });
         let skipped = false, tail = null;
         const rendered = await engine.run(async () => {
             skipped = await engine.configure(job);
+            if (this.isCancelled) return null;
+            const midiPlugins = midiTimeline ? this.getSectionAwareActivePlugins(pipeline).filter(plugin =>
+                !isPluginHostType(plugin.constructor.name) || engine.isHostedRunning(plugin.id)) : null;
+            if (midiPlugins) this.ensureOfflineInstrument(midiPlugins, true);
             await engine.reset();
             let length = audioBuffer.length;
             if (midiTimeline) {
                 await engine.midi(midiTimeline);
-                tail = engineMidiTail(midiTimeline, this.getSectionAwareActivePlugins(pipeline), engine,
-                    await engine.latency(), sampleRate);
+                tail = engineMidiTail(midiTimeline, midiPlugins, engine, await engine.latency(), sampleRate);
                 length = Math.max(1, Math.ceil((midiTimeline.duration + tail.tailSeconds) * sampleRate));
             }
             const output = this.contextManager.audioContext.createBuffer(outputChannelCount, length, sampleRate);
@@ -402,7 +406,7 @@ export class OfflineProcessor {
         const output = await this.encodeOutput(rendered, outputSettings, progressCallback,
             midiTimeline ? { trimTrailingZerosAfterSeconds: midiTimeline.duration } : {});
         if (!output) return null;
-        return { ...output, vst3Skipped: skipped, ...(tail && { tailLimitReached: tail.tailLimitReached,
+        return { ...output, pluginHostSkipped: skipped, ...(tail && { tailLimitReached: tail.tailLimitReached,
             tailLimitSeconds: tail.tailLimitReached ? MIDI_MAX_TAIL_SECONDS : null }) };
     }
 

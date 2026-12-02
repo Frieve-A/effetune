@@ -264,10 +264,11 @@ test('describeEffects sorts effects, adds categories and survives a failing UI o
     assert.equal(effects[2].category, 'Basics');
 });
 
-test('describeEffects leaves out VST 3 nodes', () => {
+test('describeEffects leaves out hosted plug-in nodes', () => {
     const window = loadClasses();
     const manager = createPluginManager({
         Volume: window.VolumePlugin,
+        'Audio Unit': class { constructor() { throw new Error('must not be constructed'); } },
         'VST 3': class { constructor() { throw new Error('must not be constructed'); } }
     }, { 'VST 3': { description: 'VST 3 plug-ins', plugins: ['VST 3'] } });
     assert.deepEqual(describeEffects(manager).map(effect => effect.nm), ['Volume']);

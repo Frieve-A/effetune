@@ -145,9 +145,11 @@ EffeTune 使用操作系统为选定输入设备识别出的声道。要一次�
 
 如果音频无法启动，请选择**重置音频**或将驱动程序切换回**标准**。在 macOS 上使用输入设备时，请在系统询问时允许 EffeTune 访问麦克风。
 
-### VST 3 插件
+### VST 3 和 Audio Unit 插件
 
-使用原生音频驱动程序时，桌面版可以在效果链中运行电脑上安装的 VST 3 效果器和 VST 3 乐器。找到的插件会按其声明的分类显示在效果列表中，效果器位于 **VST 3: EQ** 等类别，乐器位于 **VST 3 Instruments: Synth** 等类别。在节点上选择 **编辑器** 即可打开插件自己的窗口。在 **设置 > VST 3 插件…** 中可以添加插件文件夹、**重新扫描**，以及对加载失败的插件选择 **重试**。详情请参阅 [VST 3 插件](vst3.md)。
+使用原生音频驱动程序时，桌面版可以在效果链中运行电脑上安装的 VST 3 效果器和 VST 3 乐器。找到的插件会按其声明的分类显示在效果列表中，效果器位于 **VST 3: EQ** 等类别，乐器位于 **VST 3 Instruments: Synth** 等类别。在节点上选择 **编辑器** 即可打开插件自己的窗口。在 **设置 > VST 3 插件…** (macOS 上为 **设置 > VST 3 / Audio Unit 插件…**) 中可以添加插件文件夹、**重新扫描**，以及对加载失败的插件选择 **重试**。详情请参阅 [VST 3 插件](vst3.md)。
+
+在 macOS 上使用 **Core Audio** 时，也可以添加按厂商分组的 Audio Unit 效果器和乐器。要重新扫描或重试加载，请打开 **设置 > VST 3 / Audio Unit 插件…**。详见 [Audio Unit 插件](au.md)。
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 
@@ -440,6 +442,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer  | Spectrogram | 显示频谱随时间的变化 | [详情](plugins/analyzer.md#spectrogram) |
 | Analyzer  | Spectrum Analyzer | 实时显示低频、中频和高频的强弱 | [详情](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer  | Stereo Meter | 可视化立体声平衡与声道相关性 | [详情](plugins/analyzer.md#stereo-meter) |
+| Audio Unit / Audio Unit Instruments | （已安装的插件） | 使用 Core Audio 运行 Mac 上已安装的 Audio Unit 效果器和乐器。 | [详情](au.md) |
 | Basics    | Bass Management | 将低频重定向到一个或多个低音炮，并将 LFE 与主声道低频相加 | [详情](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider | 将立体声信号分成多个频段，并把各频段路由到独立的立体声输出对 | [详情](plugins/basics.md#channel-divider) |
 | Basics    | DC Offset | DC 偏移调整 | [详情](plugins/basics.md#dc-offset) |
@@ -506,6 +509,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Chorus | 通过移动延迟加入合唱、合奏、镶边或颤音 | [详情](plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | 模拟因扬声器振膜微动引起的自然动态音色变化 | [详情](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | 进行频率平移、环形调制或理发杆式频移 | [详情](plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | 将练习录音和 MIDI 伴奏的音程调整得更接近纯律 | [详情](plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | 以经典或理发杆式扫频产生移动的峰和陷波 | [详情](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | 在不改变速度的情况下升高或降低音乐音高 | [详情](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 减少相位伪影，更细致地升高或降低音高 | [详情](plugins/modulation.md#pitch-shifter-hq) |

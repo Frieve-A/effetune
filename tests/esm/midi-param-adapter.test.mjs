@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { PLUGIN_SUPPORT_SCRIPTS } from '../../js/plugin-support-scripts.js';
 
 import {
   DSP_AUTOMATION_CATALOG,
@@ -41,22 +42,16 @@ function documentStub() {
 async function loadPluginClasses() {
   const document = documentStub();
   const sandbox = {
-    window: {}, console, document, MutationObserver: FakeObserver, IntersectionObserver: FakeObserver,
+    window: { addEventListener() {} }, console, document, MutationObserver: FakeObserver, IntersectionObserver: FakeObserver,
     performance: { now: () => 0 }, requestAnimationFrame: () => 0, cancelAnimationFrame() {},
     setTimeout, clearTimeout, setInterval, clearInterval, structuredClone
   };
   sandbox.window.window = sandbox.window;
   sandbox.window.document = document;
   const context = vm.createContext(sandbox);
-  vm.runInContext(await fs.readFile(path.join(pluginRoot, 'plugin-base.js'), 'utf8'), context, {
-    filename: 'plugins/plugin-base.js'
-  });
-  vm.runInContext(await fs.readFile(path.join(pluginRoot, 'fir-asset-eq.js'), 'utf8'), context, {
-    filename: 'plugins/fir-asset-eq.js'
-  });
-  vm.runInContext(await fs.readFile(path.join(pluginRoot, 'sfz-instrument.js'), 'utf8'), context, {
-    filename: 'plugins/sfz-instrument.js'
-  });
+  for (const filename of PLUGIN_SUPPORT_SCRIPTS) {
+    vm.runInContext(await fs.readFile(path.join(repoRoot, filename), 'utf8'), context, { filename });
+  }
   const entries = (await fs.readFile(path.join(pluginRoot, 'plugins.txt'), 'utf8'))
     .split(/\r?\n/)
     .map(line => /^([^#\s][^:]*):\s*[^|]+\|\s*[^|]+\|\s*([^|\s]+)/.exec(line))
@@ -217,9 +212,7 @@ test('ParamAdapter reachability matches the frozen exclusions for every generate
       assert.equal(changed, true, `${id} must change through the adapter`);
     }
   }
-  // SFZ Note Player adds fourteen descriptors; Cassette Artifacts Mode adds one;
-  // Distortion Correction adds two; Fifteen Band PEQ Master Gain adds one.
-  assert.equal(descriptorCount, 1039);
+  assert.equal(descriptorCount, 1041);
   assert.deepEqual(observedUnassignable, UNASSIGNABLE_DESCRIPTORS);
 });
 

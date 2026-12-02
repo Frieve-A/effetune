@@ -181,11 +181,14 @@ NativeEngine::~NativeEngine() {
 
 std::vector<std::uint64_t> NativeEngine::benchmark(
     const std::vector<float> &planarLoop, std::uint32_t channels,
-    std::uint32_t warmupBlocks, std::uint64_t durationNs) {
+    std::uint32_t warmupBlocks, std::uint64_t durationNs, bool profileQuanta) {
   if (output_ || channels != session_.format().width())
     throw std::invalid_argument("Invalid benchmark input");
-  const auto timing = audio::NullDevice::benchmark(
-      session_, planarLoop, static_cast<std::uint32_t>(maxFrames_), warmupBlocks, durationNs);
+  auto timing = audio::NullDevice::benchmark(
+      session_, planarLoop, static_cast<std::uint32_t>(maxFrames_), warmupBlocks, durationNs,
+      profileQuanta);
+  if (profileQuanta)
+    return std::move(timing.quantumNanoseconds);
   return {timing.elapsedNs, timing.blocks};
 }
 

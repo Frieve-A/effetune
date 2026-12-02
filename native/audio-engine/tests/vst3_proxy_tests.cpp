@@ -1,5 +1,5 @@
 #include "app/frame.h"
-#include "app/vst3_proxy.h"
+#include "app/plugin_proxy.h"
 #include "engine.h"
 #include "host/pipeline.h"
 #include "host/session.h"
@@ -55,7 +55,7 @@ bool renders(Session &session, float input, float expected) {
 // silent; the class ID is part of the node identity.
 void checkLoadingProxy() {
   Session session;
-  Vst3Kernels kernels(0);
+  PluginHostKernels kernels(0);
   session.setExternalKernels(&kernels);
   require(session.open({48000, 0, 2, 128}), "open session");
   auto &pipeline = *session.pipeline();
@@ -91,7 +91,8 @@ void checkWithoutExternalKernels() {
 // State bodies and preset files larger than one wire frame cross the engine's pipe in
 // attachmentPart frames and arrive whole (PROTOCOL 4.3).
 void checkLargeStateFrames() {
-  for (const char *type : {"vst3SetState", "vst3StateBody", "vst3PresetImport", "vst3PresetData"}) {
+  for (const char *type : {"pluginHostSetState", "pluginHostStateBody", "pluginHostPresetImport",
+                           "pluginHostPresetData"}) {
     Frame frame{FrameKind::Control, JsonValue::Object{{"type", type}, {"id", 1.}}, {}};
     frame.attachment.resize(9u * 1024u * 1024u + 1);
     for (std::size_t i = 0; i < frame.attachment.size(); ++i)
@@ -111,7 +112,7 @@ constexpr const char *kFault = "EFFE7E04000000000000000000000001";
 // Passes the proxy kernels through and keeps the engine they create instances on, so that a
 // test addresses an instrument as the MIDI scheduler does.
 struct EngineCapture final : ExternalKernels {
-  explicit EngineCapture(Vst3Kernels &kernels) : kernels(kernels) {}
+  explicit EngineCapture(PluginHostKernels &kernels) : kernels(kernels) {}
   const effetune::KernelDescriptor *find(const std::string &type) const noexcept override {
     return kernels.find(type);
   }
@@ -122,14 +123,14 @@ struct EngineCapture final : ExternalKernels {
   const std::atomic<bool> *instrumentReady(std::uint32_t id) const noexcept override {
     return kernels.instrumentReady(id);
   }
-  Vst3Kernels &kernels;
+  PluginHostKernels &kernels;
   effetune::Engine *engine = nullptr;
 };
 
 // A 4 ch session with one proxy node; the node's states in the order reported.
 struct HostedNode {
   Session session;
-  Vst3Kernels kernels;
+  PluginHostKernels kernels;
   EngineCapture capture{kernels};
   std::vector<std::string> states;
   std::vector<JsonValue> messages;
@@ -141,7 +142,7 @@ struct HostedNode {
     session.setExternalKernels(&capture);
     require(session.open({48000, 0, 4, 128}), "open 4 ch session");
     const auto module = (plugins / name).u8string();
-    kernels.setModules({{cid, std::string(module.begin(), module.end())}});
+    kernels.setModules({{cid, {"vst3", std::string(module.begin(), module.end())}}});
     auto settings = node(cid, instrument);
     settings.channelCount = channelCount;
     require(session.pipeline()->configure({settings}, descriptor(1, channelSpec)),
@@ -199,7 +200,7 @@ void checkChannelSelection(const std::string &host, const std::filesystem::path 
 
 constexpr const char *kInstrument = "EFFE7E03000000000000000000000001";
 
-// The test instrument's right-channel observation (vst3-host/tests/instrument.cpp).
+// The test instrument's right-channel observation (plugin-host/tests/instrument.cpp).
 enum Observation { kTempo, kPpq, kPlaying, kVolume, kProgram, kVoices, kBend };
 
 et_midi_event midi(std::uint32_t offset, std::uint32_t status, std::uint32_t data1,
@@ -372,7 +373,7 @@ void checkInstrumentMidi(const std::string &host, const std::filesystem::path &p
   bool followed = false;
   for (const auto &message : node.messages)
     if (const JsonValue *params = message.Find("params");
-        params && message.GetString("type") == std::string("vst3Params"))
+        params && message.GetString("type") == std::string("pluginHostParams"))
       for (const auto &param : params->AsArray())
         if (param.GetNumber("pid") == 10.)
           followed = near(float(param.GetNumber("value").value_or(0)), 40. / 127.);

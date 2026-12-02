@@ -226,7 +226,7 @@ export class ElectronIntegration {
     });
 
     window.electronAPI.remoteV1?.onOpenPanel?.(() => this.showRemoteControlDialog());
-    window.electronAPI.onIPC('open-vst3-settings', () => window.uiManager?.stateManager?.openVst3Settings?.());
+    window.electronAPI.onIPC('open-plugin-host-settings', () => window.uiManager?.stateManager?.openPluginHostSettings?.());
 
     window.electronAPI.onBackupRestore(() => {
       window.uiManager?.stateManager?.openBackupRestore?.();

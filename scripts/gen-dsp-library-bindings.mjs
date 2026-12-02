@@ -36,7 +36,8 @@ export const GRAPH_V1_CAPACITY = Object.freeze({
 });
 const maximumAssetBytes = 32 * 1024 * 1024;
 export const APP_ONLY_EFFECT_TYPES = Object.freeze([
-  'SFZNotePlayerPlugin', 'NetworkReceivePlugin', 'NetworkSendPlugin', 'SpeakerDistortionCorrectionPlugin'
+  'SFZNotePlayerPlugin', 'NetworkReceivePlugin', 'NetworkSendPlugin', 'SpeakerDistortionCorrectionPlugin',
+  'JustIntonationPlugin'
 ]);
 const maximumUint32 = 0xffffffff;
 const digestPattern = /^[0-9a-f]{64}$/;

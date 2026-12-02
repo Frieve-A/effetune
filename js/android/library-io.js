@@ -34,7 +34,7 @@ export function receiveAndroidDocumentReply(message) {
     pending.delete(message.id);
     clearTimeout(operation.timer);
     if (message.ok) operation.resolve(message.result);
-    else if (message.code === 'document-not-found') {
+    else if (message.code) {
         operation.reject(new LibraryRepositoryError(message.code, 'Android document access failed'));
     } else operation.reject(new Error('Android document access failed'));
     return true;
@@ -46,7 +46,7 @@ export function forwardAndroidDocumentRequest(worker, message) {
     void getAndroidBridge().request(message.command, message.payload).then(
         result => worker.postMessage({ protocolVersion: 1, type: 'android-document-reply', id: message.id, ok: true, result }),
         error => worker.postMessage({ protocolVersion: 1, type: 'android-document-reply', id: message.id, ok: false,
-            ...(error?.code === 'document-not-found' && { code: error.code }) })
+            ...(['document-not-found', 'document-unavailable'].includes(error?.code) && { code: error.code }) })
     );
     return true;
 }

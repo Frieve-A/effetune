@@ -261,13 +261,20 @@ for (const mode of ['first-launch', 'saved-window', 'preset-and-music', 'minimiz
         assert.deepEqual(audio.pipeline, ['Volume']);
         assert.equal(audio.hasPlayer, true);
       }
-      const state = await application.evaluate(({ BrowserWindow }) => {
+      const state = await application.evaluate(async ({ BrowserWindow }, mode) => {
         const records = globalThis.startupWindows;
         const main = records.find(item => item.url.includes('/effetune.html'));
         const window = BrowserWindow.fromId(main.id);
-        return { main, others: records.filter(item => item !== main),
+        const others = records.filter(item => item !== main);
+        // Renderer initialization can finish before native minimization or splash closure.
+        const deadline = Date.now() + 30_000;
+        while (mode === 'minimized' ? !window.isMinimized() : others.some(item => !item.closed)) {
+          if (Date.now() >= deadline) throw new Error('Startup window presentation did not finish');
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        return { main, others,
           minimized: window.isMinimized(), visible: window.isVisible() };
-      });
+      }, mode);
       assert.equal(state.main.loads, 1);
       if (minimized) {
         assert.equal(state.others.length, 0);
@@ -277,13 +284,8 @@ for (const mode of ['first-launch', 'saved-window', 'preset-and-music', 'minimiz
         assert.equal(state.others.length, 1);
         assert.equal(state.main.shows.length, 1);
         assert.ok(state.main.shows[0].prepared || state.main.shows[0].splashClosed);
-        await application.evaluate(async () => {
-          while (globalThis.startupWindows.some(item => item.url.endsWith('effetune-splash.html') && !item.closed)) {
-            await new Promise(resolve => setTimeout(resolve, 50));
-          }
-        });
-        const splash = await application.evaluate(() => globalThis.startupWindows.find(item =>
-          item.url.endsWith('effetune-splash.html')));
+        const [splash] = state.others;
+        assert.ok(splash.url.endsWith('effetune-splash.html'));
         assert.ok(splash.closedAt - splash.shownAt >= 2900);
       }
     } finally {

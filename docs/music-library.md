@@ -98,6 +98,8 @@ On PC, double-click a track row to play from that track, or right-click / open *
 
 Use **Rescan** after adding, removing, renaming, or retagging files in your music folders. Rescanning updates modified tracks, removes deleted files from the catalog, and relinks playlist entries when matching files are found.
 
+On Android, EffeTune keeps the screen on while a scan runs with the app in the foreground. The scan status shows how many entries have been checked and updates as track information is read.
+
 Folder status in **Folders**:
 - **OK:** Ready to browse and play.
 - **Not scanned:** Added, but not yet indexed.

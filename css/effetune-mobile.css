@@ -1720,7 +1720,7 @@ body.layout-mobile .config-dialog {
 }
 
 .remote-control-overlay,
-.vst3-settings-overlay {
+.plugin-host-settings-overlay {
     padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 

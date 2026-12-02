@@ -5,15 +5,25 @@ import path from 'node:path';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 
-import { DSP_FILES, verifyPackagedDsp } from '../../tools/verify-dsp-package.mjs';
+import { DEPENDENCY_ENTRIES, DSP_FILES, verifyPackagedDsp } from '../../tools/verify-dsp-package.mjs';
 
 const MINIMAL_WASM = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 const require = createRequire(import.meta.url);
 
+function createDependencyEntries(appDirectory) {
+  for (const entry of DEPENDENCY_ENTRIES) {
+    const target = path.join(appDirectory, entry);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, '');
+  }
+}
+
 function createPackageFixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'effetune-package-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const dspDirectory = path.join(root, 'resources', 'app', 'plugins', 'dsp');
+  const appDirectory = path.join(root, 'resources', 'app');
+  createDependencyEntries(appDirectory);
+  const dspDirectory = path.join(appDirectory, 'plugins', 'dsp');
   fs.mkdirSync(dspDirectory, { recursive: true });
   fs.writeFileSync(path.join(dspDirectory, 'effetune-dsp.wasm'), MINIMAL_WASM);
   fs.writeFileSync(path.join(dspDirectory, 'effetune-dsp.simd.wasm'), MINIMAL_WASM);
@@ -35,6 +45,7 @@ test('DSP packaging smoke reads complete ASAR application payloads', async t => 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'effetune-package-asar-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = path.join(root, 'source');
+  createDependencyEntries(source);
   const dspDirectory = path.join(source, 'plugins', 'dsp');
   fs.mkdirSync(dspDirectory, { recursive: true });
   fs.writeFileSync(path.join(dspDirectory, 'effetune-dsp.wasm'), MINIMAL_WASM);
@@ -103,4 +114,11 @@ test('DSP packaging smoke rejects local debug WebAssembly payloads', t => {
     () => verifyPackagedDsp(root),
     /must not contain plugins\/dsp\/effetune-dsp\.debug\.wasm/
   );
+});
+
+test('packaging smoke rejects a missing runtime dependency entry', t => {
+  const root = createPackageFixture(t);
+  const [missing] = DEPENDENCY_ENTRIES;
+  fs.unlinkSync(path.join(root, 'resources', 'app', missing));
+  assert.throws(() => verifyPackagedDsp(root), error => error.message.endsWith('missing dependency entry ' + missing));
 });

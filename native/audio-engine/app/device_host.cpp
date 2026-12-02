@@ -11,7 +11,7 @@
 namespace effetune::audio {
 DeviceHost::DeviceHost(std::string_view backend, bool muteOutput) : muteOutput_(muteOutput) {
   session.setFileInput(&file);
-  session.setExternalKernels(&vst3, &vst3Parallel);
+  session.setExternalKernels(&pluginHost, &pluginHostParallel);
   [[maybe_unused]] DeviceCallbacks callbacks{this, render, capture, reset};
   if (backend == "null") {
 #if defined(_MSC_VER)
@@ -231,6 +231,7 @@ void DeviceHost::close() noexcept {
 }
 
 void DeviceHost::poll() noexcept {
+  session.reclaimRetiredParallel();
   if (device_)
     device_->poll();
   if (assetDeadline_ && std::chrono::steady_clock::now() > *assetDeadline_ && !commandsSettled()) {

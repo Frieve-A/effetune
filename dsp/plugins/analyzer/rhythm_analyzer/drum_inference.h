@@ -38,8 +38,16 @@ public:
     third_.fill(0.0f);
     hidden_.fill(0.0f);
     frame_ = 0u;
+    recurrentRow_.fill(0u);
   }
-  void push(const float *feature, float *logits) noexcept {
+  // Both GRUs' previous hidden states are available throughout the next feature hop.
+  // Accumulate their recurrent projections in the original row order.
+  static constexpr unsigned kRecurrentSlices = 27u;
+  void advanceRecurrence() noexcept {
+    advanceRecurrence(0u);
+    advanceRecurrence(1u);
+  }
+  void begin(const float *feature) noexcept {
     const auto &w = weights();
     const unsigned slot = frame_ % 3u;
     std::memcpy(first_.data() + slot * 128u, feature, 128u * sizeof(float));
@@ -47,14 +55,20 @@ public:
                                    w.tensor(1));
     convolution<16u, 32u, 32u, 4u>(second_.data(), third_.data() + slot * 256u, w.tensor(2),
                                    w.tensor(3));
+  }
+  void advanceFirstLayer() noexcept {
+    const auto &w = weights();
     float pooled[192], flattened[192];
     convolution<32u, 48u, 8u, 2u>(third_.data(), pooled, w.tensor(4), w.tensor(5));
     // PyTorch flattens [channel, frequency], while convolution stores [frequency, channel].
     for (unsigned c = 0u; c < 48u; ++c)
       for (unsigned f = 0u; f < 4u; ++f)
         flattened[c * 4u + f] = pooled[f * 48u + c];
-    gru(flattened, 192u, hidden_.data(), 6u);
-    gru(hidden_.data(), 216u, hidden_.data() + 216u, 10u);
+    applyGru(0u, flattened, 192u);
+  }
+  void finish(float *logits) noexcept {
+    const auto &w = weights();
+    applyGru(1u, hidden_.data(), 216u);
     for (unsigned c = 0u; c < 5u; ++c) {
       float value = w.tensor(15u + c * 2u)[0];
       const auto *head = w.tensor(14u + c * 2u);
@@ -64,8 +78,33 @@ public:
     }
     ++frame_;
   }
+  void push(const float *feature, float *logits) noexcept {
+    begin(feature);
+    advanceFirstLayer();
+    finish(logits);
+  }
 
 private:
+  void advanceRecurrence(unsigned layer) noexcept {
+    constexpr unsigned rows = 216u / kRecurrentSlices;
+    auto &row = recurrentRow_[layer];
+    if (row == 216u)
+      return;
+    const auto &w = weights();
+    const unsigned base = 6u + 4u * layer;
+    auto *sums = hiddenGates_[layer].data();
+    if (row == 0u)
+      std::copy_n(w.tensor(base + 3u), 648u, sums);
+    dense(sums, w.tensor(base + 1u) + row * 648u, hidden_.data() + layer * 216u + row, rows);
+    row += rows;
+  }
+  void applyGru(unsigned layer, const float *input, unsigned inputs) noexcept {
+    // A direct push or end-of-stream flush can arrive before the last slice.
+    while (recurrentRow_[layer] < 216u)
+      advanceRecurrence(layer);
+    gru(input, inputs, hidden_.data() + layer * 216u, 6u + layer * 4u, hiddenGates_[layer].data());
+    recurrentRow_[layer] = 0u;
+  }
   static void multiplyAdd(float *sums, const float *coefficients, float value,
                           unsigned count) noexcept {
     unsigned i = 0u;
@@ -133,14 +172,12 @@ private:
       multiplyAdd(sums, matrix + i * 648u, input[i], 648u);
 #endif
   }
-  static void gru(const float *input, unsigned inputs, float *hidden, unsigned base) noexcept {
+  static void gru(const float *input, unsigned inputs, float *hidden, unsigned base,
+                  const float *hiddenGates) noexcept {
     const auto &w = weights();
-    const auto *iw = w.tensor(base), *hw = w.tensor(base + 1u);
-    float inputGates[648], hiddenGates[648];
+    float inputGates[648];
     std::memcpy(inputGates, w.tensor(base + 2u), sizeof(inputGates));
-    std::memcpy(hiddenGates, w.tensor(base + 3u), sizeof(hiddenGates));
-    dense(inputGates, iw, input, inputs);
-    dense(hiddenGates, hw, hidden, 216u);
+    dense(inputGates, w.tensor(base), input, inputs);
     for (unsigned i = 0u; i < 216u; ++i) {
       const float r = sigmoid(inputGates[i] + hiddenGates[i]);
       const float z = sigmoid(inputGates[216u + i] + hiddenGates[216u + i]);
@@ -152,6 +189,8 @@ private:
   std::array<float, 1536> second_{};
   std::array<float, 768> third_{};
   std::array<float, 432> hidden_{};
+  std::array<std::array<float, 648>, 2> hiddenGates_{};
+  std::array<unsigned, 2> recurrentRow_{};
   unsigned frame_ = 0u;
 };
 } // namespace effetune::plugins::analyzer::drum

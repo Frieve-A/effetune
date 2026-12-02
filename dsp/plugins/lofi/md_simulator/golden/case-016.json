@@ -22,7 +22,7 @@
     "policy": "per-sample"
   },
   "referenceEngine": "production-native-promoted-v1",
-  "referenceHash": "sha256:cf397eda9929cb5b7489906605847616160f72dcd7c323b2f3dfa0b997dde855",
+  "referenceHash": "sha256:a0863da83e3b5796ea59d9afe34026d5a078b06aee6dab66eeaad959f0415894",
   "generationCommand": "node tools/dsp-parity/generate.mjs --type MDSimulatorPlugin --promote-production-native",
   "outputFloats": 8194,
   "byteLength": 32776,

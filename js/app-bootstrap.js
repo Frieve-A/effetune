@@ -15,7 +15,7 @@ export function registerPipelineStateCloseHandler(
 ) {
     if (electronAPI && electronAPI.onRequestPipelineStateForClose) {
         electronAPI.onRequestPipelineStateForClose(async () => {
-            // The state may first fetch VST 3 state bodies (plan 2.9); doing that while
+            // The state may first fetch hosted plug-in state bodies (plan 2.9); doing that while
             // the output fades keeps the close within the main process timeout.
             const pipelineState = Promise.resolve(getPipelineStateForSave());
             // Silence the output before the window closes.

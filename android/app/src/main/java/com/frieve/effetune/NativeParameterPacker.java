@@ -14,6 +14,7 @@ import org.json.JSONObject;
 /** Interprets the existing generator's normalized parameter schema. */
 final class NativeParameterPacker {
     static final String VST3_TYPE = "Vst3Plugin";
+    private static final String AU_TYPE = "AuPlugin";
     private final HashMap<String, JSONObject> specifications = new HashMap<>();
     private JSONObject names = new JSONObject();
     private JSONObject temporal;
@@ -98,7 +99,7 @@ final class NativeParameterPacker {
 
     boolean mustProcess(JSONObject record) throws Exception {
         String type = record.getString("type");
-        if (!record.optBoolean("enabled", true) || type.equals("SectionPlugin") || type.equals(VST3_TYPE)) return false;
+        if (!record.optBoolean("enabled", true) || type.equals("SectionPlugin") || isDesktopHostedType(type)) return false;
         JSONObject policy = temporal.getJSONObject(type);
         JSONArray conditions = policy.optJSONArray("mustProcessWhen");
         if (conditions == null) return policy.getString("capability").equals("must-process") || policy.getString("capability").equals("age-by-skipped-frames");
@@ -123,10 +124,14 @@ final class NativeParameterPacker {
         return true;
     }
 
+    private static boolean isDesktopHostedType(String type) {
+        return VST3_TYPE.equals(type) || AU_TYPE.equals(type);
+    }
+
     void packRecord(JSONObject record) throws Exception {
         String type = record.getString("type");
         if (type.equals("SectionPlugin")) { record.put("parameterValues", new JSONArray()).put("layoutHash", 0); return; }
-        if (type.equals(VST3_TYPE)) { record.put("parameterValues", new JSONArray()).put("skip", true); return; }
+        if (isDesktopHostedType(type)) { record.put("parameterValues", new JSONArray()).put("skip", true); return; }
         JSONObject spec = specifications.get(type);
         if (spec == null) throw new IllegalArgumentException("Unknown effect type");
         JSONObject params = record.getJSONObject("parameters");

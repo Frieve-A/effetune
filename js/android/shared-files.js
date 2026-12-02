@@ -1,8 +1,8 @@
-import { getAndroidBridge } from './bridge.js';
+import { getAndroidBridge, withAndroidScreenOn } from './bridge.js';
 import { AndroidDocumentFile } from './library-io.js';
 
 export function installAndroidSharedFiles(uiManager, bridge = getAndroidBridge()) {
-    async function receive() {
+    const receive = () => withAndroidScreenOn(async () => {
         try {
             const { files = [] } = await bridge.request('documents.takeShared');
             const music = [];
@@ -25,7 +25,7 @@ export function installAndroidSharedFiles(uiManager, bridge = getAndroidBridge()
             console.error('Android shared file import failed:', error);
             uiManager.setError('error.musicSelectionUnavailable', true);
         }
-    }
+    });
     bridge.on('shared-document', () => void receive());
     void receive();
 }

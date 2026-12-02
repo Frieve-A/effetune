@@ -5,6 +5,13 @@ import { getLibraryManager, invalidateReplayGain, readReplayGain, resolveReplayG
 const PROGRESS_MESSAGE_MS = 10 * 60 * 1000;
 const readTagGain = track => readReplayGain(track, { source: 'tags', fallback: false });
 
+// A prepared transition can be reused while the conditions for pre-play analysis match.
+export function playbackLoudnessPolicy(settings) {
+  if (!settings?.analyzeBeforePlay || (settings.mode !== 'track' && settings.mode !== 'album') ||
+      isAndroidHost()) return null;
+  return settings.mode + (settings.source === 'tags' ? ':tags' : ':library');
+}
+
 async function isUnsupported(catalog, trackUid) {
   return (await catalog.getTrackLoudness?.({ trackUid, statusOnly: true }))?.status === 'unsupported';
 }
@@ -18,8 +25,7 @@ async function isUnsupported(catalog, trackUid) {
 export async function findPlaybackLoudnessWork(track, contextManager) {
   const settings = contextManager?.audioPlayer?.replayGain ?? {};
   const trackUid = track?.libraryTrackId;
-  if (!settings.analyzeBeforePlay || (settings.mode !== 'track' && settings.mode !== 'album') || !trackUid ||
-      isAndroidHost() || contextManager.isMidiTrack(track)) return null;
+  if (!playbackLoudnessPolicy(settings) || !trackUid || contextManager.isMidiTrack(track)) return null;
   if (settings.source === 'tags' && await readTagGain(track)) return null;
   const manager = await getLibraryManager();
   if (!manager?.client) return null;

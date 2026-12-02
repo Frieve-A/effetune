@@ -3,6 +3,7 @@
  */
 
 import dataStorage from '../dataStorage.js';
+import { withAndroidScreenOn } from '../../../js/android/bridge.js';
 import { PEQCalculator } from '../peq-calculator/peq-calculator.js';
 import i18n from '../i18n.js';
 import { createGraphGeometry } from '../graph-geometry.js';
@@ -434,14 +435,14 @@ class CorrectionHandler {
             settings.smoothing
         );
         const binsPerOct = smoothingToBinsPerOct(settings.smoothing);
-        return this.peqCalculator.calculatePEQParameters(
+        return withAndroidScreenOn(() => this.peqCalculator.calculatePEQParameters(
             smoothedResponse,
             lowFreq,
             highFreq,
             settings.eqBandCount,
             undefined,
             binsPerOct
-        );
+        ));
     }
 }
 

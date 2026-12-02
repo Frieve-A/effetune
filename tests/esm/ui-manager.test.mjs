@@ -1987,7 +1987,7 @@ test('VST 3 state bodies stay out of the address bar but travel in a share URL t
     await manager.shareButton.click();
     assert.equal(copied.length, 1, 'a URL too long to open is not shared');
     // The harness shows keys it has no translation for.
-    assert.equal(manager.stateManager.errorDisplay.textContent, 'vst3.share.tooLarge');
+    assert.equal(manager.stateManager.errorDisplay.textContent, 'pluginHost.share.tooLarge');
   });
 });
 

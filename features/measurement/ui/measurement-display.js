@@ -1,4 +1,5 @@
 import { updateRangeFill } from '../../../js/ui/range-fill.js';
+import { holdAndroidScreenOn } from '../../../js/android/bridge.js';
 /**
  * Handles measurement display and management
  */
@@ -718,6 +719,7 @@ class MeasurementDisplay {
      * @param {string} id - Measurement ID to export
      */
     async exportMeasurement(id) {
+        const releaseScreen = holdAndroidScreenOn();
         try {
             const includeImpulseResponses = Boolean(document.getElementById('includeImpulseResponses')?.checked);
             const jsonString = await dataStorage.exportMeasurementToJSON(id, includeImpulseResponses);
@@ -734,6 +736,8 @@ class MeasurementDisplay {
                     'The measurement could not be exported. Please try again.',
                 'error'
             );
+        } finally {
+            releaseScreen();
         }
     }
 

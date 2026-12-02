@@ -3,21 +3,60 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { loadFreshModule, withModuleLoadStub, withPatchedProperty } = require('../helpers/cjs-module-utils.cjs');
 
-function loadWatcher() {
+function loadPreload(document = { addEventListener() {} }, on = () => {}) {
   const scripts = [];
   const ipcSends = [];
   const electron = {
     contextBridge: { executeInMainWorld(value) { scripts.push(value); } },
-    ipcRenderer: { send: (...args) => ipcSends.push(args), sendSync: () => false }
+    ipcRenderer: { on, send: (...args) => ipcSends.push(args), sendSync: () => false }
   };
   withPatchedProperty(globalThis, 'ResizeObserver', class { observe() {} disconnect() {} }, () =>
-    withPatchedProperty(globalThis, 'document', { addEventListener() {} }, () =>
+    withPatchedProperty(globalThis, 'document', document, () =>
       withModuleLoadStub({ electron }, () => loadFreshModule('../../electron/browser-preload.js'))));
+  return { scripts, ipcSends };
+}
+
+function loadWatcher() {
+  const { scripts, ipcSends } = loadPreload();
   const script = scripts.find(item => item.func.name === 'installMediaWatcher');
   script.args[0](null);
   assert.deepEqual(ipcSends, [['browser:media', null]]);
   return script;
 }
+
+test('A delayed native exit leaves a newer fullscreen session active', () => {
+  const domListeners = new Map();
+  const ipcListeners = new Map();
+  const element = {};
+  let exits = 0;
+  const document = {
+    fullscreenElement: element,
+    addEventListener(type, listener) { domListeners.set(type, listener); },
+    exitFullscreen() {
+      exits += 1;
+      this.fullscreenElement = null;
+      return Promise.resolve();
+    }
+  };
+  loadPreload(document, (type, listener) => ipcListeners.set(type, listener));
+  const receive = ipcListeners.get('browser:finish-fullscreen-exit');
+  const change = domListeners.get('fullscreenchange');
+  withPatchedProperty(globalThis, 'document', document, () => {
+    receive({}, 'prepare');
+    document.fullscreenElement = null;
+    change();
+    document.fullscreenElement = element;
+    change();
+    receive({}, 'complete');
+    assert.equal(exits, 0);
+    assert.equal(document.fullscreenElement, element);
+
+    receive({}, 'prepare');
+    receive({}, 'complete');
+    assert.equal(exits, 1);
+    assert.equal(document.fullscreenElement, null);
+  });
+});
 
 // Runs the serialized watcher in a fresh context with a controllable clock and poll.
 function page() {

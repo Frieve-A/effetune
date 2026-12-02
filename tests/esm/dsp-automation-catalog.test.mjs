@@ -52,9 +52,9 @@ test('production schemas expose the audited automation population', async () => 
     .filter(([, parameters]) => parameters.length === 0)
     .map(([type]) => type);
 
-  assert.equal(entries.length, 117);
-  assert.equal(entries.filter(([, parameters]) => parameters.length !== 0).length, 96);
-  assert.equal(entries.reduce((count, [, parameters]) => count + parameters.length, 0), 1039);
+  assert.equal(entries.length, 118);
+  assert.equal(entries.filter(([, parameters]) => parameters.length !== 0).length, 97);
+  assert.equal(entries.reduce((count, [, parameters]) => count + parameters.length, 0), 1041);
   for (const effect of specs) {
     const expectedLeaves = [];
     let packedOffset = 0;
@@ -86,7 +86,7 @@ test('production schemas expose the audited automation population', async () => 
   }
   assert.equal(
     createHash('sha256').update(JSON.stringify(catalog.effects)).digest('hex'),
-    '77d0e6a1029b2c9d81a7e2d54e3711b5893d3bc82f1adbda8570bb09a6a94528'
+    '1b459559b0bbe6b752887cf70d323ef5cbf3d484dce16d677f06f92f4a70dec1'
   );
   assert.deepEqual(privateEffects, [
     'AnalogMeterPlugin', 'BassManagementPlugin', 'ChromaSpiralPlugin', 'FIRCrossoverPlugin', 'FiveBandFIRPEQPlugin', 'GroupDelayEqPlugin',

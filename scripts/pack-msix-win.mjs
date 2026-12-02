@@ -16,7 +16,7 @@ const requiredFiles = [
   'EffeTune.exe', 'EffeTune.exe.sig', 'resources/app.asar',
   'resources/audio-engine/effetune-audio-engine.exe',
   'resources/audio-engine/effetune-audio-engine-v3.exe',
-  'resources/audio-engine/effetune-vst3-host.exe',
+  'resources/audio-engine/effetune-plugin-host.exe',
   'resources/audio-engine/THIRD_PARTY_NOTICES.txt',
   'resources/openhome/effetune-openhome-sidecar.exe',
   'resources/renderer-power/effetune-renderer-power.exe',

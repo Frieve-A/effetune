@@ -49,6 +49,7 @@ struct ClipChannelState {
   std::uint32_t history_write = 0u;
   std::uint32_t ar_counter = 0u;
   std::uint32_t warmup_count = 0u;
+  std::uint32_t analysis_delay = 0u;
   std::uint32_t pending_read = 0u;
   std::uint32_t pending_count = 0u;
   std::uint64_t plateau_begin = 0u;
@@ -79,15 +80,18 @@ public:
     if (max_repair_samples_ == 0u) {
       max_repair_samples_ = 1u;
     }
-    lookahead_samples_ = max_repair_samples_ + kJoinSamples + kGuardSamples + kPostContextSamples;
-    ring_stride_ = max_repair_samples_ + kPostContextSamples + kArOrder;
-    delayed_ring_offset_ = ring_stride_ - lookahead_samples_;
+    stagger_samples_ = static_cast<std::uint32_t>(std::lround(sample_rate_ * 256.0 / 48000.0));
+    lookahead_samples_ =
+        max_repair_samples_ + kJoinSamples + kGuardSamples + kPostContextSamples + stagger_samples_;
+    ring_stride_ = max_repair_samples_ + kPostContextSamples + kArOrder + stagger_samples_;
     window_stride_ = max_repair_samples_ + 2u * kArOrder;
     scratch_stride_ = max_repair_samples_ * (kArOrder + 4u);
     telemetry_alpha_ = 1.0 - std::exp(-1.0 / (kTelemetryTimeConstant * sample_rate_));
 
     channels_.resize(max_channels_);
     sample_ring_.assign(static_cast<std::size_t>(max_channels_) * ring_stride_, 0.0F);
+    threshold_ring_.resize(ring_stride_);
+    output_gain_ring_.resize(ring_stride_);
     repair_window_.assign(static_cast<std::size_t>(max_channels_) * window_stride_, 0.0);
     repair_scratch_.assign(static_cast<std::size_t>(max_channels_) * scratch_stride_, 0.0);
     for (ClipChannelState &state : channels_) {
@@ -133,10 +137,19 @@ public:
         frame_count == 0u || frame_count > max_frames_) {
       return;
     }
-    if (last_channel_count_ != 0u && last_channel_count_ != channel_count) {
-      reset();
+    if (last_channel_count_ != channel_count) {
+      if (last_channel_count_ != 0u) {
+        reset();
+      }
+      for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
+        channels_[channel].analysis_delay =
+            channel_count == 1u
+                ? 0u
+                : static_cast<std::uint32_t>(static_cast<std::uint64_t>(channel) *
+                                             stagger_samples_ / (channel_count - 1u));
+      }
+      last_channel_count_ = channel_count;
     }
-    last_channel_count_ = channel_count;
 
     double threshold_db = static_cast<double>(params_.threshold);
     if (threshold_db < -18.0) {
@@ -154,12 +167,23 @@ public:
     const float output_gain = static_cast<float>(std::exp(output_gain_db * 0.1151292546497022842));
 
     for (std::uint32_t frame = 0u; frame < frame_count; ++frame) {
+      // Carry automation with the original input and output timelines.
+      threshold_ring_[ring_position_] = threshold;
+      output_gain_ring_[ring_position_] = output_gain;
+      const float gain = output_gain_ring_[delayedPosition(stagger_samples_)];
+      const std::uint32_t output_position = delayedPosition(lookahead_samples_);
       std::uint32_t restored_samples = 0u;
       for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
         const std::size_t block_index = static_cast<std::size_t>(channel) * frame_count + frame;
-        const float input = std::isfinite(audio[block_index]) ? audio[block_index] : 0.0F;
-        restored_samples += processSample(channel, input, threshold);
-        audio[block_index] = delayedSample(channel) * output_gain;
+        float *ring = sample_ring_.data() + static_cast<std::size_t>(channel) * ring_stride_;
+        ring[ring_position_] = std::isfinite(audio[block_index]) ? audio[block_index] : 0.0F;
+        const std::uint32_t delay = channels_[channel].analysis_delay;
+        if (absolute_sample_ >= delay) {
+          const std::uint32_t position = delayedPosition(delay);
+          restored_samples += processSample(channel, ring[position], threshold_ring_[position],
+                                            absolute_sample_ - delay);
+        }
+        audio[block_index] = ring[output_position] * gain;
       }
       const double instantaneous_percent =
           100.0 * static_cast<double>(restored_samples) / static_cast<double>(channel_count);
@@ -184,9 +208,8 @@ public:
   }
 
 private:
-  [[nodiscard]] std::size_t ringIndex(std::uint32_t channel, std::uint64_t sample) const noexcept {
-    return static_cast<std::size_t>(channel) * ring_stride_ +
-           static_cast<std::size_t>(sample % ring_stride_);
+  [[nodiscard]] std::uint32_t delayedPosition(std::uint32_t delay) const noexcept {
+    return (ring_position_ < delay ? ring_position_ + ring_stride_ : ring_position_) - delay;
   }
 
   void appendHistory(ClipChannelState &state, float sample) noexcept {
@@ -215,30 +238,31 @@ private:
     ++state.pending_count;
   }
 
-  void closePlateau(ClipChannelState &state) noexcept {
+  void closePlateau(ClipChannelState &state, std::uint64_t sample) noexcept {
     if (!state.plateau_active) {
       return;
     }
-    enqueueInterval(state, state.plateau_begin, absolute_sample_, state.plateau_threshold,
+    enqueueInterval(state, state.plateau_begin, sample, state.plateau_threshold,
                     state.plateau_positive);
     state.plateau_active = false;
   }
 
-  void updatePlateauState(ClipChannelState &state, float input, double threshold) noexcept {
+  void updatePlateauState(ClipChannelState &state, float input, double threshold,
+                          std::uint64_t sample) noexcept {
     const double value = static_cast<double>(input);
     const double magnitude = value < 0.0 ? -value : value;
     const bool qualifies = magnitude >= threshold;
     const bool positive = value >= 0.0;
     if (!qualifies) {
-      closePlateau(state);
+      closePlateau(state, sample);
       return;
     }
     if (state.plateau_active && state.plateau_positive == positive) {
       return;
     }
-    closePlateau(state);
+    closePlateau(state, sample);
     state.plateau_active = true;
-    state.plateau_begin = absolute_sample_;
+    state.plateau_begin = sample;
     state.plateau_threshold = threshold;
     state.plateau_positive = positive;
   }
@@ -299,16 +323,16 @@ private:
     return true;
   }
 
-  [[nodiscard]] std::uint32_t repairDueIntervals(std::uint32_t channel,
-                                                 ClipChannelState &state) noexcept {
+  [[nodiscard]] std::uint32_t repairDueIntervals(std::uint32_t channel, ClipChannelState &state,
+                                                 std::uint64_t sample) noexcept {
     std::uint32_t restored_samples = 0u;
     while (state.pending_count != 0u) {
       const RepairInterval interval = state.pending[state.pending_read];
       const std::uint64_t repair_time = interval.end + kPostContextSamples - 1u;
-      if (repair_time > absolute_sample_) {
+      if (repair_time > sample) {
         break;
       }
-      if (repair_time == absolute_sample_ && repairInterval(channel, state, interval)) {
+      if (repair_time == sample && repairInterval(channel, state, interval)) {
         restored_samples += static_cast<std::uint32_t>(interval.end - interval.begin);
       }
       state.pending_read = (state.pending_read + 1u) % kPendingIntervalCapacity;
@@ -317,10 +341,9 @@ private:
     return restored_samples;
   }
 
-  [[nodiscard]] std::uint32_t processSample(std::uint32_t channel, float input,
-                                            double threshold) noexcept {
+  [[nodiscard]] std::uint32_t processSample(std::uint32_t channel, float input, double threshold,
+                                            std::uint64_t sample) noexcept {
     ClipChannelState &state = channels_[channel];
-    sample_ring_[static_cast<std::size_t>(channel) * ring_stride_ + ring_position_] = input;
     const float *history = state.history.data();
     if (state.history_count == kArOrder) {
       history += state.history_write;
@@ -338,23 +361,14 @@ private:
       }
     }
     appendHistory(state, input);
-    updatePlateauState(state, input, threshold);
-    return repairDueIntervals(channel, state);
-  }
-
-  [[nodiscard]] float delayedSample(std::uint32_t channel) const noexcept {
-    if (absolute_sample_ < lookahead_samples_) {
-      return 0.0F;
-    }
-    std::uint32_t delayed_position = ring_position_ + delayed_ring_offset_;
-    if (delayed_position >= ring_stride_) {
-      delayed_position -= ring_stride_;
-    }
-    return sample_ring_[static_cast<std::size_t>(channel) * ring_stride_ + delayed_position];
+    updatePlateauState(state, input, threshold, sample);
+    return repairDueIntervals(channel, state, sample);
   }
 
   std::vector<ClipChannelState> channels_;
   std::vector<float> sample_ring_;
+  std::vector<double> threshold_ring_;
+  std::vector<float> output_gain_ring_;
   std::vector<double> repair_window_;
   std::vector<double> repair_scratch_;
   double sample_rate_ = 0.0;
@@ -367,7 +381,7 @@ private:
   std::uint32_t max_repair_samples_ = 0u;
   std::uint32_t lookahead_samples_ = 0u;
   std::uint32_t ring_stride_ = 0u;
-  std::uint32_t delayed_ring_offset_ = 0u;
+  std::uint32_t stagger_samples_ = 0u;
   std::uint32_t window_stride_ = 0u;
   std::uint32_t scratch_stride_ = 0u;
   std::uint32_t last_channel_count_ = 0u;

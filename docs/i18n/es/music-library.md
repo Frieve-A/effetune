@@ -98,6 +98,8 @@ En PC, haz doble clic en la fila de una pista para reproducir desde esa pista, o
 
 Usa **Volver a escanear** después de añadir, eliminar, cambiar de nombre o volver a etiquetar archivos en tus carpetas de música. Al volver a escanear se actualizan las pistas modificadas, se eliminan del catálogo los archivos borrados y se vuelven a enlazar las entradas de listas de reproducción cuando se encuentran archivos coincidentes.
 
+En Android, EffeTune mantiene la pantalla encendida durante el escaneo mientras la aplicación esté en primer plano. El estado muestra cuántos elementos se han revisado y se actualiza a medida que se lee la información de las pistas.
+
 Estado de las carpetas en **Carpetas**:
 - **OK:** Lista para explorar y reproducir.
 - **Sin escanear:** Añadida, pero aún no indexada.

@@ -188,6 +188,7 @@ test('Android backup status waits for the picker, write and share results', asyn
     let pick, write, share;
     const commands = [];
     t.mock.method(getAndroidBridge(), 'request', command => {
+      if (command === 'window.keepScreenOn') return Promise.resolve();
       commands.push(command);
       return { 'documents.pick': pick, 'documents.write': write, 'documents.share': share }[command].promise;
     });

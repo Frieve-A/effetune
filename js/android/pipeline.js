@@ -1,9 +1,10 @@
+import { isPluginHostType } from '../native/plugin-host-formats.js';
 import { buildDspPipelineNodes, DSP_PIPELINE_MAX_NODES, encodeDspPipelineDescriptor } from '../audio/dsp-pipeline-descriptor.js';
 import { bytesToBase64 } from './bridge.js';
 import { analyzeTemporalCapabilities } from '../audio/power-topology.js';
 import { getPluginExecutionCapabilities } from '../audio/plugin-execution-capabilities.js';
 import { getSerializablePluginStateLong } from '../utils/serialization-utils.js';
-import { fitsNativeInstanceLimit, isDisplayOnly, noteAnalysisSources, packed, VST3_TYPE } from '../native/engine-endpoint.js';
+import { fitsNativeInstanceLimit, isDisplayOnly, noteAnalysisSources, packed } from '../native/engine-endpoint.js';
 
 // Transient keyboard-preview keys that getWorkletPluginData adds. On Android the Service holds them
 // (pipeline.preview) and overlays them when packing, so they never enter the canonical pipeline.
@@ -44,7 +45,7 @@ export function prepareAndroidPipeline(pipeline, { sampleRate, channelCount = 2,
         };
         if (type === 'SectionPlugin') return { ...record, parameterValues: [], layoutHash: 0 };
         const item = packed({ id: plugin.id, type, parameters: params, channel: state.channel ?? null,
-            unavailable: type === VST3_TYPE,
+            unavailable: isPluginHostType(type),
             executionCapabilities: getPluginExecutionCapabilities(plugin) }, sampleRate, channelCount);
         const node = nodes[nodeIndex++];
         if (node.enabled && node.sectionGate) active.push({ id: plugin.id, type, parameters: params, ...node, skip: item.skip });

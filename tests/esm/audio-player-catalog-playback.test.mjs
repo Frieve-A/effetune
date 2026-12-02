@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { PlaybackManager } from '../../js/ui/audio-player/playback-manager.js';
+import { AudioPlayer } from '../../js/ui/audio-player.js';
 import { AudioContextManager } from '../../js/ui/audio-player/audio-context-manager.js';
 import { CatalogPlaybackBridge } from '../../js/ui/audio-player/catalog-playback-bridge.js';
 import { getPlaybackRegion } from '../../js/ui/audio-player/playback-region.js';
@@ -920,6 +921,56 @@ test('paused Web catalog buffer resumes at its position without source resolutio
     assert.deepEqual(calls, [['play', false, true]]);
     assert.equal(audioPlayer.stateManager.state.currentTrack, currentTrack);
     assert.equal(audioPlayer.stateManager.state.currentTrackPosition, 37);
+  });
+});
+
+test('first Play after seeking a loaded catalog track checks loudness at the selected position', async () => {
+  await withPlaybackHarness(async ({ audioPlayer, calls, manager }) => {
+    const descriptor = catalogDescriptor({ itemCount: 1 });
+    let unsupported = true;
+    window.uiManager = { libraryManager: { client: {
+      async listPendingLoudness() { return { totalCount: 0 }; },
+      async getTrackLoudness() { return { status: unsupported ? 'unsupported' : 'measured' }; }
+    } } };
+    audioPlayer.replayGain = { mode: 'track', analyzeBeforePlay: true };
+    Object.assign(audioPlayer.contextManager, {
+      audioPlayer, hasCurrentBuffer: () => true, isMidiTrack: () => false, readPlaybackReplayGain: () => null
+    });
+    await manager.loadCatalogSequence(descriptor, { autoPlay: false });
+    audioPlayer.contextManager.hasActiveGraphRebuildRequest = () => true;
+    assert.equal(await manager.play(), false, 'a graph rebuild must not queue Play for an unmeasured track');
+    audioPlayer.contextManager.hasActiveGraphRebuildRequest = () => false;
+    audioPlayer.stateManager.updateState({ playbackMode: 'bufferSource', isPaused: true,
+      isPlaying: false, isStopped: false, currentTrackPosition: 37 }, 'seek before first Play');
+    assert.equal(await manager.play(), false);
+    assert.equal(calls.some(([action]) => action === 'play'), false);
+    unsupported = false;
+    assert.equal(await manager.play(), true);
+    assert.equal(audioPlayer.stateManager.state.currentTrackPosition, 37);
+    assert.equal(descriptor.sourceCalls.length, 1);
+  });
+});
+
+test('enabling pre-play analysis invalidates and refreshes a prepared transition immediately', async () => {
+  await withPlaybackHarness(async ({ audioPlayer, manager }) => {
+    await manager.loadCatalogSequence(catalogDescriptor({ itemCount: 2 }), { autoPlay: false });
+    audioPlayer.stateManager.updateState({ isPlaying: true, isStopped: false }, 'playing catalog');
+    const plan = await manager.preparePlannedAutomaticMove();
+    assert.equal(manager.isPlannedAutomaticMoveCurrent(plan), true);
+    let refreshed = 0;
+    audioPlayer.contextManager.refreshActiveRegionTransportPlan = () => { refreshed++; };
+    audioPlayer.contextManager.applyReplayGainPreference = () => {};
+    const target = Promise.withResolvers();
+    audioPlayer.refreshReplayGainTarget = () => target.promise;
+    const applying = AudioPlayer.prototype.applyReplayGainPreference.call(audioPlayer, {
+      mode: 'track', source: 'library', analyzeBeforePlay: true
+    });
+    assert.equal(refreshed, 1);
+    assert.equal(manager.commitPlannedAutomaticMove(plan), false);
+    target.resolve();
+    await applying;
+    await AudioPlayer.prototype.applyReplayGainPreference.call(audioPlayer, { ...audioPlayer.replayGain, preampDb: 2 });
+    assert.equal(refreshed, 1);
   });
 });
 

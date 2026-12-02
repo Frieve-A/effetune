@@ -1,6 +1,7 @@
 import { attachLyricsFiles } from '../../ui/audio-player/lyrics-file-links.js';
 import { createRepositoryError } from './contract-errors.js';
 import { AndroidDocumentFile, forwardAndroidDocumentRequest } from '../../android/library-io.js';
+import { holdAndroidScreenOn, isAndroidHost } from '../../android/bridge.js';
 import {
   measureWebCatalogMessageBytes,
   WEB_CATALOG_MAX_MESSAGE_BYTES,
@@ -8,6 +9,10 @@ import {
 } from './web-catalog-worker.js';
 
 const MAX_OUTSTANDING_REQUESTS = 32;
+const FOREGROUND_WORK = new Set([
+  'open', 'resetCatalog', 'addFolder', 'commitSessionFolder', 'scanFolders', 'removeFolder',
+  'previewPlaylistImport', 'commitPlaylistImportPreview', 'writeLoudnessTags', 'duplicatePlaylist'
+]);
 
 export class WebCatalogRepositoryClient {
   constructor({ worker } = {}) {
@@ -23,6 +28,7 @@ export class WebCatalogRepositoryClient {
     this.scanProgressListeners = new Set();
     this.folderRemovalListeners = new Set();
     this.operationListeners = new Set();
+    this.operationScreenHolds = new Map();
     this.sequence = 0;
     this.failure = null;
     this.closed = false;
@@ -85,7 +91,8 @@ export class WebCatalogRepositoryClient {
         byteLength
       }));
     }
-    return new Promise((resolve, reject) => {
+    const releaseScreen = FOREGROUND_WORK.has(method) ? holdAndroidScreenOn() : null;
+    const response = new Promise((resolve, reject) => {
       this.pending.set(requestId, { resolve, reject });
       try {
         this.worker.postMessage(message);
@@ -94,6 +101,7 @@ export class WebCatalogRepositoryClient {
         reject(createRepositoryError('invalidWorkerRequest', error?.message || 'Web catalog request could not be cloned'));
       }
     });
+    return releaseScreen ? response.finally(releaseScreen) : response;
   }
 
   async open(options) { return this.request('open', options); }
@@ -112,7 +120,26 @@ export class WebCatalogRepositoryClient {
   }
   async removeFolder(options) { return this.request('removeFolder', options); }
   async requestArtwork(options) { return this.request('requestArtwork', options); }
-  async start(request) { return this.request('startOperation', request); }
+  async start(request) {
+    if (!isAndroidHost()) return this.request('startOperation', request);
+    const release = holdAndroidScreenOn();
+    let transferred = false;
+    try {
+      const receipt = await this.request('startOperation', request);
+      if (!['started', 'active'].includes(receipt?.kind) || !receipt.operationId ||
+          this.operationScreenHolds.has(receipt.operationId)) return receipt;
+      const { operationId } = receipt;
+      this.operationScreenHolds.set(operationId, release);
+      transferred = true;
+      // An operation can finish before the start receipt reaches the renderer.
+      void this.status(operationId).then(status => {
+        if (status?.terminalKind || status?.finishedAt != null) this.#releaseOperationScreen(operationId);
+      }).catch(error => console.warn('Unable to check library operation status:', error));
+      return receipt;
+    } finally {
+      if (!transferred) release();
+    }
+  }
   async status(operationId) { return this.request('getOperationStatus', operationId); }
   async cancel(operationId) { return this.request('cancelOperation', operationId); }
   async previewPlaylistImport(request) { return this.request('previewPlaylistImport', request); }
@@ -242,6 +269,7 @@ export class WebCatalogRepositoryClient {
       return;
     }
     if (message.type === 'library-service-event') {
+      if (message.event?.kind === 'terminal') this.#releaseOperationScreen(message.event.operationId);
       for (const listener of this.operationListeners) listener(message.event);
       return;
     }
@@ -262,6 +290,12 @@ export class WebCatalogRepositoryClient {
   #failAll(error) {
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
+    for (const operationId of this.operationScreenHolds.keys()) this.#releaseOperationScreen(operationId);
+  }
+
+  #releaseOperationScreen(operationId) {
+    this.operationScreenHolds.get(operationId)?.();
+    this.operationScreenHolds.delete(operationId);
   }
 
   #markFailed(error) {

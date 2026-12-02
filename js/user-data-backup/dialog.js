@@ -1,4 +1,4 @@
-import { isAndroidHost } from '../android/bridge.js';
+import { holdAndroidScreenOn, isAndroidHost } from '../android/bridge.js';
 import { exportAndroidFile } from '../android/file-downloads.js';
 
 const KIND_ORDER = ['pipeline', 'plugin', 'visualizer', 'ir', 'measurement'];
@@ -501,6 +501,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
   const loadBackupCatalog = async () => {
     setBusy(true);
     status.textContent = t('backupRestore.status.reading', 'Reading saved data…');
+    const releaseScreen = holdAndroidScreenOn();
     try {
       catalog = await service.listBackup();
       items = catalog.items || [];
@@ -520,6 +521,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
         'Some saved data could not be read. Close this window and try again.'
       ), error);
     } finally {
+      releaseScreen();
       setBusy(false);
     }
   };
@@ -531,6 +533,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
     setBusy(true);
     resultArea.hidden = true;
     status.textContent = t('backupRestore.status.opening', 'Checking backup file…');
+    const releaseScreen = holdAndroidScreenOn();
     try {
       catalog = await service.openBackup(file);
       const initial = new Set((catalog.items || []).filter(item => item.available !== false).map(item => item.key));
@@ -553,6 +556,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
         'That backup file could not be opened. Choose an EffeTune backup file and try again.'
       ), error);
     } finally {
+      releaseScreen();
       fileInput.value = '';
       setBusy(false);
     }
@@ -579,6 +583,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
       ? t('backupRestore.status.creating', 'Creating backup…')
       : t('backupRestore.status.restoring', 'Restoring selected data…');
     updateProgress({ completed: 0, total: selectedKeys.size, currentName: '' });
+    const releaseScreen = holdAndroidScreenOn();
     try {
       if (mode === 'backup') {
         const output = await service.createBackup(catalog, selectedKeys, {
@@ -636,6 +641,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
           : t('backupRestore.error.restore', 'The selected data could not be fully restored. Review the result and try again.'), error);
       }
     } finally {
+      releaseScreen();
       controller = null;
       setBusy(false);
     }

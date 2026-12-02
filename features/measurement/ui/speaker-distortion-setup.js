@@ -12,7 +12,7 @@ import { formatSpan } from '../distortion-diagnosis.js';
 import { bandLimitedSettings, levelCheckLowerDb, perChannelSeconds, runSpeakerDistortionMeasurement, saveSpeakerDistortionRecord,
     savedMessageKey, SpeakerDistortionStepError } from '../measurement-controller/speaker-distortion-measurement.js';
 import * as speakerDistortion from '../../../js/utils/measurement-dsp/speaker-distortion/index.js';
-import { isAndroidHost } from '../../../js/android/bridge.js';
+import { isAndroidHost, withAndroidScreenOn } from '../../../js/android/bridge.js';
 import { configureAndroidMeasurementOutput, validateAndroidMeasurementChannels }
     from '../../../js/android/measurement.js';
 import { button, cancelCheckAgain, element, listText, lowerInputText, showToast, uiLanguage, uiText }
@@ -491,7 +491,7 @@ export async function runLevelCheck(deps = speakerDistortion) {
 }
 
 function bindCheck() {
-    byId('speakerDistortionLevelCheckBtn').addEventListener('click', () => runLevelCheck());
+    byId('speakerDistortionLevelCheckBtn').addEventListener('click', () => withAndroidScreenOn(runLevelCheck));
     byId('speakerDistortionCheckBack').addEventListener('click', () => {
         closeCheckAudio();
         showSetupScreen();
@@ -618,7 +618,7 @@ export async function startRun({ deps = speakerDistortion } = {}) {
         placement, noiseRetry, done: [], progress: null, channelLabel: checked.settingsList[0].label, restartChannel: null };
     run = current;
     closeCheckAudio();
-    current.completion = performRun(current, checked, deps);
+    current.completion = withAndroidScreenOn(() => performRun(current, checked, deps));
     return current.completion;
 }
 

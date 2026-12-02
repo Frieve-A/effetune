@@ -8,6 +8,8 @@ lang: es
 
 La aplicación de escritorio de EffeTune puede usar los efectos e instrumentos VST 3 instalados en tu equipo dentro de la cadena de efectos, junto con los efectos propios de EffeTune. Si un plugin falla o deja de responder, la reproducción de música y los demás efectos siguen funcionando.
 
+En macOS, consulta [Plugins Audio Unit](au.md) para usar efectos e instrumentos de este formato.
+
 ## Requisitos
 
 - La aplicación de escritorio en Windows, macOS o Linux, incluida la edición de Microsoft Store. Los plugins VST 3 no están disponibles en la aplicación web ni en la aplicación para Android.
@@ -26,7 +28,7 @@ Al iniciar la aplicación de escritorio, EffeTune busca plugins en segundo plano
 | macOS | `/Library/Audio/Plug-Ins/VST3` y `~/Library/Audio/Plug-Ins/VST3` |
 | Linux | `~/.vst3`, `/usr/lib/vst3` y `/usr/local/lib/vst3` |
 
-Abre **Configuración > Plugins VST 3...** para gestionar la búsqueda:
+Abre **Configuración > Plugins VST 3...** (macOS: **Configuración > Plugins VST 3 / Audio Unit...**) para gestionar la búsqueda:
 
 - **Carpetas estándar** muestra las carpetas anteriores.
 - En **Carpetas añadidas**, elige **Añadir** para buscar en otra carpeta o **Quitar** para dejar de buscar en ella.
@@ -77,7 +79,7 @@ Con **Estándar**, estas funciones se ejecutan sin los plugins VST 3. El procesa
 |---|---|
 | Los plugins VST 3 solo funcionan con un controlador de audio nativo. | Está seleccionado el controlador **Estándar**. Elige un controlador nativo en **Configuración de audio**. Los ajustes del nodo se conservan. |
 | Los plugins VST 3 solo están disponibles en la aplicación de escritorio. | La cadena procede de la aplicación de escritorio, por ejemplo a través de un enlace compartido. Los ajustes del nodo se conservan y vuelven a funcionar en la aplicación de escritorio. |
-| Este plugin no está instalado en este equipo. | No se encontró el plugin. Instálalo o añade su carpeta en **Configuración > Plugins VST 3...**. Cuando **Volver a escanear** lo encuentre, el nodo se cargará automáticamente. |
+| Este plugin no está instalado en este equipo. | No se encontró el plugin. Instálalo o añade su carpeta en **Configuración > Plugins VST 3...** (macOS: **Configuración > Plugins VST 3 / Audio Unit...**). Cuando **Volver a escanear** lo encuentre, el nodo se cargará automáticamente. |
 | Cargando el plugin... | El plugin se está iniciando. Hasta que esté listo, un efecto deja pasar el sonido sin cambios y un instrumento permanece en silencio. |
 | No se pudo cargar este plugin. | El plugin no se pudo iniciar o rechazó sus ajustes guardados. Los ajustes se conservan. Elige **Retry** o actualiza el plugin. |
 | Este plugin no admite los canales seleccionados. Elige otra configuración de canales. | Consulta **Canales** más arriba. |

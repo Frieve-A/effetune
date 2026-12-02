@@ -23,8 +23,9 @@ bool instrumentMessage(const JsonValue &message) {
   const auto type = message.GetString("type");
   return type == "sfzCheckpoints" || type == "midiCheckpoints" || type == "sfzRuntimeStarted" ||
          type == "soundFontMixerActionApplied" || type == "midiTransport" ||
-         type == "sfzStartRuntime" || type == "vst3SetState" || type == "vst3StateBody" ||
-         type == "vst3PresetImport" || type == "vst3PresetData";
+         type == "sfzStartRuntime" || type == "pluginHostSetState" ||
+         type == "pluginHostStateBody" || type == "pluginHostPresetImport" ||
+         type == "pluginHostPresetData";
 }
 bool readWire(std::istream &input, Frame &frame) {
   std::array<std::uint8_t, 9> header{};

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 import { PluginManager } from '../../js/plugin-manager.js';
+import { PLUGIN_SUPPORT_SCRIPTS } from '../../js/plugin-support-scripts.js';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 
 class FakeLoadElement {
@@ -260,21 +261,13 @@ test('loadPlugins loads resources, tracks progress, registers classes, and toler
   assert.ok(harness.calls.some(call => call[0] === 'consoleError' && String(call[1]).includes('Failed to load CSS')));
   assert.ok(harness.calls.some(call => call[0] === 'consoleError' && String(call[1]).includes('Plugin class MissingPlugin not found')));
   assert.ok(harness.calls.some(call => call[0] === 'consoleError' && String(call[1]).includes('Failed to initialize plugin Throwing')));
+  const resourceCount = harness.appended.length;
   assert.deepEqual(
     harness.calls.filter(call => call[0] === 'progress').map(call => call[1]),
-    [0, 6, 12, 18, 24, 29, 35, 41, 47, 53, 59, 65, 71, 76, 82, 88, 94, 100]
+    Array.from({ length: resourceCount + 1 }, (_, i) => Math.round(i / resourceCount * 100))
   );
   assert.deepEqual(harness.appended.filter(element => element.tagName === 'SCRIPT')
-    .slice(0, 7).map(element => element.src),
-  [
-    'plugins/plugin-base.js',
-    'plugins/fir-asset-eq.js',
-    'plugins/graph-point-interaction.js',
-    'plugins/frequency-axis.js',
-    'plugins/spectrum-overlay.js',
-    'plugins/frequency-preview.js',
-    'plugins/graph-readout.js'
-  ]);
+    .slice(0, PLUGIN_SUPPORT_SCRIPTS.length).map(element => element.src), PLUGIN_SUPPORT_SCRIPTS);
   assert.ok(harness.appended.some(element => element.href === 'plugins/spectrum-overlay.css'));
   assert.ok(harness.appended.some(element => element.href === 'plugins/graph-readout.css'));
 });

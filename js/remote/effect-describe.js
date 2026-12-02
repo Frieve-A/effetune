@@ -1,3 +1,4 @@
+import { isPluginHostName } from '../native/plugin-host-formats.js';
 // Parameter descriptions for the remote `describeEffects` op ("describe1").
 // Nothing here is hand-maintained per effect. Every key of an effect's short
 // state is described from the first of these sources that knows it:
@@ -164,10 +165,10 @@ function categoryOf(effectCategories) {
     return map;
 }
 
-// The effects remote clients can use, sorted. VST 3 nodes host third-party classes that
+// The effects remote clients can use, sorted. Hosted nodes host third-party classes that
 // remote clients cannot describe or control yet (VP-13).
 export function remoteEffectNames(pluginManager) {
-    return Object.keys(pluginManager?.pluginClasses || {}).filter(name => name !== 'VST 3').sort();
+    return Object.keys(pluginManager?.pluginClasses || {}).filter(name => !isPluginHostName(name)).sort();
 }
 
 export function describeEffects(pluginManager, options) {

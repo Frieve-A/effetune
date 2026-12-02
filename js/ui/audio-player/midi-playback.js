@@ -5,7 +5,7 @@ import { midiBeatAt } from '../../midi/smf-timeline.js';
 import { MidiFileOutput } from '../../midi/midi-file-output.js';
 import { audibleContextTime } from '../../audio/visual-sync.js';
 import { readMidiWrdBytes } from './midi-wrd-source.js';
-import { isMidiTarget, isVst3Instrument } from '../../audio/audio-manager-live-midi.js';
+import { isMidiTarget, isHostedInstrument } from '../../audio/audio-manager-live-midi.js';
 
 // The MIDI target whose state is checkpointed with the song (H-17).
 const MIDI_CHECKPOINT_TYPE = 'SoundFontPlayerPlugin';
@@ -230,7 +230,7 @@ export const midiPlaybackMethods = {
   hasHealthyMidiInstruments() {
     const manager = this.audioManager;
     for (const { node, plugin } of this.getMidiInstrumentTargets()) {
-      if (isVst3Instrument(plugin)) {
+      if (isHostedInstrument(plugin)) {
         if (plugin._running) return true;
         continue;
       }
@@ -544,7 +544,7 @@ export const midiPlaybackMethods = {
       let unavailable = false;
       let selectedBankLoading = false;
       for (const { node, plugin } of this.getMidiInstrumentTargets()) {
-        if (isVst3Instrument(plugin)) {
+        if (isHostedInstrument(plugin)) {
           if (plugin._running) readyTargets++;
           else unavailable = true;
           continue;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <bit>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +33,7 @@ struct Options {
   std::string control;
   std::string input;
   std::string output;
+  std::string timings;
   std::uint32_t seedLow = 0xeffe7a5eU;
   std::uint32_t seedHigh = 0U;
   bool allocations = false;
@@ -95,7 +97,7 @@ bool parseOptions(int argc, char **argv, Options &options) {
     if (argument == "--help") {
       std::puts("Usage: effetune-dsp-parity-runner --type TYPE --control FILE "
                 "--input FILE --output FILE [--seed-low U32] [--seed-high U32] "
-                "[--allocations] [--reference-direct]");
+                "[--allocations] [--reference-direct] [--timings FILE]");
       return false;
     }
     if (argument == "--allocations") {
@@ -139,6 +141,8 @@ bool parseOptions(int argc, char **argv, Options &options) {
       target = &options.input;
     } else if (argument == "--output") {
       target = &options.output;
+    } else if (argument == "--timings") {
+      target = &options.timings;
     } else {
       std::fprintf(stderr, "Unknown argument: %s\n", argument.c_str());
       return false;
@@ -931,6 +935,12 @@ bool runCase(const Options &options, const Control &control, const std::vector<f
     std::fputs("--allocations requires a Debug native runner build\n", stderr);
     return false;
   }
+  if (!options.timings.empty() &&
+      (control.hasAsset || options.referenceDirect || !control.events.empty())) {
+    std::fputs("Block timing requires a benchmark case without asset or parameter events\n",
+               stderr);
+    return false;
+  }
   if (options.referenceDirect)
     return runDirectReference(options.type, control, input, output);
   if (control.hasAsset)
@@ -964,6 +974,10 @@ bool runCase(const Options &options, const Control &control, const std::vector<f
   }
 
   output.assign(input.size(), 0.0F);
+  using Clock = std::chrono::steady_clock;
+  std::vector<float> milliseconds;
+  if (!options.timings.empty())
+    milliseconds.reserve(1u + (control.frames - 1u) / control.blockSize);
   std::vector<float> block(static_cast<std::size_t>(control.channels) * control.blockSize);
   std::uint32_t start_frame = 0u;
   std::size_t event_index = 0u;
@@ -991,10 +1005,14 @@ bool runCase(const Options &options, const Control &control, const std::vector<f
       std::memcpy(block.data() + static_cast<std::size_t>(channel) * block_frames, source,
                   static_cast<std::size_t>(block_frames) * sizeof(float));
     }
-    if (!checkStatus("et_instance_process",
-                     et_instance_process(engine.get(), instance.get(), block.data(),
-                                         control.channels, block_frames,
-                                         static_cast<double>(start_frame) / control.sampleRate))) {
+    const auto started = options.timings.empty() ? Clock::time_point{} : Clock::now();
+    const auto status =
+        et_instance_process(engine.get(), instance.get(), block.data(), control.channels,
+                            block_frames, static_cast<double>(start_frame) / control.sampleRate);
+    if (!options.timings.empty())
+      milliseconds.push_back(
+          std::chrono::duration<float, std::milli>(Clock::now() - started).count());
+    if (!checkStatus("et_instance_process", status)) {
       return false;
     }
     for (std::uint32_t channel = 0; channel < control.channels; ++channel) {
@@ -1004,6 +1022,10 @@ bool runCase(const Options &options, const Control &control, const std::vector<f
                   static_cast<std::size_t>(block_frames) * sizeof(float));
     }
     start_frame += block_frames;
+  }
+  if (!options.timings.empty()) {
+    std::puts((et_build_flags() & ET_BUILD_DEBUG) != 0u ? "Debug" : "Release");
+    return writeAudio(options.timings, milliseconds);
   }
   return true;
 }

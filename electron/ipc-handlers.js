@@ -571,9 +571,9 @@ function createApplicationMenuTemplate(menuState = {}) {
           label: 'Audio Configuration...',
           click: () => sendToRenderer('config-audio')
         }),
-        item('settings.vst3', {
+        item('settings.pluginHost', {
           label: 'VST 3 Plug-ins...',
-          click: () => sendToRenderer('open-vst3-settings')
+          click: () => sendToRenderer('open-plugin-host-settings')
         }),
         item('settings.performanceBenchmark', {
           label: 'Performance Benchmark',

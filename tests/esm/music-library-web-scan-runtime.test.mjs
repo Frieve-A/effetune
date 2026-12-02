@@ -297,8 +297,10 @@ test('Web scan discovers playlist files, imports them after track enumeration, a
   assert.equal(added.scan.counts.playlistsImported, 1);
   assert.equal(added.scan.playlistImportState, 'completed');
   assert.equal(added.scan.counts.playlistImportsCanceled, 0);
-  assert.equal(progress.length, 1);
-  assert.equal(progress[0].counts.playlistsImported, 1);
+  assert.deepEqual(progress.map(event => event.status), ['importing-playlists', 'importing-playlists', 'completed']);
+  assert.deepEqual(progress.slice(0, 2).map(event => event.playlistProgress),
+    [{ processed: 0, total: 1 }, { processed: 1, total: 1 }]);
+  assert.equal(progress.at(-1).counts.playlistsImported, 1);
   assert.equal(requests[0].options.name, 'Daily');
   assert.equal(requests[0].options.source, playlistFile);
 

@@ -77,6 +77,8 @@ public final class MainActivity extends Activity {
     private JSONObject permissionRequest;
     private int permissionRequestCode;
     private int pageGeneration;
+    private boolean pageKeepScreenOn;
+    private boolean playbackPreparing;
     private PermissionRequest cameraRequest;
     private boolean requestingCameraPermission;
     private ValueCallback<Uri[]> webFileReply;
@@ -87,12 +89,26 @@ public final class MainActivity extends Activity {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             service = ((AudioService.LocalBinder) binder).getService();
             service.attach(MainActivity.this, (name1, data) -> {
+                if ("snapshot".equals(name1)) {
+                    JSONObject playback = data.optJSONObject("playback");
+                    boolean preparing = playback != null && playback.optBoolean("preparing");
+                    runOnUiThread(() -> {
+                        if (!destroyed && playbackPreparing != preparing) {
+                            playbackPreparing = preparing;
+                            updateKeepScreenOn();
+                        }
+                    });
+                }
                 if (bridge != null) bridge.event(name1, data);
             }, visible);
             for (Runnable operation : serviceReady) operation.run();
             serviceReady.clear();
         }
-        @Override public void onServiceDisconnected(ComponentName name) { service = null; }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            service = null;
+            playbackPreparing = false;
+            updateKeepScreenOn();
+        }
     };
 
     @Override public void onCreate(Bundle state) {
@@ -263,6 +279,8 @@ public final class MainActivity extends Activity {
                 return response;
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                pageKeepScreenOn = false;
+                updateKeepScreenOn();
                 pageGeneration++;
                 cancelPermissionRequest();
                 String path = Uri.parse(url).getPath();
@@ -283,6 +301,7 @@ public final class MainActivity extends Activity {
             }
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 if (bridge != null) bridge.detach();
+                pageKeepScreenOn = false;
                 pageGeneration++;
                 cancelPermissionRequest();
                 if (service != null) service.rendererGone(MainActivity.this);
@@ -303,6 +322,10 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void updateKeepScreenOn() {
+        if (webView != null) webView.setKeepScreenOn(pageKeepScreenOn || playbackPreparing);
+    }
+
     void dispatch(JSONObject request, AudioService.Reply reply) {
         if (destroyed) {
             reply.complete(null, new AudioService.HostError("unavailable", "This window has closed."));
@@ -310,6 +333,12 @@ public final class MainActivity extends Activity {
         }
         String command = request.optString("command");
         JSONObject payload = request.optJSONObject("payload");
+        if (command.equals("window.keepScreenOn")) {
+            pageKeepScreenOn = payload.optBoolean("enabled");
+            updateKeepScreenOn();
+            reply.complete(null, null);
+            return;
+        }
         if (command.equals("window.systemBars")) {
             boolean light = payload.optBoolean("light");
             WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());

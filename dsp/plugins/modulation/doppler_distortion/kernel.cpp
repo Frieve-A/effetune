@@ -94,7 +94,6 @@ public:
           total_delay = maximum_delay;
         }
         double read_index = static_cast<double>(write_index) - total_delay;
-        read_index = std::fmod(read_index, static_cast<double>(buffer_size_));
         if (read_index < 0.0) {
           read_index += static_cast<double>(buffer_size_);
         }

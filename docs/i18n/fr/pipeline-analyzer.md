@@ -37,7 +37,7 @@ Ouvrez **Measurement settings** pour régler la façon dont le pipeline est mesu
 
 Utilisez le sélecteur **Graph** au-dessus du tracé pour changer de vue sans remesurer :
 
-- **Frequency** : réponse en amplitude (dB) en fonction de la fréquence, référencée à 0 dB.
+- **Frequency** : réponse en amplitude (dB) en fonction de la fréquence. Les courbes **Before** et **After** ont chacune pour référence à 0 dB leur propre puissance moyenne sur la bande de fréquences, si bien qu’une variation de gain identique à toutes les fréquences les laisse inchangées. Utilisez **Level Meter** pour voir le niveau du signal numérique et ses variations.
 - **Phase** : réponse en phase (degrés) en fonction de la fréquence.
 - **Min Group Delay** : retard de groupe impliqué par la réponse en amplitude à phase minimale.
 - **Excess Group Delay** : retard de groupe restant après retrait de la partie à phase minimale (le tracé est limité à ±100 ms, tandis que les valeurs lues au curseur indiquent la valeur réelle), ce qui permet de repérer facilement un retard pur et le comportement temporel d’un filtre à phase linéaire ou passe-tout.

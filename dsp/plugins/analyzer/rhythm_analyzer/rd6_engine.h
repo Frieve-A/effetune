@@ -66,8 +66,11 @@ public:
     decimator_.push(value, [this](float x) {
       frontend_.push(x);
       allZero_ = allZero_ && x == 0.0f;
-      if (++fill_ != 256u)
+      if (++fill_ != 256u) {
+        if ((fill_ & 63u) == 0u && !cold_)
+          decoder_.prepareTransitions(fill_ / 64u);
         return;
+      }
       fill_ = 0u;
       const bool quiet = allZero_;
       quiet_ = quiet ? quiet_ + 1u : 0u;

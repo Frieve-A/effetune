@@ -601,7 +601,7 @@ Se o plugin indicar que o efeito não está disponível, experimente outra frequ
 
 ### Parâmetros
 
-- **Mode** — Seleciona `SP (292 kbps)`, `LP2 (132 kbps)` ou `LP4 (66 kbps)`. O SP usa ATRAC1; o LP2 e o LP4 usam ATRAC3, com o LP4 a acrescentar codificação estéreo conjunta. Taxas inferiores deixam menos bits para a quantização espectral e tornam os artefatos do codec mais evidentes.
+- **Mode** — Seleciona `SP (292 kbps)`, `LP2 (132 kbps)` ou `LP4 (66 kbps)`. O SP usa ATRAC1; o LP2 e o LP4 usam ATRAC3, com o LP4 a acrescentar codificação estéreo conjunta. Taxas inferiores deixam menos bits para a quantização espectral e tornam os artefatos do codec mais evidentes. Em LP2 e LP4, o atraso é cerca de 2,67 ms maior do que em SP.
 - **Output** — Ajusta o nível de saída decodificado de -24,0 a +12,0 dB. Use-o para igualar níveis; não altera o estado do codec nem a atribuição de bits.
 - **Mix** — Mistura de 0% a 100% o original alinhado em latência com o resultado decodificado.
 

@@ -1229,7 +1229,7 @@ test('IPC handlers manage stable-ID menu state, tray presets, and default menu c
         {
           id: 'menu.settings',
           submenu: [
-            'settings.config', 'settings.remoteControl', 'settings.audioDevices', 'settings.vst3',
+            'settings.config', 'settings.remoteControl', 'settings.audioDevices', 'settings.pluginHost',
             'settings.performanceBenchmark', 'settings.frequencyResponseMeasurement'
           ]
         },
@@ -1270,7 +1270,7 @@ test('IPC handlers manage stable-ID menu state, tray presets, and default menu c
       'view.visualizerFeed', 'view.visualizerFeedOff', 'view.visualizerFeedShowWhileInactive',
       'toggle-fullscreen', 'view.miniPlayer',
       'menu.settings',
-      'settings.config', 'settings.remoteControl', 'settings.audioDevices', 'settings.vst3', 'settings.performanceBenchmark',
+      'settings.config', 'settings.remoteControl', 'settings.audioDevices', 'settings.pluginHost', 'settings.performanceBenchmark',
       'settings.frequencyResponseMeasurement',
       'menu.help',
       'help.help', 'help.tour', 'help.discord', 'help.support', 'help.diagnostics', 'help.about'
@@ -1294,8 +1294,8 @@ test('IPC handlers manage stable-ID menu state, tray presets, and default menu c
       ['webContents.send', 'start-onboarding-tour']
     );
     assert.deepEqual(
-      calls.find(call => call[0] === 'webContents.send' && call[1] === 'open-vst3-settings'),
-      ['webContents.send', 'open-vst3-settings']
+      calls.find(call => call[0] === 'webContents.send' && call[1] === 'open-plugin-host-settings'),
+      ['webContents.send', 'open-plugin-host-settings']
     );
 
     assert.deepEqual(handlers.get('hide-application-menu')(), { success: true });

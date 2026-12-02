@@ -437,7 +437,8 @@
     <script type="module">
         import { PluginManager } from '../js/plugin-manager.js';
         import { PLUGIN_SUPPORT_SCRIPTS } from '../js/plugin-support-scripts.js';
-        import { isAndroidHost } from '../js/android/bridge.js';
+        import { isPluginHostName } from '../js/native/plugin-host-formats.js';
+        import { isAndroidHost, withAndroidScreenOn } from '../js/android/bridge.js';
         import { loadClassicScript, loadStylesheet, waitForStylesheets } from '../js/utils/classic-script-loader.js';
         import { startRendererWatchdogHeartbeat } from '../js/electron-watchdog.js';
         import { loadAudioPreferences } from '../js/electron/audioIntegration.js';
@@ -454,6 +455,7 @@
             createRoomEqBenchmarkAssets,
             createSoundFontBenchmarkAssets,
             createDspBenchmarkRuntime,
+            measureBenchmarkUnderrunRisk,
             getBandwidthExtenderBenchmarkWarmupFrames,
             SOUNDFONT_BENCHMARK_NOTE
         } from './effetune-benchmark.js';
@@ -473,8 +475,7 @@
         const BUFFER_SIZE = 128;
         const CHANNEL_COUNT = 2;
         // Routing and network-I/O plugins do not process audio and are not benchmarked;
-        // VST 3 nodes host third-party classes outside the fixed benchmark set.
-        const BENCHMARK_EXCLUDED_PLUGINS = new Set(['Section', 'Live Audio Send', 'Live Audio Receive', 'VST 3']);
+        const BENCHMARK_EXCLUDED_PLUGINS = new Set(['Section', 'Live Audio Send', 'Live Audio Receive']);
         let benchmarkAudioPreferences = {};
         let benchmarkRunning = false;
         let scoreSimdAvailable = null;
@@ -508,6 +509,18 @@
                 type: 'number',
                 value: result => result.skipped ? null : 100 / Number.parseFloat(result.speedupFactor),
                 format: value => value === null ? 'N/A' : value.toFixed(1)
+            }),
+            Object.freeze({
+                key: 'underrunRisk',
+                label: 'Dropout risk (%)',
+                type: 'number',
+                value: result => result.underrunRisk?.belowTimerResolution ? null : result.underrunRisk?.riskPercent ?? null,
+                format(value, { underrunRisk }) {
+                    if (!underrunRisk) return 'N/A';
+                    if (underrunRisk.meanPercent >= 100) return 'Average overload';
+                    if (underrunRisk.belowTimerResolution) return 'Below timer resolution';
+                    return value.toFixed(2);
+                }
             }),
             Object.freeze({ key: 'note', label: 'Note', type: 'text', value: result => result.note || '' })
         ]);
@@ -642,11 +655,11 @@
                 : comparison * (direction === 'desc' ? -1 : 1);
         }
 
-        function renderBenchmarkRows(tbody, rows) {
+        function renderBenchmarkRows(tbody, rows, columns) {
             tbody.replaceChildren();
             rows.forEach(({ result }) => {
                 const row = document.createElement('tr');
-                BENCHMARK_TABLE_COLUMNS.forEach(column => {
+                columns.forEach(column => {
                     const value = column.value(result);
                     const cell = document.createElement('td');
                     cell.textContent = column.format
@@ -674,7 +687,11 @@
             });
         }
 
-        function createBenchmarkResultsTable(results) {
+        function benchmarkTableColumns(showRisk) {
+            return BENCHMARK_TABLE_COLUMNS.filter(column => showRisk || column.key !== 'underrunRisk');
+        }
+
+        function createBenchmarkResultsTable(results, columns = benchmarkTableColumns(false)) {
             const originalRows = results.map((result, originalIndex) => ({ result, originalIndex }));
             const sortState = { key: null, direction: 'asc' };
             const table = document.createElement('table');
@@ -682,7 +699,7 @@
             const thead = document.createElement('thead');
             const headerRow = document.createElement('tr');
             const tbody = document.createElement('tbody');
-            const headers = BENCHMARK_TABLE_COLUMNS.map(column => {
+            const headers = columns.map(column => {
                 const cell = document.createElement('th');
                 cell.setAttribute('scope', 'col');
                 const button = document.createElement('button');
@@ -701,7 +718,7 @@
                     sortState.key = column.key;
                     const sortedRows = [...originalRows].sort((left, right) =>
                         compareBenchmarkRows(left, right, column, sortState.direction));
-                    renderBenchmarkRows(tbody, sortedRows);
+                    renderBenchmarkRows(tbody, sortedRows, columns);
                     updateBenchmarkSortHeaders(headers, sortState);
                 });
                 cell.appendChild(button);
@@ -710,7 +727,7 @@
             });
             thead.appendChild(headerRow);
             table.append(thead, tbody);
-            renderBenchmarkRows(tbody, originalRows);
+            renderBenchmarkRows(tbody, originalRows, columns);
             updateBenchmarkSortHeaders(headers, sortState);
             return table;
         }
@@ -746,7 +763,7 @@
                         } else if (currentSection === 'plugins') {
                             const [path, info] = line.split(':').map(s => s.trim());
                             const [displayName, category, className, hasCSS] = info.split('|').map(s => s.trim());
-                            if (!BENCHMARK_EXCLUDED_PLUGINS.has(displayName)) {
+                            if (!BENCHMARK_EXCLUDED_PLUGINS.has(displayName) && !isPluginHostName(displayName)) {
                                 pluginDefinitions.set(displayName, {
                                     path: `../plugins/${path}`,
                                     category,
@@ -830,7 +847,8 @@
             warmupFrames = blockSize
         ) {
             if (runtime.benchmarkPlugin) {
-                return runtime.benchmarkPlugin(plugin, audioBuffer, { channelCount, assets, warmupFrames });
+                return runtime.benchmarkPlugin(plugin, audioBuffer,
+                    { channelCount, assets, warmupFrames, includeUnderrunRisk: true });
             }
             const totalBlocks = Math.floor(audioBuffer.length / (blockSize * channelCount));
             let processCount = 0;
@@ -873,7 +891,9 @@
                 samplesPerSecond: samplesPerSecond,
                 totalCalls: processCount,
                 elapsedTime: elapsedTime.toFixed(3),
-                speedupFactor: speedupFactor.toFixed(1)
+                speedupFactor: speedupFactor.toFixed(1),
+                underrunRisk: measureBenchmarkUnderrunRisk(runtime, plugin, audioBuffer,
+                    { sampleRate, blockSize, channelCount, assets, warmupFrames })
             };
         }
 
@@ -1246,21 +1266,40 @@
                 benchmarkStatus.textContent = `Benchmark completed with ${runtime.label}!`;
                 progressContainer.style.display = 'none';
 
-                const table = createBenchmarkResultsTable(results);
-
                 benchmarkTableContainer.innerHTML = '';
                 const tableTitle = document.createElement('h3');
                 const sampleRateKHz = SAMPLE_RATE / 1000;
                 tableTitle.textContent = `${runtime.label} Processing Speed at ${sampleRateKHz}kHz Sampling Frequency`;
                 benchmarkTableContainer.appendChild(tableTitle);
+                const riskLabel = document.createElement('label');
+                const riskToggle = document.createElement('input');
+                riskToggle.type = 'checkbox';
+                const labelText = document.createElement('span');
+                labelText.textContent = ' Show dropout risk';
+                riskLabel.append(riskToggle, labelText);
+                benchmarkTableContainer.appendChild(riskLabel);
+                const riskHelp = document.createElement('p');
+                riskHelp.textContent = 'Estimates the share of otherwise real-time pipelines that a processing spike could overload. ' +
+                    'Assumes uniformly distributed spare processing time and a 128-frame audio buffer. ' +
+                    'Compare with Volume to gauge timing noise. Below timer resolution means the measured spike was no larger than one clock tick. ' +
+                    'Average overload means the effect alone uses all the time available on average or more.';
+                benchmarkTableContainer.appendChild(riskHelp);
                 const tableScroll = document.createElement('div');
                 tableScroll.className = 'benchmark-table-scroll';
-                tableScroll.appendChild(table);
                 benchmarkTableContainer.appendChild(tableScroll);
+                let columns, table;
+                const updateTable = () => {
+                    riskHelp.hidden = !riskToggle.checked;
+                    columns = benchmarkTableColumns(riskToggle.checked);
+                    table = createBenchmarkResultsTable(results, columns);
+                    tableScroll.replaceChildren(table);
+                };
+                riskToggle.addEventListener('change', updateTable);
+                updateTable();
 
                 benchmarkTableContainer.appendChild(createBenchmarkCopyButton(() => {
                     let tableText = benchmarkScoreText();
-                    tableText += BENCHMARK_TABLE_COLUMNS.map(column => column.label).join('\t') + '\n';
+                    tableText += columns.map(column => column.label).join('\t') + '\n';
 
                     const rows = table.querySelectorAll('tbody tr');
                     rows.forEach(row => {
@@ -1326,8 +1365,8 @@
 
         window.addEventListener('load', async () => {
             const runButton = document.getElementById('run-benchmarks');
-            runButton.addEventListener('click', runBenchmarks);
-            document.getElementById('run-score').addEventListener('click', runScoreOnly);
+            runButton.addEventListener('click', () => withAndroidScreenOn(runBenchmarks));
+            document.getElementById('run-score').addEventListener('click', () => withAndroidScreenOn(runScoreOnly));
 
             const dspModeSelect = document.getElementById('dsp-mode');
             const androidHost = Boolean(window.effetuneAndroid && isAndroidHost(window));

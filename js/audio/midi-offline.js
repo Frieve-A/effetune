@@ -1,3 +1,4 @@
+import { isPluginHostType } from '../native/plugin-host-formats.js';
 import { MidiFrameScheduler, validateMidiSchedule } from '../midi/smf-scheduler.js';
 import { sfzAssetTailSeconds } from '../sfz/asset.js';
 import { INFINITE_TAIL } from '../native/offline-engine.js';
@@ -96,7 +97,7 @@ function limitTail(bounded, tailSeconds) {
     return { tailLimitReached, tailSeconds: tailLimitReached ? MIDI_MAX_TAIL_SECONDS : tailSeconds };
 }
 
-// Tail of a score rendered by the offline engine. A VST 3 node that reports no tail or an
+// Tail of a score rendered by the offline engine. A hosted node that reports no tail or an
 // endless one runs to the limit; the whole pipeline latency stands in for the bus delays.
 export function engineMidiTail(timeline, pipeline, engine, latency, sampleRate) {
     const dataEntry = midiDataEntry(timeline);
@@ -104,7 +105,7 @@ export function engineMidiTail(timeline, pipeline, engine, latency, sampleRate) 
     for (const plugin of pipeline) {
         if (!plugin.enabled || plugin.constructor.name === 'SectionPlugin') continue;
         let tail;
-        if (plugin.constructor.name === 'Vst3Plugin') {
+        if (isPluginHostType(plugin.constructor.name)) {
             const samples = engine.tail(plugin.id);
             tail = samples === INFINITE_TAIL ? null : samples / sampleRate;
         } else {

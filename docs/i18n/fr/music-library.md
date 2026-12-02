@@ -98,6 +98,8 @@ Sur PC, double-cliquez sur une ligne de morceau pour lancer la lecture à partir
 
 Utilisez **Analyser à nouveau** après avoir ajouté, supprimé, renommé ou modifié les tags de fichiers dans vos dossiers de musique. La nouvelle analyse met à jour les morceaux modifiés, retire les fichiers supprimés du catalogue et rattache automatiquement les entrées de listes de lecture lorsque des fichiers correspondants sont trouvés.
 
+Sur Android, EffeTune maintient l’écran allumé pendant l’analyse tant que l’application est au premier plan. La progression indique le nombre d’éléments vérifiés et se met à jour à mesure que les informations des morceaux sont lues.
+
 État des dossiers dans **Dossiers** :
 - **OK :** prêt à être parcouru et lu.
 - **Non analysé :** ajouté, mais pas encore indexé.

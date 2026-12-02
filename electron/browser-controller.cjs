@@ -196,6 +196,7 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
   let disposed = false;
   let clearing = false;
   let htmlFullscreen = false;
+  let endingFullscreenFrame = null;
   // Music files handed to the Music Player from the current top-level page: the last
   // admitted MIDI hash and the page mute.
   let musicFilePage = createMusicFilePage();
@@ -377,6 +378,7 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
   }
 
   function resetPage() {
+    endingFullscreenFrame = null;
     resetMidi();
     forgetMedia();
     musicFilePage = createMusicFilePage();
@@ -507,6 +509,7 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
     const old = view;
     view = null;
     htmlFullscreen = false;
+    endingFullscreenFrame = null;
     resetMidi();
     if (old) {
       if (!mainWindow.isDestroyed()) mainWindow.contentView.removeChildView(old);
@@ -574,8 +577,18 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
         resetMidi();
       }
     });
-    wc.on('enter-html-full-screen', () => { htmlFullscreen = true; applyPresentation(); });
-    wc.on('leave-html-full-screen', () => { htmlFullscreen = false; applyPresentation(); });
+    wc.on('enter-html-full-screen', () => {
+      endingFullscreenFrame = null;
+      htmlFullscreen = true;
+      applyPresentation();
+    });
+    wc.on('leave-html-full-screen', () => {
+      htmlFullscreen = false;
+      applyPresentation();
+      // Escape can end the HTML session before the native fullscreen transition settles.
+      endingFullscreenFrame = mainWindow.isFullScreen() ? wc.mainFrame : null;
+      endingFullscreenFrame?.send('browser:finish-fullscreen-exit', 'prepare');
+    });
     wc.setWindowOpenHandler(details => {
       if (disposed || clearing) return { action: 'deny' };
       const tab = ['foreground-tab', 'background-tab'].includes(details.disposition) && !details.postBody;
@@ -624,7 +637,14 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
     });
     wc.on('render-process-gone', () => destroyView('captureEnded'));
     wc.on('destroyed', () => {
-      if (view?.webContents === wc) { view = null; htmlFullscreen = false; resetMidi(); forgetMedia(); muteCapture('captureEnded'); }
+      if (view?.webContents === wc) {
+        view = null;
+        htmlFullscreen = false;
+        endingFullscreenFrame = null;
+        resetMidi();
+        forgetMedia();
+        muteCapture('captureEnded');
+      }
     });
   }
 
@@ -955,6 +975,14 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
   });
   listen(trusted, 'render-process-gone', () => destroyView('captureEnded'));
   listen(mainWindow, 'resize', applyPresentation);
+  listen(mainWindow, 'leave-full-screen', () => {
+    const frame = endingFullscreenFrame;
+    endingFullscreenFrame = null;
+    const contents = view?.webContents;
+    if (!htmlFullscreen && frame && contents && !contents.isDestroyed() && frame === contents.mainFrame) {
+      frame.send('browser:finish-fullscreen-exit', 'complete');
+    }
+  });
   listen(trusted, 'zoom-changed', applyPresentation);
 
   function dispose() {

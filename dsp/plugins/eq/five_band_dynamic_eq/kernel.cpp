@@ -11,7 +11,6 @@
 #include <cstring>
 #include <limits>
 #include <numbers>
-#include <utility>
 #include <vector>
 
 namespace effetune::plugins::eq {
@@ -250,8 +249,6 @@ public:
     max_channels_ = info.maxChannels;
     max_frames_ = info.maxFrames;
     channel_states_.resize(static_cast<std::size_t>(kBandCount) * max_channels_);
-    current_samples_.resize(max_channels_);
-    processed_samples_.resize(max_channels_);
     reset();
   }
 
@@ -260,8 +257,6 @@ public:
       band.reset();
     for (ChannelBandState &state : channel_states_)
       state.reset();
-    std::fill(current_samples_.begin(), current_samples_.end(), 0.0F);
-    std::fill(processed_samples_.begin(), processed_samples_.end(), 0.0F);
     latest_gains_.fill(0.0F);
     active_channels_ = 0u;
     has_measurement_ = false;
@@ -328,20 +323,14 @@ public:
     }
 
     latest_gains_.fill(0.0F);
-    float *current = current_samples_.data();
-    float *processed = processed_samples_.data();
     for (std::uint32_t frame = 0u; frame < frame_count; ++frame) {
       double mono_sample = 0.0;
       for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
         const float sample = audio[static_cast<std::size_t>(channel) * frame_count + frame];
-        current[channel] = sample;
         mono_sample += static_cast<double>(sample);
       }
       mono_sample /= static_cast<double>(channel_count);
       const double noise = denormal_noise_.sample(frame);
-      for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
-        processed[channel] = current[channel];
-      }
 
       for (std::uint32_t band_index = 0u; band_index < kBandCount; ++band_index) {
         const BlockBand &block_band = block_bands[band_index];
@@ -401,17 +390,13 @@ public:
         const BiquadCoefficients &coefficients = band.last_coefficients;
         for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
           ChannelBandState &state = channelState(band_index, channel);
-          const double input = static_cast<double>(current[channel]);
+          float &sample = audio[static_cast<std::size_t>(channel) * frame_count + frame];
+          const double input = static_cast<double>(sample);
           const double output = coefficients.b0 * input + state.w1 + noise;
           state.w1 = coefficients.b1 * input - coefficients.a1 * output + state.w2;
           state.w2 = coefficients.b2 * input - coefficients.a2 * output;
-          processed[channel] = static_cast<float>(output);
+          sample = static_cast<float>(output);
         }
-        std::swap(current, processed);
-      }
-
-      for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
-        audio[static_cast<std::size_t>(channel) * frame_count + frame] = current[channel];
       }
     }
     for (BandState &band : bands_) {
@@ -455,8 +440,6 @@ private:
 
   std::array<BandState, kBandCount> bands_{};
   std::vector<ChannelBandState> channel_states_;
-  std::vector<float> current_samples_;
-  std::vector<float> processed_samples_;
   std::array<float, kBandCount> latest_gains_{};
   double sample_rate_ = 0.0;
   std::uint32_t max_channels_ = 0u;

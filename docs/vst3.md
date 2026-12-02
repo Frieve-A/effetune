@@ -8,6 +8,8 @@ lang: en
 
 The EffeTune desktop app can run the VST 3 effects and VST 3 instruments installed on your computer as part of the effect pipeline, together with EffeTune's own effects. If a plug-in crashes or stops responding, music playback and the other effects keep running.
 
+On macOS, see [Audio Unit Plug-ins](au.md) for effects and instruments in Audio Unit format.
+
 ## Requirements
 
 - The desktop app on Windows, macOS, or Linux, including the Microsoft Store edition. VST 3 plug-ins are not available in the web app or the Android app.
@@ -26,7 +28,7 @@ When the desktop app starts, EffeTune looks for plug-ins in the background. It c
 | macOS | `/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/VST3` |
 | Linux | `~/.vst3`, `/usr/lib/vst3`, and `/usr/local/lib/vst3` |
 
-Open **Settings > VST 3 Plug-ins...** to manage the search:
+Open **Settings > VST 3 Plug-ins...** (on macOS: **Settings > VST 3 / Audio Unit Plug-ins...**) to manage the search:
 
 - **Standard folders** lists the folders above.
 - Under **Added folders**, choose **Add** to search another folder, or **Remove** to stop searching one.
@@ -77,7 +79,7 @@ With **Standard**, these features run without VST 3 plug-ins. File processing as
 |---|---|
 | VST 3 plug-ins work only with a native audio driver. | The **Standard** driver is selected. Choose a native driver in **Audio Configuration**. The node's settings are kept. |
 | VST 3 plug-ins are available only in the desktop app. | The pipeline came from the desktop app, for example through a shared link. The node's settings are kept and work again in the desktop app. |
-| This plug-in is not installed on this computer. | The plug-in was not found. Install it, or add its folder in **Settings > VST 3 Plug-ins...**. After a **Rescan** finds it, the node loads automatically. |
+| This plug-in is not installed on this computer. | The plug-in was not found. Install it, or add its folder in **Settings > VST 3 Plug-ins...** (on macOS: **Settings > VST 3 / Audio Unit Plug-ins...**). After a **Rescan** finds it, the node loads automatically. |
 | Loading the plug-in... | The plug-in is starting. An effect passes the sound through unchanged and an instrument stays silent until it is ready. |
 | This plug-in could not be loaded. | The plug-in failed to start or rejected its saved settings. The settings are kept. Choose **Retry**, or update the plug-in. |
 | This plug-in does not support the selected channels. Choose a different channel setting. | See **Channels** above. |

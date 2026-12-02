@@ -1,4 +1,5 @@
 import { buildDspPipelineDescriptor } from '../js/audio/dsp-pipeline-descriptor.js';
+import { calculateUnderrunRisk } from './benchmark-underrun-risk.js';
 import { bytesToBase64, getAndroidBridge, isAndroidHost } from '../js/android/bridge.js';
 import '../plugins/multires-spectrum.js';
 import {
@@ -907,7 +908,7 @@ class WasmBenchmarkRuntime {
         return this.getPluginUnsupportedReason(pluginOrType, options) === null;
     }
 
-    createPluginSession(plugin, { channelCount, assets = new Map() }) {
+    createPluginSession(plugin, { channelCount, assets = new Map(), seed }) {
         if (this.closed) throw new Error('WebAssembly benchmark runtime is closed');
         if (this.activeSession) {
             throw new Error('Close the active WebAssembly benchmark session before creating another one');
@@ -937,6 +938,9 @@ class WasmBenchmarkRuntime {
         try {
             instanceId = this.binding.createInstance(typeName);
             if (!instanceId) throw new Error('instance creation returned 0');
+            if (seed !== undefined) {
+                assertStatus(this.binding.instanceSetSeed(instanceId, seed), `${typeName} benchmark seed`);
+            }
             assertStatus(
                 this.binding.instanceSetTap(instanceId, plugin.id >>> 0),
                 `${typeName} tap binding`
@@ -1117,6 +1121,86 @@ function formatNativeBenchmarkResult(result, elapsedNs, totalCalls, blockSize, s
         speedupFactor: (samplesPerSecond / sampleRate).toFixed(1) };
 }
 
+const UNDERRUN_PROFILE_COUNT = 5;
+const UNDERRUN_PROFILE_BLOCKS = 512;
+
+function riskWarmupFrames(plugin, sampleRate, warmupFrames) {
+    // Noise Reduction learns for two seconds. Allow the rounded learning boundary and
+    // the first regular processing hop to complete (hop duration is at most 24 ms).
+    return getPluginType(plugin) === 'NoiseReductionPlugin'
+        ? Math.max(warmupFrames, Math.ceil(2.1 * sampleRate)) : warmupFrames;
+}
+
+function measureTimerResolutionMs() {
+    let previous = performance.now();
+    let resolution = Infinity;
+    let ticks = 0;
+    for (let read = 0; read < 100000 && ticks < 16; read++) {
+        const current = performance.now();
+        if (current > previous) {
+            resolution = Math.min(resolution, current - previous);
+            previous = current;
+            ticks++;
+        }
+    }
+    return resolution;
+}
+
+export function measureBenchmarkUnderrunRisk(runtime, plugin, audioBuffer, {
+    sampleRate, blockSize, channelCount, assets, warmupFrames
+}) {
+    const blockSamples = blockSize * channelCount;
+    const inputBlocks = Math.floor(audioBuffer.length / blockSamples);
+    const warmupBlocks = Math.ceil(riskWarmupFrames(plugin, sampleRate, warmupFrames) / blockSize);
+    const blockSeconds = blockSize / sampleRate;
+    const timerResolutionPercent = measureTimerResolutionMs() / (10 * blockSeconds);
+    const profiles = [];
+    for (let repetition = 0; repetition < UNDERRUN_PROFILE_COUNT; repetition++) {
+        const profile = new Float32Array(UNDERRUN_PROFILE_BLOCKS);
+        const session = runtime.createPluginSession(plugin, { channelCount, assets, seed: 1 });
+        try {
+            session.prepareAssets();
+            for (let index = 0; index < warmupBlocks + profile.length; index++) {
+                const offset = index % inputBlocks * blockSamples;
+                // JavaScript processors may overwrite their input. Copy outside the timed interval.
+                const input = audioBuffer.slice(offset, offset + blockSamples);
+                const time = index * blockSeconds;
+                if (index < warmupBlocks) {
+                    session.process(input, time);
+                } else {
+                    const start = performance.now();
+                    session.process(input, time);
+                    profile[index - warmupBlocks] = (performance.now() - start) / (10 * blockSeconds);
+                }
+            }
+        } finally {
+            session.close();
+        }
+        profiles.push(profile);
+    }
+    const risk = calculateUnderrunRisk(profiles);
+    // Profiles use Float32 values. Include a one-tick delta rounded up in that representation.
+    const belowTimerResolution = risk.deltaPercent <= timerResolutionPercent * (1 + 1e-6);
+    return { ...risk, belowTimerResolution };
+}
+
+async function benchmarkNativeWithRisk(runtime, plugin, audioBuffer, options) {
+    const result = await runtime.benchmarkPass(plugin, audioBuffer, options, false);
+    if (result.skipped || !options.includeUnderrunRisk) return result;
+    const profiles = [];
+    const percentPerNs = runtime.sampleRate / (runtime.blockSize * 1e7);
+    const profileOptions = { ...options,
+        warmupFrames: riskWarmupFrames(plugin, runtime.sampleRate, options.warmupFrames) };
+    for (let repetition = 0; repetition < UNDERRUN_PROFILE_COUNT; repetition++) {
+        const pass = await runtime.benchmarkPass(plugin, audioBuffer, profileOptions, true);
+        if (!Array.isArray(pass.quantumNanoseconds) || pass.quantumNanoseconds.length !== UNDERRUN_PROFILE_BLOCKS) {
+            return result;
+        }
+        profiles.push(Float32Array.from(pass.quantumNanoseconds, ns => ns * percentPerNs));
+    }
+    return { ...result, underrunRisk: calculateUnderrunRisk(profiles) };
+}
+
 class NativeBenchmarkRuntime {
     constructor({ connect, bridge, sampleRate, blockSize, warning }) {
         this.connect = connect;
@@ -1220,7 +1304,11 @@ class NativeBenchmarkRuntime {
         if (!ok || requests.length) throw new Error('SoundFont pages are not resident');
     }
 
-    async benchmarkPlugin(plugin, audioBuffer, { channelCount, assets, warmupFrames }) {
+    benchmarkPlugin(plugin, audioBuffer, options) {
+        return benchmarkNativeWithRisk(this, plugin, audioBuffer, options);
+    }
+
+    async benchmarkPass(plugin, audioBuffer, { channelCount, assets, warmupFrames }, profileQuanta) {
         if (this.client.lifetime.signal.aborted) await this.openDriver();
         const { sampleRate, blockSize } = this;
         const type = getPluginType(plugin);
@@ -1245,10 +1333,11 @@ class NativeBenchmarkRuntime {
             failureNote = NATIVE_BENCHMARK_FAILURE_NOTES.processing;
             const completeSamples = completeBlockSamples(audioBuffer, blockSize, channelCount);
             if (!completeSamples) throw new Error('Benchmark input must contain a complete block');
-            // The engine replays the input for one second of DSP time and returns only the totals.
-            const { elapsedNanoseconds, blocks } = await this.client.request({ type: 'benchmarkNull', blockSize,
+            const { elapsedNanoseconds, blocks, quantumNanoseconds } = await this.client.request({ type: 'benchmarkNull', blockSize,
+                ...(profileQuanta && { profileQuanta: true }),
                 warmupBlocks: nativeWarmupBlocks(warmupFrames, blockSize),
                 attachment: audioBuffer.slice(0, completeSamples).buffer }, 'benchmarkResult');
+            if (profileQuanta) return { quantumNanoseconds };
             if (!(elapsedNanoseconds > 0) || !Number.isInteger(blocks) || blocks <= 0) {
                 throw new Error('Invalid native benchmark result');
             }
@@ -1302,7 +1391,11 @@ class AndroidNativeBenchmarkRuntime {
         }
     }
 
-    async benchmarkPlugin(plugin, audioBuffer, { channelCount, assets, warmupFrames }) {
+    benchmarkPlugin(plugin, audioBuffer, options) {
+        return benchmarkNativeWithRisk(this, plugin, audioBuffer, options);
+    }
+
+    async benchmarkPass(plugin, audioBuffer, { channelCount, assets, warmupFrames }, profileQuanta) {
         const { sampleRate, blockSize } = this;
         const result = { category: '', name: plugin.name, implementation: this.label };
         let failureNote = NATIVE_BENCHMARK_FAILURE_NOTES.setup;
@@ -1335,14 +1428,16 @@ class AndroidNativeBenchmarkRuntime {
 
             if (this.closed) throw new Error('Benchmark is closed');
             failureNote = NATIVE_BENCHMARK_FAILURE_NOTES.processing;
-            const { status, elapsedNs, blocks } = await this.bridge.request('benchmark.run', {
+            const { status, elapsedNs, blocks, quantumNanoseconds } = await this.bridge.request('benchmark.run', {
                 rate: sampleRate, channels: channelCount, blockSize,
+                ...(profileQuanta && { profileQuanta: true }),
                 warmupBlocks: nativeWarmupBlocks(warmupFrames, blockSize), asset,
                 plugins: [{ id, type, layoutHash, parameterValues: Array.from(floats),
                     ...(bytes && { parameterBytes: bytesToBase64(bytes) }) }],
                 descriptor: bytesToBase64(descriptor)
             });
             if (status === 'setup' || status === 'asset') failureNote = NATIVE_BENCHMARK_FAILURE_NOTES[status];
+            if (status === 'ok' && profileQuanta) return { quantumNanoseconds };
             if (status !== 'ok' || !Number.isFinite(elapsedNs) || elapsedNs <= 0 ||
                 !Number.isInteger(blocks) || blocks <= 0) {
                 throw new Error(`Invalid native benchmark result: ${status}`);

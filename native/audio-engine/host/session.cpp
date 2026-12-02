@@ -105,8 +105,7 @@ void Session::close() noexcept {
 bool Session::startParallel(bool selectB) {
   if (!feed_ || !engine_ || parallelOwner_)
     return false;
-  if (retired_ && inUse_.load() != retired_.get())
-    retired_.reset();
+  reclaimRetiredParallel();
   if (retired_)
     return false;
   auto path = std::make_unique<Parallel>();
@@ -133,6 +132,11 @@ void Session::stopParallel() noexcept {
     retired_ = std::move(parallelOwner_);
   else
     parallelOwner_.reset();
+}
+
+void Session::reclaimRetiredParallel() noexcept {
+  if (retired_ && inUse_.load() != retired_.get())
+    retired_.reset();
 }
 
 void Session::selectParallel(bool selectB, double duration) noexcept {

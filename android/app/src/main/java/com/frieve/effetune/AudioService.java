@@ -603,6 +603,9 @@ public final class AudioService extends Service {
                     prepareBenchmarkAsset(candidate, handles[0], metadata, asset, blockSize, channels);
                 }
                 status = "processing";
+                if (args.optBoolean("profileQuanta"))
+                    return object("status", "ok", "quantumNanoseconds",
+                            new JSONArray(candidate.benchmarkProfile(benchmarkInput.array(), channels, warmupBlocks)));
                 long[] result = candidate.benchmark(benchmarkInput.array(), channels, warmupBlocks, 1_000_000_000L);
                 return object("status", "ok", "elapsedNs", result[0], "blocks", result[1]);
             }
@@ -3104,6 +3107,8 @@ public final class AudioService extends Service {
                         "liveId", liveInput == null ? null : liveInput.id,
                         "duration", durationUs / 1_000_000.0, "scoreRevision", scoreRevision,
                         "scorePreparing", loadedScore != null && playing && scorePreparing,
+                        "preparing", filePlaying() && (loadedScore != null ? scorePreparing
+                                : pcmStalled && lastPcmFrame == renderStart),
                         "pcmStalled", pcmStalled,
                         "speed", speed, "preservePitch", preservePitch, "volume", volume, "muted", muted,
                         "queueRevision", queueRevision, "queueFocus", queueFocus, "generation", generation,

@@ -51,7 +51,7 @@ export class PluginPresetProvider {
         };
     }
 
-    // A plugin hosting several classes (VST 3) keeps separate presets per class.
+    // A plugin hosting several classes keeps separate presets per class.
     get presetKey() {
         return this.plugin.presetKey ?? this.plugin.name;
     }
@@ -156,7 +156,7 @@ export class PluginPresetProvider {
 
     async saveUserPreset(name) {
         if (!this.store || !this.isAttachedToPipeline()) return false;
-        // A VST 3 node first fetches its current state body from the engine.
+        // A hosted node first fetches its current state body from the engine.
         await this.plugin.fetchStateBody?.();
         const params = clone(this.plugin.getSerializableParameters());
         delete params.enabled;

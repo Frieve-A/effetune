@@ -83,6 +83,7 @@ public:
   bool masterBypass() const noexcept { return bypass_; }
   bool startParallel(bool selectB);
   void stopParallel() noexcept;
+  void reclaimRetiredParallel() noexcept;
   void selectParallel(bool selectB, double duration = .03) noexcept;
   Session *branch(unsigned index) noexcept;
   // Kernel types outside the registry for this session's pipelines and for its parallel

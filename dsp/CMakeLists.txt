@@ -88,6 +88,7 @@ file(
   CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/plugins/*/kernel.cpp")
 list(APPEND EFFETUNE_DSP_SOURCES ${EFFETUNE_PLUGIN_SOURCES})
+list(APPEND EFFETUNE_DSP_SOURCES plugins/modulation/just_intonation/just_intonation_core.cpp)
 list(APPEND EFFETUNE_DSP_SOURCES plugins/others/sfz/sfz_effect_cost_bridge.cpp)
 list(
   APPEND EFFETUNE_DSP_SOURCES
@@ -99,6 +100,8 @@ if(NOT EMSCRIPTEN)
     SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/plugins/analyzer/analog_meter/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/analyzer/rhythm_analyzer/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/analyzer/note_spectrogram/kernel.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/just_intonation/kernel.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/just_intonation/just_intonation_core.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/others/sfz_note_player/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/others/soundfont_player/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/others/speaker_distortion_correction/kernel.cpp"
@@ -120,6 +123,7 @@ if(NOT EMSCRIPTEN)
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/saturation/tube_simulator/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/saturation/tube_simulator/native_test.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/test/ar_interpolator_test.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/test/parity_runner.cpp"
     APPEND
     PROPERTY COMPILE_OPTIONS
              "$<$<COMPILE_LANG_AND_ID:CXX,AppleClang,Clang,GNU>:-ffp-contract=off>")
@@ -569,6 +573,11 @@ if((BUILD_TESTING AND NOT EMSCRIPTEN) OR ET_NATIVE_TEST_WARNING_CHECK)
   et_add_dsp_test(
     effetune_dsp_frequency_shifter_tests
     SOURCES plugins/modulation/frequency_shifter/native_test.cpp
+    INCLUDE_DIRS core generated/cpp
+    WRAP_MALLOC)
+  et_add_dsp_test(
+    effetune_dsp_just_intonation_tests
+    SOURCES plugins/modulation/just_intonation/native_test.cpp
     INCLUDE_DIRS core generated/cpp
     WRAP_MALLOC)
   et_add_dsp_test(

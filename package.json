@@ -101,11 +101,9 @@
       "js/**/*",
       "scripts/build-dsd-wasm.mjs",
       "plugins/**/*",
-      "!plugins/dsp/effetune-dsp.debug.wasm",
       "features/**/*",
       "presets/**/*",
       "images/**/*",
-      "docs/**/*",
       "effetune.html",
       "css/**/*",
       "remote.html",
@@ -114,7 +112,15 @@
       "manifest.json",
       "package.json",
       "LICENSE",
-      "README.md"
+      "!plugins/dsp/effetune-dsp.debug.wasm",
+      "!images/{icon.png,icon_128x128.png,icon_512x512.png,icon_512x512_maskable.png,bus_function.png,screenshot.png,screenshot-narrow.png,ogp.jpg,video_thumbnail.jpg}",
+      "!js/vendor/sqlite/sqlite3.wasm",
+      "!**/node_modules/**/*.{map,tsbuildinfo}",
+      "!**/node_modules/mediabunny/dist/bundles/**",
+      "!**/node_modules/@mediabunny/flac-encoder/dist/modules/**",
+      "!**/node_modules/@mediabunny/flac-encoder/dist/bundles/*.{js,min.mjs}",
+      "!**/node_modules/qrcode-generator/experiment/**",
+      "!**/node_modules/js-yaml/dist/**"
     ],
     "fileAssociations": [
       { "ext": "dsf", "name": "DSF Audio", "description": "DSF Audio File", "icon": "icon", "role": "None", "mimeType": "audio/x-dsf" },
@@ -264,8 +270,8 @@
           "to": "audio-engine/effetune-audio-engine-v3.exe"
         },
         {
-          "from": "out/native/audio-engine/win32-x64/effetune-vst3-host.exe",
-          "to": "audio-engine/effetune-vst3-host.exe"
+          "from": "out/native/audio-engine/win32-x64/effetune-plugin-host.exe",
+          "to": "audio-engine/effetune-plugin-host.exe"
         },
         {
           "from": "native/audio-engine/THIRD_PARTY_NOTICES.txt",
@@ -328,7 +334,7 @@
         {
           "from": "out/native/audio-engine/darwin-${arch}",
           "to": "audio-engine",
-          "filter": ["effetune-audio-engine", "effetune-audio-engine-v3", "effetune-vst3-host"]
+          "filter": ["effetune-audio-engine", "effetune-audio-engine-v3", "effetune-plugin-host"]
         },
         {
           "from": "native/audio-engine/THIRD_PARTY_NOTICES.txt",
@@ -359,7 +365,7 @@
         {
           "from": "out/native/audio-engine/linux-${arch}",
           "to": "audio-engine",
-          "filter": ["effetune-audio-engine", "effetune-audio-engine-v3", "effetune-vst3-host"]
+          "filter": ["effetune-audio-engine", "effetune-audio-engine-v3", "effetune-plugin-host"]
         },
         {
           "from": "native/audio-engine/THIRD_PARTY_NOTICES.txt",
@@ -422,6 +428,7 @@
   },
   "overrides": {
     "minimatch@9 || 10": "11.0.9",
+    "tar@7": "8.0.4",
     "@electron/get": {
       "global-agent": "4.1.3"
     }

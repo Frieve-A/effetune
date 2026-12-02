@@ -177,13 +177,13 @@ test('a failed VST 3 preset write settles pending requests and bounds shutdown',
   child.stdin.removeAllListeners('finish');
   t.mock.method(child, 'kill', () => child.emit('kill'));
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const pending = host.vst3Request({ type: 'vst3PresetExport', id: 1 });
+  const pending = host.pluginHostRequest({ type: 'pluginHostPresetExport', id: 1 });
   assert.equal((await read()).message.id, 1);
 
   const error = new Error('Preset pipe closed');
   t.mock.method(child.stdin, 'write', () => { throw error; });
   const failure = once(control, 'sent');
-  assert.equal(await host.vst3Request({ type: 'vst3PresetImport', id: 2 }, Uint8Array.of(7)), null);
+  assert.equal(await host.pluginHostRequest({ type: 'pluginHostPresetImport', id: 2 }, Uint8Array.of(7)), null);
   assert.equal(await pending, null);
   assert.deepEqual(await failure, [{ type: 'engineFailure', reason: 'stopped' }]);
   assert.ok(control.closed && feed.closed);
@@ -348,7 +348,7 @@ test('instrument checkpoint frames reassemble in order and reject incomplete tra
 test('VST 3 state bodies and preset files reassemble from attachment parts',async () => {
   const bytes = Buffer.alloc(2*CHUNK_BYTES + 5,7);
   bytes[CHUNK_BYTES+1] = 9;
-  for (const type of ['vst3SetState','vst3StateBody','vst3PresetImport','vst3PresetData']) {
+  for (const type of ['pluginHostSetState','pluginHostStateBody','pluginHostPresetImport','pluginHostPresetData']) {
     const message = {type,id:3,requestId:4};
     const frames = [...instrumentFrames(message,bytes)];
     assert.equal(frames.length,3);
@@ -356,7 +356,7 @@ test('VST 3 state bodies and preset files reassemble from attachment parts',asyn
     assert.deepEqual(result.message,message);
     assert.deepEqual(result.attachment,bytes);
   }
-  const other = [...instrumentFrames({type:'vst3Params',id:3},bytes)];
+  const other = [...instrumentFrames({type:'pluginHostParams',id:3},bytes)];
   await assert.rejects(frameReader(Readable.from(other))(),/Invalid instrument attachment/);
 });
 

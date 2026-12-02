@@ -1700,7 +1700,11 @@ private:
   bool addLadder(std::uint32_t headBlock, std::uint32_t ladderMaximum,
                  std::uint32_t irFrames) noexcept {
     const std::uint32_t headOffset = latency_ == 0u ? kDirectHead : 0u;
-    if (!addSegment(headBlock, headOffset, 4u * headBlock, irFrames))
+    // At 512 samples and above, half-size transforms let the scheduler spread the
+    // first partition across callbacks within the selected output latency. Keep the
+    // tail ladder and its memory bound independent of this first-stage subdivision.
+    const std::uint32_t firstBlock = latency_ >= 512u ? headBlock / 2u : headBlock;
+    if (!addSegment(firstBlock, headOffset, 4u * headBlock, irFrames))
       return false;
     std::uint32_t block = 2u * headBlock;
     while (block < ladderMaximum) {

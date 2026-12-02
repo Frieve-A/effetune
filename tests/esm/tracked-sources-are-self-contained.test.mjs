@@ -46,10 +46,10 @@ const nativePackageBuildContracts = [
       'native/audio-engine/THIRD_PARTY_NOTICES.txt', 'tools/verify-audio-engine-package.mjs']
   })),
   {
-    name: 'VST 3 host', script: 'build:audio-engine',
-    output: path.posix.join('out/native/audio-engine/win32-x64', 'effetune-vst3-host.exe'),
+    name: 'External plug-in host', script: 'build:audio-engine',
+    output: path.posix.join('out/native/audio-engine/win32-x64', 'effetune-plugin-host.exe'),
     producer: 'scripts/build-audio-engine.mjs',
-    inputs: ['native/audio-engine/vst3-host/CMakeLists.txt', 'native/audio-engine/vst3-host/main.cpp',
+    inputs: ['native/audio-engine/plugin-host/CMakeLists.txt', 'native/audio-engine/plugin-host/main.cpp',
       'native/audio-engine/THIRD_PARTY_NOTICES.txt', 'tools/verify-audio-engine-package.mjs']
   }
 ];

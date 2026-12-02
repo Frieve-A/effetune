@@ -6,9 +6,10 @@ import {
     snapshotOfflineOutputSettings
 } from '../../audio/offline-output-settings.js';
 import { loadClassicScript } from '../../utils/classic-script-loader.js';
-import { isAndroidHost } from '../../android/bridge.js';
+import { isAndroidHost, withAndroidScreenOn } from '../../android/bridge.js';
 import { AndroidDocuments } from '../../android/documents.js';
 import { SCORE_EXTENSIONS } from '../../midi/score-file.js';
+import { pluginHostFormatsLabel } from '../../native/plugin-host-formats.js';
 
 const OFFLINE_AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', ...SCORE_EXTENSIONS];
 const OFFLINE_AUDIO_ACCEPT = OFFLINE_AUDIO_EXTENSIONS.map(ext => `.${ext}`).join(',');
@@ -159,7 +160,7 @@ export class FileProcessor {
                 window.uiManager.setError('error.selectAudioFiles', true);
                 return;
             }
-            if (!this._confirmVst3Skip()) {
+            if (!this._confirmPluginHostSkip()) {
                 fileInput.value = '';
                 return;
             }
@@ -186,8 +187,8 @@ export class FileProcessor {
     }
 
     // The confirmation is synchronous so the gesture still opens the output picker.
-    _confirmVst3Skip() {
-        return window.Vst3Plugin?.confirmFileProcessing(this.audioManager.pipeline) ?? true;
+    _confirmPluginHostSkip() {
+        return window.HostedPlugin?.confirmFileProcessing(this.audioManager.pipeline) ?? true;
     }
 
     _runSingleFlight(operation, onBusy = null) {
@@ -198,7 +199,7 @@ export class FileProcessor {
 
         const processingPromise = (async () => {
             try {
-                return await operation();
+                return await withAndroidScreenOn(operation);
             } finally {
                 if (this.processingPromise === processingPromise) {
                     this.processingPromise = null;
@@ -417,7 +418,7 @@ export class FileProcessor {
     showProgress() {
         this.offlineTailLimitReached = false;
         this.offlineTailLimitSeconds = null;
-        this.offlineVst3Skipped = false;
+        this.offlinePluginHostSkipped = false;
         // Reset cancellation flag
         this.isCancelled = false;
 
@@ -520,7 +521,7 @@ export class FileProcessor {
             this.offlineTailLimitReached = true;
             this.offlineTailLimitSeconds = output.tailLimitSeconds;
         }
-        if (output?.vst3Skipped) this.offlineVst3Skipped = true;
+        if (output?.pluginHostSkipped) this.offlinePluginHostSkipped = true;
         const definition = getOfflineOutputFormat(outputSettings.format);
         if (!output || !(output.blob instanceof Blob) || output.blob.size === 0 ||
             output.format !== definition.id || output.extension !== definition.extension ||
@@ -895,9 +896,10 @@ export class FileProcessor {
      * @param {boolean} isZip - Whether the blob is a zip file
      */
     showProcessingNotices() {
-        if (this.offlineVst3Skipped) {
-            this._appendProcessingNotice('vst3.processing.someSkipped',
-                'Some VST 3 plug-ins could not be used and were skipped.');
+        if (this.offlinePluginHostSkipped) {
+            const format = pluginHostFormatsLabel(window, this.audioManager.pipeline);
+            this._appendProcessingNotice('pluginHost.processing.someSkipped',
+                `Some ${format} plug-ins could not be used and were skipped.`, { format });
         }
         if (!this.offlineTailLimitReached) return;
         const notice = this._appendProcessingNotice('sfzPlayer.offlineTailLimit',
@@ -907,11 +909,11 @@ export class FileProcessor {
         ).format(this.offlineTailLimitSeconds)})`;
     }
 
-    _appendProcessingNotice(key, fallback) {
+    _appendProcessingNotice(key, fallback, values) {
         const notice = document.createElement('div');
         notice.className = 'processing-warning';
         notice.setAttribute('role', 'status');
-        const translated = window.uiManager?.t?.(key);
+        const translated = window.uiManager?.t?.(key, values);
         notice.textContent = translated && translated !== key ? translated : fallback;
         this.downloadContainer.appendChild(notice);
         return notice;
@@ -1082,7 +1084,7 @@ export class FileProcessor {
                     window.uiManager.setError('error.selectAudioFiles', true);
                     return;
                 }
-                if (!this._confirmVst3Skip()) return;
+                if (!this._confirmPluginHostSkip()) return;
 
                 if (audioFiles.length === 1) {
                     this.showProgress();

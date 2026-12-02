@@ -87,7 +87,7 @@ void testGainScalesInput(const std::string &root) {
 
 int main(int argc, char **argv) {
   if (argc != 2) {
-    std::cerr << "usage: vst3-host-tests <test plug-in directory>\n";
+    std::cerr << "usage: pluginHost-host-tests <test plug-in directory>\n";
     return 2;
   }
   try {

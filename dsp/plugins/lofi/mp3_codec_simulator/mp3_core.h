@@ -2,6 +2,7 @@
 
 #include "tables.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -298,6 +299,9 @@ inline constexpr std::uint32_t unsignedMagnitude(std::int32_t value) noexcept {
                    : static_cast<std::uint32_t>(value);
 }
 
+inline constexpr std::array<std::uint8_t, 8> kTable16Linbits = {1u, 2u, 3u, 4u, 6u, 8u, 10u, 13u};
+inline constexpr std::array<std::uint8_t, 8> kTable24Linbits = {4u, 5u, 6u, 7u, 8u, 9u, 11u, 13u};
+
 inline constexpr std::uint32_t huffmanPairLength(std::uint8_t table, std::int32_t first,
                                                  std::int32_t second) noexcept {
   const std::uint32_t x = unsignedMagnitude(first);
@@ -326,8 +330,6 @@ inline constexpr std::uint32_t huffmanPairLength(std::uint8_t table, std::int32_
                                 : std::numeric_limits<std::uint32_t>::max();
   }
 
-  constexpr std::array<std::uint8_t, 8> table16_linbits = {1u, 2u, 3u, 4u, 6u, 8u, 10u, 13u};
-  constexpr std::array<std::uint8_t, 8> table24_linbits = {4u, 5u, 6u, 7u, 8u, 9u, 11u, 13u};
   const bool table16_family = table >= 16u && table <= 23u;
   const bool table24_family = table >= 24u && table <= 31u;
   if (!table16_family && !table24_family) {
@@ -335,7 +337,7 @@ inline constexpr std::uint32_t huffmanPairLength(std::uint8_t table, std::int32_
   }
   const std::uint32_t family_index = table16_family ? table - 16u : table - 24u;
   const std::uint32_t linbits =
-      table16_family ? table16_linbits[family_index] : table24_linbits[family_index];
+      table16_family ? kTable16Linbits[family_index] : kTable24Linbits[family_index];
   const std::uint32_t maximum = 15u + ((1u << linbits) - 1u);
   if (x > maximum || y > maximum) {
     return std::numeric_limits<std::uint32_t>::max();
@@ -407,20 +409,40 @@ inline HuffmanRegions selectHuffmanRegions(const std::int32_t *values, Profile p
   result.boundaryLines[1] &= static_cast<std::uint16_t>(~1u);
   const std::array<std::uint32_t, 4> region_points = {0u, result.boundaryLines[0],
                                                       result.boundaryLines[1], big_values_end};
-  constexpr std::array<std::uint8_t, 21> candidate_tables = {0u,  1u,  2u,  3u,  15u, 16u, 17u,
-                                                             18u, 19u, 20u, 21u, 22u, 23u, 24u,
-                                                             25u, 26u, 27u, 28u, 29u, 30u, 31u};
   const std::uint32_t region_count = switched ? 2u : 3u;
   for (std::uint32_t region = 0u; region < region_count; ++region) {
+    const auto begin = region_points[region], end = region_points[region + 1u];
+    std::uint32_t maximum = 0u;
+    for (auto line = begin; line < end; ++line)
+      maximum = std::max(maximum, unsignedMagnitude(values[line]));
+    if (maximum == 0u)
+      continue;
     std::uint8_t best_table = 0u;
-    std::uint32_t best_length =
-        regionLength(values, region_points[region], region_points[region + 1u], 0u);
-    for (const std::uint8_t table : candidate_tables) {
-      const std::uint32_t length =
-          regionLength(values, region_points[region], region_points[region + 1u], table);
+    std::uint32_t best_length = std::numeric_limits<std::uint32_t>::max();
+    const auto consider = [&](std::uint8_t table) {
+      const std::uint32_t length = regionLength(values, begin, end, table);
       if (length < best_length) {
         best_length = length;
         best_table = table;
+      }
+    };
+    if (maximum <= 1u)
+      consider(1u);
+    if (maximum <= 2u) {
+      consider(2u);
+      consider(3u);
+    }
+    if (maximum <= 15u)
+      consider(15u);
+    // Each escape family has one codebook. Larger linbits only lengthen a pair
+    // or tie, so the first table that can encode the largest value wins ties.
+    for (const auto base : {16u, 24u}) {
+      const auto &linbits = base == 16u ? kTable16Linbits : kTable24Linbits;
+      for (std::uint32_t i = 0u; i < linbits.size(); ++i) {
+        if (maximum <= 14u + (1u << linbits[i])) {
+          consider(static_cast<std::uint8_t>(base + i));
+          break;
+        }
       }
     }
     result.tableSelect[region] = best_table;

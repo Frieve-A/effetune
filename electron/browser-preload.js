@@ -369,18 +369,31 @@ contextBridge.executeInMainWorld({
   args: [value => ipcRenderer.send('browser:media', value)]
 });
 
+function exitPageFullscreen() {
+  document.exitFullscreen().catch(error => console.error('Browser fullscreen exit failed:', error));
+}
+
+let endingFullscreenElement = null;
+ipcRenderer.on('browser:finish-fullscreen-exit', (_event, stage) => {
+  if (stage === 'prepare') {
+    endingFullscreenElement = document.fullscreenElement;
+  } else if (stage === 'complete') {
+    if (endingFullscreenElement && endingFullscreenElement === document.fullscreenElement) {
+      exitPageFullscreen();
+    }
+    endingFullscreenElement = null;
+  }
+});
+
 // A hidden fullscreen player leaves the rest of the page inert in Chromium.
 // Observe only the fullscreen element, in the isolated world.
 const fullscreenResize = new ResizeObserver(() => {
   const element = document.fullscreenElement;
-  if (element && element.getClientRects().length === 0) {
-    document.exitFullscreen().catch(error => {
-      console.error('Browser hidden fullscreen exit failed:', error);
-    });
-  }
+  if (element && element.getClientRects().length === 0) exitPageFullscreen();
 });
 
 document.addEventListener('fullscreenchange', () => {
+  endingFullscreenElement = null;
   fullscreenResize.disconnect();
   if (document.fullscreenElement) fullscreenResize.observe(document.fullscreenElement);
 });

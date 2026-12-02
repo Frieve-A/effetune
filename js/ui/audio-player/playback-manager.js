@@ -12,7 +12,7 @@ import {
   PendingTransportSlot,
   SequenceQueueProvider
 } from './playback-sequence.js';
-import { findPlaybackLoudnessWork, preparePlaybackLoudness } from './playback-loudness.js';
+import { findPlaybackLoudnessWork, playbackLoudnessPolicy, preparePlaybackLoudness } from './playback-loudness.js';
 import { isValidPlaybackSpeed } from './playback-speed.js';
 import { snapshotPlaybackSessionQueue } from './playback-session.js';
 
@@ -625,6 +625,7 @@ export class PlaybackManager {
       transportCommandGeneration: state.transportCommandGeneration ?? 0,
       currentOrdinal: state.currentTrackIndex,
       currentTrack: state.currentTrack ?? null,
+      loudnessPolicy: playbackLoudnessPolicy(this.audioPlayer.replayGain),
       repeatMode: state.repeatMode ?? 'OFF',
       shuffleMode: state.shuffleMode === true || this.catalogSequence?.shuffleEnabled === true,
       shuffleState: captureShuffleState(this.sequence)
@@ -643,6 +644,7 @@ export class PlaybackManager {
     if (plan.currentOrdinal !== context.currentOrdinal) return 'current-ordinal';
     if (plan.transportCommandGeneration !== context.transportCommandGeneration) return 'transport-command';
     if (plan.repeatMode !== context.repeatMode) return 'repeat-mode';
+    if (plan.loudnessPolicy !== context.loudnessPolicy) return 'loudness-policy';
     if (plan.shuffleMode !== context.shuffleMode ||
         !sameShuffleState(plan.shuffleState, context.shuffleState)) return 'shuffle';
     if (!samePlaybackEntry(context.currentTrack, plan.currentTrack)) return 'current-track';
@@ -1954,25 +1956,33 @@ export class PlaybackManager {
 
   async performPlay(request, userInitiated = true) {
     const isCurrent = () => this.isActivePlayRequest(request) && request.isCurrent();
-    if (this.audioPlayer.contextManager?.hasActiveGraphRebuildRequest?.()) {
-      const started = await this.audioPlayer.contextManager.play(false, userInitiated, isCurrent);
-      return this.isActivePlayRequest(request) ? started : false;
-    }
-
     const contextManager = this.audioPlayer.contextManager;
     if (!contextManager) {
       console.warn('[PlaybackManager] ContextManager not available for play');
       return false;
     }
     const state = this.audioPlayer.stateManager?.getStateSnapshot?.();
-    if (state?.currentTrack?.meta?.openHomeQueueEntry?.liveSessionId) {
+    const rebuilding = contextManager.hasActiveGraphRebuildRequest?.();
+    if (!rebuilding && state?.currentTrack?.meta?.openHomeQueueEntry?.liveSessionId) {
       const started = await this.audioPlayer.openHomePlaybackAdapter?.playClassifiedLive?.(isCurrent);
       return this.isActivePlayRequest(request) && started === true;
     }
     const currentOrdinal = state?.currentTrackIndex ??
       this.audioPlayer.stateManager?.getCurrentTrackIndex?.() ?? 0;
-    if (this.canResumeCurrentTrack(state, currentOrdinal)) {
-      const started = await contextManager.play(false, userInitiated, isCurrent);
+    if (rebuilding || this.canResumeCurrentTrack(state, currentOrdinal)) {
+      let resumeIsCurrent = isCurrent;
+      const track = state?.currentTrack ?? contextManager.getCurrentGraphRebuildRequest?.()?.track;
+      // A loaded or rebuilding track can receive Play before its first loudness check.
+      if (track?.libraryTrackId && playbackLoudnessPolicy(this.audioPlayer.replayGain)) {
+        const ready = userInitiated ? this.audioPlayer.resumeAudioContextInGesture?.() : true;
+        const checked = await this.pendingTransport.run('play', async ({ signal }) => {
+          if (await ready === false || signal.aborted) return false;
+          return await preparePlaybackLoudness(track, contextManager, signal) === 'ready';
+        });
+        if (!checked.accepted || !checked.value || !isCurrent()) return false;
+        resumeIsCurrent = () => isCurrent() && this.pendingTransport.isGenerationCurrent(checked.generation);
+      }
+      const started = await contextManager.play(false, userInitiated, resumeIsCurrent);
       return this.isActivePlayRequest(request) ? started : false;
     }
     const result = await this.selectSequenceOrdinal(currentOrdinal, {

@@ -25,32 +25,28 @@ constexpr std::uint32_t kUnitSamples = static_cast<std::uint32_t>(md::kSoundUnit
 constexpr std::uint32_t kWindowSamples = static_cast<std::uint32_t>(lp::kFrameSamples);
 static_assert(kWindowSamples % kUnitSamples == 0u,
               "the SP sound unit has to tile the coding window exactly");
-// The fill/drain schedule runs on the longer of the two block lengths so that
-// latencySamples(), which is fixed at prepare time, does not depend on the
-// runtime mode parameter: SP is padded up to the LP window instead of the two
-// modes reporting different delays.  The SP burst itself is unchanged, one unit
-// is still encoded every kUnitSamples samples.
-// Deferred work window.  A completed coding window is not drained immediately;
-// the drain starts kWorkOffset codec samples into the next window, which leaves
-// that many sample times for the LP codec to run its frame as four separate
-// steps instead of one burst.  SP does not need the room, but it shares the
-// schedule so that the declared latency stays mode independent.
+// Priming is measured in 44.1 kHz codec samples. The cushion covers rational
+// SRC phase jitter. LP adds exactly 128/48000 seconds, rounded at the host rate.
 constexpr std::uint32_t kWorkOffset = 128u;
-constexpr std::uint32_t kLpWorkStep = 32u;
-static_assert(4u * kLpWorkStep <= kWorkOffset,
-              "the four LP work steps have to finish before the drain starts");
-static_assert(kWorkOffset < kUnitSamples,
-              "the deferred LP work must not reach into the SP unit boundary");
-// Host rate output queue.  The worst case occupancy is the startup priming of
-// about 10900 samples at the 8x rate factor, plus the one sample jitter of the
-// rational stages.
-constexpr std::uint32_t kOutputCapacity = 16384u;
-// Extra codec-rate samples held in the output queue on top of the coding window
-// plus deferred work window that the input side has to collect and schedule
-// before the first decoded sample appears.  It
-// absorbs the +/- 1 sample jitter of the rational resampler phase, so the queue
-// never runs dry once the pipeline is primed.
 constexpr std::uint32_t kOutputCushion = 96u;
+[[nodiscard]] constexpr std::uint32_t lpDelaySamples(std::uint32_t rate) noexcept {
+  return (rate * 128u + 24000u) / 48000u;
+}
+
+constexpr std::uint32_t kLpWorkStep = 27u;
+constexpr std::uint32_t kSpTransitionWorkStep = 17u;
+constexpr std::uint32_t kLpPhaseCount = 16u;
+constexpr std::uint32_t kLpInputChunk = 256u;
+constexpr std::uint32_t kFirstLpInputSlot = 352u;
+constexpr std::uint32_t kLastLpStage = 3u + lp::Atrac3Allocator::kAllocationParts;
+constexpr std::uint32_t kSpDeadline = kWorkOffset + kOutputCushion;
+static_assert(kLastLpStage * kLpWorkStep + kLpPhaseCount <
+              kSpDeadline + lpDelaySamples(md::kCodecSampleRate));
+static_assert(kLastLpStage * kLpWorkStep + kLpPhaseCount < kFirstLpInputSlot);
+static_assert(kLastLpStage * kSpTransitionWorkStep + kLpPhaseCount < kSpDeadline);
+
+// Enough for the startup priming and LP history even at the maximum 384 kHz.
+constexpr std::uint32_t kOutputCapacity = 16384u;
 // Rational stage cutoff.  ATRAC1 codes the whole 0-22.05 kHz band, so the only
 // constraint is that the 383 tap Kaiser stopband starts below the 22.05 kHz
 // codec Nyquist.  21 kHz leaves the full audible band in the passband while
@@ -95,9 +91,7 @@ struct HostTopology final {
 // the codec delay of 1165 samples at 44.1 kHz (identical for the ATRAC1 and the
 // ATRAC3 topology), the coding window of 1024 samples, the kWorkOffset deferred
 // work window, the halfband cascade on both sides and, for the 48 kHz family,
-// the two rational stages.  SP and LP therefore share one table: the per-rate
-// topology maximum is the LP window, and SP is padded up to it so that the
-// reported latency never depends on a runtime parameter.
+// the two rational stages. LP adds its own rounded host-rate delay to this base.
 [[nodiscard]] constexpr std::uint32_t wetLatencySamples(std::uint32_t rate) noexcept {
   constexpr std::array<std::uint32_t, 8> rates = {44100u,  48000u,  88200u,  96000u,
                                                   176400u, 192000u, 352800u, 384000u};
@@ -118,8 +112,7 @@ class MDSimulatorKernel final : public PluginKernel {
 
 public:
   void setInstanceSalt(std::uint32_t salt) noexcept override {
-    // An odd half-window stride separates adjacent instances within the existing deadline.
-    lpWorkPhase_ = (salt * (kLpWorkStep / 2u + 1u)) % kLpWorkStep;
+    lpWorkPhase_ = salt % kLpPhaseCount;
   }
 
   void prepare(const PrepareInfo &info) override {
@@ -165,7 +158,9 @@ public:
     outputRing_.assign(kChannels * kOutputCapacity, 0.0);
 
     latencySamples_ = prepared_ ? wetLatencySamples(hostRate_) : 0u;
-    dryLength_ = latencySamples_ == 0u ? 1u : latencySamples_;
+    lpDelay_ = prepared_ ? lpDelaySamples(hostRate_) : 0u;
+    dryLength_ = prepared_ ? latencySamples_ + lpDelay_ : 1u;
+    controlDelay_.assign(std::max(1u, lpDelay_), {});
     dryDelay_.assign(kChannels * dryLength_, 0.0);
     primeSamples_ = prepared_ ? computePrimeSamples() : 0u;
     reset();
@@ -174,7 +169,12 @@ public:
   [[nodiscard]] bool preparedSuccessfully() const noexcept override { return prepared_; }
 
   [[nodiscard]] std::uint32_t latencySamples() const noexcept override {
-    return prepared_ ? latencySamples_ : 0u;
+    const bool lp = (params_pending_ ? staged_params_ : params_).mode >= 0.5F;
+    return prepared_ ? latencySamples_ + (lp ? lpDelay_ : 0u) : 0u;
+  }
+
+  [[nodiscard]] LatencyRange latencyRange() const noexcept override {
+    return {latencySamples_, latencySamples_ + lpDelay_};
   }
 
   void reset() noexcept override {
@@ -210,6 +210,11 @@ public:
     ringWrite_.fill(0u);
     ringCount_.fill(0u);
     dryPosition_ = 0u;
+    controlPosition_ = 0u;
+    drainBank_ = 0u;
+    drainIndex_ = 0u;
+    nextLpStage_ = 0u;
+    lpDelayActive_ = false;
     activeChannels_ = 0u;
     completedUnits_ = 0u;
     activeMode_ = 0u;
@@ -239,6 +244,9 @@ public:
       reset();
       activeChannels_ = codecChannels;
     }
+    const bool lpSelected = params_.mode >= 0.5F;
+    if (lpSelected != lpDelayActive_)
+      setLpDelay(lpSelected, codecChannels);
 
     double gainTarget = std::pow(10.0, static_cast<double>(params_.outputGain) / 20.0);
     if (!std::isfinite(gainTarget)) {
@@ -252,6 +260,8 @@ public:
     if (!controlsInitialized_) {
       gainSmoothed_ = gainTarget;
       mixSmoothed_ = mixTarget;
+      std::fill(controlDelay_.begin(), controlDelay_.end(),
+                std::array<double, 2>{mixTarget, gainTarget});
       controlsInitialized_ = true;
     }
     const double smoothing =
@@ -275,10 +285,17 @@ public:
         }
       }
 
+      fillOutput(codecChannels, 1u);
+      const auto previousControls = controlDelay_[controlPosition_];
+      controlDelay_[controlPosition_] = {mixSmoothed_, gainSmoothed_};
+      if (++controlPosition_ == controlDelay_.size())
+        controlPosition_ = 0u;
+      const double mix = lpDelayActive_ ? previousControls[0] : mixSmoothed_;
+      const double gain = lpDelayActive_ ? previousControls[1] : gainSmoothed_;
       for (std::uint32_t channel = 0u; channel < codecChannels; ++channel) {
         const double wet = popOutput(channel);
         const double dry = delaySample(channel, input[channel]);
-        double out = (dry + (wet - dry) * mixSmoothed_) * gainSmoothed_;
+        double out = (dry + (wet - dry) * mix) * gain;
         if (!std::isfinite(out)) {
           out = 0.0;
         }
@@ -309,7 +326,7 @@ public:
     out.completedUnits = completedUnits_;
     out.outputUnderflows = outputUnderflows_;
     out.outputOverflows = outputOverflows_;
-    out.latencySamples = latencySamples_;
+    out.latencySamples = latencySamples();
     out.baseRate = baseRate_;
     out.halfbandStages = halfbandStages_;
     out.primeSamples = primeSamples_;
@@ -402,23 +419,11 @@ private:
 
   void pushCodecSample(std::uint32_t channels,
                        const std::array<double, kChannels> &codec) noexcept {
-    // Deterministic work spreading, step one: the decoded window leaves the codec
-    // one sample per codec sample time instead of as a 512 or 1024 sample burst.
-    // The rate conversion behind emitCodecSample is the dominant per-window cost
-    // at the high host rates (it runs at the host rate, so it scales with the rate
-    // factor), and draining it here moves it from a single quantum to the whole
-    // window interval.  The schedule is driven by codec sample arrivals, so it
-    // does not depend on how the host chops the stream into blocks, and the
-    // emitted values and their order are unchanged.
-    drainWindowOutput(channels);
-
-    if (windowFill_ == 0u) {
-      latchWindowParameters(channels);
-    }
-    // Deterministic work spreading, step two: the LP frame of the previous window
-    // is coded as four separate steps inside the deferred work window, so no
-    // single audio quantum ever carries a whole ATRAC3 frame.
-    runDeferredLpWork(channels);
+    if (windowFill_ == 0u)
+      latchWindowParameters();
+    runDeferredLpWork();
+    if (windowFill_ % (kUnitSamples / 4u) == 0u)
+      runDeferredSpWork(channels);
 
     double *coding = codingWindow(fillBank_);
     for (std::uint32_t channel = 0u; channel < channels; ++channel) {
@@ -426,11 +431,18 @@ private:
     }
     ++windowFill_;
 
-    // SP still encodes one 512 sample sound unit at a time, so the per-event burst
-    // of the SP core is exactly what Phase 0 measured; only the drain of its
-    // result is deferred, in the same way as for LP.
-    if (fillMode_ == 0u && windowFill_ % kUnitSamples == 0u) {
-      processSoundUnit(channels, windowFill_ / kUnitSamples - 1u);
+    const bool firstChunk = windowFill_ == kFirstLpInputSlot;
+    if (fillMode_ != 0u &&
+        (firstChunk || (windowFill_ >= 2u * kLpInputChunk && windowFill_ % kLpInputChunk == 0u))) {
+      auto &lp = lpCodec_.front();
+      if (firstChunk) {
+        // Reconfiguring a new LP mode must wait until the previous frame is decoded.
+        if (workMode_ == 0u)
+          lp.reset();
+        lp.configure(fillMode_ == 2u ? lp::Mode::Lp4 : lp::Mode::Lp2, channels);
+      }
+      const auto offset = firstChunk ? 0u : windowFill_ - kLpInputChunk;
+      lp.analyzeSamples(coding, kWindowSamples, offset, kLpInputChunk);
     }
     if (windowFill_ < kWindowSamples) {
       return;
@@ -440,65 +452,87 @@ private:
     ++completedUnits_;
   }
 
-  void processSoundUnit(std::uint32_t channels, std::uint32_t unit) noexcept {
-    const std::uint32_t offset = unit * kUnitSamples;
-    const double *coding = codingWindow(fillBank_);
-    double *decoded = decodedWindow(fillBank_);
-    for (std::uint32_t channel = 0u; channel < channels; ++channel) {
-      codec_[channel].processUnit(coding + channel * kWindowSamples + offset,
-                                  decoded + channel * kWindowSamples + offset);
-    }
+  void runDeferredSpWork(std::uint32_t channels) noexcept {
+    const bool previousWindow = windowFill_ < kUnitSamples;
+    if ((previousWindow && (completedUnits_ == 0u || workMode_ != 0u)) ||
+        (!previousWindow && fillMode_ != 0u))
+      return;
+    // The last quarter-slot precedes the first read of this sound unit by 256 samples.
+    const auto bank = previousWindow ? fillBank_ ^ 1u : fillBank_;
+    const auto stage = (windowFill_ % kUnitSamples) / (kUnitSamples / 4u);
+    const auto channel = stage / 2u;
+    if (channel >= channels)
+      return;
+    const auto offset = channel * kWindowSamples + (previousWindow ? kUnitSamples : 0u);
+    auto &codec = codec_[channel];
+    if (stage % 2u == 0u)
+      codec.encoder().encodeUnit(codingWindow(bank) + offset, codec.lastUnit());
+    else
+      codec.decoder().decodeUnit(codec.lastUnit(), decodedWindow(bank) + offset);
   }
 
-  void runDeferredLpWork(std::uint32_t channels) noexcept {
-    if (workMode_ == 0u || lpCodec_.empty()) {
+  void runDeferredLpWork() noexcept {
+    if (workMode_ == 0u || nextLpStage_ > kLastLpStage)
       return;
-    }
-    lp::Atrac3Codec &codec = lpCodec_.front();
-    // The previous window: its coding samples and its decoded output share the
-    // other bank, which nothing else touches until the drain reaches it.
-    const std::uint32_t bank = fillBank_ ^ 1u;
-    // The phase only delays work within its existing deadline; draining is unchanged.
-    switch (windowFill_ - lpWorkPhase_) {
-    case 0u:
-      codec.beginFrame(codingWindow(bank), kWindowSamples);
-      codec.analyzeChannel(0u);
-      break;
-    case kLpWorkStep:
-      if (channels > 1u) {
-        codec.analyzeChannel(1u);
+    const auto step = fillMode_ ? kLpWorkStep : kSpTransitionWorkStep;
+    if (windowFill_ == lpWorkPhase_ + nextLpStage_ * step)
+      runLpStage();
+  }
+
+  void runLpStage() noexcept {
+    auto &codec = lpCodec_.front();
+    const auto stage = nextLpStage_++;
+    if (stage < 2u) {
+      codec.analyzeChannel(stage);
+    } else if (stage < kLastLpStage - 1u) {
+      codec.allocatePart(stage - 2u);
+    } else {
+      codec.decodeChannel(stage - (kLastLpStage - 1u));
+      if (stage == kLastLpStage) {
+        codec.writeFrame(decodedWindow(fillBank_ ^ 1u), kWindowSamples);
+        lpFrameBits_ = codec.lastFrameBits();
       }
-      break;
-    case 2u * kLpWorkStep:
-      codec.allocateFrame();
-      break;
-    case 3u * kLpWorkStep:
-      codec.finishFrame(decodedWindow(bank), kWindowSamples);
-      lpFrameBits_ = codec.lastFrameBits();
-      break;
-    default:
-      break;
     }
   }
 
-  void drainWindowOutput(std::uint32_t channels) noexcept {
-    // Before the deferred work window has elapsed the drain is still finishing the
-    // window before the previous one, which lives in the bank that is being
-    // filled; its decoded samples are only overwritten later in this window.
-    const bool tail = windowFill_ < kWorkOffset;
-    if (completedUnits_ == 0u || (tail && completedUnits_ < 2u)) {
-      return;
+  // SRC consumes the decoded stream in order, when the host actually needs it.
+  // Keeping its phase independent of the coding clock preserves the exact host
+  // delay even for the non-integral 48/44.1 kHz conversion.
+  void fillOutput(std::uint32_t channels, std::uint32_t needed) noexcept {
+    while (ringCount_[0] < needed) {
+      // A switch back to SP can move the read position into an LP frame that
+      // was scheduled with the longer deadline. Finish just that pending frame.
+      if (drainIndex_ == 0u && workMode_ != 0u && drainBank_ == (fillBank_ ^ 1u)) {
+        while (nextLpStage_ <= kLastLpStage)
+          runLpStage();
+      }
+      const double *decoded = decodedWindow(drainBank_) + drainIndex_;
+      for (std::uint32_t channel = 0u; channel < channels; ++channel)
+        emitCodecSample(channel, decoded[channel * kWindowSamples]);
+      if (++drainIndex_ == kWindowSamples) {
+        drainIndex_ = 0u;
+        drainBank_ ^= 1u;
+      }
     }
-    const std::uint32_t bank = tail ? fillBank_ : (fillBank_ ^ 1u);
-    const std::uint32_t index =
-        tail ? (kWindowSamples - kWorkOffset + windowFill_) : (windowFill_ - kWorkOffset);
-    const double *decoded = decodedWindow(bank);
+  }
+
+  void setLpDelay(bool lp, std::uint32_t channels) noexcept {
+    // On entry the FIFO still holds previously played samples at its old read
+    // positions. On exit bring the converter forward by precisely the same count.
+    if (!lp)
+      fillOutput(channels, lpDelay_);
     for (std::uint32_t channel = 0u; channel < channels; ++channel) {
-      emitCodecSample(channel, decoded[channel * kWindowSamples + index]);
+      ringRead_[channel] =
+          (ringRead_[channel] + (lp ? kOutputCapacity - lpDelay_ : lpDelay_)) % kOutputCapacity;
+      if (lp)
+        ringCount_[channel] += lpDelay_;
+      else
+        ringCount_[channel] -= lpDelay_;
     }
+    lpDelayActive_ = lp;
   }
 
-  void latchWindowParameters(std::uint32_t channels) noexcept {
+  void latchWindowParameters() noexcept {
     int index = static_cast<int>(std::floor(static_cast<double>(params_.mode) + 0.5));
     if (index < 0) {
       index = 0;
@@ -507,35 +541,23 @@ private:
     }
     const std::uint32_t incoming = static_cast<std::uint32_t>(index);
     const std::uint32_t previous = frameMode_[fillBank_ ^ 1u];
-    const std::uint32_t older = frameMode_[fillBank_];
     frameMode_[fillBank_] = incoming;
     fillMode_ = incoming;
     workMode_ = previous;
+    nextLpStage_ = 0u;
     activeMode_ = incoming;
 
     // The two cores keep completely separate transform history, so crossing
     // between them has to start from a clean state in both directions; otherwise
     // an LP2 -> SP -> LP2 round trip would fold stale overlap into the first
-    // window after the switch.  SP codes the incoming window, so it is reset when
-    // the window before it was not SP; the LP core codes the previous window, so
-    // it is reset when the window before that one was coded differently.
+    // window after the switch.
     if (incoming == 0u && previous != 0u) {
       for (md::Atrac1Channel &channel : codec_) {
         channel.reset();
       }
     }
-    if (previous == 0u) {
+    if (previous == 0u)
       lpFrameBits_ = 0u;
-      return;
-    }
-    // configure() is idempotent and only drops state on a real structural change,
-    // and this is a frame boundary, which is the only place it is allowed.
-    for (lp::Atrac3Codec &codec : lpCodec_) {
-      codec.configure(previous == 2u ? lp::Mode::Lp4 : lp::Mode::Lp2, channels);
-      if (older != previous) {
-        codec.reset();
-      }
-    }
   }
 
   void emitCodecSample(std::uint32_t channel, double value) noexcept {
@@ -598,7 +620,10 @@ private:
       return input;
     }
     double *ring = dryDelay_.data() + channel * dryLength_;
-    const double value = ring[dryPosition_];
+    auto read = dryPosition_ + (lpDelayActive_ ? 0u : lpDelay_);
+    if (read >= dryLength_)
+      read -= dryLength_;
+    const double value = ring[read];
     ring[dryPosition_] = input;
     return value;
   }
@@ -614,6 +639,7 @@ private:
   std::vector<double> windowOutput_;
   std::vector<double> outputRing_;
   std::vector<double> dryDelay_;
+  std::vector<std::array<double, 2>> controlDelay_;
 
   std::uint32_t hostRate_ = 0u;
   std::uint32_t baseRate_ = 0u;
@@ -623,6 +649,12 @@ private:
   std::uint32_t latencySamples_ = 0u;
   std::uint32_t dryLength_ = 1u;
   std::uint32_t primeSamples_ = 0u;
+  std::uint32_t lpDelay_ = 0u;
+  std::uint32_t controlPosition_ = 0u;
+  std::uint32_t drainBank_ = 0u;
+  std::uint32_t drainIndex_ = 0u;
+  std::uint32_t nextLpStage_ = 0u;
+  bool lpDelayActive_ = false;
   std::uint32_t windowFill_ = 0u;
   std::uint32_t fillBank_ = 0u;
   std::uint32_t fillMode_ = 0u;

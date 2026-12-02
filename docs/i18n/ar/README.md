@@ -145,9 +145,11 @@
 
 إذا لم يبدأ الصوت، اختر **إعادة تعيين الصوت** أو عد إلى برنامج التشغيل **قياسي**. على macOS، اسمح لتطبيق EffeTune بالوصول إلى الميكروفون عند مطالبتك بذلك إذا أردت استخدام جهاز إدخال.
 
-### مكونات VST 3 الإضافية
+### مكوّنات VST 3 وAudio Unit الإضافية
 
-مع برنامج تشغيل صوت أصلي، يستطيع تطبيق سطح المكتب تشغيل مؤثرات VST 3 وآلات VST 3 المثبّتة على جهازك داخل سلسلة التأثيرات. تظهر المكونات الإضافية التي عُثر عليها في قائمة المؤثرات حسب التصنيف الذي يعلنه كل مكوّن، فالمؤثرات في فئات مثل **VST 3: EQ** والآلات في فئات مثل **VST 3 Instruments: Synth**. اختر **المحرر** في العقدة لفتح نافذة المكوّن الإضافي الخاصة. ومن **الإعدادات > مكونات VST 3 الإضافية...** يمكنك إضافة مجلدات المكونات الإضافية واستخدام **إعادة الفحص** و**إعادة المحاولة** للمكونات التي تعذّر تحميلها. للتفاصيل، راجع [مكونات VST 3 الإضافية](vst3.md).
+مع برنامج تشغيل صوت أصلي، يستطيع تطبيق سطح المكتب تشغيل مؤثرات VST 3 وآلات VST 3 المثبّتة على جهازك داخل سلسلة التأثيرات. تظهر المكونات الإضافية التي عُثر عليها في قائمة المؤثرات حسب التصنيف الذي يعلنه كل مكوّن، فالمؤثرات في فئات مثل **VST 3: EQ** والآلات في فئات مثل **VST 3 Instruments: Synth**. اختر **المحرر** في العقدة لفتح نافذة المكوّن الإضافي الخاصة. ومن **الإعدادات > مكونات VST 3 الإضافية...** (على macOS: **الإعدادات > مكونات VST 3 / Audio Unit الإضافية...**) يمكنك إضافة مجلدات المكونات الإضافية واستخدام **إعادة الفحص** و**إعادة المحاولة** للمكونات التي تعذّر تحميلها. للتفاصيل، راجع [مكونات VST 3 الإضافية](vst3.md).
+
+يتيح **Core Audio** على macOS أيضًا إضافة مؤثرات وآلات Audio Unit، وتُرتَّب بحسب الشركة المصنّعة. لإعادة البحث عنها أو محاولة تحميلها من جديد، افتح **الإعدادات > مكونات VST 3 / Audio Unit الإضافية...**. راجع [مكوّنات Audio Unit الإضافية](au.md).
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 
@@ -439,6 +441,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer | Spectrogram | يعرض تغير الطيف الترددي مع الوقت | [تفاصيل](plugins/analyzer.md#spectrogram) |
 | Analyzer | Spectrum Analyzer | يعرض قوة الجهير والوسط والعالي في الوقت الحقيقي | [تفاصيل](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer | Stereo Meter | يوضح توازن الستيريو وترابط القناتين | [تفاصيل](plugins/analyzer.md#stereo-meter) |
+| Audio Unit / Audio Unit Instruments | (المكوّنات الإضافية المثبّتة) | تشغيل مؤثرات وآلات Audio Unit المثبّتة على جهاز Mac باستخدام Core Audio. | [التفاصيل](au.md) |
 | Basics | Bass Management | يوجّه الترددات المنخفضة إلى مكبّر جهير (سابوفر) واحد أو أكثر ويجمع قناة LFE مع جهير القنوات الرئيسية | [تفاصيل](plugins/basics.md#bass-management) |
 | Basics | Channel Divider | يقسم الإشارة الاستريو إلى نطاقات ترددية ويوجه كل نطاق إلى زوج مخارج استريو منفصل | [تفاصيل](plugins/basics.md#channel-divider) |
 | Basics | DC Offset | يضبط إزاحة DC في الإشارة | [تفاصيل](plugins/basics.md#dc-offset) |
@@ -505,6 +508,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Chorus | يضيف Chorus أو Ensemble أو Flanger أو Vibrato بتأخيرات متحركة | [تفاصيل](plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | يحاكي تغيرات طبيعية ديناميكية في الصوت ناتجة عن حركات طفيفة في مخروط السماعة | [تفاصيل](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | ينقل الترددات أو يطبق Ring Mod أو إزاحة Barber-pole | [تفاصيل](plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | يقرّب النغمات في تسجيلات التمرين ومصاحبات MIDI من الضبط بنسب ترددية بسيطة | [تفاصيل](plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | ينشئ قممًا وفجوات متحركة بمسح Classic أو Barber-pole | [تفاصيل](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | يرفع أو يخفض درجة الموسيقى من دون تغيير السرعة | [تفاصيل](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | يرفع أو يخفض الدرجة مع آثار طور أقل للاستماع الدقيق | [تفاصيل](plugins/modulation.md#pitch-shifter-hq) |

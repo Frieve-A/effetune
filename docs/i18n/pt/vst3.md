@@ -8,6 +8,8 @@ lang: pt
 
 O aplicativo desktop do EffeTune pode usar os efeitos e instrumentos VST 3 instalados no seu computador dentro da cadeia de efeitos, junto com os efeitos do próprio EffeTune. Se um plug-in travar ou parar de responder, a reprodução de música e os outros efeitos continuam funcionando.
 
+No macOS, consulte [Plug-ins Audio Unit](au.md) para usar efeitos e instrumentos nesse formato.
+
 ## Requisitos
 
 - O aplicativo desktop no Windows, macOS ou Linux, incluindo a edição da Microsoft Store. Os plug-ins VST 3 não estão disponíveis no aplicativo web nem no aplicativo Android.
@@ -26,7 +28,7 @@ Quando o aplicativo desktop é iniciado, o EffeTune procura plug-ins em segundo 
 | macOS | `/Library/Audio/Plug-Ins/VST3` e `~/Library/Audio/Plug-Ins/VST3` |
 | Linux | `~/.vst3`, `/usr/lib/vst3` e `/usr/local/lib/vst3` |
 
-Abra **Configurações > Plug-ins VST 3...** para gerenciar a busca:
+Abra **Configurações > Plug-ins VST 3...** (no macOS: **Configurações > Plug-ins VST 3 / Audio Unit...**) para gerenciar a busca:
 
 - **Pastas padrão** mostra as pastas acima.
 - Em **Pastas adicionadas**, escolha **Adicionar** para procurar em outra pasta ou **Remover** para deixar de procurar nela.
@@ -77,7 +79,7 @@ Com **Padrão**, esses recursos funcionam sem os plug-ins VST 3. O processamento
 |---|---|
 | Os plug-ins VST 3 só funcionam com um driver de áudio nativo. | O driver **Padrão** está selecionado. Escolha um driver nativo em **Configuração de Áudio**. As configurações do nó são mantidas. |
 | Os plug-ins VST 3 só estão disponíveis no aplicativo para desktop. | A cadeia veio do aplicativo desktop, por exemplo por um link compartilhado. As configurações do nó são mantidas e voltam a funcionar no aplicativo desktop. |
-| Este plug-in não está instalado neste computador. | O plug-in não foi encontrado. Instale-o ou adicione a pasta dele em **Configurações > Plug-ins VST 3...**. Quando **Reescanear** encontrá-lo, o nó será carregado automaticamente. |
+| Este plug-in não está instalado neste computador. | O plug-in não foi encontrado. Instale-o ou adicione a pasta dele em **Configurações > Plug-ins VST 3...** (no macOS: **Configurações > Plug-ins VST 3 / Audio Unit...**). Quando **Reescanear** encontrá-lo, o nó será carregado automaticamente. |
 | Carregando o plug-in... | O plug-in está iniciando. Até ficar pronto, um efeito deixa o som passar sem alteração e um instrumento fica em silêncio. |
 | Não foi possível carregar este plug-in. | O plug-in não iniciou ou recusou as configurações salvas. As configurações são mantidas. Escolha **Retry** ou atualize o plug-in. |
 | Este plug-in não oferece suporte aos canais selecionados. Escolha outra configuração de canais. | Veja **Canais** acima. |

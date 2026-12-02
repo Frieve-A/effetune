@@ -20,7 +20,7 @@ import {
 } from '../measurement-model.js';
 import { NativeMeasurementInterruptedError, SweepCancelledError } from './audio-processing.js';
 import { MAX_REPLAYS } from '../../../js/utils/measurement-dsp/recording-gaps.js';
-import { isAndroidHost } from '../../../js/android/bridge.js';
+import { holdAndroidScreenOn, isAndroidHost, withAndroidScreenOn } from '../../../js/android/bridge.js';
 
 function setDisplay(id, display) {
     const element = globalThis.document?.getElementById(id);
@@ -142,7 +142,11 @@ const SweepMeasurement = {
     /**
      * Perform a single sweep measurement
      */
-    async performSweepMeasurement(run = this.sweepRun = {}) {
+    performSweepMeasurement(run = this.sweepRun = {}) {
+        return withAndroidScreenOn(() => this.runSweepMeasurement(run));
+    },
+
+    async runSweepMeasurement(run) {
         try {
             // Setup canvas for level display
             const canvas = document.getElementById('levelGraph');
@@ -394,7 +398,7 @@ const SweepMeasurement = {
                 if (button) button.disabled = true;
             }
             try {
-                return await action();
+                return await withAndroidScreenOn(action);
             } finally {
                 for (const id of ['saveAndContinueBtn', 'saveAndFinishBtn']) {
                     const button = globalThis.document?.getElementById(id);
@@ -477,6 +481,7 @@ const SweepMeasurement = {
         for (const id of ['measurementActionsExplanation', 'redoBtn',
             'saveAndContinueBtn', 'saveAndFinishBtn']) setDisplay(id, 'none');
         setRedoChannelControlsVisible(false);
+        const releaseScreen = holdAndroidScreenOn();
         try {
             if (this.interfaceCalibrationImpulseResponsesByChannel) {
                 this.interfaceCalibrationImpulseResponse =
@@ -516,6 +521,7 @@ const SweepMeasurement = {
             }
             return false;
         } finally {
+            releaseScreen();
             if (this.sweepRun === run) {
                 clearInterval(this.levelGraphInterval);
                 this.levelGraphInterval = null;

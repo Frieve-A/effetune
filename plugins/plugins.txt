@@ -1,8 +1,9 @@
 # Categories definition
 # Categories are sorted alphabetically by display name, with Others and Control last
-# VST 3 marks where the list shows the categories made from the installed VST 3 plug-ins
+# Audio Unit and VST 3 mark where the list shows categories made from installed plug-ins
 [categories]
 Analyzer: Analysis tools
+Audio Unit: Audio Unit plug-ins
 Basics: Basic audio effects
 Delay: Delay effects
 Dynamics: Dynamic range effects
@@ -32,6 +33,7 @@ analyzer/rhythm_analyzer: Rhythm Analyzer | Analyzer | RhythmAnalyzerPlugin
 analyzer/spectrogram: Spectrogram | Analyzer | SpectrogramPlugin | css
 analyzer/spectrum_analyzer: Spectrum Analyzer | Analyzer | SpectrumAnalyzerPlugin | css
 analyzer/stereo_meter: Stereo Meter | Analyzer | StereoMeterPlugin | css
+au/au_plugin: Audio Unit | Audio Unit | AuPlugin
 basics/bass_management: Bass Management | Basics | BassManagementPlugin | css
 basics/channel_divider: Channel Divider | Basics | ChannelDividerPlugin | css
 basics/dc_offset: DC Offset | Basics | DCOffsetPlugin
@@ -98,6 +100,7 @@ modulation/auto_pan: Auto Pan | Modulation | AutoPanPlugin
 modulation/chorus: Chorus | Modulation | ChorusPlugin
 modulation/doppler_distortion: Doppler Distortion | Modulation | DopplerDistortionPlugin
 modulation/frequency_shifter: Frequency Shifter | Modulation | FrequencyShifterPlugin
+modulation/just_intonation: Just Intonation | Modulation | JustIntonationPlugin
 modulation/phaser: Phaser | Modulation | PhaserPlugin
 modulation/pitch_shifter: Pitch Shifter | Modulation | PitchShifterPlugin
 modulation/pitch_shifter_hq: Pitch Shifter HQ | Modulation | PitchShifterHQPlugin

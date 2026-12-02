@@ -33,6 +33,8 @@ Reconstructs clipped waveform peaks.
 
 Clip Restorer reconstructs peaks that were flattened by hard digital clipping. It is useful for recordings with obvious flat-topped distortion; it cannot recover every detail that was lost before the recording reached EffeTune.
 
+At 48 kHz, enabling Clip Restorer delays playback by about 8.9 ms (426 samples) on every channel.
+
 ### Listening Guide
 
 1. Start with **Threshold** at -0.10 dB and **Output Gain** at -3 dB.

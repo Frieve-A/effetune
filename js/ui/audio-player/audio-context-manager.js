@@ -4857,7 +4857,9 @@ export class AudioContextManager {
     const playbackManager = this.audioPlayer.playbackManager;
     if (typeof playbackManager.preparePlannedAutomaticMove === 'function') {
       const state = this.getCurrentState();
+      const requestToken = this.nextBufferRequestToken;
       const plan = await playbackManager.preparePlannedAutomaticMove(state?.currentTrack ?? null);
+      if (requestToken !== this.nextBufferRequestToken) return;
       if (!plan) {
         this.clearNextTrackBuffer();
         return;

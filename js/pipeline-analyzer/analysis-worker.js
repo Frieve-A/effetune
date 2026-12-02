@@ -186,7 +186,7 @@ class EngineRelayHost {
         const id = ++this.nextId;
         return new Promise((resolve, reject) => {
             this.pending.set(id, data => data.type === 'failed'
-                ? reject(new AnalysisWorkerError('vst3-failed', 'A VST 3 plug-in stopped the analysis'))
+                ? reject(new AnalysisWorkerError('plugin-host-failed', 'A hosted plug-in stopped the analysis'))
                 : resolve(data));
             this.port.postMessage({ ...message, id }, transfer);
         });

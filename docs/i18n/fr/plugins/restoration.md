@@ -39,6 +39,8 @@ Click Remover répare les défauts courts et isolés, comme les crépitements de
 
 Clip Restorer reconstruit les crêtes aplaties par un écrêtage numérique dur. Il convient aux enregistrements présentant une distorsion aux sommets clairement plats, mais ne peut pas restituer tous les détails perdus avant l'arrivée dans EffeTune.
 
+À 48 kHz, l’activation de Clip Restorer retarde la lecture d’environ 8,9 ms (426 échantillons) sur tous les canaux.
+
 ### Guide d'écoute
 
 1. Commencez avec **Threshold** à -0,10 dB et **Output Gain** à -3 dB.

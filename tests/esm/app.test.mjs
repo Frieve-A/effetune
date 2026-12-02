@@ -632,13 +632,13 @@ test('bootstrap helpers wire close-state and tray preset listeners', async () =>
       }
     };
     // Plan 2.9: the close save fetches fresh VST 3 state bodies before serializing.
-    window.Vst3Plugin = { refreshStateBodies: async plugins => calls.push(['refreshStateBodies', plugins.length]) };
+    window.HostedPlugin = { refreshStateBodies: async plugins => calls.push(['refreshStateBodies', plugins.length]) };
     appBootstrap.registerPipelineStateCloseHandler(mod.getRefreshedPipelineStateForSave, async () => {}, closeApi);
     await closeCallback();
     assert.deepEqual(calls.filter(call => ['refreshStateBodies', 'serialize'].includes(call[0])),
       [['refreshStateBodies', 1], ['serialize', 'Limiter']]);
     assert.deepEqual(calls.find(call => call[0] === 'sendPipelineStateForClose')[1], [{ name: 'Limiter' }]);
-    delete window.Vst3Plugin;
+    delete window.HostedPlugin;
 
     const trayApi = {
       listeners: new Map(),

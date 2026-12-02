@@ -160,6 +160,8 @@ private:
     const std::array<double, 3u> gains{static_cast<double>(params_.bass),
                                        static_cast<double>(params_.mid),
                                        static_cast<double>(params_.treble)};
+    if (coefficients_initialized_ && gains == cached_gains_)
+      return;
     std::array<Coefficients, 3u> targets{
         gains[0] > kGainThreshold || gains[0] < -kGainThreshold ? designBass(sample_rate_, gains[0])
                                                                 : Coefficients{},
@@ -174,8 +176,6 @@ private:
       coefficients_initialized_ = true;
       return;
     }
-    if (gains == cached_gains_)
-      return;
     cached_gains_ = gains;
     target_coefficients_ = targets;
     const double inverse = 1.0 / static_cast<double>(ramp_frames_);

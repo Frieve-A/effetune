@@ -64,7 +64,7 @@ export class HistoryManager {
     }
 
     serializePlugin(plugin) {
-        // Undo copies keep only the VST 3 body hash; the plug-in restores the body from it.
+        // Undo copies keep only the hosted plug-in body hash; the plug-in restores the body from it.
         return omitStateBody(this.pipelineManager.core.getSerializablePluginState(plugin, true, false, false));
     }
 

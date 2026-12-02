@@ -23,7 +23,7 @@ function harness(t, { deferInitialLoad = false, allowStartupCapture = false, com
   function contents() {
     const wc = new EventEmitter();
     Object.assign(wc, {
-      mainFrame: {}, session: mediaSession, url: '', muted: false, destroyed: false,
+      mainFrame: { send() {} }, session: mediaSession, url: '', muted: false, destroyed: false,
       navigationHistory: { canGoBack: () => false, canGoForward: () => false },
       getZoomFactor: () => wc.zoomFactor ?? 1.5, getURL: () => wc.url, getTitle: () => 'Page',
       setZoomFactor(value) { wc.zoomFactor = value; },
@@ -65,7 +65,7 @@ function harness(t, { deferInitialLoad = false, allowStartupCapture = false, com
   const menus = [];
   const copied = [];
   Object.assign(mainWindow, {
-    webContents: trusted, isDestroyed: () => false,
+    webContents: trusted, isDestroyed: () => false, isFullScreen: () => false,
     getContentBounds: () => ({ width: 1000, height: 800 }),
     contentView: { addChildView() {}, removeChildView() {} }
   });
@@ -547,6 +547,41 @@ test('HTML fullscreen fills the window, follows resize, and restores Browser bou
   await h.invoke('clear-site-data');
   await h.invoke('navigate', 'https://example.com/');
   assert.deepEqual(h.views[1].bounds, { x: 0, y: 180, width: 1050, height: 600 });
+});
+
+test('A delayed fullscreen exit only completes for the same Browser frame and HTML session', async t => {
+  const h = harness(t);
+  h.prepare();
+  await h.capture();
+  const contents = h.views[0].webContents;
+  const stages = [];
+  contents.mainFrame.send = (_channel, stage) => stages.push(stage);
+  h.mainWindow.isFullScreen = () => true;
+  const leaveHtml = () => {
+    contents.emit('enter-html-full-screen');
+    contents.emit('leave-html-full-screen');
+  };
+
+  leaveHtml();
+  assert.deepEqual(stages, ['prepare']);
+  h.mainWindow.emit('leave-full-screen');
+  assert.deepEqual(stages.splice(0), ['prepare', 'complete']);
+
+  leaveHtml();
+  contents.emit('enter-html-full-screen');
+  h.mainWindow.emit('leave-full-screen');
+  assert.deepEqual(stages.splice(0), ['prepare']);
+
+  leaveHtml();
+  await h.invoke('navigate', 'https://example.com/another-page');
+  h.mainWindow.emit('leave-full-screen');
+  assert.deepEqual(stages.splice(0), ['prepare']);
+
+  leaveHtml();
+  await h.invoke('clear-site-data');
+  await h.invoke('navigate', 'https://example.com/reopened');
+  h.mainWindow.emit('leave-full-screen');
+  assert.deepEqual(stages, ['prepare']);
 });
 
 test('Navigation, external tabs, popups and downloads share the remote boundary', async t => {

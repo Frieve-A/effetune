@@ -194,7 +194,7 @@ std::vector<float> hardClip(const std::vector<float> &input, float level) {
 std::vector<float> render(KernelHarness &harness, const std::vector<float> &input,
                           std::uint32_t frames, std::uint32_t channels, bool variable_blocks) {
   std::vector<float> output(input.size(), 0.0F);
-  std::array<float, 2u * kMaximumFrames> block{};
+  std::vector<float> block(static_cast<std::size_t>(channels) * kMaximumFrames);
   std::uint32_t offset = 0u;
   std::uint32_t sequence = 0u;
   while (offset < frames) {
@@ -258,8 +258,9 @@ void testLatencyCleanPassThroughAndGain() {
     KernelHarness harness(sample_rate, 1u);
     harness.stage(parameters());
     const auto maximum_repair = static_cast<std::uint32_t>(std::lround(0.002 * sample_rate));
-    check(harness.latency() == maximum_repair + 74u,
-          "latency uses the fixed maximum repair length");
+    const auto stagger = static_cast<std::uint32_t>(std::lround(sample_rate * 256.0 / 48000.0));
+    check(harness.latency() == maximum_repair + 74u + stagger,
+          "latency includes repair lookahead and channel staggering");
   }
 
   constexpr std::uint32_t frames = 12000u;
@@ -349,6 +350,32 @@ void testDeclippingQualityAndFramePartitioning() {
   fixed.stage(parameters());
   const std::vector<float> replay = render(fixed, clipped, frames, 1u, false);
   check(replay == fixed_output, "reset reproduces the same output");
+}
+
+void testStaggeredChannelsMatchMono() {
+  constexpr std::uint32_t frames = 8192u;
+  constexpr std::uint32_t channels = 4u;
+  const auto clipped = hardClip(sineSignal(frames, channels, 220.0, 1.0),
+                                static_cast<float>(kThreshold * (1.0 + 1.0e-6)));
+  KernelHarness multichannel(static_cast<float>(kSampleRate), channels);
+  multichannel.stage(parameters());
+  const auto output = render(multichannel, clipped, frames, channels, true);
+  KernelHarness mono(static_cast<float>(kSampleRate), 1u);
+  mono.stage(parameters());
+  for (std::uint32_t channel = 0u; channel < channels; ++channel) {
+    const auto start = static_cast<std::size_t>(channel) * frames;
+    const std::vector<float> input(clipped.begin() + start, clipped.begin() + start + frames);
+    mono.reset();
+    const auto expected = render(mono, input, frames, 1u, false);
+    check(mono.telemetry() > 0.0F, "each channel exercises active repairs");
+    check(std::equal(expected.begin(), expected.end(), output.begin() + start),
+          "staggered repairs reproduce independent mono processing at the same output time");
+  }
+  const std::vector<float> silence(frames, 0.0F);
+  check(render(multichannel, silence, frames, 1u, true) == silence,
+        "changing channel count clears delayed audio");
+  check(render(multichannel, clipped, frames, channels, true) == output,
+        "changing channel count restarts all analysis phases");
 }
 
 void testLowLevelDeclippingQualityAndBounds() {
@@ -492,6 +519,7 @@ void testLongPlateausPassThrough() {
 int main() {
   testLatencyCleanPassThroughAndGain();
   testDeclippingQualityAndFramePartitioning();
+  testStaggeredChannelsMatchMono();
   testLowLevelDeclippingQualityAndBounds();
   testParityNoiseActivation();
   testDenseRestorationBounds();

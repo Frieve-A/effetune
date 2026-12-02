@@ -137,6 +137,7 @@ test('rollout enables only shipped kernels with matching generated layouts', () 
     'ChorusPlugin',
     'DopplerDistortionPlugin',
     'FrequencyShifterPlugin',
+    'JustIntonationPlugin',
     'PhaserPlugin',
     'PitchShifterPlugin',
     'PitchShifterHQPlugin',

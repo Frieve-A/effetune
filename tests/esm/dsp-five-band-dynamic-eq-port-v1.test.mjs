@@ -172,7 +172,6 @@ test('FiveBandDynamicEQ object-array layout, cases, and goldens stay frozen', as
   assert.equal(goldens.length, 8);
   assert.ok(goldens.every(item => item.metadata.jsEngineHash === jsEngineHash));
   assert.match(kernel, /kGainThreshold = 1\.0e-4/);
-  assert.match(kernel, /std::swap\(current, processed\)/);
   assert.match(nativeTest, /allocation_guard::Scope allocation_scope/);
   const processBody = /void process\([\s\S]*?\n  }\n\n  void writeTelemetry/.exec(kernel)?.[0];
   assert.ok(processBody);

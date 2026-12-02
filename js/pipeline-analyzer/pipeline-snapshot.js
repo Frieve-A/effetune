@@ -6,7 +6,7 @@ import {
     getPluginExecutionChannelMode,
     getPluginExecutionUnsupportedReason
 } from '../audio/plugin-execution-capabilities.js';
-import { selectOfflineEngine, collectVst3States, predictVst3Skipped } from '../native/offline-engine.js';
+import { selectOfflineEngine, collectPluginHostStates, predictPluginHostSkipped } from '../native/offline-engine.js';
 
 export class PipelineSnapshotError extends Error {
     constructor(code, details = {}) {
@@ -296,11 +296,11 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
         data: cloneValue(workletSync.preparePluginData(plugin))
     }));
     const effectiveEntries = walkEffectivePipeline(preparedEntries, masterBypass);
-    // H-22: with the native driver, enabled VST 3 nodes run in the offline engine.
+    // H-22: with the native driver, enabled hosted nodes run in the offline engine.
     const effectivePlugins = effectiveEntries.map(entry => entry.plugin);
     const engine = selectOfflineEngine(effectivePlugins);
     if (engine) {
-        await globalThis.window.Vst3Plugin.refreshStateBodies(originalEntries);
+        await globalThis.window.HostedPlugin.refreshStateBodies(originalEntries);
         guardCurrent(isCurrent);
     }
     const executionEntries = [];
@@ -480,9 +480,9 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
             assetSupportSamples,
             ...(engine && {
                 engine: true,
-                vst3States: collectVst3States(originalEntries)
+                pluginHostStates: collectPluginHostStates(originalEntries)
             }),
-            ...(predictVst3Skipped(effectivePlugins) && { vst3SomeSkipped: true })
+            ...(predictPluginHostSkipped(effectivePlugins) && { pluginHostSomeSkipped: true })
         },
         executionEntries,
         assetRevisions

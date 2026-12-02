@@ -1,3 +1,4 @@
+import { pluginHostFormatsLabel } from '../native/plugin-host-formats.js';
 import { getSettingsStorage } from '../settings-storage.js';
 import { openMeasurementStore } from '../measurement-store/client.js';
 import { getPipelineAnalysisRequirements } from './analysis-requirements.js';
@@ -743,20 +744,30 @@ export class PipelineAnalyzerController {
                 await released;
             }).catch(reject);
         });
-        const channel = new MessageChannel();
-        const disposeRelay = relayEngine(engine, channel.port1);
-        return {
-            port: channel.port2,
-            skipped,
-            release: () => {
-                disposeRelay();
-                release();
-            }
-        };
+        let channel;
+        try {
+            channel = new MessageChannel();
+            const disposeRelay = relayEngine(engine, channel.port1);
+            return {
+                port: channel.port2,
+                skipped,
+                release: () => {
+                    release();
+                    disposeRelay();
+                    channel.port2.close();
+                }
+            };
+        } catch (error) {
+            release();
+            channel?.port1.close();
+            channel?.port2.close();
+            throw error;
+        }
     }
 
     async _run(token) {
         if (!this._isRunCurrent(token)) return;
+        let pendingLink = null;
         try {
             const format = this.refreshAudioFormat();
             if (!format) return;
@@ -776,23 +787,19 @@ export class PipelineAnalyzerController {
                 isCurrent: () => this._isRunCurrent(token)
             });
             if (!this._isRunCurrent(token)) return;
-            const link = built.snapshot.engine ? await this._linkEngine(built.snapshot) : null;
-            if (!this._isRunCurrent(token)) {
-                link?.release();
-                return;
-            }
+            pendingLink = built.snapshot.engine ? await this._linkEngine(built.snapshot) : null;
+            if (!this._isRunCurrent(token)) return;
 
-            let localWorker = this.createWorker();
+            const worker = this.createWorker();
             if (!this._isRunCurrent(token)) {
-                localWorker?.terminate?.();
-                link?.release();
+                worker?.terminate?.();
                 return;
             }
-            this.activeWorker = localWorker;
+            const link = pendingLink;
+            this.activeWorker = worker;
             this.engineLink = link;
-            const worker = localWorker;
-            localWorker = null;
-            const runBuilt = link ? { ...built, vst3Skipped: link.skipped } : built;
+            pendingLink = null;
+            const runBuilt = link ? { ...built, pluginHostSkipped: link.skipped } : built;
             worker.onmessage = event => this._handleWorkerMessage(worker, token, runBuilt, event);
             worker.onerror = event => this._handleWorkerError(worker, token, event);
             if (!this._isRunCurrent(token) || this.activeWorker !== worker) {
@@ -800,7 +807,7 @@ export class PipelineAnalyzerController {
                 return;
             }
             // The engine holds the plug-in data and assets; the worker only relays blocks.
-            const { assets, vst3States, ...engineSnapshot } = built.snapshot;
+            const { assets, pluginHostStates, ...engineSnapshot } = built.snapshot;
             const request = {
                 type: 'analyze',
                 activationEpoch: token.activationEpoch,
@@ -823,6 +830,7 @@ export class PipelineAnalyzerController {
                 error?.code === 'stale-run') return;
             this._reportRunError(error);
         } finally {
+            pendingLink?.release();
             if (this._isRunCurrent(token)) this.pendingAssetSettings = null;
         }
     }
@@ -882,10 +890,12 @@ export class PipelineAnalyzerController {
         this.lastAcceptedStale = false;
         this.resultHiddenAfterFailure = false;
         this.ui?.setResult?.(accepted, { stale: false });
-        this.ui?.setVst3Notice?.(built.vst3Skipped || built.snapshot.vst3SomeSkipped
-            ? 'vst3.processing.someSkipped'
-            : this.windowRef?.Vst3Plugin?.skippedByStandardDriver?.(this._getCurrentPipeline()) === true
-                ? 'vst3.analysis.notIncluded' : null);
+        const pipeline = this._getCurrentPipeline();
+        const notice = built.pluginHostSkipped || built.snapshot.pluginHostSomeSkipped
+            ? 'pluginHost.processing.someSkipped'
+            : this.windowRef?.HostedPlugin?.skippedByStandardDriver?.(pipeline) === true
+                ? 'pluginHost.analysis.notIncluded' : null;
+        this.ui?.setPluginHostNotice?.(notice, pluginHostFormatsLabel(this.windowRef, pipeline));
     }
 
     _handleWorkerError(worker, token, event) {
@@ -920,7 +930,7 @@ export class PipelineAnalyzerController {
         this.ui?.setResult?.(null);
         this.ui?.setMeasuring?.(false);
         this.ui?.setRunFailure?.(code === 'asset-unavailable' ? details.effectName : null,
-            code === 'vst3-failed');
+            code === 'plugin-host-failed', pluginHostFormatsLabel(this.windowRef, this._getCurrentPipeline()));
     }
 
     _readaptLastAcceptedResult() {

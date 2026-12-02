@@ -722,7 +722,8 @@ void drumKernelContract() {
       hits.reserve(256u);
       auto collect = [&](const std::uint8_t *p) {
         CHECK(u32(p + 1496u) == 1u);
-        CHECK(std::fabs(f32(p + 1504u) - (.07 + (rate == 44100u ? 0.0 : 191.0 / rate))) < 1e-7);
+        CHECK(std::fabs(f32(p + 1504u) - (.07 + (rate == 44100u ? 0.0 : 191.0 / rate) +
+                                          2.0 * (rate / 300u) / rate)) < 1e-7);
         for (unsigned i = 0u; i < u32(p + 1500u); ++i) {
           const auto *slot = p + 1512u + i * 32u;
           const double time = (u32(slot) + static_cast<double>(f32(slot + 4u))) * kBeatDt;

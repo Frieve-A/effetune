@@ -144,9 +144,11 @@ EffeTune은 선택한 입력 장치에서 운영체제가 인식하는 채널을
 
 오디오가 시작되지 않으면 **오디오 재설정**을 선택하거나 드라이버를 **표준**으로 되돌리세요. macOS에서 입력 장치를 사용하려면 권한 요청이 표시될 때 EffeTune의 마이크 접근을 허용하세요.
 
-### VST 3 플러그인
+### VST 3 및 Audio Unit 플러그인
 
-네이티브 오디오 드라이버를 사용하면 데스크톱 앱에서 컴퓨터에 설치된 VST 3 이펙트와 VST 3 악기를 이펙트 체인에서 사용할 수 있습니다. 찾은 플러그인은 플러그인이 선언한 분류에 따라 이펙트 목록에 표시됩니다. 이펙트는 **VST 3: EQ** 같은 카테고리에, 악기는 **VST 3 Instruments: Synth** 같은 카테고리에 들어갑니다. 노드에서 **에디터**를 선택하면 플러그인 자체 창이 열립니다. **설정 > VST 3 플러그인...**에서는 플러그인 폴더를 추가하고, **다시 스캔**을 실행하고, 불러오지 못한 플러그인을 **다시 시도**할 수 있습니다. 자세한 내용은 [VST 3 플러그인](vst3.md)을 참고하세요.
+네이티브 오디오 드라이버를 사용하면 데스크톱 앱에서 컴퓨터에 설치된 VST 3 이펙트와 VST 3 악기를 이펙트 체인에서 사용할 수 있습니다. 찾은 플러그인은 플러그인이 선언한 분류에 따라 이펙트 목록에 표시됩니다. 이펙트는 **VST 3: EQ** 같은 카테고리에, 악기는 **VST 3 Instruments: Synth** 같은 카테고리에 들어갑니다. 노드에서 **에디터**를 선택하면 플러그인 자체 창이 열립니다. **설정 > VST 3 플러그인...** (macOS에서는 **설정 > VST 3 / Audio Unit 플러그인...**)에서는 플러그인 폴더를 추가하고, **다시 스캔**을 실행하고, 불러오지 못한 플러그인을 **다시 시도**할 수 있습니다. 자세한 내용은 [VST 3 플러그인](vst3.md)을 참고하세요.
+
+macOS에서 **Core Audio**를 사용하면 제조사별로 표시되는 Audio Unit 이펙트와 악기도 추가할 수 있습니다. 다시 검색하거나 불러오려면 **설정 > VST 3 / Audio Unit 플러그인...**를 여세요. 자세한 내용은 [Audio Unit 플러그인](au.md)을 참조하세요.
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 
@@ -442,6 +444,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer | Spectrogram | 시간에 따른 주파수 스펙트럼 변화를 표시 | [세부 정보](plugins/analyzer.md#spectrogram) |
 | Analyzer | Spectrum Analyzer | 저역, 중역, 고역의 강도를 실시간으로 표시 | [세부 정보](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer | Stereo Meter | 스테레오 밸런스와 채널 상관을 시각화 | [세부 정보](plugins/analyzer.md#stereo-meter) |
+| Audio Unit / Audio Unit Instruments | (설치된 플러그인) | Mac에 설치한 Audio Unit 이펙트와 악기를 Core Audio로 사용합니다. | [자세히](au.md) |
 | Basics | Bass Management | 저역을 1대 이상의 서브우퍼로 보내고 LFE를 메인 채널의 저역과 합산 | [세부 정보](plugins/basics.md#bass-management) |
 | Basics | Channel Divider | 스테레오 신호를 주파수 대역으로 나누어 각 대역을 별도 스테레오 출력 쌍으로 라우팅 | [세부 정보](plugins/basics.md#channel-divider) |
 | Basics | DC Offset | DC 오프셋 조정 | [세부 정보](plugins/basics.md#dc-offset) |
@@ -508,6 +511,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Chorus | 움직이는 딜레이로 코러스, 앙상블, 플랜저 또는 비브라토를 추가 | [세부 정보](plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | 미세한 스피커 콘 움직임으로 인한 자연스럽고 동적인 사운드 변화를 시뮬레이션 | [세부 정보](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | 주파수 이동, 링 모듈레이션 또는 바버폴 시프트를 적용 | [세부 정보](plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | 연습용 녹음이나 MIDI 반주의 음정을 순정률에 가깝게 조정 | [세부 정보](plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | 클래식 또는 바버폴 스윕으로 움직이는 피크와 노치를 생성 | [세부 정보](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | 템포를 바꾸지 않고 음악의 피치를 올리거나 내림 | [세부 정보](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 위상 아티팩트를 줄이면서 피치를 올리거나 내림 | [세부 정보](plugins/modulation.md#pitch-shifter-hq) |

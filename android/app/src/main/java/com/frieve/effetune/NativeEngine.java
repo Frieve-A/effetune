@@ -15,7 +15,10 @@ public final class NativeEngine implements AutoCloseable {
         return new NativeEngine(sampleRate, blockSize, channels);
     }
     long[] benchmark(byte[] input, int channels, int warmupBlocks, long durationNs) {
-        return runBenchmark(handle, input, channels, warmupBlocks, durationNs);
+        return runBenchmark(handle, input, channels, warmupBlocks, durationNs, false);
+    }
+    long[] benchmarkProfile(byte[] input, int channels, int warmupBlocks) {
+        return runBenchmark(handle, input, channels, warmupBlocks, 0, true);
     }
     public int start() { return start(handle); }
     boolean checkOutputFormat() { return checkOutputFormat(handle); }
@@ -244,7 +247,8 @@ public final class NativeEngine implements AutoCloseable {
         return scheduleParameters(handle, instance, values, hash, frame);
     }
     private static native long create(int sampleRate, int maxFrames, int channels);
-    private static native long[] runBenchmark(long handle, byte[] input, int channels, int warmupBlocks, long durationNs);
+    private static native long[] runBenchmark(long handle, byte[] input, int channels, int warmupBlocks, long durationNs,
+                                              boolean profileQuanta);
     private static native void destroy(long handle);
     private static native int start(long handle);
     private static native int outputStatus(long handle);
