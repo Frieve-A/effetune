@@ -1,4 +1,4 @@
-self.EFFECTUNE_CACHE_VERSION = "effetune-v2.20.1-24b472f77e4544ae";
+self.EFFECTUNE_CACHE_VERSION = "effetune-v2.20.1-42d35a756e0605c1";
 self.EFFECTUNE_PRECACHE_URLS = [
   "./LICENSE",
   "./css/asset-library.css",
@@ -1147,10 +1147,10 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/sf2/asset.js": "sha256-m5Oip3i5A4qOMmcWgshBsl9INAeyUmHBlu6U6X4G52A=",
   "./js/sf2/compiler.js": "sha256-k1VUx/2MrKAxV/47zJ1J3NNj5jxT5/Mk6f39eEO6H00=",
   "./js/sf2/modulation.js": "sha256-FNSmgDT+deynrpXTrtoHE7mV0Vds3KMbG7Nn+AuYa10=",
-  "./js/sf2/ogg-vorbis.js": "sha256-DMRLsuBJmzBHaXUaUZbEjeGQDLvhoea3HPBdS2v8vlc=",
+  "./js/sf2/ogg-vorbis.js": "sha256-oNnN6y4XvyAU+qlT/gE1/5DC5WmYzZyzn/jCRvFuS+k=",
   "./js/sf2/parser.js": "sha256-eUZf+PL/M3MbwrocaQ8EqZyILDPzk7Jeqgps/yIuahk=",
   "./js/sf2/sample-reader.js": "sha256-K6eoyx8pEcGE4uBQ+dE7hgrB9QB/urTOniyEnDWRFjM=",
-  "./js/sf2/source.js": "sha256-CZTntl+RHIju2vPpbBkLPObaut8s3lIKVB3jdliIEdA=",
+  "./js/sf2/source.js": "sha256-xzeg4aZQfElSROKyA+F18wm+SPFRz70fE/KH8nrULbY=",
   "./js/sfz/asset.js": "sha256-8bPi/HM3Y1xtDc+nl9Whzsej+WJM2eauWSo5esLlQSE=",
   "./js/sfz/bank.js": "sha256-fx0KaNm6F9Le3+fvzB4V6yyc+RBgbCWQK3QSXck93TE=",
   "./js/sfz/browser.js": "sha256-VGEeNjSx36Ki3m3U8u7PQ0RcN6I9f/ai6gK6LMR7Uc4=",
@@ -1174,7 +1174,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/sfz/sample-bank-source.js": "sha256-KxQNGBRLI59mqt/+UPsemBEdr0GcQYL3/qzSfjUDae8=",
   "./js/sfz/sample-integrity.js": "sha256-SNTcSK6skdKEg8m835ikY6+ENPyfAwiOQVR+JVRqU/o=",
   "./js/sfz/sample-metadata.js": "sha256-Ha8URtoK7Vga/IbPGDRrdpMZ2ULGIYp1aYxDJnSebT8=",
-  "./js/sfz/sample-page-provider.js": "sha256-EjNhdpcrYe+INpri4L/1b0goOBdC1FizQDkie/MzLXY=",
+  "./js/sfz/sample-page-provider.js": "sha256-tl1nWf1G9JZFGDn8HSRUO5UbV3C6vXljYsuVrm17ItA=",
   "./js/sfz/sample-reader.js": "sha256-1ES2B9nHU3xiJdC839QOBBEPk76ZKLRPmtZPLe+1u0U=",
   "./js/sfz/sample-stream-worker.js": "sha256-K7n85Dd42MMoAsxrC+7TFTzqrCiStgvo94JUQK56TCc=",
   "./js/sfz/sample-stream.js": "sha256-eX+mgPhFKFbS0bWldoTt8nwu/8aWRwK1loYhmhESxIg=",
