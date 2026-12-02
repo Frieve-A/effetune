@@ -135,7 +135,7 @@ export function attachSfzSampleStreamWorker(endpoint) {
           }
           const serial = new Map();
           const local = {
-            statelessPcmReads: true,
+            statelessPcmReads: true, statelessCompressedReads: true,
             async open(sample) {
               if (streams.has(sample)) return streams.get(sample).metadata;
               const source = directSources[sample];
