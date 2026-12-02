@@ -29,7 +29,7 @@ import {
 } from '../audio/offline-output-settings.js';
 import { isVisualSyncEnabled } from '../audio/visual-sync.js';
 import { validateRules } from '../browser/url-rules.js';
-import { SFZ_SIZE_LIMIT_MIB_OPTIONS, normalizeSfzSizeLimitMiB } from '../sfz/limits.js';
+import { SFZ_DESKTOP_DEFAULT_MAX_MIB, SFZ_SIZE_LIMIT_MIB_OPTIONS, normalizeSfzSizeLimitMiB } from '../sfz/limits.js';
 import { closeStandardSelect, enableStandardSelects } from '../ui/standard-select.js';
 import { getRemoteControlSettings } from '../remote/remote-control-settings.js';
 import { NetworkMusicSettings } from '../network-music/settings-view.js';
@@ -76,7 +76,8 @@ export async function showConfigDialog(isElectron, currentConfig) {
     console.warn('Failed to load Visualizer HDR setting:', error);
   }
   config.frequencyPreviewSound = config.frequencyPreviewSound === 'bandpassNoise' ? 'bandpassNoise' : 'sine';
-  config.sfzMaxSizeMiB = normalizeSfzSizeLimitMiB(config.sfzMaxSizeMiB);
+  config.sfzMaxSizeMiB = normalizeSfzSizeLimitMiB(config.sfzMaxSizeMiB,
+    isElectron ? SFZ_DESKTOP_DEFAULT_MAX_MIB : undefined);
   config.spectrumOverlayQuality = config.spectrumOverlayQuality === 'hq' ? 'hq' : 'normal';
   config.spectrumOverlayPeakHold = config.spectrumOverlayPeakHold === true;
   config.pipelineColumnMode = config.pipelineColumnMode === 'manual' ? 'manual' : 'auto';
@@ -1106,7 +1107,8 @@ export async function showConfigDialog(isElectron, currentConfig) {
 
   function renderSfzSizeLimitOptions() {
     replaceOptions(document.getElementById('sfz-size-limit'), SFZ_SIZE_LIMIT_MIB_OPTIONS,
-      normalizeSfzSizeLimitMiB(config.sfzMaxSizeMiB), value => `${value} MiB`);
+      normalizeSfzSizeLimitMiB(config.sfzMaxSizeMiB,
+        isElectron ? SFZ_DESKTOP_DEFAULT_MAX_MIB : undefined), value => `${value} MiB`);
   }
 
   function renderPresetOptions() {

@@ -2297,7 +2297,7 @@ test('SFZ size limit uses the standard Config control and persists for the next 
   await withGlobals({ window: harness.window, document: harness.document }, async () => {
     await showConfigDialog(true, {});
     const select = harness.document.getElementById('sfz-size-limit');
-    assert.equal(select.value, '256');
+    assert.equal(select.value, '512', 'desktop keeps a larger default budget');
     assert.deepEqual(select.children.map(option => option.value), ['64', '128', '256', '512', '1024']);
     assert.equal(harness.document.getElementById('sfz-size-limit-label').textContent,
       'label:dialog.config.sfzSizeLimit');
@@ -2330,6 +2330,7 @@ test('Web Config preserves the SFZ size limit in the shared app settings', async
     localStorage: createLocalStorage() }, async () => {
     await showConfigDialog(false, {});
     const select = harness.document.getElementById('sfz-size-limit');
+    assert.equal(select.value, '256', 'web keeps the 256 MiB default');
     select.value = '512';
     await select.dispatchEvent('change');
     assert.equal((await loadConfig(false)).sfzMaxSizeMiB, 512);
