@@ -46,10 +46,12 @@ public:
   std::string start(const std::string &, const std::function<bool()> &current) override {
     if (!current())
       return "cancelled";
-    thread_ = std::jthread([this](std::stop_token stop) {
+    stop();
+    stopRequested_.store(false);
+    thread_ = std::thread([this] {
       std::array<float, 960> pcm{};
       pcm.fill(silent_ ? 0.f : .25f);
-      while (!stop.stop_requested()) {
+      while (!stopRequested_.load()) {
         if (!lost_ || frames_.load() < 4800) {
           callbacks_.capture(callbacks_.context, pcm, 480, {frames_.load(), 0, false});
           frames_.fetch_add(480);
@@ -62,7 +64,7 @@ public:
   std::string health(const std::string &) override { return {}; }
   std::uint64_t frames() const noexcept override { return frames_.load(); }
   bool stop() noexcept override {
-    thread_.request_stop();
+    stopRequested_.store(true);
     if (thread_.joinable())
       thread_.join();
     return true;
@@ -73,6 +75,7 @@ private:
   std::string token_;
   std::atomic<std::uint64_t> frames_{0};
   bool lost_ = false, silent_ = false;
-  std::jthread thread_;
+  std::atomic<bool> stopRequested_{false};
+  std::thread thread_;
 };
 } // namespace effetune::audio

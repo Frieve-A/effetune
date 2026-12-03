@@ -317,7 +317,8 @@ test('an OFF VST 3 effect stays loaded, passes the dry signal and resumes in the
     await engine.send({ type: 'pluginHostGetParams', id: 2 });
     const params = () => engine.messages.find(m => m.type === 'pluginHostParams' && m.id === 2);
     await engine.renderUntil(params, { limit: 2000 });
-    assert.equal(params().editor, true);
+    assert.ok(params().params.some(parameter => parameter.name === 'Level'),
+      'The OFF effect still exposes its Level parameter');
     await engine.send({ type: 'pluginHostSetState', id: 2, rev: 1 }, gainState(0.25));
     for (let block = 0; block < 8; ++block) {
       const input = (channel, frame) => signal(channel, block * 128 + frame);
