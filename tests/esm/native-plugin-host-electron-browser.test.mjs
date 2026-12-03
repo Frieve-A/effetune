@@ -93,15 +93,17 @@ test('VST 3 catalog classes run in a four-channel native session', {timeout:1200
       const status = plugin?._statusElement;
       if (status?.isConnected) {
         trace.samples.push({state:plugin._runtimeState,text:status.textContent,ui:status.dataset.state});
+        if (plugin._runtimeState === 'ready') return;
       }
-      if (plugin?._runtimeState !== 'ready') requestAnimationFrame(sample);
+      requestAnimationFrame(sample);
     };
     requestAnimationFrame(sample);
   });
   await items.filter({hasText:FAULT}).dblclick();
-  const node = await waitForNativeObservation(() => vst3Node(page),current => current?.state === 'ready',
-    {timeout:30000,description:'The VST 3 node did not become ready'});
-  const trace = await page.evaluate(() => window.vst3Trace);
+  const trace = await waitForNativeObservation(() => page.evaluate(() => window.vst3Trace),
+    current => current.samples.at(-1)?.state === 'ready',
+    {timeout:30000,description:'The connected VST 3 status line did not record the ready node'});
+  const node = await vst3Node(page);
   assert.equal(trace.messages.includes('channels'),false,`States: ${trace.messages.join(', ')}`);
   assert.equal(trace.messages.at(-1),'ready');
   assert.ok(trace.samples.length > 0);

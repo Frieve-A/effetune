@@ -223,6 +223,7 @@ test('preload forwards Browser commands and results through their dedicated IPC 
     ['openExternal', [], 'browser:open-external'],
     ['setPresentation', [presentation], 'browser:set-presentation'],
     ['setCaptureState', [capture], 'browser:set-capture-state'],
+    ['controlMedia', [{ action: 'pause', sourceId: 3 }], 'browser:control-media'],
     ['saveSettings', [settings], 'browser:save-settings'],
     ['clearSiteData', [], 'browser:clear-site-data']
   ];

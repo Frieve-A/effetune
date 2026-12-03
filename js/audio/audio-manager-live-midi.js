@@ -158,7 +158,9 @@ export const audioManagerLiveMidiMethods = {
             ? this.powerPolicyController.acquireLease('midi-input-event', { mode: 'force-active' }) : null;
         let events = null, delivery = null;
         try {
-            if (release) await this.powerPolicyController.requestReconcile('midi-input-event');
+            // A processor that wakes itself on MIDI needs no power round trip first.
+            if (release && !this.powerPolicyController.midiInputWakesProcessor())
+                await this.powerPolicyController.requestReconcile('midi-input-event');
             if (this.audioContext?.state !== 'running') await this.contextManager?.resumeAudioContext?.();
             if (this._liveMidi !== live || !live.sourceKey || musicPlayerOwnsMidi(this.powerPolicyController)) return;
             // Arrival-time targets survive a context wake. A newly loaded font
@@ -166,6 +168,8 @@ export const audioManagerLiveMidiMethods = {
             const pendingPlugins = new Map(live.queue.flatMap(event => event.targets.map(target => [target.plugin, target.token])));
             for (const { node, plugin } of this._liveMidiTargets()) if (pendingPlugins.has(plugin) && !isHostedInstrument(plugin))
                 await this.waitForEffectiveActiveWasmAssets?.(plugin, [0], { primaryWorklet: node, timeoutMs: INPUT_TIMEOUT_MS });
+            const clockReady = this.waitForNativeClock?.(INPUT_TIMEOUT_MS);
+            if (clockReady) await clockReady;
             if (this._liveMidi !== live || !live.sourceKey || musicPlayerOwnsMidi(this.powerPolicyController)) return;
             this._syncLiveMidiInputTargets();
             events = live.queue.splice(0);
@@ -203,8 +207,8 @@ export const audioManagerLiveMidiMethods = {
         } finally {
             live.flushing = false;
             if (!delivery) release?.();
-            // The worklet acknowledges a batch only after rendering it. Later
-            // input is posted without waiting, so its arrival spacing survives.
+            // Post later input promptly, even while an earlier batch's
+            // acknowledgement is outstanding.
             if (this._liveMidi === live && live.queue.length) void this._flushLiveMidiInput();
         }
         if (!delivery) return;
@@ -219,26 +223,42 @@ export const audioManagerLiveMidiMethods = {
         }
     },
 
-    // Places each event at its Web MIDI arrival time plus a constant latency
-    // on the render timeline, so burst rendering and message delays do not
-    // re-anchor later events. The latency covers the largest observed distance
-    // from the audible clock to the render head plus the largest observed
-    // dispatch delay up to JITTER_SECONDS. A longer delay (a context wake)
-    // shifts only its own batch, keeping that batch's internal spacing.
     _liveMidiFrames(live, events) {
         const context = this.audioContext, rate = context?.sampleRate ?? 48000;
-        const now = performance.now(), currentTime = context?.currentTime ?? 0;
+        const now = performance.now(), firstTime = events[0].timeStamp;
+        if (!live.clock || live.clock.context !== context)
+            live.clock = { context, lead: 0, slack: 0, lastFrame: -Infinity, lastTime: -Infinity };
+        const clock = live.clock;
+
+        if (this.getNativeRenderFrameAt) {
+            // Use performance time for order across batches because the engine frame offset can change.
+            const framesPerMs = rate / 1000;
+            let frameAtNow = this.getNativeRenderFrameAt(now);
+            let shiftMs = now - firstTime;
+            if (!Number.isFinite(frameAtNow)) {
+                frameAtNow = (context?.currentTime ?? 0) * rate + 128;
+                shiftMs = Math.max(0, shiftMs);
+            }
+            shiftMs = Math.max(shiftMs, clock.lastTime - firstTime);
+            clock.lastTime = events.at(-1).timeStamp + shiftMs;
+            return events.map(event => Math.round(frameAtNow + (event.timeStamp + shiftMs - now) * framesPerMs));
+        }
+
+        // Extrapolate from the audible clock to retain arrival spacing while currentTime
+        // stays on a render quantum boundary. A long dispatch delay shifts only its own batch.
+        const currentTime = context?.currentTime ?? 0;
         const heard = context ? (this.getAudibleContextMs?.() ?? audibleContextTime({
             outputTimestamp: context.getOutputTimestamp?.(), currentTime, outputLatency: context.outputLatency,
             baseLatency: context.baseLatency, performanceTime: now })) / 1000 : currentTime;
-        if (live.clock?.context !== context) live.clock = { context, lead: 0, slack: 0 };
-        const clock = live.clock, gap = currentTime - heard;
-        if (gap > clock.lead) clock.lead = gap;
-        const at = event => Math.round((heard + clock.lead + (event.timeStamp - now) / 1000) * rate) + 128;
-        const late = Math.round(currentTime * rate) + 128 - at(events[0]);
+        clock.lead = Math.max(clock.lead, currentTime - heard);
+        const at = timeStamp => Math.round((heard + clock.lead + (timeStamp - now) / 1000) * rate) + 128;
+        const firstFrame = at(firstTime);
+        const late = Math.round(currentTime * rate) + 128 - firstFrame;
         if (late > clock.slack && late <= JITTER_SECONDS * rate) clock.slack = late;
-        const shift = late > clock.slack ? late : clock.slack;
-        return events.map(event => at(event) + shift);
+        const shift = Math.max(late, clock.slack, clock.lastFrame - firstFrame);
+        const frames = events.map(event => at(event.timeStamp) + shift);
+        clock.lastFrame = frames.at(-1);
+        return frames;
     },
 
     _handleLiveMidiInputMessage(node, data) {

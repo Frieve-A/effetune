@@ -23,7 +23,10 @@
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
+#if defined(_WIN32)
+#include "../device/wasapi/render_priority.h"
+
+#include <avrt.h>
 #include <io.h>
 #else
 #include <cerrno>
@@ -31,6 +34,18 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <AudioToolbox/AudioWorkInterval.h>
+#include <limits>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
+#include <os/workgroup.h>
+#elif defined(__linux__)
+#include <pthread.h>
+#include <sched.h>
+#include <sys/resource.h>
+#endif
 #endif
 
 namespace {
@@ -112,6 +127,96 @@ void writeOutput(const std::vector<std::uint8_t> &bytes) {
 void send(Object message, const std::vector<std::uint8_t> &bytes = {}) {
   writeOutput(effetune::pluginframe::encode(JsonValue(std::move(message)), bytes));
 }
+
+#if defined(__APPLE__)
+// The render thread must not call stdio, so it records its first scheduling failure here and
+// the main loop prints it.
+constexpr int kNoFailureCode = std::numeric_limits<int>::min();
+std::atomic<const char *> audioFailureStep{nullptr};
+std::atomic<int> audioFailureCode{kNoFailureCode};
+
+void recordAudioFailure(const char *step, int code = kNoFailureCode) noexcept {
+  if (audioFailureStep.load(std::memory_order_relaxed))
+    return;
+  audioFailureCode.store(code, std::memory_order_relaxed);
+  audioFailureStep.store(step, std::memory_order_release);
+}
+
+void reportAudioFailure() {
+  const char *step = audioFailureStep.exchange(nullptr, std::memory_order_acquire);
+  if (!step)
+    return;
+  const int code = audioFailureCode.load(std::memory_order_relaxed);
+  if (code == kNoFailureCode)
+    std::fprintf(stderr, "effetune-plugin-host: %s failed\n", step);
+  else
+    std::fprintf(stderr, "effetune-plugin-host: %s failed (%d)\n", step, code);
+}
+
+// Keeps the calling thread in a standalone audio work interval for the object's lifetime. Each
+// served block is one interval whose deadline is estimated from the block's duration, measured
+// from the moment the thread starts the block. Without a usable interval the thread keeps
+// rendering under its time-constraint policy alone.
+class AudioInterval {
+public:
+  explicit AudioInterval(double ticksPerFrame) noexcept : ticksPerFrame_(ticksPerFrame) {
+    if (ticksPerFrame_ <= 0)
+      return;
+    interval_ =
+        AudioWorkIntervalCreate("EffeTune plug-in host", OS_CLOCK_MACH_ABSOLUTE_TIME, nullptr);
+    if (!interval_)
+      fail("audio work interval create");
+    else if (const int error = os_workgroup_join(interval_, &token_))
+      fail("audio work interval join", error);
+    else
+      joined_ = true;
+  }
+  AudioInterval(const AudioInterval &) = delete;
+  AudioInterval &operator=(const AudioInterval &) = delete;
+  ~AudioInterval() { release(); }
+
+  void start(std::uint32_t frames) noexcept {
+    if (!joined_)
+      return;
+    const std::uint64_t now = mach_absolute_time();
+    const auto deadline = now + static_cast<std::uint64_t>(frames * ticksPerFrame_);
+    if (const int error = os_workgroup_interval_start(interval_, now, deadline, nullptr))
+      fail("audio work interval start", error);
+    else
+      started_ = true;
+  }
+
+  void finish() noexcept {
+    if (!started_)
+      return;
+    started_ = false;
+    if (const int error = os_workgroup_interval_finish(interval_, nullptr))
+      fail("audio work interval finish", error);
+  }
+
+private:
+  // Reports the first failure only: the interval is dropped and never used again.
+  void fail(const char *step, int error = kNoFailureCode) noexcept {
+    recordAudioFailure(step, error);
+    release();
+  }
+
+  void release() noexcept {
+    if (joined_)
+      os_workgroup_leave(interval_, &token_);
+    if (interval_)
+      os_release(interval_);
+    interval_ = nullptr;
+    joined_ = started_ = false;
+  }
+
+  double ticksPerFrame_;
+  os_workgroup_interval_t interval_ = nullptr;
+  os_workgroup_join_token_s token_{};
+  bool joined_ = false, started_ = false;
+};
+#endif
+
 class Node {
 public:
   Node(View shm, Wake request, Wake response, std::map<std::string, std::string> options)
@@ -142,6 +247,9 @@ public:
       }
       for (auto &frame : frames)
         handle(frame);
+#if defined(__APPLE__)
+      reportAudioFailure();
+#endif
       if (backend_->takeClosed())
         send({{"type", "editorClosed"}});
       if (loaded_)
@@ -182,13 +290,14 @@ private:
       else if (reload(nullptr))
         sendReady();
     } else if (type == "configure") {
-      // The engine's channel count changed: reload in place with the current state.
+      // A loaded instance must hand over its settled state to the new layout.
       const auto channels = std::uint32_t(frame.json.GetNumber("channels").value_or(0));
-      const auto state = loaded_ ? backend_->captureState() : std::vector<std::uint8_t>();
-      channels_ = channels;
       if (!backend_->found || !channels || channels > kMaxChannels)
         fail(backend_->found ? "channels" : "load");
-      else if (reload(loaded_ ? &state : nullptr))
+      else if (loaded_) {
+        configureChannels_ = channels;
+        requestReload();
+      } else if (reload(nullptr, channels))
         sendReady();
     } else if (!loaded_) {
       if (type == "setState")
@@ -350,7 +459,8 @@ private:
     for (std::size_t i = 0; i < replies_.size();) {
       if (Clock::now() - editedAt_ < kEditSettle)
         return;
-      if (replies_[i].target > backend_->applied()) {
+      // Only noteApplied() has dated the edits up to this count.
+      if (replies_[i].target > seenApplied_) {
         ++i;
         continue;
       }
@@ -410,14 +520,49 @@ private:
     send({{"type", "failed"}, {"reason", reason}});
   }
 
+  void requestReload() {
+    if (reloadPending_)
+      return;
+    reloadPending_ = true;
+    defer(false, [this] {
+      reloadPending_ = false;
+      // Edit reports must reach the engine before ready, and outstanding commands must
+      // finish on the instance that received them.
+      if (!replies_.empty()) {
+        requestReload();
+        return;
+      }
+      pauseAudio();
+      noteApplied();
+      if (backend_->pending() > seenApplied_ || Clock::now() - editedAt_ < kEditSettle) {
+        // An edit was queued or applied after the reload request.
+        resumeAudio();
+        requestReload();
+        return;
+      }
+      const auto state = backend_->captureState();
+      const auto channels = std::exchange(configureChannels_, 0u);
+      if (reload(&state, channels)) {
+        if (channels)
+          sendReady();
+        else
+          sendTiming();
+      }
+    });
+  }
+
+  void sendTiming() {
+    send({{"type", "timingChanged"},
+          {"latency", double(backend_->latency)},
+          {"tail", double(backend_->tail())}});
+  }
+
   // Applies what the plug-in asked for since the last turn of the main loop.
   void service() {
     const auto changes = backend_->changes();
-    if (changes & Backend::reload) {
-      const auto state = backend_->captureState();
-      if (!reload(&state))
-        return;
-    } else if (changes & Backend::latencyChanged) {
+    if (changes & Backend::reload)
+      requestReload();
+    else if (changes & Backend::latencyChanged) {
       pauseAudio();
       backend_->updateLatency();
       if (backend_->latency > std::uint32_t(rate_)) {
@@ -427,10 +572,9 @@ private:
       shm_.header().latency = backend_->latency;
       resumeAudio();
     }
-    if (changes & (Backend::reload | Backend::latencyChanged | Backend::tailChanged))
-      send({{"type", "timingChanged"},
-            {"latency", double(backend_->latency)},
-            {"tail", double(backend_->tail())}});
+    if (!(changes & Backend::reload) &&
+        (changes & (Backend::latencyChanged | Backend::tailChanged)))
+      sendTiming();
     if (changes & Backend::midiChanged) {
       pauseAudio();
       backend_->updateMidi();
@@ -441,8 +585,10 @@ private:
     sendReplies();
   }
 
-  bool reload(const std::vector<std::uint8_t> *state) {
+  bool reload(const std::vector<std::uint8_t> *state, std::uint32_t channels = 0) {
     unload();
+    if (channels)
+      channels_ = channels;
     if (const char *failure = backend_->instantiate(channels_)) {
       fail(failure);
       return false;
@@ -478,7 +624,85 @@ private:
       processing_.store(false, std::memory_order_seq_cst);
   }
 
+#if defined(_WIN32)
+  void restoreAudioPriority() noexcept {
+    if (mmcssTask_)
+      return;
+    DWORD index = 0;
+    const HANDLE task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &index);
+    if (!task)
+      return;
+    if (AvSetMmThreadPriority(task, AVRT_PRIORITY_CRITICAL))
+      mmcssTask_ = task;
+    else
+      AvRevertMmThreadCharacteristics(task);
+  }
+#endif
+
+  void prepareAudioThread() noexcept {
+    if (offline_)
+      return;
+#if defined(_WIN32)
+    restoreAudioPriority();
+#elif defined(__APPLE__)
+    mach_timebase_info_data_t timebase{};
+    if (rate_ <= 0 || mach_timebase_info(&timebase) != KERN_SUCCESS || !timebase.numer)
+      return;
+    // The device thread waits for this reply within one block period.
+    const double periodTicks = (maxFrames_ / rate_) * 1e9 * timebase.denom / timebase.numer;
+    if (periodTicks < 2 || periodTicks > std::numeric_limits<std::uint32_t>::max())
+      return;
+    const auto period = static_cast<std::uint32_t>(periodTicks);
+    thread_time_constraint_policy_data_t policy{period, period / 2, period, TRUE};
+    const thread_t thread = mach_thread_self();
+    const kern_return_t result = thread_policy_set(thread, THREAD_TIME_CONSTRAINT_POLICY,
+                                                   reinterpret_cast<thread_policy_t>(&policy),
+                                                   THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+    mach_port_deallocate(mach_task_self(), thread);
+    if (result != KERN_SUCCESS) {
+      recordAudioFailure("time-constraint policy", result);
+      return;
+    }
+    ticksPerFrame_ = periodTicks / maxFrames_;
+#elif defined(__linux__)
+    // Match the device's FIFO eligibility so this thread does not outrank its caller.
+    rlimit limit{};
+    if (geteuid() != 0 && (getrlimit(RLIMIT_RTPRIO, &limit) != 0 ||
+                           limit.rlim_cur < rlim_t(sched_get_priority_max(SCHED_FIFO))))
+      return;
+    sched_param parameter{};
+    parameter.sched_priority = sched_get_priority_min(SCHED_FIFO);
+    pthread_setschedparam(pthread_self(), SCHED_FIFO, &parameter);
+#endif
+  }
+
   [[noreturn]] void serveAudio() {
+    prepareAudioThread();
+#if defined(__APPLE__)
+    AudioInterval interval(ticksPerFrame_);
+#endif
+#if defined(_WIN32)
+    const bool observeRender = mmcssTask_ && rate_ > 0;
+    // Mirror the WASAPI render thread's overload rule.
+    effetune::audio::WasapiRenderPriority renderPriority;
+    using Change = effetune::audio::WasapiRenderPriority::Change;
+    Change change = Change::None;
+#endif
+    const auto render = [&](std::uint32_t frames) {
+#if defined(_WIN32)
+      if (!observeRender)
+        return backend_->render(frames);
+      const auto started = Clock::now();
+      const bool rendered = backend_->render(frames);
+      const auto elapsed = Clock::now() - started;
+      const auto workNs = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
+      const auto audioNs = static_cast<std::uint64_t>(frames * 1e9 / rate_);
+      change = renderPriority.observe(static_cast<std::uint64_t>(workNs), audioNs);
+      return rendered;
+#else
+      return backend_->render(frames);
+#endif
+    };
     Header &header = shm_.header();
     std::uint32_t done = header.resSeq.load(std::memory_order_relaxed);
     for (;;) {
@@ -497,10 +721,13 @@ private:
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         continue;
       }
+#if defined(__APPLE__)
+      interval.start(std::min(header.frames, maxFrames_));
+#endif
       if (processing) {
         if (header.channels != channels_) {
           copyThrough(header);
-        } else if (!backend_->render(std::min(header.frames, maxFrames_))) {
+        } else if (!render(std::min(header.frames, maxFrames_))) {
           processing_.store(false, std::memory_order_seq_cst);
           header.status.store(kFailed, std::memory_order_release);
           copyThrough(header);
@@ -508,9 +735,20 @@ private:
       } else {
         copyThrough(header);
       }
+#if defined(__APPLE__)
+      interval.finish();
+#endif
       inProcess_.store(false, std::memory_order_seq_cst);
       header.resSeq.store(posted, std::memory_order_release);
       response_.signal(header.resSeq);
+#if defined(_WIN32)
+      // Hand back the block before changing thread priority.
+      if (change == Change::Demote && mmcssTask_ && AvRevertMmThreadCharacteristics(mmcssTask_))
+        mmcssTask_ = nullptr;
+      else if (change == Change::Restore)
+        restoreAudioPriority();
+      change = Change::None;
+#endif
       done = posted;
     }
   }
@@ -528,6 +766,12 @@ private:
   std::uint32_t maxFrames_, channels_;
   double rate_;
   bool offline_;
+#if defined(_WIN32)
+  HANDLE mmcssTask_ = nullptr;
+#elif defined(__APPLE__)
+  // Mach ticks per frame for the render thread's deadlines; zero leaves it without a work interval.
+  double ticksPerFrame_ = 0;
+#endif
 
   std::mutex mutex_;
   std::deque<effetune::pluginframe::Message> inbox_;
@@ -540,6 +784,8 @@ private:
     std::function<void()> send;
   };
   std::vector<Reply> replies_;
+  bool reloadPending_ = false;
+  std::uint32_t configureChannels_ = 0;
   // The last edit or program change the processor received (kEditSettle), and the applied
   // count it was observed at.
   Clock::time_point editedAt_{};

@@ -5,6 +5,7 @@
 
 import { getAudioMimeType } from './audio/audio-mime.js';
 import { isArchivePlaybackInput } from './ui/audio-player/archive-playback-selection.js';
+import { escapeHtml } from './utils/escape-html.js';
 import {
   loadAudioPreferences,
   mergeWebAudioPreferences,
@@ -377,28 +378,25 @@ export class ElectronIntegration {
   }
 
   /**
-   * Show about dialog
-   * @param {Object} data - Data for the about dialog
-   * @param {string} data.version - App version
-   * @param {string} data.icon - Path to app icon
+   * Show the shared About dialog. The desktop Help menu supplies its native
+   * version. The mobile menu uses the version loaded at app startup.
    */
-  async showAboutDialog(data) {
-    if (!this.isElectron) return;
-    
+  async showAboutDialog({ version = window.app?.appVersion } = {}) {
     try {
       // Check for available updates (always check in About dialog regardless of config)
       let updateLinkHTML = '';
       let availableUpdate = null;
-      const isMsix = window.electronAPI?.isMsix === true;
+      const electronAPI = this.isElectron && window.electronAPI;
+      const isMsix = electronAPI?.isMsix === true;
       if (isMsix) {
         updateLinkHTML = '<div id="about-store-updates-help"></div><button type="button" class="library-button" id="about-store-updates"></button>';
-      } else if (window.electronAPI) {
+      } else if (electronAPI) {
         try {
           // Force check for updates in About dialog
-          await window.electronAPI.forceCheckForUpdates();
+          await electronAPI.forceCheckForUpdates();
           
           // Get update info from main process
-          const updateInfo = await window.electronAPI.getUpdateInfo();
+          const updateInfo = await electronAPI.getUpdateInfo();
           if (updateInfo && updateInfo.version) {
             availableUpdate = updateInfo;
             updateLinkHTML = '<div class="about-update-link" id="about-update-link"></div>';
@@ -410,14 +408,14 @@ export class ElectronIntegration {
       
       // Create dialog HTML
       const dialogHTML = `
-        <div class="about-dialog">
+        <div class="about-dialog" role="dialog" aria-modal="true" aria-labelledby="about-title">
           <canvas class="about-canvas"></canvas>
           <div class="about-header">
             <img src="images/icon_64x64.png" class="about-icon" alt="EffeTune Icon">
-            <h2>Frieve EffeTune</h2>
+            <h2 id="about-title">Frieve EffeTune</h2>
           </div>
           <div class="about-content">
-            <div class="about-version">Version ${data.version}</div>
+            ${version ? `<div class="about-version">Version ${escapeHtml(version)}</div>` : ''}
             ${updateLinkHTML}
             <div class="about-description">Desktop Audio Effect Processor</div>
             <div class="about-copyright">Copyright © Frieve 2025, 2026</div>
@@ -445,7 +443,7 @@ export class ElectronIntegration {
         storeButton.textContent = t('dialog.store.openUpdates');
         storeButton.addEventListener('click', async () => {
           try {
-            const result = await window.electronAPI.openExternalUrl('ms-windows-store://downloadsandupdates');
+            const result = await electronAPI.openExternalUrl('ms-windows-store://downloadsandupdates');
             if (result?.success !== true) throw new Error('Microsoft Store could not open');
           } catch (error) {
             console.error('Could not open Microsoft Store:', error);

@@ -7,6 +7,7 @@ const CHANNEL_PREFIX = 'network-output-v1:';
 // Main-process IPC surface for the renderer `networkOutputV1` bridge (§6).
 // Every channel is restricted to the main frame of the main window.
 function registerNetworkOutputIpc({ ipcMain, MessageChannelMain, host, getMainWindow, config, constants, nativeAudio }) {
+  let configurationTail = Promise.resolve();
   async function updateConfiguration(makePatch) {
     const loaded = config.loadConfig();
     const current = sanitizeConfiguration(loaded.networkOutput, host.onDiagnostic);
@@ -14,7 +15,20 @@ function registerNetworkOutputIpc({ ipcMain, MessageChannelMain, host, getMainWi
     const next = { ...loaded, networkOutput: normalized };
     if (config.saveConfig(next) === false) throw new Error('Failed to save network output configuration');
     constants.setAppConfig(next);
-    return host.setConfiguration(normalized);
+    let release;
+    if (nativeAudio && nativeAudio.localPlaybackEnabled !== normalized.localEnabled) {
+      nativeAudio.localPlaybackEnabled = normalized.localEnabled;
+      release = nativeAudio.active?.appAudio?.localIntentChanged(normalized.localEnabled);
+    }
+    if (!normalized.localEnabled) release ||= nativeAudio?.appAudioOwnerExit;
+    // Persist intent immediately, but publish local gain changes in their original order,
+    // after the tap owner confirms that the old input and processed return have been released.
+    const apply = configurationTail.then(async () => {
+      if (release && !(await release).ok) throw new Error('App Audio release was not confirmed');
+      return host.setConfiguration(normalized);
+    });
+    configurationTail = apply.catch(() => {});
+    return apply;
   }
 
   const handlers = new Map([

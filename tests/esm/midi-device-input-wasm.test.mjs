@@ -6,6 +6,7 @@ import { audioManagerLiveMidiMethods } from '../../js/audio/audio-manager-live-m
 import { MidiLiveInput } from '../../js/midi/live-input.js';
 import { MidiInputState, createMidiChannels, applyMidiEvent } from '../../js/midi/smf-timeline.js';
 import { MIDI_EVENT_CAPACITY } from '../../js/midi/smf-scheduler.js';
+import { NativeAudioManager } from '../../js/native/audio-manager.js';
 import { MidiVisualizerAdapter } from '../../js/visualizer/visualizer-midi.js';
 import { compileSfzScript } from '../../js/sfz/script-compiler.js';
 import { compileAcceptanceInstrument } from '../helpers/sfz-native-acceptance.mjs';
@@ -58,6 +59,7 @@ async function setup(variant, source = '<region> sample=tone.wav key=60 loop_mod
     const power = { started: true, player: null,
         subscribe(callback) { powerChange = callback; callback(); return () => {}; },
         acquireLease() { leases++; return () => { leases--; }; },
+        midiInputWakesProcessor: () => false,
         async requestReconcile() { if (wake) await wake.promise; } };
     manager.powerPolicyController = power;
     h.context.state = 'running';
@@ -174,22 +176,134 @@ test('live input manager resets a rejected Note Off without dropping the selecte
     assert.equal(f.manager._liveMidi.sourceKey, 'test-port');
 });
 
-test('live input manager keeps arrival spacing while an earlier batch awaits its render acknowledgement', async () => {
+test('live input posts at once while the processor wakes itself on MIDI and otherwise waits for reconciliation', async () => {
     const f = createLiveInputManager({ holdAcks: true });
-    // The render head runs 10 ms ahead of the audible clock.
-    f.manager.audioContext = { sampleRate: 48000, state: 'running', get currentTime() { return performance.now() / 1000; },
-        getOutputTimestamp() { const now = performance.now(); return { contextTime: now / 1000 - .01, performanceTime: now }; } };
-    const first = performance.now();
-    f.send(0x90, 60, 100, first);
-    await new Promise(resolve => setTimeout(resolve, 4));
-    const second = performance.now();
-    f.send(0x90, 64, 100, second);
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+    let wakes = true, reconciles = 0, leases = 0, finishReconcile = null;
+    f.manager.powerPolicyController = { started: true, player: null,
+        acquireLease() { leases++; return () => { leases--; }; },
+        midiInputWakesProcessor: () => wakes,
+        requestReconcile() { reconciles++; return new Promise(resolve => { finishReconcile = resolve; }); } };
+    f.send(0x90, 60, 100);
+    await tick();
+    assert.equal(f.pendingAcks.length, 1, 'a self-waking processor receives the note without a power round trip');
+    assert.equal(reconciles, 0);
+    assert.equal(leases, 1, 'the lease still covers the delivery');
+    for (const acknowledge of f.pendingAcks.splice(0)) acknowledge();
+    await f.settle();
+    assert.equal(leases, 0);
+
+    wakes = false;
+    f.send(0x80, 60);
+    await tick();
+    assert.equal(reconciles, 1);
+    assert.equal(f.pendingAcks.length, 0, 'without its own wake the processor receives the note only after reconciliation');
+    finishReconcile();
+    await tick();
+    assert.equal(f.pendingAcks.length, 1);
+    for (const acknowledge of f.pendingAcks.splice(0)) acknowledge();
+    await f.settle();
+    assert.equal(leases, 0);
+});
+
+test('Standard live input keeps arrival spacing inside a render quantum without waiting for acknowledgements', async t => {
+    const f = createLiveInputManager({ holdAcks: true });
+    let now = 1000;
+    t.mock.method(performance, 'now', () => now);
+    // The render head stays at frame 48000 for the entire 128-frame quantum.
+    f.manager.audioContext = { sampleRate: 48000, state: 'running', currentTime: 1,
+        getOutputTimestamp() { return { contextTime: .99, performanceTime: 1000 }; } };
+    f.send(0x90, 60, 100, now);
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.equal(f.pendingAcks.length, 2, 'a later chord note must not wait for the earlier batch to render');
-    const error = f.frames[1] - f.frames[0] - (second - first) * 48;
-    assert.ok(error > -48 && error < 48, `spacing error ${error} frames`);
+    now = 1001.5;
+    f.send(0x90, 64, 100, now);
+    now = 1002;
+    f.send(0x80, 60, 0, now);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const posted = f.pendingAcks.length;
     for (const acknowledge of f.pendingAcks) acknowledge();
     await f.settle();
+    assert.equal(posted, 2, 'a later chord note must not wait for the earlier batch to render');
+    assert.deepEqual(f.frames, [48128, 48200, 48224]);
+});
+
+test('Standard live input keeps batches ordered without carrying a long dispatch delay into later batches', async t => {
+    const f = createLiveInputManager();
+    let now = 1000;
+    t.mock.method(performance, 'now', () => now);
+    const context = f.manager.audioContext;
+    context.currentTime = 1;
+    f.send(0x90, 60, 100, now - 18);
+    f.send(0x90, 64, 100, now - 14);
+    await f.settle();
+
+    now = 1002;
+    context.currentTime = 1.002;
+    f.send(0x90, 67, 100, now);
+    await f.settle();
+    assert.deepEqual(f.frames, [48128, 48320, 48320], 'the next batch starts at the slow batch end');
+
+    now = 1010;
+    context.currentTime = 1.01;
+    f.send(0x90, 69, 100, now);
+    await f.settle();
+    assert.equal(f.frames.at(-1), 48608, 'the slow batch adds no delay once the order floor has passed');
+});
+
+test('Native live input follows the engine clock and keeps batches ordered despite dispatch delays', async t => {
+    const f = createLiveInputManager();
+    let now = 1000;
+    t.mock.method(performance, 'now', () => now);
+    const context = f.manager.audioContext;
+    context.currentTime = 1;
+    const { observeClock, getNativeRenderFrameAt, toEngineFrame, resetClock, waitForNativeClock,
+        getPresentationRenderSeconds, _presentationShiftSeconds } = NativeAudioManager.prototype;
+    Object.assign(f.manager, { observeClock, getNativeRenderFrameAt, toEngineFrame, resetClock, waitForNativeClock,
+        getPresentationRenderSeconds, _presentationShiftSeconds,
+        clockOffsets: [], frameOffset: 0, clock: null });
+    f.manager.observeClock({ pipelineFrame: 20000, timeNs: 1000e6 });
+    f.send(0x90, 60, 100, now - 8);
+    f.send(0x90, 64, 100, now - 4);
+    await f.settle();
+    now = 1002;
+    f.send(0x80, 60, 0, now);
+    await f.settle();
+    assert.deepEqual(f.frames.map(frame => f.manager.toEngineFrame(frame)), [20000, 20192, 20192]);
+    assert.equal(f.held(), false, 'a later Note Off is delivered after the delayed notes');
+
+    now = 1010;
+    f.send(0x90, 69, 100, now);
+    await f.settle();
+    assert.equal(f.manager.toEngineFrame(f.frames.at(-1)), 20480, 'the next note follows the engine clock after the order floor');
+
+    const firstOffset = f.manager.frameOffset;
+    now++;
+    f.send(0x90, 71, 100, now);
+    await f.settle();
+    const firstEngineFrame = f.manager.toEngineFrame(f.frames.at(-1));
+    now = 1014;
+    context.currentTime = 2;
+    f.manager.observeClock({ pipelineFrame: 20576, timeNs: 1012e6 });
+    assert.notEqual(f.manager.frameOffset, firstOffset);
+    f.send(0x90, 72, 100, now);
+    await f.settle();
+    assert.deepEqual([firstEngineFrame, f.manager.toEngineFrame(f.frames.at(-1))], [
+        20000 + (1011 - 1000) * 48,
+        20576 + (1014 - 1012) * 48
+    ], 'native events follow the engine clock as the dummy context offset changes');
+
+    f.manager.resetClock();
+    context.currentTime = 10;
+    now = 1018;
+    const posted = f.frames.length;
+    f.send(0x90, 74, 100, now);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(f.frames.length, posted, 'no batch is posted before a fresh native clock observation');
+
+    now = 1020;
+    f.manager.observeClock({ pipelineFrame: 21000, timeNs: 1020e6 });
+    await f.settle();
+    assert.deepEqual(f.frames.slice(posted).map(frame => f.manager.toEngineFrame(frame)), [21000]);
 });
 
 test('live input manager retains the selected source after queue overflow', async t => {
@@ -392,8 +506,9 @@ for (const variant of ['baseline', 'simd']) {
             assert.ok((await f.pump(12)).every(value => Math.abs(value) < 1e-7), 'bypass-time notes must not replay');
 
             // The second note is already in the worklet, scheduled in the future.
-            f.send([0x90, 60, 127], 0);
-            f.send([0x90, 60, 127], 1000);
+            const now = performance.now();
+            f.send([0x90, 60, 127], now - 40);
+            f.send([0x90, 60, 127], now);
             await f.pump(8);
             assert.ok(f.h.processor.midiScheduler.input.events.length > 0);
             f.manager.masterBypass = true;

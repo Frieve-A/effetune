@@ -278,9 +278,9 @@ test('Edge Fade repaints cached static items after horizontal and vertical flips
                 renderer.image = url => url ? cover : null;
                 const layout = { ...createDefaultLayout(), items: [item] };
                 const sources = { getModulators: () => ({}), getFrame: () => null };
-                const draw = () => renderer.draw(layout, sources, { title: 'Static', artwork: [{ src: 'cover' }] }, 0);
+                const draw = (time = 1) => renderer.draw(layout, sources, { title: 'Static', artwork: [{ src: 'cover' }] }, time);
                 const pixel = () => Array.from(stage.getContext('2d').getImageData(25, 25, 1, 1).data.slice(0, 3));
-                draw(); const before = pixel();
+                draw(0); draw(); const before = pixel(); // The second frame completes the artwork fade-in.
                 const ctx = renderer.layers.get(type).fadeLayer.getContext('2d'), clear = ctx.clearRect.bind(ctx);
                 let clears = 0; ctx.clearRect = (...args) => { clears++; clear(...args); };
                 item.flipX = true; draw(); const horizontal = pixel(), afterX = clears;
@@ -302,6 +302,65 @@ test('Edge Fade repaints cached static items after horizontal and vertical flips
             assert.deepEqual(picture.horizontal, [0, 0, 255], type);
             assert.deepEqual(picture.vertical, [255, 255, 255], type);
         }
+    } finally { await browser.close(); }
+});
+
+test('Interrupted artwork fades retain the visible blend when Clean Feed hands rendering back', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+        const page = await browser.newPage();
+        for (const file of ['visualizer-model', 'visualizer-effects', 'visualizer-renderer']) {
+            await page.addScriptTag({ content: moduleScript(`../../js/visualizer/${file}.js`) });
+        }
+        const result = await page.evaluate(async () => {
+            const covers = await Promise.all(['red', 'lime', 'blue'].map(async color => {
+                const cover = createLayer(8, 8), ctx = cover.getContext('2d');
+                ctx.fillStyle = color; ctx.fillRect(0, 0, 8, 8);
+                const image = new Image();
+                image.src = cover.toDataURL(); await image.decode();
+                return image;
+            }));
+            const [red, green, blue] = covers;
+            const feed = new VisualizerRenderer(createLayer(32, 32)), local = new VisualizerRenderer(createLayer(32, 32));
+            const item = createItem('artwork', 'cover');
+            item.rect = { x: 0, y: 0, w: 1, h: 1 };
+            const layout = { ...createDefaultLayout(), items: [item] };
+            layout.background.color = '#000000';
+            const sources = { getModulators: () => ({}), getFrame: () => null };
+            const draw = (renderer, image, time) => {
+                renderer.draw(layout, sources, { artwork: image ? [{ src: image.src }] : [] }, time);
+                return [...renderer.canvas.getContext('2d').getImageData(16, 16, 1, 1).data].slice(0, 3);
+            };
+            local.images.set(red.src, red);
+            draw(local, red, 0); draw(local, red, 1);
+            feed.copyArtworkFrom(local);
+            const opened = draw(feed, red, 1.1);
+            feed.images.set(green.src, green);
+            draw(feed, green, 2);
+            const halfway = draw(feed, green, 2.3);
+            feed.images.set(blue.src, blue);
+            const interrupted = draw(feed, blue, 2.3);
+            local.copyFrom(feed);
+            const resumed = draw(local, blue, 2.6), expected = draw(feed, blue, 2.6);
+            feed.dispose();
+            const settled = draw(local, blue, 3);
+            draw(local, null, 4);
+            const fadingOut = draw(local, null, 4.3);
+            local.images.set(red.src, red);
+            const returning = draw(local, red, 4.3);
+            const finished = draw(local, red, 5);
+            local.dispose();
+            return { opened, halfway, interrupted, resumed, expected, settled, fadingOut, returning, finished };
+        });
+        assert.deepEqual(result.opened, [255, 0, 0]);
+        assert.ok(result.halfway[0] >= 126 && result.halfway[1] >= 126);
+        assert.deepEqual(result.interrupted, result.halfway);
+        assert.deepEqual(result.resumed, result.expected);
+        assert.ok(result.resumed[0] >= 62 && result.resumed[1] >= 62 && result.resumed[2] >= 126);
+        assert.deepEqual(result.settled, [0, 0, 255]);
+        assert.ok(result.fadingOut[2] >= 126 && result.fadingOut[2] <= 129);
+        assert.deepEqual(result.returning, result.fadingOut);
+        assert.deepEqual(result.finished, [255, 0, 0]);
     } finally { await browser.close(); }
 });
 
@@ -1871,7 +1930,9 @@ test('PWA network artwork stays origin clean through Visualizer canvas handoff',
             const artwork = renderer.image(url), item = createItem('artwork', 'network-cover');
             item.rect = { x: 0, y: 0, w: 1, h: 1 };
             const layout = { ...createDefaultLayout(), items: [item] };
-            renderer.draw(layout, { getModulators: () => ({}), getFrame: () => null }, { artwork: [{ src: url }] }, 0);
+            const sources = { getModulators: () => ({}), getFrame: () => null }, metadata = { artwork: [{ src: url }] };
+            renderer.draw(layout, sources, metadata, 0);
+            renderer.draw(layout, sources, metadata, 1); // Complete the artwork fade-in.
             const frame = [...canvas.getContext('2d').getImageData(32, 32, 1, 1).data];
             const copyCanvas = createLayer(64, 64), copy = new VisualizerRenderer(copyCanvas);
             const copied = copy.copyFrom(renderer);

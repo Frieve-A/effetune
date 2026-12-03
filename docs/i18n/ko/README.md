@@ -2,12 +2,18 @@
 
 <div class="doc-primary-actions" aria-label="주요 작업">
   <a class="button button-primary" href="https://effetune.frieve.com/effetune.html">웹 앱 열기</a>
-  <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">PWA 버전 설치</a></install>
-  <a class="button button-secondary" href="/dsp/">DSP Library</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">데스크톱 앱 다운로드</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST® 버전 다운로드</a>
-  <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Chrome 확장 프로그램 설치</a>
-  <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Edge 확장 프로그램 설치</a>
+  <details class="distribution-more">
+    <summary>다른 옵션</summary>
+    <div class="distribution-links">
+      <a class="button button-secondary" data-distribution="android" href="https://play.google.com/store/apps/details?id=com.frieve.effetune">Google Play에서 Android 앱 받기</a>
+      <a class="button button-secondary" data-distribution="desktop" href="https://github.com/Frieve-A/effetune/releases/">데스크톱 앱 다운로드</a>
+      <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">PWA 버전 설치</a></install>
+      <a class="button button-secondary" data-distribution="chrome" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Chrome 확장 프로그램 설치</a>
+      <a class="button button-secondary" data-distribution="edge" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Edge 확장 프로그램 설치</a>
+      <a class="button button-secondary" data-distribution="vst" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST® 버전 다운로드</a>
+      <a class="button button-secondary" data-distribution="dsp" href="/dsp/">DSP Library</a>
+    </div>
+  </details>
 </div>
 
 오디오 애호가를 위한 실시간 오디오 이펙트 프로세서입니다. EffeTune을 사용하면 어떤 오디오 소스든 고품질 이펙트로 처리하여 실시간으로 취향에 맞게 사운드를 다듬을 수 있습니다.
@@ -44,6 +50,8 @@ EffeTune은 음악을 더 좋은 소리로 즐기고 싶은 오디오 애호가�
 ### Android 앱
 
 Android 10 이상과 최신 Android System WebView를 사용하세요. 음악 파일을 열거나 음악 라이브러리에서 폴더를 선택하면 Android 화면에서 EffeTune에 허용할 파일과 폴더를 지정할 수 있습니다. 폴더에 접근할 수 없게 되면 라이브러리에서 다시 선택하세요. 화면을 꺼도 재생이 계속되며 알림과 잠금 화면에서 같은 플레이어를 조작할 수 있습니다. 최근 앱 화면에서 EffeTune을 스와이프해 닫으면 앱이 종료되고 재생, 라이브러리 공유, 외부 제어도 멈춥니다.
+
+오디오 설정에서 출력 버퍼는 약 40 ms로 시작하며 소리가 끊기면 자동으로 조정됩니다. 고정하려면 2~12버스트를 선택하세요. 1버스트는 기기가 한 번에 전송하는 프레임 수입니다. 값을 줄이면 지연 시간이 짧아집니다. 소리가 끊기면 값을 늘리거나 시스템 믹서 버퍼를 선택하세요. **버퍼 기본값 복원**을 누르고 적용하면 자동 조정으로 돌아갑니다.
 
 내보낸 파일은 Android의 파일 선택 및 공유 화면에서 저장하거나 공유할 수 있습니다. 여러 오디오 파일을 한꺼번에 내보낼 때는 저장할 폴더를 선택하고 앱을 열어 두세요. Android 앱과 웹 앱은 데이터를 따로 저장합니다. 백업 / 복원으로 프리셋, 임펄스 응답, 측정 데이터, 시각화 데이터를 옮길 수 있습니다(최대 256 MB). 음악 파일, 음악 카탈로그, 연결 인증 정보, 설정은 포함되지 않습니다. 효과는 EffeTune에서 재생하거나 입력받은 오디오에 적용되며 다른 Android 앱의 소리를 대체하지 않습니다.
 
@@ -106,7 +114,7 @@ Web MIDI를 사용하는 웹사이트에는 **EffeTune**이라는 MIDI 출력 �
 
 스트리밍 서비스(Spotify, YouTube Music 등)의 오디오를 처리하려면:
 
-데스크톱 앱에서는 먼저 [내장 브라우저](#데스크톱-앱의-내장-브라우저)를 사용해 보세요. 별도의 스트리밍 앱이나 내장 브라우저에서 재생할 수 없는 음원을 사용하려면, Windows 데스크톱 앱에서는 다른 앱의 소리를 직접 가져올 수 있습니다. **오디오 설정**에서 **출력 장치**를 Windows 기본 출력이 아닌 장치(예: USB DAC)로 지정하고, **입력 장치**에서는 **System Audio(다른 앱의 소리)** 항목을 선택하세요. 웹 앱이나 macOS에서, 또는 출력 장치가 하나뿐이라면 아래의 가상 오디오 장치 설정을 따르세요.
+데스크톱 앱에서는 먼저 [내장 브라우저](#데스크톱-앱의-내장-브라우저)를 사용해 보세요. 별도의 스트리밍 앱이나 내장 브라우저에서 재생할 수 없는 음원을 사용하려면, Windows 데스크톱 앱에서는 다른 앱의 소리를 직접 가져올 수 있습니다. **오디오 설정**에서 **출력 장치**를 Windows 기본 출력이 아닌 장치(예: USB DAC)로 지정하고, **입력 장치**에서는 **System Audio(다른 앱의 소리)** 항목을 선택하세요. Mac의 오디오 설정에 **앱 오디오**가 표시되면 현재 재생 중인 앱 하나를 선택할 수 있습니다. 그 밖의 환경에서는 아래의 가상 오디오 장치 설정을 따르세요.
 
 1. **사전 준비:**
    - 가상 오디오 장치(예: VB Cable, Voice Meeter 또는 ASIO Link Tool)를 설치합니다
@@ -140,9 +148,17 @@ CD 플레이어, 네트워크 플레이어 또는 기타 외부 오디오 기기
 
 이펙트에 적용할 **샘플링 속도**는 평소처럼 설정하세요. 출력 장치의 속도가 다르면 EffeTune이 처리된 오디오를 변환합니다. 계산 과정의 반올림 차이로 **표준** 드라이버와 샘플 값이 약간 다를 수 있습니다.
 
+외부 입력 소리를 더 빨리 들으려면 버퍼를 줄이세요. 소리가 끊기거나 튀면 한 단계씩 늘리세요. Core Audio는 16~4096프레임(기본값 512), WASAPI는 3~80 ms(기본값 50 ms), PulseAudio는 5~80 ms(기본값 40 ms)에서 선택할 수 있습니다. ALSA는 주기당 32~4096프레임과 버퍼당 2~8주기를 설정할 수 있으며, 기본값은 512프레임 × 3주기입니다. 기기가 요청값을 조정할 수 있으므로 설정 창에서 실제 출력 버퍼를 프레임과 밀리초 단위로 확인하세요. **버퍼 기본값 복원**을 누르고 적용하면 선택한 드라이버의 기본값으로 돌아갑니다.
+
 EffeTune은 선택한 입력 장치에서 운영체제가 인식하는 채널을 사용합니다. 최대 16채널을 함께 받으려면 운영체제에서 하나의 멀티채널 장치로 표시되는 인터페이스를 선택하세요. 입력을 플레이어 소리와 섞으려면 **플레이어 사용 시에도 오디오 입력 사용**을 켜세요. Windows에서 **System Audio(다른 앱의 소리)**를 사용하려면 Windows 기본 출력과 다른 장치를 선택해야 합니다.
 
-오디오가 시작되지 않으면 **오디오 재설정**을 선택하거나 드라이버를 **표준**으로 되돌리세요. macOS에서 입력 장치를 사용하려면 권한 요청이 표시될 때 EffeTune의 마이크 접근을 허용하세요.
+macOS 15 이상에서 **Core Audio**를 선택했을 때 **입력 장치**에 **앱 오디오**가 표시되면, 앱 하나의 소리를 EffeTune으로 들을 수 있습니다. 대상 앱에서 재생을 시작하고 EffeTune에서도 같은 스테레오 출력 장치를 선택하세요. 드라이버나 출력 장치를 바꿨다면 먼저 **적용**을 누르고 **오디오 설정**을 다시 여세요. **앱 오디오**를 선택한 다음 **대상 앱**을 지정하고 **적용**을 누르세요. macOS에서 요청하면 시스템 오디오 녹음을 허용하세요. 다른 앱의 소리는 그대로 재생됩니다.
+
+EffeTune을 새로 고치거나 다시 시작해도 대상 앱 선택이 유지됩니다. 대상 앱이 종료되거나 오디오를 캡처할 수 없으면 대기하다가, 대상 앱이 EffeTune과 같은 스테레오 출력으로 다시 재생하면 처리를 자동으로 재개합니다. 내장 브라우저를 열거나 닫아도 대상 앱 선택은 유지됩니다.
+
+연결 중에 마음이 바뀌면 **연결 취소**를 누르세요. 원음을 다시 듣고 선택을 해제하려면 **캡처 중지**를 누르거나 다른 **입력 장치**로 전환하세요.
+
+오디오가 시작되지 않으면 **오디오 재설정**을 선택하거나 드라이버를 **표준**으로 되돌리세요. macOS에서 마이크나 오디오 인터페이스 입력을 사용하려면 권한 요청이 표시될 때 EffeTune의 마이크 접근을 허용하세요.
 
 ### VST 3 및 Audio Unit 플러그인
 

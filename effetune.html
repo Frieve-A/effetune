@@ -208,7 +208,9 @@
                     return;
                 }
                 var reflectedPipeline = window.history && window.history.state && window.history.state.effetuneReflectedPipeline;
-                if ((params.has('p') && reflectedPipeline !== params.get('p')) || params.has('dbt') ||
+                var fragment = new URLSearchParams((window.location.hash || '').slice(1));
+                var pipeline = fragment.has('p') ? fragment.get('p') : params.get('p');
+                if ((pipeline !== null && reflectedPipeline !== pipeline) || params.has('dbt') ||
                     params.get('restorePipeline') === 'transient') {
                     return;
                 }
@@ -393,6 +395,7 @@
     <link rel="modulepreload" href="js/audio/dsp-rollout.js">
     <link rel="modulepreload" href="js/audio/dsp-wasm-loader.js">
     <link rel="modulepreload" href="js/audio/event-manager.js">
+    <link rel="modulepreload" href="js/audio/native-buffer-settings.js">
     <link rel="modulepreload" href="js/audio/offline-output-settings.js">
     <link rel="modulepreload" href="js/audio/pipeline-processor.js">
     <link rel="modulepreload" href="js/audio/plugin-execution-capabilities.js">
@@ -458,6 +461,7 @@
     <link rel="modulepreload" href="js/midi/smf-timeline.js">
     <link rel="modulepreload" href="js/midi/system-reset.js">
     <link rel="modulepreload" href="js/midi/wrd-parser.js">
+    <link rel="modulepreload" href="js/native/app-audio-input.js">
     <link rel="modulepreload" href="js/native/audio-manager.js">
     <link rel="modulepreload" href="js/native/engine-connection.js">
     <link rel="modulepreload" href="js/native/engine-endpoint.js">
@@ -538,6 +542,7 @@
     <link rel="modulepreload" href="js/utils/app-stylesheets.js">
     <link rel="modulepreload" href="js/utils/classic-script-loader.js">
     <link rel="modulepreload" href="js/utils/clipboard-utils.js">
+    <link rel="modulepreload" href="js/utils/escape-html.js">
     <link rel="modulepreload" href="js/utils/measurement-dsp/analysis.js">
     <link rel="modulepreload" href="js/utils/measurement-dsp/clock-drift.js">
     <link rel="modulepreload" href="js/utils/measurement-dsp/ess.js">
@@ -565,8 +570,8 @@
     <link rel="modulepreload" href="plugins/multires-spectrum.js">
     <!-- End of generated module preloads. -->
     <script type="module" src="js/startup.js"></script>
-    <div style="text-align: center; margin-top: 20px; color: var(--et-surface-35); font-size: 12px;">
+    <footer class="app-version-footer">
         EffeTune version <span id="app-version"></span> (C) Frieve 2025, 2026
-    </div>
+    </footer>
 </body>
 </html>

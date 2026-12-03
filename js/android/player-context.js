@@ -8,6 +8,7 @@ import { computeReplayGainFactor } from '../ui/audio-player/replay-gain.js';
 import { createTrackFromMetadata, getReplayGain } from '../library/metadata/metadata-mapper.js';
 import { readRiffInfoTagsFromBlob } from '../library/metadata/riff-info.js';
 import { AndroidPlaybackQueue, nativeQueueTrack } from './playback-queue.js';
+import { moveQueueEntries } from '../ui/audio-player/playback-sequence.js';
 import { ensureAndroidNetworkAccess } from './network.js';
 import { getPlaybackRegion, getRegionStartTime, getRegionEndTime } from '../ui/audio-player/playback-region.js';
 import { getLyricsFiles, attachLyricsFiles } from '../ui/audio-player/lyrics-file-links.js';
@@ -55,7 +56,7 @@ export class AndroidPlayerContext extends AudioContextManager {
         const playback = snapshot?.playback;
         if (!playback) return;
         const sourceKey = JSON.stringify([playback.source?.uri, playback.source?.region, playback.source?.title,
-            playback.source?.libraryTrackId, playback.source?.scoreUri, playback.index]);
+            playback.source?.libraryTrackId, playback.source?.scoreUri, playback.source?.queueEntryId ?? playback.index]);
         // OpenHome owns its ephemeral playlist, including the interval between URI selection and Play.
         if (this.liveTrackSelected && (playback.liveId || (!playback.playing &&
             (this.nativeSelectionKey == null || sourceKey === this.nativeSelectionKey)))) {
@@ -342,7 +343,8 @@ export class AndroidPlayerContext extends AudioContextManager {
         const { signal, bulkPlayId } = options ?? {};
         signal?.throwIfAborted();
         this.audioPlayer.openHomePlaybackAdapter?.networkLive?.stop();
-        if (Number.isInteger(track.nativeQueueIndex)) return this.command('select', { index: track.nativeQueueIndex });
+        if (Number.isInteger(track.nativeQueueIndex)) return this.command('select',
+            track.queueEntryId == null ? { index: track.nativeQueueIndex } : { entryId: track.queueEntryId });
         // The player has already published this track, while preparing it (a MIDI score, for example) can take a while.
         const replaced = this.replaceShownSelection();
         let playable, uri;
@@ -483,6 +485,26 @@ export class AndroidPlayerContext extends AudioContextManager {
 
     insertNativeQueue(options) {
         return withAndroidScreenOn(() => this.appendNativeQueueItems(options));
+    }
+
+    async moveNativeQueueEntry(from, to, track) {
+        const current = this.getCurrentState();
+        const movingCurrent = from === current.currentTrackIndex && track === current.currentTrack;
+        if (!movingCurrent && this.nativeQueue.peekEntry(from) !== track) return false;
+        const entryId = movingCurrent ? this.audioManager.snapshot.playback.source?.queueEntryId : track.queueEntryId;
+        if (entryId == null || this.queueWriting) return false;
+        const revision = this.nativeQueue.revision;
+        const localTracks = this.nativeTracks;
+        let reorderedTracks = null;
+        if (localTracks?.length === this.nativeQueue.itemCount) {
+            const first = Math.min(from, to);
+            const ordinals = await this.nativeQueue.getCanonicalOrdinals(first, Math.max(from, to));
+            if (!ordinals || revision !== this.nativeQueue.revision) return false;
+            reorderedTracks = moveQueueEntries(localTracks, from, to, ordinal => ordinals[ordinal - first]);
+        }
+        await this.command('queue.move', { from, to, entryId, revision });
+        if (this.nativeTracks === localTracks) this.nativeTracks = reorderedTracks;
+        return true;
     }
 
     async appendNativeQueueItems({ tracks = null, sequence = null, index = this.audioManager.snapshot.playback.queueLength }) {

@@ -12,6 +12,7 @@
 #include "output_control.h"
 #include "plugin_control.h"
 #include "power_control.h"
+#include "process_tap_control.h"
 #include "sampler_control.h"
 #include <algorithm>
 #include <chrono>
@@ -604,15 +605,6 @@ bool handleAudioIo(DeviceHost &device, Session &session, Frame &frame, std::stri
   return true;
 }
 
-DeviceLatency deviceLatency(const JsonValue &message) {
-  const auto hint = message.GetString("latency");
-  if (hint == "interactive" || hint == "low")
-    return DeviceLatency::Low;
-  if (hint == "playback" || hint == "high")
-    return DeviceLatency::High;
-  return DeviceLatency::Balanced;
-}
-
 void sendInputState(DeviceHost &device, unsigned requestId = 0, bool reopened = false) {
   const auto &input = device.inputFormat();
   const auto error = device.inputError();
@@ -635,6 +627,7 @@ void sendOpenState(DeviceHost &device, bool reportInput = false) {
   const auto inputChannels = inputFailed ? 0 : format.inputChannels;
   send({{"type", "sessionState"},
         {"state", "open"},
+        {"outputGeneration", double(device.outputGeneration())},
         {"recoveryId", double(device.recoveryId())},
         {"sampleRate", double(format.sampleRate)},
         {"deviceRate", double(format.deviceRate)},
@@ -643,6 +636,8 @@ void sendOpenState(DeviceHost &device, bool reportInput = false) {
         {"inputFailed", inputFailed},
         {"outputChannels", double(format.outputChannels)},
         {"periodFrames", double(format.periodFrames)},
+        {"backend", device.backend()},
+        {"outputBufferFrames", double(device.outputFormat().bufferFrames)},
         {"width", double(format.width())},
         {"outputLatencyFrames", double(device.outputFormat().latencyFrames)},
         {"inputLatencyFrames", double(inputChannels ? device.inputFormat().latencyFrames : 0)}});
@@ -733,7 +728,7 @@ void handleControl(DeviceHost &device, Frame &frame) {
     const auto error = device.open(
         format, std::string(frame.message.GetString("outputDeviceId").value_or("default")),
         std::string(frame.message.GetString("inputDeviceId").value_or("")),
-        deviceLatency(frame.message),
+        deviceBufferSettings(frame.message),
         std::string(frame.message.GetString("loopbackEndpointId").value_or("")));
     if (error != DeviceError::None) {
       send({{"type", "sessionState"},
@@ -769,12 +764,19 @@ void handleControl(DeviceHost &device, Frame &frame) {
     const bool wasOpen = device.session.isOpen();
     const auto result = device.replaceInput(
         std::string(frame.message.GetString("inputDeviceId").value_or("")),
-        deviceLatency(frame.message),
         std::string(frame.message.GetString("loopbackEndpointId").value_or("")));
     sendInputChange(device, wasOpen, result, readNumber(frame.message, "requestId", 0));
   } else if (type == "startStream" || type == "stopStream") {
-    if (type == "stopStream")
+    if (type == "stopStream") {
       device.stop();
+      // Deliver the stopped stream's final packets before its acknowledgement, which clears the
+      // renderer's Visual Sync queue.
+      for (unsigned i = 0; i < 2; ++i)
+        if (auto *s = device.session.branch(i)) {
+          sendTelemetry(device, *s, i);
+          sendSpectrum(device, *s, i);
+        }
+    }
     const auto result = type == "startStream" ? device.start() : DeviceError::None;
     send({{"type", "sessionState"},
           {"state", result == DeviceError::None ? (type == "startStream" ? "running" : "stopped")
@@ -946,7 +948,8 @@ int run(int argc, char **argv) {
   // null backend (benchmarks, also with its real-time timer) keeps every tail on
   // the rendering thread, so its timings stay those of one thread.
   ConvolverPool convolverPool(backend == "null" ? 0u : ConvolverPool::defaultThreadCount());
-  DeviceHost device(backend, muteOutput);
+  auto deviceOwner = std::make_shared<DeviceHost>(backend, muteOutput);
+  auto &device = *deviceOwner;
   if (list) {
     const auto devices = [](const std::vector<DeviceInfo> &items) {
       Array output;
@@ -968,7 +971,22 @@ int run(int argc, char **argv) {
   Array backends{"null"};
   if (backend != "null")
     backends.emplace_back(std::string(backend));
-  send({{"type", "hello"}, {"version", 1.0}, {"backends", std::move(backends)}});
+  const char *testTap = nullptr;
+#ifdef _MSC_VER
+  char testValue[2]{};
+  std::size_t length = 0;
+  if (getenv_s(&length, testValue, sizeof(testValue), "EFFETUNE_TEST_PROCESS_TAP") == 0)
+    testTap = testValue;
+#else
+  testTap = std::getenv("EFFETUNE_TEST_PROCESS_TAP");
+#endif
+  auto tapOwner = std::make_shared<ProcessTapControl>(
+      deviceOwner, backend == "null" && testTap && std::string_view(testTap) == "1");
+  auto &tap = *tapOwner;
+  send({{"type", "hello"},
+        {"version", 1.0},
+        {"processTap", tap.supported()},
+        {"backends", std::move(backends)}});
   Frame frame;
   if (!readFrame(std::cin, frame))
     return 0;
@@ -1016,42 +1034,48 @@ int run(int argc, char **argv) {
   std::condition_variable changed;
   std::deque<Frame> queue;
   std::size_t queuedBytes = 0;
+  const auto sourceFrame = [](const Frame &item) {
+    const auto type = item.message.GetString("type");
+    return item.kind == FrameKind::Feed ||
+           (item.kind == FrameKind::Control &&
+            (isFileControl(item.message) || type == "flushFeed" || type == "feedSilence"));
+  };
+  const auto processSource = [&](const Frame &item) {
+    if (item.message.GetString("type") == "flushFeed")
+      device.session.feed().flush(frameIndex(item.message, "generation"));
+    else
+      acceptFeed(item);
+  };
   bool ended = false;
   std::exception_ptr readerError;
   std::thread reader([&] {
     try {
       AssetTransfers transfers;
       Frame incoming;
-      while (readFrame(std::cin, incoming, acceptFeed)) {
-        if (incoming.kind == FrameKind::Feed) {
-          acceptFeed(incoming);
+      auto enqueue = [&](Frame &item) {
+        tap.observe(item);
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [&] { return queue.size() < 64 && queuedBytes < 64 * 1024 * 1024; });
+        queuedBytes += item.attachment.size();
+        queue.emplace_back(std::move(item));
+        changed.notify_one();
+      };
+      while (readFrame(std::cin, incoming, processSource)) {
+        if (sourceFrame(incoming)) {
+          processSource(incoming);
           continue;
         }
         if (incoming.kind != FrameKind::Control)
           throw std::runtime_error("unexpected frame kind");
         if (!transfers.assemble(incoming))
           continue;
-        const auto type = incoming.message.GetString("type");
-        if (acceptFileControl(device.file, incoming.message))
-          continue;
-        if (type == "flushFeed" || type == "feedSilence") {
-          const auto gen = frameIndex(incoming.message, "generation");
-          if (type == "flushFeed")
-            device.session.feed().flush(gen);
-          else
-            acceptFeed(incoming);
-          continue;
-        }
-        std::unique_lock lock(mutex);
-        changed.wait(lock, [&] { return queue.size() < 64 && queuedBytes < 64 * 1024 * 1024; });
-        queuedBytes += incoming.attachment.size();
-        queue.emplace_back(std::move(incoming));
-        changed.notify_one();
+        enqueue(incoming);
       }
     } catch (...) {
       std::lock_guard lock(mutex);
       readerError = std::current_exception();
     }
+    tap.parentGone();
     std::lock_guard lock(mutex);
     ended = true;
     changed.notify_one();
@@ -1072,6 +1096,8 @@ int run(int argc, char **argv) {
                          [&] { return ended || (!pending && !queue.empty()); });
         if (readerError)
           std::rethrow_exception(readerError);
+        if (ended && tap.busy())
+          break;
         if (!pending && !queue.empty()) {
           queuedBytes -= queue.front().attachment.size();
           pending.emplace(std::move(queue.front()));
@@ -1082,6 +1108,7 @@ int run(int argc, char **argv) {
           break;
       }
       device.poll();
+      tap.poll();
       device.finishCommands();
       checkNetworkDelays(device);
       for (unsigned i = 0; i < 2; ++i)
@@ -1096,7 +1123,10 @@ int run(int argc, char **argv) {
         }
       sendNetworkPackets(device.session);
       resetReasons |= device.takeReset();
-      if (resetReasons && !topology && !device.assetBusy() && device.session.isOpen()) {
+      if (resetReasons)
+        tap.invalidate("outputChanged");
+      if (resetReasons && !tap.busy() && !topology && !device.assetBusy() &&
+          device.session.isOpen()) {
         const bool inputOnly = (resetReasons & 0xff) == 0;
         {
           send({{"type", "deviceReset"},
@@ -1147,6 +1177,8 @@ int run(int argc, char **argv) {
         }
         nextClock = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
       }
+      if (pending && tap.defer(*pending))
+        continue;
       if (!topology && !device.assetBusy() && !serviceLatencyReservations(device))
         continue;
       if (!pending || device.assetBusy())
@@ -1156,12 +1188,21 @@ int run(int argc, char **argv) {
         continue;
       }
       const auto type = pending->message.GetString("type");
+      if (type == "prepareTap" &&
+          tap.current(pending->message.GetUInt32("generation").value_or(0)) && device.running() &&
+          device.tapReturnReady() && !device.renderedCommands())
+        continue;
+      if (tap.handle(*pending)) {
+        pending.reset();
+        continue;
+      }
       if (device.measuring() || (type && isMeasurementCommand(*type))) {
         handleMeasurement(device, *pending);
         pending.reset();
         continue;
       }
-      if (type == "stopParallel" && !device.commandsSettled())
+      // Completion handlers can still refer to the branch after the audio thread runs a command.
+      if (type == "stopParallel" && !device.commandsFinished())
         continue;
       if (type == "renderNull" || type == "benchmarkNull" || type == "renderNullDevice" ||
           type == "captureNull")
@@ -1209,6 +1250,7 @@ int run(int argc, char **argv) {
     std::_Exit(1);
   }
   reader.join();
+  tap.finishAfterEof();
   return 0;
 }
 } // namespace

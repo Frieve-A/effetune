@@ -64,6 +64,13 @@ body:not(.layout-mobile) .subtitle-container {
 }
 
 /* Global styles */
+.app-version-footer {
+    margin-top: 20px;
+    color: var(--et-surface-35);
+    font-size: 12px;
+    text-align: center;
+}
+
 body {
     font-family: Arial, sans-serif;
     font-size: 14px;
@@ -475,6 +482,24 @@ body.layout-desktop .header-buttons.show-captions > .header-button:has(.header-c
 
 .message-display.error-message {
     color: var(--et-danger);
+}
+
+.app-audio-connection {
+    position: fixed;
+    inset-inline: 1rem;
+    bottom: 1rem;
+    z-index: 999;
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    width: fit-content;
+    max-width: calc(100% - 2rem);
+    margin: auto;
+    padding: 0.75rem;
+    background: var(--et-surface-13);
+    color: var(--et-text-primary);
+    border: 1px solid var(--et-surface-20);
+    border-radius: 6px;
 }
 
 /* Main layout */
@@ -2133,6 +2158,22 @@ body.layout-mobile .plugin-parameter-ui .graph-axis-titled::after {
     color: var(--et-text-primary);
 }
 
+.player-playlist-item[data-drop-edge] {
+    position: relative;
+}
+
+.player-playlist-item[data-drop-edge]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    height: 2px;
+    background: var(--et-accent);
+    pointer-events: none;
+}
+
+.player-playlist-item[data-drop-edge="before"]::after { top: 0; }
+.player-playlist-item[data-drop-edge="after"]::after { bottom: 0; }
+
 .player-queue-pagination {
     position: sticky;
     top: 0;
@@ -2445,6 +2486,17 @@ body.layout-mini-player .audio-player[data-mini-player="true"] .player-artwork-i
     border: 0;
     border-radius: 4px;
     cursor: pointer;
+}
+
+.player-library-context-menu {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+}
+
+.player-library-context-menu button:disabled {
+    opacity: 0.45;
+    cursor: default;
 }
 
 .player-library-context-menu button:hover,
@@ -5328,7 +5380,6 @@ body.view-visualizer .network-effects,
 body.layout-mobile .library-local-nav, body.layout-mobile .network-library-nav { display: flex; gap: 6px; }
 body.layout-mobile .network-playback-target { flex: 1 0 100%; }
 body.layout-mobile .network-playback-target .network-select { flex: 1 1 0; min-width: 0; max-width: none; width: 100%; padding: 0 8px; }
-body.layout-mobile .library-source .library-entity-sort-select { max-width: none; width: 100%; padding: 0 8px; }
 body.layout-mobile .title-container:has(.network-playback-target) { min-height: 138px; }
 body.layout-mobile .title-container:has(.network-playback-target) .header-buttons { position: static; margin-top: 12px; flex-wrap: wrap; }
 body.layout-mobile .header-buttons #openMusicButton { display: inline-flex !important; }

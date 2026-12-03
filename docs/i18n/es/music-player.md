@@ -60,6 +60,7 @@ Se reproducen notas, silencios, acordes, voces, ligaduras, cambios de tempo y re
 
 ## Controles de reproducción
 
+- Para cambiar el orden de reproducción, expande el reproductor y arrastra la pista hasta la línea que indica dónde quieres colocarla. También puedes hacer clic derecho en la pista (o mantenerla pulsada en una pantalla táctil) y elegir **Subir** o **Bajar** para moverla una posición, o **Mover al principio** o **Mover al final** para colocarla en uno de los extremos de la cola. La pista que estás escuchando sigue sonando.
 - Al pausar, reanudar o cerrar el reproductor con **×**, se aplica un breve fundido para evitar chasquidos.
 - Haz clic en el botón de velocidad situado junto a **Aleatorio** para elegir uno de los nueve ajustes predefinidos o fijar cualquier velocidad entre `0.25x` y `4x` en pasos de `0.01x`. **Mantener el tono** está activado de forma predeterminada, así que el tono no cambia al variar la velocidad; desactívalo para que el tono suba y baje con la velocidad, como en una cinta o un disco.
 - En la aplicación de escritorio, elige **Ver > Reproductor mini** (`Ctrl/Cmd+Shift+M`) o haz clic en el botón de reproductor mini del reproductor para cambiar a una ventana compacta. Haz clic en el botón de chincheta para mantenerla siempre visible por encima de las demás ventanas.

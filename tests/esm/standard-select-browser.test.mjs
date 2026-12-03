@@ -220,6 +220,56 @@ test('new dropdowns automatically share themed scrollbars and native value event
   }
 });
 
+test('an open dropdown follows replaced options and commits the clicked row option', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<!doctype html><select id="live"><option>A</option><option>B</option></select>');
+    await page.addStyleTag({ content: css });
+    await page.evaluate(async url => {
+      (await import(url)).enableStandardSelects(document);
+      window.changes = [];
+      document.querySelector('#live').addEventListener('change', event => window.changes.push(event.target.value));
+    }, selectUrl);
+    const select = page.locator('#live');
+    const rows = page.locator('.standard-select-option');
+    await select.click();
+    assert.deepEqual(await rows.allTextContents(), ['A', 'B']);
+    await select.evaluate(field => { field.innerHTML = '<option>C</option><option>A</option><option>B</option>'; });
+    await page.waitForFunction(() => document.querySelectorAll('.standard-select-option').length === 3);
+    assert.deepEqual(await rows.allTextContents(), ['C', 'A', 'B']);
+    await rows.nth(2).click();
+    assert.equal(await select.inputValue(), 'B');
+    assert.deepEqual(await page.evaluate(() => window.changes), ['B']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('rebuilding options while open keeps the keyboard-highlighted candidate', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<!doctype html><select id="live"><option>None</option><option>A</option><option>B</option></select>');
+    await page.addStyleTag({ content: css });
+    await page.evaluate(async url => {
+      (await import(url)).enableStandardSelects(document);
+      window.changes = [];
+      document.querySelector('#live').addEventListener('change', event => window.changes.push(event.target.value));
+    }, selectUrl);
+    const select = page.locator('#live');
+    await select.click();
+    await select.press('ArrowDown');
+    await select.evaluate(field => { field.innerHTML = '<option>None</option><option>A</option><option>B</option>'; });
+    await page.waitForFunction(() => document.querySelector('.standard-select-option.active')?.textContent === 'A');
+    await select.press('Enter');
+    assert.equal(await select.inputValue(), 'A');
+    assert.deepEqual(await page.evaluate(() => window.changes), ['A']);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('settings and bus routing share themed selection and hover colors', async () => {
   const browser = await chromium.launch({ headless: true });
   try {

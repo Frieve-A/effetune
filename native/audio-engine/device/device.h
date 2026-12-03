@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -21,7 +22,13 @@ enum class DeviceResetReason {
   Stalled,
 };
 enum class DeviceError { None, Unavailable, Busy, UnsupportedFormat, Permission, Internal };
-enum class DeviceLatency { Low, Balanced, High };
+struct DeviceBufferSettings {
+  std::uint32_t wasapiBufferMs{50};
+  std::uint32_t coreAudioBufferFrames{512};
+  std::uint32_t pulseBufferMs{40};
+  std::uint32_t alsaPeriodFrames{512};
+  std::uint32_t alsaPeriods{3};
+};
 inline constexpr char systemAudioId[] = "system-audio";
 
 inline std::string_view deviceErrorName(DeviceError value) {
@@ -60,7 +67,7 @@ struct DeviceSelection {
 struct DeviceRequest {
   DeviceSelection selection;
   std::uint32_t pipelineRate{48000};
-  DeviceLatency latency{DeviceLatency::Balanced};
+  DeviceBufferSettings buffer{};
   bool measureClock{};
   std::string loopbackEndpointId{};
 };
@@ -72,6 +79,7 @@ struct DeviceStreamFormat {
   std::uint32_t periodFrames{};
   std::uint32_t latencyFrames{};
   bool synchronousInput{};
+  std::uint32_t bufferFrames{};
 };
 
 struct DeviceClock {
@@ -91,11 +99,39 @@ struct DeviceCallbacks {
   void (*reset)(void *, DeviceDirection, DeviceResetReason) noexcept {};
 };
 
+struct TapApp {
+  std::string token;
+  std::string name;
+  std::string outputName;
+  bool sameOutput{};
+  std::string identity{}, incarnation{};
+};
+
+class ProcessTap {
+public:
+  virtual ~ProcessTap() = default;
+  virtual std::vector<TapApp> list(const std::string &outputUid) = 0;
+  // Waiting never creates a tap. A separate snapshot keeps dialog selections valid.
+  virtual void watch(bool) {}
+  virtual bool watchChanged() { return false; }
+  virtual std::vector<TapApp> watchList(const std::string &uid) { return list(uid); }
+  // The control thread pins the candidate before launching the capture worker.
+  // Discovery may continue while the worker prepares, starts, or stops this selection.
+  virtual bool select(const std::string &token) = 0;
+  virtual std::string prepare(const std::string &outputUid, DeviceStreamFormat &format) = 0;
+  virtual std::string start(const std::string &outputUid, const std::function<bool()> &current) = 0;
+  virtual std::string health(const std::string &outputUid) = 0;
+  virtual std::uint64_t frames() const noexcept = 0;
+  virtual bool stop() noexcept = 0;
+};
+
 class AudioDevice {
 public:
   virtual ~AudioDevice() = default;
 
   virtual DeviceError list(DeviceList &result) = 0;
+  virtual std::unique_ptr<ProcessTap> makeProcessTap() { return {}; }
+  virtual std::string outputUid() const { return {}; }
   virtual DeviceError openOutput(const DeviceRequest &request, DeviceStreamFormat &result) = 0;
   // Capture lifetime follows selection independently of the output stream.
   virtual DeviceError replaceInput(const DeviceRequest *request, DeviceStreamFormat &result) = 0;

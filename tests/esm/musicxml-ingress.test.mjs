@@ -40,6 +40,24 @@ test('MusicXML player preparation uses the score decoder and shares catalog dura
   }
 });
 
+test('untitled MusicXML uses the local basename and preserves literal browser filenames', async () => {
+  const file = new File([score.replace('<work><work-title>Authored score</work-title></work>', '')], 'Book\\Song.musicxml');
+  const owner = Object.assign({}, midiPlaybackMethods, {
+    audioPlayer: { audioContext: { sampleRate: 48000 } }, loadTrackData: () => file.arrayBuffer()
+  });
+  for (const [track, title] of [
+    [{ path: 'C:\\Private\\Song.MUSICXML', name: 'Display name' }, 'Song'],
+    [{ path: '/private/Song.xml' }, 'Song'],
+    [{ path: '/private/Book\\Song.musicxml' }, 'Book\\Song'],
+    [{ file }, 'Book\\Song']
+  ]) {
+    assert.equal(owner.isMidiTrack(track), true);
+    const timeline = await owner.prepareMidiTrack(track, { byteLength: file.size }, () => false);
+    assert.equal(timeline.title, title);
+    assert.ok(timeline.events.some(event => event.status === 0x90 && event.data1 === 60));
+  }
+});
+
 test('generic XML is rejected through live and catalog score entry points', async () => {
   const file = new File(['<configuration><value>1</value></configuration>'], 'settings.xml');
   const owner = Object.assign({}, midiPlaybackMethods, {

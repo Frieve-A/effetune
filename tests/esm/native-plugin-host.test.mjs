@@ -103,7 +103,7 @@ function engineSession(session, hostIds, editorEvents) {
       messages.push(message);
       sizes.set(message, frame.attachment?.byteLength ?? 0);
       if (message.type === 'pluginHostState') states.set(message.id, message);
-      if (auRun && message.type === 'pluginHostStateBody' && message.requestId) fetched.set(message.requestId, frame.attachment);
+      if (message.type === 'pluginHostStateBody' && message.requestId) fetched.set(message.requestId, frame.attachment);
       if (message.type === type && predicate(message)) return frame;
     }
   }
@@ -530,6 +530,31 @@ test('a VST 3 state is taken only once the last edit has settled', async context
     assert.deepEqual(bodies().map(m => m.reason).sort(), ['edit', 'fetch']);
     assert.equal(engine.state(1).state, 'ready');
     assert.equal(engine.hostIds().length, 1);
+    await engine.finish();
+  }, { env: { EFFETUNE_TEST_FAULT_SETTLE: '1' } });
+});
+
+test('a VST 3 layout change waits for the edited state before reloading', async context => {
+  if (!available(context)) return;
+  await withEngine(async engine => {
+    await engine.open(2);
+    const node = { id: 1, plugin: 'fault' };
+    await engine.configure([node]);
+    await engine.until(1, ['ready']);
+    await engine.send({ type: 'pluginHostSetParam', id: 1, pid: 8, value: 0.25, end: true });
+    await engine.renderUntil(block => block.channel(0).every(sample => sample === 0.125),
+      { render: () => engine.render(() => 0.5) });
+    // The stereo-only fixture must reject mono normally, even just after its gain changed.
+    await engine.configure([{ ...node, channel: 'L' }]);
+    const render = async () => { await delay(5); return engine.render(); };
+    await engine.until(1, ['channels'], { render, limit: 400 });
+    assert.equal(engine.hostIds().length, 1, 'Reconfiguring must not crash the host');
+
+    await engine.configure([node]);
+    await engine.until(1, ['ready'], { render, limit: 400 });
+    await engine.send({ type: 'pluginHostFetchState', id: 1, requestId: 17 });
+    await engine.renderUntil(() => engine.fetched.has(17), { render, limit: 400 });
+    assert.equal(engine.fetched.get(17).readFloatLE(12), 0.25);
     await engine.finish();
   }, { env: { EFFETUNE_TEST_FAULT_SETTLE: '1' } });
 });

@@ -47,6 +47,8 @@ const REPLAY_GAIN_PREAMP_LIMIT_DB = 15;
 const REPLAY_GAIN_TAG_TARGET_MIN = -60;
 const REPLAY_GAIN_TAG_TARGET_MAX = 0;
 
+const { desktopBufferSettings } = require('../js/audio/native-buffer-settings.js');
+
 const AUDIO_PIPELINE_DEFAULTS = Object.freeze({
   audioDriver: AUDIO_PREFERENCE_DEFAULTS.audioDriver,
   outputDeviceId: AUDIO_PREFERENCE_DEFAULTS.outputDeviceId,
@@ -54,7 +56,8 @@ const AUDIO_PIPELINE_DEFAULTS = Object.freeze({
   useInputWithPlayer: AUDIO_PREFERENCE_DEFAULTS.useInputWithPlayer,
   useWasmDsp: AUDIO_PREFERENCE_DEFAULTS.useWasmDsp,
   outputChannels: AUDIO_PREFERENCE_DEFAULTS.outputChannels,
-  latencyHint: AUDIO_PREFERENCE_DEFAULTS.latencyHint
+  latencyHint: AUDIO_PREFERENCE_DEFAULTS.latencyHint,
+  ...desktopBufferSettings()
 });
 
 function initializeAudioPreferences(configPath, preferencesPath, nativeDriver) {
@@ -164,6 +167,13 @@ function canPersistAudioPreferencesWithoutReload(
   const previous = normalizeAudioPreferences(previousPreferences);
   const next = mergeAudioPreferences(previousPreferences, nextPreferences);
   const applyInPlace = options?.applyInPlace;
+  if (applyInPlace === 'app-audio') {
+    const appInput = 'app-audio';
+    return next.audioDriver === 'miniaudio' && next.inputDeviceLabel === '' &&
+      (next.inputDeviceId === appInput || previous.inputDeviceId === appInput && next.inputDeviceId === noAudioInputDeviceId) &&
+      [...new Set([...Object.keys(previous), ...Object.keys(next)])].every(key =>
+        key === 'inputDeviceId' || key === 'inputDeviceLabel' || Object.is(previous[key], next[key]));
+  }
   if (applyInPlace === 'midi-devices') {
     return MIDI_DEVICE_KEYS.every(key => typeof next[key] === 'string') &&
       isMidiDeviceOnlyChange(previous, next);

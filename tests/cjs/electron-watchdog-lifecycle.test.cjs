@@ -34,7 +34,12 @@ function createMainHarness() {
   app.quit = () => lifecycle.push('quit');
   app.relaunch = () => lifecycle.push('relaunch');
   app.exit = () => lifecycle.push('exit');
-  const window = { isDestroyed: () => false, webContents: { send() {} } };
+  const window = new EventEmitter();
+  window.destroyed = false;
+  window.closeRequests = 0;
+  window.isDestroyed = () => window.destroyed;
+  window.close = () => { window.closeRequests++; };
+  window.webContents = { send() {} };
   const context = vm.createContext({
     app,
     process: { platform: 'win32', exit: () => lifecycle.push('process.exit') },
@@ -182,8 +187,8 @@ test('service shutdown releases VST 3 IPC, offline engines, and the catalog once
   assert.equal(context.disposePluginHostIpc, null);
 });
 
-test('application quit waits for the native audio process after removing its IPC', async () => {
-  const { context, app, ipcMain, handlers, lifecycle } = createMainHarness();
+test('application quit keeps the audio engine until the main window closes, then waits for its process', async () => {
+  const { context, app, ipcMain, handlers, lifecycle, window } = createMainHarness();
   context.libraryCatalogRecovery = null;
   let finishExit;
   const exited = new Promise(resolve => { finishExit = resolve; });
@@ -198,18 +203,40 @@ test('application quit waits for the native audio process after removing its IPC
   try {
     app.emit('before-quit', event);
     assert.equal(deferredQuits, 1);
-    assert.equal(handlers.has('audio-engine:start'), false);
-    assert.equal(ipcMain.listenerCount('audio-engine:startup-driver'), 0);
+    assert.equal(window.closeRequests, 1);
+    // The renderer still needs the audio engine while the window is closing.
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(handlers.has('audio-engine:start'), true);
+    assert.equal(stopRequests, 0);
+    // A repeated request neither closes the window again nor stops services.
     app.emit('before-quit', event);
     assert.equal(deferredQuits, 2);
+    assert.equal(window.closeRequests, 1);
+    window.emit('closed');
     await new Promise(resolve => setImmediate(resolve));
+    assert.equal(handlers.has('audio-engine:start'), false);
+    assert.equal(ipcMain.listenerCount('audio-engine:startup-driver'), 0);
     assert.equal(stopRequests, 1);
     assert.equal(lifecycle.includes('quit'), false);
   } finally {
     finishExit();
   }
-  await context.closeApplicationServices();
   await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(lifecycle.filter(event => event === 'quit'), ['quit']);
+  // Once services are closed, the resumed quit proceeds without another deferral.
+  app.emit('before-quit', event);
+  assert.equal(deferredQuits, 2);
+});
+
+test('application quit closes services without waiting when the main window is already destroyed', async () => {
+  const { context, app, lifecycle, window } = createMainHarness();
+  window.destroyed = true;
+  let disposed = 0;
+  context.networkOutputHost = { dispose: async () => { disposed++; } };
+  app.emit('before-quit', { preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(window.closeRequests, 0);
+  assert.equal(disposed, 1);
   assert.deepEqual(lifecycle.filter(event => event === 'quit'), ['quit']);
 });
 
@@ -241,6 +268,8 @@ test('remote IPC remains registered through service shutdown and is released onl
     getMainWindow: () => window
   });
   app.emit('before-quit', { preventDefault() {} });
+  window.emit('closed');
+  await new Promise(resolve => setImmediate(resolve));
   try {
     assert.equal(harness.invoke(CHANNELS.state, { pipeline: [] }), false);
     assert.equal(harness.invoke(CHANNELS.rendererUnavailable), false);

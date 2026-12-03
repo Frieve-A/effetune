@@ -80,7 +80,7 @@ if(WIN32)
   # host.rc takes the app's own window icon.
   set_property(SOURCE host.rc APPEND PROPERTY INCLUDE_DIRECTORIES
                "${CMAKE_CURRENT_SOURCE_DIR}/../../../images")
-  target_link_libraries(effetune_plugin_host PRIVATE user32 dwmapi)
+  target_link_libraries(effetune_plugin_host PRIVATE user32 dwmapi avrt)
 elseif(APPLE)
   target_sources(effetune_plugin_host PRIVATE editor_mac.mm au/backend.mm)
   set_source_files_properties(au/backend.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

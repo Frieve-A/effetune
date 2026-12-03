@@ -83,6 +83,7 @@ export class MobileMenu {
             this.panel.appendChild(this.createLocalizedAction('ui.whatsThisApp', "What's this app?", () => document.getElementById('whatsThisLink')?.click()));
             this.panel.appendChild(this.createLocalizedAction('tour.menu', 'Take the tour', () => this.uiManager.startOnboardingTour()));
             this.moveSharedSettingsElementsToPanel();
+            this.panel.appendChild(this.createLocalizedAction('menu.help.about', 'About', () => window.electronIntegration.showAboutDialog()));
             document.body.appendChild(this.panel);
             this.uiManager.powerStateView?.refreshActions?.();
         }

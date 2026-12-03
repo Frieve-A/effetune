@@ -892,7 +892,7 @@ test('Browser media info is normalized, follows its owning frame, is sent only d
   await h.invoke('set-capture-state', { ...token, active: true });
   assert.deepEqual(sent, [{
     title: 'Song', artist: 'A'.repeat(512), album: '', artworkUrl: 'data:image/jpeg;base64,AQID',
-    site: 'music.example.com', playing: true, position: 12.5, duration: null, rate: 1
+    site: 'music.example.com', playing: true, position: 12.5, duration: null, rate: 1, actions: [], sourceId: 1
   }]);
   post({ title: 'Ad', playing: false }, sub);
   post(null, sub);
@@ -919,6 +919,45 @@ test('Browser media info is normalized, follows its owning frame, is sent only d
   h.controller.dispose();
   assert.deepEqual(sent.slice(6).map(value => value?.title ?? null), ['Song', null]);
   assert.equal(h.ipc.listenerCount('browser:media'), 0);
+});
+
+test('Browser playback commands reach only the reporting frame during active capture', async t => {
+  const h = harness(t);
+  await h.invoke('navigate', 'https://music.example.com/');
+  const wc = h.views[0].webContents, top = wc.mainFrame, calls = [];
+  const sub = { processId: 42, routingId: 7, send: (...args) => calls.push(['sub', ...args]) };
+  top.send = (...args) => calls.push(['top', ...args]);
+  let report;
+  h.trusted.send = (channel, value) => { if (channel === 'browser:media') report = value; };
+  const post = frame => h.ipc.emit('browser:media', { sender: wc, senderFrame: frame }, {
+    playing: true, actions: ['pause', 'next', 'reload', 'pause']
+  });
+  const control = (action, sourceId = report?.sourceId, sender) => h.invoke('control-media', { sourceId, action }, sender);
+  post(top);
+  assert.equal((await control('next')).ok, false);
+  const token = h.prepare(); await h.capture();
+  await h.invoke('set-capture-state', { ...token, active: true });
+  const topId = report.sourceId;
+  assert.deepEqual(report.actions, ['pause', 'next']);
+  assert.equal((await control('next')).ok, true);
+  post(sub);
+  assert.notEqual(report.sourceId, topId);
+  assert.equal((await control('next', topId)).ok, false);
+  assert.equal((await control('reload')).ok, false);
+  assert.equal((await control('previous')).ok, false);
+  assert.equal((await control('next', report.sourceId, { sender: wc, senderFrame: sub })).ok, false);
+  assert.equal((await control('pause')).ok, true);
+  sub.detached = true;
+  assert.equal((await control('pause')).ok, false);
+  sub.detached = false;
+  wc.emit('did-frame-navigate', {}, 'https://music.example.com/other', 200, 'OK', false, sub.processId, sub.routingId);
+  assert.equal(report, null);
+  assert.equal((await control('next')).ok, false);
+  post(top);
+  const lastId = report.sourceId;
+  await h.invoke('set-capture-state', { ...token, active: false });
+  assert.equal((await control('next', lastId)).ok, false);
+  assert.deepEqual(calls, [['top', 'browser:media-action', 'next'], ['sub', 'browser:media-action', 'pause']]);
 });
 
 test('Browser MIDI releases held notes, sustain and delayed events when an input subframe leaves', async t => {

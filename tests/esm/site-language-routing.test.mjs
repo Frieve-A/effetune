@@ -15,7 +15,10 @@ function createSiteHarness({
   hash = '',
   storedLanguage = 'en',
   basePath = '',
-  browserLanguages = ['en']
+  browserLanguages = ['en'],
+  distributionMenu,
+  navigatorProperties = {},
+  windowProperties = {}
 }) {
   const origin = 'https://example.test';
   const normalizedBase = basePath.replace(/\/+$/, '');
@@ -54,6 +57,7 @@ function createSiteHarness({
     }
   };
   const windowRef = {
+    ...windowProperties,
     location,
     localStorage: {
       getItem(key) {
@@ -81,8 +85,8 @@ function createSiteHarness({
     querySelector(selector) {
       return selector === '[data-language-select]' ? select : null;
     },
-    querySelectorAll() {
-      return [];
+    querySelectorAll(selector) {
+      return selector === '.distribution-more' && distributionMenu ? [distributionMenu] : [];
     },
     addEventListener() {}
   };
@@ -90,7 +94,7 @@ function createSiteHarness({
   vm.runInNewContext(siteSource, {
     console,
     document: documentRef,
-    navigator: { language: browserLanguages[0] || 'en', languages: browserLanguages },
+    navigator: { language: browserLanguages[0] || 'en', languages: browserLanguages, ...navigatorProperties },
     URL,
     window: windowRef
   }, { filename: 'assets/js/site.js' });
@@ -154,9 +158,6 @@ test('full English DSP guide is not automatically redirected by language prefere
 });
 
 test('localized homepage DSP links open and retain the full English guide', () => {
-  const expectedLink =
-    '<a class="button button-secondary" href="/dsp/">DSP Library</a>';
-
   for (const language of languageCodes.filter(code => code !== 'en')) {
     const source = fs.readFileSync(
       path.join(repoRoot, 'docs', 'i18n', language, 'README.md'),
@@ -167,8 +168,53 @@ test('localized homepage DSP links open and retain the full English guide', () =
       storedLanguage: language
     });
 
-    assert.equal(source.split(expectedLink).length - 1, 1, language);
+    const dspLinks = source.match(/<a\b[^>]*\sdata-distribution="dsp"[^>]*>/g) || [];
+    assert.equal(dspLinks.length, 1, language);
+    assert.match(dspLinks[0], /\shref="\/dsp\/"/, language);
     assert.deepEqual(harness.replaced, [], language);
+  }
+});
+
+test('homepage distinguishes Android tablets in desktop mode from touch-enabled computers', () => {
+  const chrome = ' AppleWebKit/537.36 Chrome/149.0.0.0 Safari/537.36';
+  const linuxChrome = 'Mozilla/5.0 (X11; Linux x86_64)' + chrome;
+  const chromeOs = 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)' + chrome;
+  const linuxFirefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:149.0) Gecko/20100101 Firefox/149.0';
+  const cases = [
+    ['Android tablet Chrome', linuxChrome, 'Linux', true, ['android', 'web']],
+    ['touch-enabled Linux Chrome', linuxChrome, 'Linux', false, ['desktop', 'web', 'chrome']],
+    ['touch-enabled ChromeOS', chromeOs, 'Chrome OS', false, ['web', 'install', 'chrome']],
+    ['Android tablet Firefox', linuxFirefox, null, true, ['android', 'web']],
+    ['touch-enabled Linux Firefox', linuxFirefox, null, false, ['desktop', 'web']]
+  ];
+
+  for (const [name, userAgent, platform, hasOrientationChange, expected] of cases) {
+    const visibleLinks = ['web'];
+    const classList = { replace() {} };
+    const web = {
+      classList,
+      before(link) { visibleLinks.unshift(link.name); }
+    };
+    const menu = {
+      parentElement: { querySelector: () => web },
+      querySelector(selector) {
+        return { name: selector.split('"')[1] ?? selector, classList };
+      },
+      before(link) { visibleLinks.push(link.name); }
+    };
+
+    const navigatorProperties = { userAgent, maxTouchPoints: 5 };
+    if (platform) {
+      navigatorProperties.userAgentData = { platform, mobile: false, brands: [{ brand: 'Google Chrome', version: '149' }] };
+    }
+    createSiteHarness({
+      pathname: '/',
+      distributionMenu: menu,
+      navigatorProperties,
+      windowProperties: hasOrientationChange ? { onorientationchange: null } : {}
+    });
+
+    assert.deepEqual(visibleLinks, expected, name);
   }
 });
 

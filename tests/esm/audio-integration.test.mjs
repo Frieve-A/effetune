@@ -9,7 +9,9 @@ import {
   showAudioConfigDialog
 } from '../../js/electron/audioIntegration.js';
 import { NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from '../../js/audio/audio-device-constants.js';
+import { AudioManager } from '../../js/audio-manager.js';
 import { getAndroidBridge } from '../../js/android/bridge.js';
+import { MidiControllerManager } from '../../js/midi/midi-controller-manager.js';
 import { createFakeDocument } from '../helpers/fake-dom.mjs';
 import { flushMicrotasks, withGlobals } from '../helpers/global-test-utils.mjs';
 
@@ -121,14 +123,15 @@ function createLocalStorage(initial = {}) {
 
 test('MIDI selection refreshes on demand, retains disconnected choices and applies without audio reset', async () => {
   const document = createFakeDocument();
-  let changed, requests = 0;
+  let changed, refreshes = 0;
+  const dialogs = [];
   let inputs = [{ key: 'Virtual', name: 'Virtual', connected: true }];
   let outputs = [{ key: 'Synth', name: 'Synth', connected: true }];
   const manager = {
     listInputs: () => inputs, listOutputs: () => outputs, isSupported: () => true,
     getDeviceDisplayName: key => key,
     onChange(callback) { changed = callback; return () => { changed = null; }; },
-    async ensureMidiAccess() { requests++; }, async syncRuntime() {}, async setDialogOpen() {}
+    async syncRuntime() { refreshes++; }, async setDialogOpen(open, dialog) { dialogs.push([open, dialog]); }
   };
   const applied = [];
   const harness = createAudioHarness({ window: {
@@ -142,9 +145,9 @@ test('MIDI selection refreshes on demand, retains disconnected choices and appli
   await withGlobals({ window: harness.window, document }, async () => {
     await withMutedConsole('log', async () => {
       await showAudioConfigDialog(true, { inputDeviceId: 'mic1', outputDeviceId: 'out1' });
-      assert.equal(requests, 0);
+      assert.deepEqual(dialogs, [[true, 'devices']]);
       await document.getElementById('refresh-midi-devices').dispatchEvent('click');
-      assert.equal(requests, 1);
+      assert.equal(refreshes, 1);
       const select = document.getElementById('midi-input-device');
       select.value = 'Virtual';
       await select.dispatchEvent('change');
@@ -171,6 +174,54 @@ test('MIDI selection refreshes on demand, retains disconnected choices and appli
     ['saveAudioPreferences', { midiInputDeviceKey: 'Virtual', midiOutputDeviceKey: 'Synth' }, { applyInPlace: 'midi-devices' }]
   ]);
   assert.equal(changed, null);
+  assert.deepEqual(dialogs, [[true, 'devices'], [false, 'devices']]);
+});
+
+test('opening Audio Configuration requests MIDI and lists devices; an answer after closing leaves the dialog alone', async () => {
+  for (const closeFirst of [false, true]) {
+    const document = createFakeDocument();
+    let resolveAccess, requests = 0, stateListeners = 0;
+    const access = {
+      inputs: new Map([['keyboard', { id: 'keyboard', name: 'Keyboard', state: 'connected', onmidimessage: null }]]),
+      outputs: new Map(),
+      addEventListener() { stateListeners++; }, removeEventListener() { stateListeners--; }
+    };
+    const manager = new MidiControllerManager({
+      windowRef: {},
+      navigatorRef: {
+        requestMIDIAccess() { requests++; return new Promise(resolve => { resolveAccess = resolve; }); },
+        getGamepads: () => []
+      },
+      store: { mappings: [], subscribe: () => () => {}, getDeviceProtocol: () => 'generic' },
+      localInputSources: { syncSubscriptions() {}, cancelLearn() {}, dispose() {} },
+      engine: { dispose() {} },
+      mcuProtocol: { startFeedbackPoller() {}, dispose() {} },
+      automationScheduler: { sync() {}, dispose() {} }
+    });
+    const harness = createAudioHarness({ window: { app: { async ensureMidiControllerManager() { return manager; } } } });
+    await withGlobals({ window: harness.window, document }, async () => {
+      await withMutedConsole('log', async () => {
+        await showAudioConfigDialog(true, { inputDeviceId: 'mic1', outputDeviceId: 'out1' });
+        assert.equal(requests, 1);
+        const select = document.getElementById('midi-input-device');
+        assert.ok(!select.children.some(option => option.value === 'Keyboard'));
+        if (closeFirst) await document.getElementById('cancel-button').dispatchEvent('click');
+        const rendered = select.children.length;
+        resolveAccess(access);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (closeFirst) {
+          assert.equal(select.children.length, rendered);
+          assert.equal(stateListeners, 0);
+        } else {
+          assert.ok(select.children.some(option => option.value === 'Keyboard'));
+          assert.equal(stateListeners, 1);
+          await document.getElementById('cancel-button').dispatchEvent('click');
+          assert.equal(stateListeners, 0);
+        }
+      });
+    });
+    manager.dispose();
+  }
 });
 
 test('Android reports microphone denial and returns confirmed settings after partial failure', async t => {
@@ -216,13 +267,17 @@ test('Android audio settings apply MIDI and ReplayGain', async t => {
       if (command === 'audio.devices') return { inputs: [{ id: 1, label: 'Mic' }], outputs: [{ id: 2, label: 'Speaker' }] };
       assert.equal(command, 'snapshot.get');
       return { sampleRate: 48000, supportedSampleRates: [44100, 48000], channelCount: 2,
-        gaplessPlayback: false, midiOutputDeviceKey: 'Native synth' };
+        gaplessPlayback: false, androidBufferBursts: 6, midiOutputDeviceKey: 'Native synth' };
     });
     await withMutedConsole('log', async () => {
       await showAudioConfigDialog(false, { midiInputDeviceKey: 'Saved keyboard', midiOutputDeviceKey: 'Saved synth', sampleRate: 48000 });
       // The Service owns gapless chaining, so the dialog offers it and shows the Service's value.
       assert.equal(document.getElementById('gapless-playback').checked, false);
       assert.equal(document.getElementById('midi-input-device').value, 'Saved keyboard');
+      assert.equal(document.getElementById('latency-section').hidden, true);
+      assert.equal(document.getElementById('native-buffer-size').value, '6');
+      await document.getElementById('reset-native-buffer').dispatchEvent('click');
+      assert.equal(document.getElementById('native-buffer-size').value, '0');
       const output = document.getElementById('midi-output-device');
       assert.equal(output.value, 'Native synth');
       output.value = 'New synth';
@@ -241,6 +296,7 @@ test('Android audio settings apply MIDI and ReplayGain', async t => {
   assert.ok(!Object.hasOwn(resetCalls[0], 'midiInputDeviceKey'));
   assert.ok(!Object.hasOwn(resetCalls[0], 'outputChannels'));
   assert.equal(resetCalls[0].midiOutputDeviceKey, 'New synth');
+  assert.equal(resetCalls[0].androidBufferBursts, 0);
   assert.equal(resetCalls[0].replayGainMode, 'track');
   assert.equal(resetCalls[0].replayGainTarget, 'manual');
   assert.equal(resetCalls[0].replayGainPreampDb, -3);
@@ -514,6 +570,156 @@ test('Changing the driver keeps same-name devices, resets the others and saves w
       assert.deepEqual([saved.audioDriver,saved.inputDeviceId,saved.outputDeviceId],['wasapi','native-mic','default']);
     }));
   });
+});
+
+test('Core Audio settings apply a fresh app selection in place, but an output change requires reselection',async () => {
+  for (const changeOutput of [false,true]) {
+    const harness = createAudioHarness(), document = createFakeDocument();
+    const capture = Object.assign(new EventTarget(),{
+      list:async () => [{token:'once',name:'Player',outputName:'DAC',sameOutput:!changeOutput}],
+      select:async app => { assert.equal(app.token,'once'); capture.selected = true; return true; }
+    });
+    Object.assign(harness.window.electronAPI,{platform:'darwin',audioEngine:{
+      list:async () => ({ok:true,backend:'Core Audio',outputs:[{id:'usb',name:'DAC'}],inputs:[]})
+    }});
+    harness.window.audioManager = {appAudio:capture,_setAudioPreferencesMirror() {}};
+    await withGlobals({window:harness.window,document,navigator:{}},async () => {
+      await withMutedConsole('log',() => showAudioConfigDialog(true,{audioDriver:'miniaudio',inputDeviceId:NO_AUDIO_INPUT_DEVICE_ID}));
+      const input = document.getElementById('input-device');
+      assert.ok(input.children.some(option => option.value === 'app-audio'));
+      input.value = 'app-audio';
+      await input.dispatchEvent('change');
+      const target = document.getElementById('app-audio-target');
+      assert.equal(target.value,'');
+      target.value = 'once';
+      await target.dispatchEvent('change');
+      if (changeOutput) {
+        assert.match(document.getElementById('app-audio-help').textContent,/appAudio.route/);
+        document.getElementById('output-device').value = 'usb';
+      }
+      await document.getElementById('apply-button').dispatchEvent('click');
+      const saved = harness.calls.find(call => call[0] === 'saveAudioPreferences');
+      assert.equal(saved[1].inputDeviceLabel,'');
+      assert.equal(JSON.stringify(saved).includes('once'),false);
+      if (changeOutput) {
+        assert.deepEqual(saved[2],{});
+        assert.equal(saved[1].outputDeviceId,'usb');
+        assert.equal(capture.selected,undefined);
+      } else {
+        assert.deepEqual(saved.slice(1),[{inputDeviceId:'app-audio',inputDeviceLabel:''},{applyInPlace:'app-audio'}]);
+        assert.equal(capture.selected,true);
+      }
+    });
+  }
+});
+
+test('Core Audio applies the selected app, ReplayGain and MIDI together on the existing output',async () => {
+  for (const [previousInput,nextInput,changeRate,chooseApp = nextInput === 'app-audio'] of [
+    ['app-audio','app-audio',false], [NO_AUDIO_INPUT_DEVICE_ID,'app-audio',false],
+    ['app-audio',NO_AUDIO_INPUT_DEVICE_ID,false], ['app-audio','app-audio',false,false],
+    ['app-audio','app-audio',true]
+  ]) {
+    const document = createFakeDocument(), harness = createAudioHarness();
+    const applied = [], callbacks = [];
+    const prefs = {audioDriver:'miniaudio',inputDeviceId:previousInput};
+    const capture = Object.assign(new EventTarget(),{
+      list:async () => [{token:'transient',name:'Player',outputName:'DAC',sameOutput:true}],
+      select:async app => { applied.push(['app',app.token]); return true; },
+      stop:async () => { applied.push(['stop']); return true; }
+    });
+    const manager = Object.create(AudioManager.prototype);
+    manager.appAudio = capture;
+    manager.ioManager = {setInput:state => applied.push(['input',state])};
+    Object.assign(harness.window,{audioManager:manager,
+      electronIntegration:{audioPreferences:prefs,saveAudioPreferences:async (fields,options) =>
+        (await harness.window.electronAPI.saveAudioPreferences(fields,options)).success},
+      app:{applyMidiInputPreference:key => applied.push(['midi',key])}});
+    harness.window.uiManager.audioPlayer = {applyReplayGainPreference:() => applied.push(['gain'])};
+    Object.assign(harness.window.electronAPI,{platform:'darwin',audioEngine:{
+      list:async () => ({ok:true,backend:'Core Audio',outputs:[],inputs:[]})
+    }});
+    await withGlobals({window:harness.window,document,navigator:{}},async () => {
+      await showAudioConfigDialog(true,prefs,current => callbacks.push(current));
+      const control = id => document.getElementById(id);
+      if (previousInput !== nextInput) {
+        control('input-device').value = nextInput;
+        await control('input-device').dispatchEvent('change');
+      }
+      if (chooseApp) control('app-audio-target').value = 'transient';
+      control('replay-gain-mode').value = 'album';
+      control('midi-input-device').value = 'Keyboard';
+      if (changeRate) control('sample-rate').value = '48000';
+      await control('apply-button').dispatchEvent('click');
+      assert.equal(callbacks.length,1);
+      assert.equal(callbacks[0].replayGainMode,'album');
+      assert.equal(callbacks[0].midiInputDeviceKey,'Keyboard');
+      assert.equal(callbacks[0].inputDeviceId,nextInput);
+      const saves = harness.calls.filter(([name]) => name === 'saveAudioPreferences');
+      assert.equal(JSON.stringify(saves).includes('transient'),false);
+      if (changeRate) {
+        assert.deepEqual(applied,[]);
+        assert.deepEqual(saves.map(call => call[2]),[{}]);
+        assert.equal(saves[0][1].sampleRate,48000);
+      } else {
+        const select = nextInput === NO_AUDIO_INPUT_DEVICE_ID ? [['stop'],['input','none']] :
+          chooseApp ? [['app','transient']] : [];
+        assert.deepEqual(applied,[['midi','Keyboard'],['gain'],...select]);
+        assert.deepEqual(saves.map(call => call[2].applyInPlace),['midi-devices','player-preferences',
+          ...(previousInput === nextInput ? [] : ['app-audio'])]);
+      }
+    });
+  }
+});
+
+test('native buffer controls follow the backend, restore its defaults and preserve the Standard latency', async () => {
+  for (const [platform, backend, field, initial, small] of [
+    ['darwin', 'Core Audio', 'coreAudioBufferFrames', 512, 16],
+    ['win32', 'WASAPI', 'wasapiBufferMs', 50, 3],
+    ['linux', 'PulseAudio', 'pulseBufferMs', 40, 5],
+    ['linux', 'ALSA', 'alsaPeriodFrames', 512, 32]
+  ]) {
+    const document = createFakeDocument();
+    const activeLabels = [];
+    const harness = createAudioHarness({ saveResult: { success: false }, uiManager: {
+      t: (key, params) => { if (key === 'dialog.audioConfig.buffer.active') activeLabels.push(params); return `label:${key}`; }
+    } });
+    const audioDriver = platform === 'win32' ? 'wasapi' : 'miniaudio';
+    harness.window.electronAPI.platform = platform;
+    // A 48 kHz device behind a 96 kHz pipeline, with an ALSA buffer of three 512-frame periods.
+    if (backend === 'ALSA') harness.window.audioManager = { openSettings: { outputDeviceId: 'default' },
+      session: { sampleRate: 96000, deviceRate: 48000, outputBufferFrames: 1536 } };
+    harness.window.electronAPI.audioEngine = { list: async () => ({ ok: true, backend, inputs: [], outputs: [] }) };
+    await withGlobals({ window: harness.window, document, navigator: { mediaDevices: createWindowEventTarget() } }, async () => {
+      await withMutedConsole('log', async () => {
+        await showAudioConfigDialog(true, { audioDriver, [field]: small, alsaPeriods: 6, latencyHint: 'playback' });
+        const el = id => document.getElementById(id);
+        const size = el('native-buffer-size'), periods = el('native-buffer-periods');
+        assert.equal(el('latency-section').hidden, true);
+        assert.equal(size.value, String(small));
+        // The negotiated buffer is shown in device-rate milliseconds, only for a running ALSA session.
+        assert.deepEqual(activeLabels.at(-1), backend === 'ALSA' ? { frames: 1536, ms: '32.00' } : undefined);
+        assert.equal(el('native-buffer-periods-section').hidden, backend !== 'ALSA');
+        if (backend === 'ALSA') assert.equal(periods.value, '6');
+        await el('reset-native-buffer').dispatchEvent('click');
+        assert.equal(size.value, String(initial));
+        if (backend === 'ALSA') assert.equal(periods.value, '3');
+        const driver = el('audio-driver');
+        driver.value = 'standard';
+        await driver.dispatchEvent('change');
+        assert.equal(el('native-buffer-section').hidden, true);
+        assert.equal(el('latency-section').hidden, false);
+        assert.equal(el('latency').value, 'playback');
+        driver.value = audioDriver;
+        await driver.dispatchEvent('change');
+        assert.equal(size.value, String(initial));
+        await el('apply-button').dispatchEvent('click');
+        const saved = harness.calls.find(([action]) => action === 'saveAudioPreferences')[1];
+        assert.equal(saved[field], initial);
+        assert.equal(saved.alsaPeriods, backend === 'ALSA' ? 3 : undefined);
+        assert.ok(!Object.hasOwn(saved, 'latencyHint'));
+      });
+    });
+  }
 });
 
 test('showAudioConfigDialog opens without reporting configuration progress and handles a missing UI manager', async () => {

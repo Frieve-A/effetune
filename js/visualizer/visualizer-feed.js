@@ -44,7 +44,12 @@ export class VisualizerFeed {
     get closed() { return !this.window || this.window.closed; }
 
     setVisible(visible) {
-        this.visible = visible === true && !this.closed;
+        const active = visible === true && !this.closed;
+        if (active && !this.visible) {
+            this.renderer.copyArtworkFrom(this.view.renderer);
+            this.hasFrame = false;
+        }
+        this.visible = active;
         this.view.syncPlaybackControls(this, this.view.playback(undefined, this), this.visible);
         if (this.visible && !this.frameRequest) this.frameRequest = this.window.requestAnimationFrame(time => this.frame(time));
     }
@@ -63,10 +68,13 @@ export class VisualizerFeed {
         const playback = this.view.playback(undefined, this), ready = sources.getStatus() === 'ready';
         this.view.syncPlaybackControls(this, playback, ready);
         if (ready) {
-            this.renderer.draw(layout, sources, this.view.metadata(), milliseconds / 1000, { quality: this.view.quality, hdr: this.view.hdr, lyrics: this.view.lyrics(), video: this.view.videoFrame(), counters: this.view.counters(), playback });
+            // Keep the feed's animation timestamps on the main window's artwork timeline.
+            const time = milliseconds + (feed.performance.timeOrigin - performance.timeOrigin);
+            this.renderer.draw(layout, sources, this.view.metadata(), time / 1000, { quality: this.view.quality, hdr: this.view.hdr, lyrics: this.view.lyrics(), video: this.view.videoFrame(), counters: this.view.counters(), playback });
         } else {
             this.renderer.clear();
         }
+        this.hasFrame = ready;
         this.frameRequest = feed.requestAnimationFrame(time => this.frame(time));
     }
 

@@ -1922,6 +1922,14 @@ body.layout-mobile .library-paged-folder-row > .library-paged-folder-actions {
 }
 
 body.layout-mobile .library-source {
-  flex: 1 0 100%;
+  flex: none;
+  max-width: 50%;
   margin: 0;
+}
+
+body.layout-mobile .library-source .library-entity-sort-select {
+  field-sizing: content;
+  width: auto;
+  padding: 0 8px;
+  text-overflow: ellipsis;
 }

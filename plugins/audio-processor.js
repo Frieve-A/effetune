@@ -1667,7 +1667,7 @@ class MidiFrameScheduler {
     configureInput({ generation, enabled, anchorFrame = 0 }) {
         if (!this.configure({ timeline: null, generation, anchorFrame, playing: enabled,
             preserveRelease: true, mode: 'input' })) return false;
-        this.input = { enabled, targets: new Map(), events: [], serial: 0, hydrationSerial: 0 };
+        this.input = { enabled, targets: new Map(), events: [], serial: 0, hydrationSerial: 0, lastFrame: 0 };
         return true;
     }
 
@@ -1685,7 +1685,11 @@ class MidiFrameScheduler {
             this.input.events.length + events.length > MIDI_EVENT_CAPACITY) return false;
         for (const event of events) {
             if (!Number.isSafeInteger(event.frame) || event.frame < 0 || !Array.isArray(event.targets)) return false;
-            this.input.events.push({ ...event, serial: ++this.input.serial });
+            // Arrival order is the performed order. A later batch can be stamped earlier, so frames
+            // never step back; otherwise one quantum could receive decreasing offsets.
+            const frame = event.frame > this.input.lastFrame ? event.frame : this.input.lastFrame;
+            this.input.lastFrame = frame;
+            this.input.events.push({ ...event, frame, serial: ++this.input.serial });
         }
         return true;
     }

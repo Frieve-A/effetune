@@ -18,37 +18,60 @@ function createPortSlotRegistry() {
   };
 }
 
-function portSlot(port, registry) {
+function portId(port) {
+  return typeof port.id === 'string' && port.id ? port.id : null;
+}
+
+function knownPortSlot(port, registry) {
+  const id = portId(port);
+  const slot = id ? registry.slotsById.get(id) : registry.slotsByPort.get(port);
+  return slot?.name === (port.name || '') ? slot : null;
+}
+
+// A port without a usable slot takes over the first same-name slot that no
+// connected port holds, so a device that returns under a new port ID keeps its
+// key while same-name devices connected together keep numbered keys. Native
+// hosts assign the key themselves.
+function assignPortSlot(port, registry, held) {
   const name = port.name || '';
-  const id = typeof port.id === 'string' && port.id ? port.id : null;
-  let slot = id ? registry.slotsById.get(id) : registry.slotsByPort.get(port);
-  if (!slot || slot.name !== name) {
-    const slots = registry.slotsByName.get(name) || [];
+  const nativeKey = typeof port.key === 'string' && port.key ? port.key : '';
+  const slots = registry.slotsByName.get(name) || [];
+  let slot = nativeKey ? registry.slotsByKey.get(nativeKey) : slots.find(candidate => !held.has(candidate));
+  if (!slot) {
     const ordinal = slots.length;
     slot = {
       name,
-      key: typeof port.key === 'string' && port.key ? port.key :
-        ordinal === 0 ? name : `${name}${DUPLICATE_DEVICE_SEPARATOR}${ordinal + 1}`
+      key: nativeKey || (ordinal === 0 ? name : `${name}${DUPLICATE_DEVICE_SEPARATOR}${ordinal + 1}`)
     };
     slots.push(slot);
     registry.slotsByName.set(name, slots);
     registry.slotsByKey.set(slot.key, slot);
-    if (id) registry.slotsById.set(id, slot);
   }
-  registry.slotsByPort.set(port, slot);
+  const id = portId(port);
+  if (id) registry.slotsById.set(id, slot);
   return slot;
 }
 
+// Known ports keep their slots first; one key never belongs to two connected ports.
 function portEntries(portMap, registry) {
-  return Array.from(portMap?.values?.() || []).map((port, index) => {
-    const slot = portSlot(port, registry);
-    return {
-      port,
-      name: port.name || '',
-      key: slot.key,
-      index,
-      connected: port.state !== 'disconnected'
-    };
+  const ports = Array.from(portMap?.values?.() || []);
+  const held = new Set();
+  const knownSlots = ports.map(port => {
+    const slot = knownPortSlot(port, registry);
+    if (!slot || port.state === 'disconnected') return slot;
+    if (held.has(slot)) return null;
+    held.add(slot);
+    return slot;
+  });
+  return ports.map((port, index) => {
+    const connected = port.state !== 'disconnected';
+    let slot = knownSlots[index];
+    if (!slot) {
+      slot = assignPortSlot(port, registry, held);
+      if (connected) held.add(slot);
+    }
+    registry.slotsByPort.set(port, slot);
+    return { port, name: port.name || '', key: slot.key, index, connected };
   });
 }
 
@@ -116,7 +139,8 @@ export class MidiControllerManager {
     this.midiStateListening = false;
     this.inputPortSlots = createPortSlotRegistry();
     this.outputPortSlots = createPortSlotRegistry();
-    this.dialogOpen = false;
+    this.mappingDialogOpen = false;
+    this.deviceListOpen = false;
     this.learnActive = false;
     this.learnCallback = null;
     this.performanceInputKey = '';
@@ -194,6 +218,12 @@ export class MidiControllerManager {
     return this.store.mappings.some(mapping => MIDI_SOURCE_KINDS.has(mapping.source.kind));
   }
 
+  // Controller Mapping is left out: it shows MIDI devices only once something
+  // else has obtained access.
+  needsMidiAccess() {
+    return this.hasMidiMappings() || this.learnActive || this.usesMusicalMidi() || this.deviceListOpen;
+  }
+
   async syncRuntime() {
     if (this.disposed) return;
     if (isAndroidHost(this.window)) {
@@ -201,13 +231,11 @@ export class MidiControllerManager {
       if (this.disposed) return;
     }
     this.localInputs.syncSubscriptions(this.store.mappings, {
-      dialogOpen: this.dialogOpen || this.learnActive
+      dialogOpen: this.mappingDialogOpen || this.learnActive
     });
-    const needsMidi = this.hasMidiMappings() || this.learnActive || this.usesMusicalMidi();
-    if (needsMidi) await this.ensureMidiAccess();
+    if (this.needsMidiAccess()) await this.ensureMidiAccess();
     if (this.disposed) return;
-    this.setMidiRuntimeActive(this.hasMidiMappings() || this.learnActive || this.usesMusicalMidi() ||
-      (this.dialogOpen && Boolean(this.midiAccess)));
+    this.setMidiRuntimeActive(this.needsMidiAccess() || (this.mappingDialogOpen && Boolean(this.midiAccess)));
     this.mcu.startFeedbackPoller();
     this.emitChange();
   }
@@ -228,9 +256,9 @@ export class MidiControllerManager {
       await this.midiRequest;
       return sysex && this.midiAccess?.sysexEnabled === false ? this.ensureMidiAccess() : this.midiAccess;
     }
-    // A MIDI request that never settles means the browser's MIDI service is
-    // stuck inside a driver. Asking again would only queue behind it, so MIDI
-    // stays off for the rest of the session; other input kinds keep working.
+    // A MIDI request past its deadline means the browser's MIDI service is
+    // stuck inside a driver. Asking again would only queue behind it, so no new
+    // request starts until that one settles; other input kinds keep working.
     if (this.midiAccessStalled) return null;
     let request;
     try {
@@ -252,19 +280,11 @@ export class MidiControllerManager {
         if (result === MIDI_ACCESS_TIMED_OUT) {
           this.midiAccessStalled = true;
           this.midiAccessError = createMidiStallError(this.midiAccessTimeoutMs);
-          console.warn('MIDI access did not respond in time. MIDI stays off for this session; other controller mappings remain active.');
+          console.warn('MIDI access did not respond in time. MIDI stays off until the request settles; other controller mappings remain active.');
           outcome.then(late => this.adoptLateMidiAccess(late));
           return null;
         }
-        if (result.error) {
-          this.midiAccessError = result.error;
-          console.warn('MIDI access is unavailable. Controller mappings remain saved.');
-          return null;
-        }
-        if (this.midiAccess !== result.access) this.setMidiRuntimeActive(false);
-        this.midiAccess = result.access;
-        this.midiAccessError = null;
-        return result.access;
+        return this.settleMidiAccess(result);
       })
       .finally(() => {
         this.midiRequest = null;
@@ -273,14 +293,25 @@ export class MidiControllerManager {
     return this.midiRequest;
   }
 
-  // A request that finally settles after its deadline is still honoured, so a
-  // slow but healthy driver ends up connected instead of silently ignored.
-  adoptLateMidiAccess(result) {
-    if (this.disposed || this.midiAccess || this.midiRequest || !result?.access) return;
+  settleMidiAccess(result) {
+    if (result.error) {
+      this.midiAccessError = result.error;
+      console.warn('MIDI access is unavailable. Controller mappings remain saved.');
+      return null;
+    }
+    if (this.midiAccess !== result.access) this.setMidiRuntimeActive(false);
     this.midiAccess = result.access;
     this.midiAccessError = null;
+    return result.access;
+  }
+
+  // A request that settles after its deadline still decides the outcome, so a
+  // slow but healthy driver ends up connected and a late failure can be retried.
+  adoptLateMidiAccess(result) {
+    if (this.disposed) return;
     this.midiAccessStalled = false;
-    void this.syncRuntime();
+    if (this.settleMidiAccess(result)) void this.syncRuntime();
+    else this.emitChange();
   }
 
   bindInputs() {
@@ -427,14 +458,20 @@ export class MidiControllerManager {
     }
     this.localInputs.cancelLearn();
     if (!this.disposed) {
-      this.localInputs.syncSubscriptions(this.store.mappings, { dialogOpen: this.dialogOpen });
+      this.localInputs.syncSubscriptions(this.store.mappings, { dialogOpen: this.mappingDialogOpen });
     }
   }
 
-  async setDialogOpen(open) {
+  // Controller Mapping ('mapping') and the Audio Configuration device list
+  // ('devices') keep separate flags so closing one leaves the other's needs intact.
+  async setDialogOpen(open, dialog = 'mapping') {
     if (this.disposed) return;
-    this.dialogOpen = Boolean(open);
-    if (!open) this.cancelLearn();
+    if (dialog === 'devices') {
+      this.deviceListOpen = Boolean(open);
+    } else {
+      this.mappingDialogOpen = Boolean(open);
+      if (!open) this.cancelLearn();
+    }
     await this.syncRuntime();
   }
 

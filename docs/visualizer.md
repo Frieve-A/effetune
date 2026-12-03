@@ -102,7 +102,7 @@ Add **Counter** to show the built-in player's current position, including pauses
 
 During AirPlay, **Counter** and **Seek Bar** show the sender-reported track position when available; updates follow the sender’s reports. Seeking and unsupported playback actions are unavailable. **Stop** ends the current reception. See the [network music guide](openhome.md) for setup and audio-format details.
 
-For a page playing in the built-in browser, **Counter** and **Seek Bar** only display the position and length; seeking and **Playback Control** actions are unavailable, as with AirPlay.
+While the Player is open, **Playback Control** operates the Player. Close it to control music in the built-in browser. You can play, pause, stop, or skip to the previous or next track where the page supports those actions. Unavailable buttons are dimmed. **Counter** and **Seek Bar** show the browser track’s position and duration. Use the site’s controls to seek, shuffle, or repeat.
 
 - **Playlist index**, **Hours**, **Minutes**, **Seconds**, and **Subseconds** independently show or hide each field. The default is `hh:mm:ss.mmm`, with the index off. The index starts at 1 for the player's playlist and shows 00 for external input. The highest visible whole-time field accumulates: hide Hours to show total minutes, or hide Hours and Minutes to show total seconds.
 - **Fraction digits** (1–4, default 3) sets decimal places; 3 shows milliseconds. **Separators** › **Time** (default `:`), **Subseconds** (default `.`), and **Index** (default a space) accept up to eight characters each, or can be empty.

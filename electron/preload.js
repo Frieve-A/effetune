@@ -285,8 +285,9 @@ ipcRenderer.on('network-output-v1:port', event => {
   }
 });
 
-ipcRenderer.on('audio-engine:ports', (event, {token,variant}) => {
-  if (event.ports?.length === 3) window.postMessage({ type: 'effetune-audio-engine-ports', token, variant }, '*', event.ports);
+ipcRenderer.on('audio-engine:ports', (event, {token,variant,processTap}) => {
+  if (event.ports?.length === 3) window.postMessage({ type: 'effetune-audio-engine-ports', token, variant,
+    ...(processTap === true && {processTap:true}) }, '*', event.ports);
 });
 
 ipcRenderer.on('plugin-host-v1:offline-ports', (event, { slot, variant }) => {
@@ -426,6 +427,7 @@ contextBridge.exposeInMainWorld(
       openExternal: () => ipcRenderer.invoke('browser:open-external'),
       setPresentation: value => ipcRenderer.invoke('browser:set-presentation', value),
       setCaptureState: value => ipcRenderer.invoke('browser:set-capture-state', value),
+      controlMedia: request => ipcRenderer.invoke('browser:control-media', request),
       saveSettings: value => ipcRenderer.invoke('browser:save-settings', value),
       clearSiteData: () => ipcRenderer.invoke('browser:clear-site-data'),
       onState: callback => addSingleArgIpcListener('browser:state', callback),
@@ -513,8 +515,12 @@ contextBridge.exposeInMainWorld(
     audioEngine: Object.freeze({
       startupDriver: () => ipcRenderer.sendSync('audio-engine:startup-driver'),
       available: () => ipcRenderer.invoke('audio-engine:available'),
-      start: (driver, token) => ipcRenderer.invoke('audio-engine:start', driver, token),
-      stop: () => ipcRenderer.invoke('audio-engine:stop'),
+      start: (driver, token, previousToken) => ipcRenderer.invoke('audio-engine:start', driver, token, previousToken),
+      stop: token => ipcRenderer.invoke('audio-engine:stop', token),
+      restoreApp: token => ipcRenderer.invoke('audio-engine:restore-app', token),
+      listApps: token => ipcRenderer.invoke('audio-engine:list-apps', token),
+      selectApp: (token, app) => ipcRenderer.invoke('audio-engine:select-app', token, app),
+      stopApp: (token, reason) => ipcRenderer.invoke('audio-engine:stop-app', token, reason),
       list: driver => ipcRenderer.invoke('audio-engine:list', driver)
     }),
 

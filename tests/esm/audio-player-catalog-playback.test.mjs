@@ -94,6 +94,83 @@ async function withPlaybackHarness(callback) {
   }, () => callback(createHarness()));
 }
 
+test('moving a duplicate queue entry keeps playback, the saved position and the next track in sync', async () => {
+  await withPlaybackHarness(async ({ audioPlayer, manager }) => {
+    manager.loadFiles(['/a.flac', '/b.flac', '/a.flac', '/c.flac']);
+    const [first, second, playing, last] = manager.playlist;
+    const presentation = { ...playing, name: 'Playing A' };
+    audioPlayer.stateManager.updateState({
+      currentTrack: presentation, currentTrackIndex: 2, currentTrackPosition: 37,
+      currentTrackDuration: 60, isPlaying: true, isStopped: false
+    });
+    const requests = [];
+    audioPlayer.playbackSession = { request: (_player, options) => requests.push(options) };
+    manager.notePlaybackSessionMediaTrack(presentation);
+    const oldPlan = await manager.preparePlannedAutomaticMove();
+    assert.equal(oldPlan.nextTrack, last);
+    assert.equal(await manager.moveQueueEntry(2, 0, playing), true);
+    assert.deepEqual(manager.playlist, [playing, first, second, last]);
+    assert.deepEqual(manager.originalPlaylist.map(row => row.entryInstanceId), manager.playlist.map(row => row.entryInstanceId));
+    assert.equal(await manager.moveQueueEntry(2, 0, playing), false);
+    assert.equal(await manager.moveQueueEntry(0, 0, playing), false);
+    assert.equal(manager.isPlannedAutomaticMoveCurrent(oldPlan), false);
+    assert.equal((await manager.preparePlannedAutomaticMove()).nextTrack, first);
+    const state = audioPlayer.stateManager.getStateSnapshot();
+    assert.equal(state.currentTrack, presentation);
+    assert.equal(state.currentTrackIndex, 0);
+    assert.equal(state.isPlaying, true);
+    assert.deepEqual(requests, [{ full: true }]);
+    const saved = manager.capturePlaybackSession(true);
+    assert.equal(saved.state.position, 37);
+    assert.equal(saved.state.currentOrdinal, 0);
+    assert.deepEqual(saved.queue.map(row => row.track.path), ['/a.flac', '/a.flac', '/b.flac', '/c.flac']);
+  });
+});
+
+test('a move across a catalog page keeps its occurrence, page, shuffle and source resolution', async () => {
+  await withPlaybackHarness(async ({ audioPlayer, calls, manager }) => {
+    for (const shuffled of [false, true]) {
+      const sourceCalls = [];
+      const sequence = new CatalogSequence(catalogDescriptor({ itemCount: 1000, shuffleEnabled: shuffled, shuffleSeed: 19, sourceCalls }));
+      const current = await sequence.getEntry(160);
+      await manager.installCatalogSequence(sequence, { currentOrdinal: 160, currentTrack: current });
+      await manager.refreshCatalogQueuePage(81);
+      audioPlayer.stateManager.updateState({ currentTrackPosition: 12, isPaused: true, isStopped: false, shuffleMode: shuffled });
+      const moved = audioPlayer.stateManager.getStateSnapshot().queueWindow.rows[79];
+      const next = await sequence.getEntry(161);
+      assert.equal(await manager.moveQueueEntry(160, 161, moved), true);
+      const state = audioPlayer.stateManager.getStateSnapshot();
+      assert.equal(state.queueWindow.startOrdinal, 82);
+      assert.equal(state.currentTrackIndex, 161);
+      assert.equal(state.currentTrack, current);
+      assert.equal(state.isPaused, true);
+      assert.equal(state.currentTrackPosition, 12);
+      assert.equal(manager.catalogSequence.shuffleEnabled, shuffled);
+      assert.equal(state.queueWindow.rows[78].entryInstanceId, next.entryInstanceId);
+      assert.equal(state.queueWindow.rows[79].entryInstanceId, current.entryInstanceId);
+      assert.equal(await manager.moveQueueEntry(161, 158, state.queueWindow.rows[79]), true);
+      const reordered = manager.catalogSequence;
+      assert.ok(reordered.segments.every(segment => segment.sequence instanceof CatalogSequence));
+      const entry = await reordered.getEntry(158);
+      assert.equal(entry.entryInstanceId, current.entryInstanceId);
+      assert.equal((await reordered.resolveEntrySource(entry)).path, `/music/${current.trackUid}.flac`);
+      assert.equal(sourceCalls.at(-1).ordinal, current.canonicalOrdinal);
+      const last = sequence.itemCount - 1;
+      assert.equal(await manager.moveQueueEntry(158, last, entry), true);
+      const lastPage = audioPlayer.stateManager.getStateSnapshot().queueWindow;
+      assert.equal(lastPage.startOrdinal + lastPage.rows.length - 1, last);
+      assert.equal(lastPage.rows.at(-1).entryInstanceId, current.entryInstanceId);
+      assert.equal(await manager.moveQueueEntry(last, 0, lastPage.rows.at(-1)), true);
+      const firstPage = audioPlayer.stateManager.getStateSnapshot();
+      assert.equal(firstPage.queueWindow.startOrdinal, 0);
+      assert.equal(firstPage.queueWindow.rows[0].entryInstanceId, current.entryInstanceId);
+      assert.equal(firstPage.currentTrackIndex, 0);
+      assert.equal(firstPage.currentTrackPosition, 12);
+      assert.ok(calls.every(([action]) => action !== 'loadTrack' && action !== 'play'));
+    }
+  });
+});
+
 test('unshuffled Library Play saves the first track measurement before starting playback', { timeout: 10000 }, async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   await withPlaybackHarness(async ({ audioPlayer, calls, manager }) => {

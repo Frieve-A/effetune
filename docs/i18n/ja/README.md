@@ -2,12 +2,18 @@
 
 <div class="doc-primary-actions" aria-label="主な操作">
   <a class="button button-primary" href="https://effetune.frieve.com/effetune.html">Webアプリを開く</a>
-  <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">PWA版をインストール</a></install>
-  <a class="button button-secondary" href="/dsp/">DSP Library</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">デスクトップアプリをダウンロード</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST®版をダウンロード</a>
-  <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Chrome拡張版をインストール</a>
-  <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Edge拡張版をインストール</a>
+  <details class="distribution-more">
+    <summary>その他</summary>
+    <div class="distribution-links">
+      <a class="button button-secondary" data-distribution="android" href="https://play.google.com/store/apps/details?id=com.frieve.effetune">Google Play で Android アプリを入手</a>
+      <a class="button button-secondary" data-distribution="desktop" href="https://github.com/Frieve-A/effetune/releases/">デスクトップアプリをダウンロード</a>
+      <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">PWA版をインストール</a></install>
+      <a class="button button-secondary" data-distribution="chrome" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Chrome拡張版をインストール</a>
+      <a class="button button-secondary" data-distribution="edge" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Edge拡張版をインストール</a>
+      <a class="button button-secondary" data-distribution="vst" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST®版をダウンロード</a>
+      <a class="button button-secondary" data-distribution="dsp" href="/dsp/">DSP Library</a>
+    </div>
+  </details>
 </div>
 
 オーディオ愛好家のためのリアルタイムオーディオエフェクトプロセッサです。EffeTuneを使うと、あらゆるオーディオソースに高品質なエフェクトをかけ、リスニング体験をリアルタイムで好みに合わせて調整できます。
@@ -44,6 +50,8 @@ EffeTuneは、音楽をもっと好みの音で楽しみたいオーディオ愛
 ### Androidアプリ
 
 Android 10以降と、最新のAndroid System WebViewを使用してください。音楽ファイルを開くか、音楽ライブラリでフォルダを選ぶと、EffeTuneにアクセスを許可するファイルやフォルダをAndroidの画面で選択できます。フォルダにアクセスできなくなった場合は、ライブラリで選び直してください。画面を消しても再生は続き、通知やロック画面から同じプレーヤーを操作できます。最近使ったアプリの画面でEffeTuneをスワイプして消すとアプリが終了し、再生、ライブラリの共有、リモート操作も止まります。
+
+**オーディオ設定**では、出力バッファーは約 40 ms から自動調整されます。固定したいときは、機器が一度に転送するフレーム数を 1 バーストとして、2～12 バーストから選べます。小さくすると遅延が短くなります。音が途切れるときは値を大きくするか、**システムミキサーに任せる**を選んでください。**バッファーを初期値に戻す**を押して適用すると、自動調整に戻ります。
 
 書き出したファイルは、Androidのファイル選択画面や共有画面で保存・共有できます。音声ファイルの一括書き出しでは保存先フォルダを選び、アプリを開いたまま処理します。Androidアプリとウェブアプリの保存データは別々です。「バックアップ / 復元」でプリセット、インパルス応答、測定データ、ビジュアライザーのデータを交換できます（最大256 MB）。音楽ファイル、音楽カタログ、接続の認証情報、設定は含まれません。エフェクトを適用できるのはEffeTuneで再生・入力する音声で、ほかのAndroidアプリの音声は置き換えません。
 
@@ -106,7 +114,7 @@ Web MIDIを使うサイトからは、**EffeTune** という名前のMIDI出力�
 
 ストリーミングサービス（Spotify、YouTube Musicなど）からオーディオを処理するには：
 
-デスクトップ版では、まず[内蔵ブラウザ](#デスクトップ版の内蔵ブラウザ)をお試しください。独立したストリーミングアプリや、内蔵ブラウザで再生できない音源を使う場合、Windows版デスクトップアプリでは他のアプリの音を直接取り込めます。**オーディオ設定** で、**出力デバイス** をWindowsの既定の出力以外のデバイス（USB DACなど）に、**入力デバイス** を **System Audio（他のアプリの音）** に設定してください。Web版やmacOSの場合、または出力デバイスが1つしかない場合は、以下の仮想オーディオデバイスの設定を利用してください。
+デスクトップ版では、まず[内蔵ブラウザ](#デスクトップ版の内蔵ブラウザ)をお試しください。独立したストリーミングアプリや、内蔵ブラウザで再生できない音源を使う場合、Windows版デスクトップアプリでは他のアプリの音を直接取り込めます。**オーディオ設定** で、**出力デバイス** をWindowsの既定の出力以外のデバイス（USB DACなど）に、**入力デバイス** を **System Audio（他のアプリの音）** に設定してください。Macのオーディオ設定に**アプリの音声**が表示される場合は、再生中のアプリを一つ選べます。それ以外の環境では、以下の仮想オーディオデバイスの設定を利用してください。
 
 1. 前提条件：
    - 仮想オーディオデバイスをインストールする（例: VB Cable、Voice Meeter、または ASIO Link Tool）。
@@ -141,9 +149,17 @@ CDプレーヤー、ネットワークプレーヤー、またはその他の外
 
 エフェクト処理に使う**サンプルレート**は、これまでどおり設定できます。出力デバイスのレートと異なる場合は、EffeTune が処理後の音声を変換します。計算時の丸めの違いにより、**標準**とサンプル値にわずかな差が出ることがあります。
 
+外部入力の音を早く聞きたいときは、バッファーを小さくします。音が途切れたり、プツプツと鳴ったりするときは、1 段階ずつ大きくしてください。Core Audio は 16～4096 フレーム（初期値 512）、WASAPI は 3～80 ms（初期値 50 ms）、PulseAudio は 5～80 ms（初期値 40 ms）から選べます。ALSA は 1 周期を 32～4096 フレーム、バッファーあたりの周期数を 2～8 に設定でき、初期値は 512 フレーム × 3 周期です。機器が指定値を調整することがあるため、設定画面には現在の出力バッファーをフレーム数とミリ秒で表示します。**バッファーを初期値に戻す**を押して**適用**すると、選択中のドライバーの初期値に戻ります。
+
 入力には、選んだデバイスで OS が認識しているチャンネルを使います。最大 16 チャンネルをまとめて取り込むには、OS に 1 台のマルチチャンネルデバイスとして表示される機器を選んでください。**プレーヤー使用時も音声入力を有効にする**をオンにすると、入力とプレーヤーの音が混ざります。Windows の **System Audio（他のアプリの音）**を使う場合は、Windows の既定とは別の出力デバイスを選んでください。
 
-音が出ない場合は、**オーディオをリセット**を選ぶか、ドライバーを**標準**に戻してください。macOS で入力デバイスを使うときは、求められたら EffeTune のマイクへのアクセスを許可してください。
+macOS 15以降で、**Core Audio**の**入力デバイス**に**アプリの音声**が表示される場合は、一つのアプリの音をEffeTuneで加工して聴けます。対象のアプリで再生を始め、EffeTuneでも同じステレオ出力を選んでください。ドライバーや出力を変更したときは、先に**適用**を押し、**オーディオ設定**を開き直します。**アプリの音声**を選び、**対象アプリ**を指定して**適用**を押します。macOSから確認されたら、システム音声の収録を許可してください。他のアプリの音はそのまま再生されます。
+
+EffeTuneを再読み込みしたり再起動したりしても、対象アプリの選択は保持されます。対象アプリが終了したり、音声を取り込めなくなったりしたときは待機し、EffeTuneと同じステレオ出力で再生が始まると自動で加工を再開します。内蔵ブラウザを開いたり閉じたりしても、選択はそのままです。
+
+接続中に取り消すには**接続をキャンセル**を押してください。原音に戻して対象アプリの選択を解除するには、**取り込みを停止**を押すか、別の**入力デバイス**に切り替えてください。
+
+音が出ない場合は、**オーディオをリセット**を選ぶか、ドライバーを**標準**に戻してください。macOS でマイクやオーディオインターフェースの入力を使うときは、求められたら EffeTune のマイクへのアクセスを許可してください。
 
 ### VST 3 と Audio Unit プラグイン
 

@@ -253,8 +253,8 @@ test('history aligns capture decisions, visibility, worklet gaps, recovery attem
 test('the readable summary reports the native driver, sample rate conversion and buffer latency', async () => {
     const win = createWindow();
     // The input converter currently consumes 10 ppm more input per output frame than nominal.
-    const native = { openSettings: { latency: 'balanced' }, captureRatio: 44100 / 96000 * 1.00001,
-        session: { sampleRate: 96000, deviceRate: 48000, captureRate: 44100, periodFrames: 480, inputChannels: 2 },
+    const native = { openSettings: { wasapiBufferMs: 8 }, captureRatio: 44100 / 96000 * 1.00001,
+        session: { sampleRate: 96000, deviceRate: 48000, captureRate: 44100, outputBufferFrames: 480, inputChannels: 2 },
         latency: { outputLatencyFrames: 960, inputLatencyFrames: 441, outputConverterDelayFrames: 192,
             captureTargetFrames: 882, captureConverterDelayFrames: 441, feedFrames: 1024 } };
     const browserInput = { active: true, stream: { getAudioTracks: () => [{ getSettings: () => ({ sampleRate: 48000 }) }] } };
@@ -269,7 +269,7 @@ test('the readable summary reports the native driver, sample rate conversion and
     assert.equal(JSON.parse((await collectDiagnosticFile(win)).text).audio.input.browserSampleRate, 48000);
     for (const line of ['App: EffeTune 2.20.0', 'OS: Windows 10.0.26300 (x64)', 'Driver: WASAPI',
         'Output device: System default (2 ch)', 'Input device: System default (2 ch)', 'Output sample rate conversion: 96000 Hz → 48000 Hz',
-        'Input sample rate conversion: 44100 Hz → 96000 Hz, adjusted to follow the output device clock (current input rate adjustment: +10.0 ppm)', 'Latency setting: Mid', 'Device buffer: 480 samples (10.0 ms)',
+        'Input sample rate conversion: 44100 Hz → 96000 Hz, adjusted to follow the output device clock (current input rate adjustment: +10.0 ppm)', 'Target buffer (ms): 8', 'Device buffer: 480 samples (10.0 ms)',
         'Output latency: 22.0 ms (driver and device 20.0 ms + sample rate conversion 2.0 ms)',
         'Input latency: 40.0 ms (driver and device 10.0 ms + input buffer 20.0 ms + sample rate conversion 10.0 ms)',
         'Transfer buffer from the app window to the driver: 10.7 ms', 'Total Delay (effect pipeline): 10.0 ms (960 samples)',
@@ -336,7 +336,7 @@ test('the summary reads the source format once when playback does not carry it, 
 test('the Android summary reports the devices and rates that the native engine uses', async () => {
     const win = createWindow();
     const snapshot = { sampleRate: 48000, deviceSampleRate: 44100, outputHardwareSampleRate: 44100, inputDeviceId: 3, actualOutputDeviceId: 2,
-        outputBufferFrames: 441, outputXRuns: 4, inputUnderruns: 2, latencyHint: 'balanced' };
+        outputBufferFrames: 441, outputXRuns: 4, inputUnderruns: 2, androidBufferBursts: 4 };
     win.audioPreferences = { latencyHint: 'interactive' };
     const devices = { inputs: [{ id: 3, label: 'USB microphone' }], outputs: [{ id: 2, label: 'Wired headphones' }] };
     win.audioManager = { isAndroid: true, getOutputChannelCount: () => 2, getTotalPipelineLatencySamples: () => 480,
@@ -344,12 +344,12 @@ test('the Android summary reports the devices and rates that the native engine u
     const { summary, text } = await collectDiagnosticFile(win);
     const lines = summary.split('\n').map(line => line.trim());
     for (const line of ['Output device: Wired headphones (2 ch)', 'Input device: USB microphone', 'Processing: 48000 Hz',
-        'Output device: 44100 Hz', 'Output sample rate conversion: 48000 Hz → 44100 Hz', 'Latency setting: Mid (Default)',
+        'Output device: 44100 Hz', 'Output sample rate conversion: 48000 Hz → 44100 Hz', 'Output buffer (bursts): 4',
         'Device buffer: 441 samples (10.0 ms)', 'Total Delay (effect pipeline): 10.0 ms (480 samples)'])assert.ok(lines.includes(line), line);
     const file = JSON.parse(text);
     assert.equal(file.audio.androidEngine.outputXRuns, 4);
     assert.equal(file.audio.androidEngine.inputUnderruns, 2);
-    assert.equal(file.audio.settings.latencyHint, 'balanced');
+    assert.equal(file.audio.settings.androidBufferBursts, 4);
     assert.equal(file.audio.settings.inputSelection, 'explicit');
     snapshot.outputHardwareSampleRate = 0;
     const unknown = (await collectDiagnosticFile(win)).summary.split('\n').map(line => line.trim());

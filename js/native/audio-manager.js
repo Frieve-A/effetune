@@ -1,21 +1,23 @@
 import { NATIVE_COUNTERS, closeNativeCounterIntervals, recordDiagnosticEvent, recordNativeCounters } from '../diagnostics/diagnostic-log.js';
 import { AudioManager } from '../audio-manager.js';
 import { DSP_PARAM_PACKERS } from '../audio/dsp-params.generated.js';
-import { NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
+import { APP_AUDIO_INPUT_DEVICE_ID, NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
 import { saveAudioPreferences } from '../electron/audio-preference-store.js';
+import { desktopBufferSettings } from '../audio/native-buffer-settings.js';
 import { EnginePort, unpackSpectrumOverlay } from './engine-endpoint.js';
 import { NativeInputAdapter } from './input-adapter.js';
 import { unpackCheckpoints } from './instrument-transport.js';
 import { audiblePlaybackPosition } from '../audio/visual-sync.js';
 import { connectAudioEngine, DRIVER_RESPONSE_TIMEOUT_MS, waitForEvent } from './engine-connection.js';
 import { NativeFilePlayback } from './file-playback.js';
+import { AppAudioInput } from './app-audio-input.js';
 
 const FEED_BATCH_FRAMES = 512;
 const DEVICE_COMMANDS = new Set(['openSession','releaseRecovery','flushFeed','startStream','stopStream','replaceInput']);
 const DEVICE_ERRORS = {unavailable:'unavailable',unsupportedFormat:'format',permission:'permission',busy:'busy'};
 // A specific hardware input that fails to open falls back to the system default.
 const fallsBackToDefault = id => !!id && id !== 'default' &&
-  id !== NO_AUDIO_INPUT_DEVICE_ID && id !== SYSTEM_AUDIO_INPUT_DEVICE_ID;
+  id !== NO_AUDIO_INPUT_DEVICE_ID && id !== SYSTEM_AUDIO_INPUT_DEVICE_ID && id !== APP_AUDIO_INPUT_DEVICE_ID;
 
 export class NativeAudioManager extends AudioManager {
   constructor(pipelineManager) {
@@ -33,6 +35,8 @@ export class NativeAudioManager extends AudioManager {
     this.inputRequest = 0;
     this.parallelRequest = 0;
     this.clockOffsets = [];
+    this.presentationOffset = null;
+    this.heldPresentationSeconds = null;
     this.contextManager.suspendForPowerPolicy = async () => {
       if (this.failed || !await this.streamState(false)) return false;
       this.contextManager._intentionalPowerSuspend = true;
@@ -55,6 +59,8 @@ export class NativeAudioManager extends AudioManager {
       if (this.capacityOutputHeld) message = {...message,gain:0};
     }
     if (message.type === 'setInputMix') {
+      if (this.preferences?.inputDeviceId === APP_AUDIO_INPUT_DEVICE_ID && this.appAudio && !this.openSettings?.inputDeviceId)
+        message = {...message,enabled:this.appAudio.shouldMix()};
       this.inputMixEnabled = message.enabled;
       if (message.enabled && !this.ioManager.inputMixAllowed()) message = {...message,enabled:false};
     }
@@ -78,6 +84,7 @@ export class NativeAudioManager extends AudioManager {
     return (await reply).detail;
   }
   async streamState(start) {
+    if (!start && this.appAudio?.busy && !await this.appAudio.stop('suspended')) return false;
     this.streamRequested = start;
     const desired = start ? 'running' : 'stopped';
     const reply = await this.request({type:start ? 'startStream' : 'stopStream'}, 'sessionState',
@@ -86,9 +93,27 @@ export class NativeAudioManager extends AudioManager {
     return reply.state === desired;
   }
   resetClock() {
+    if (this.clock) this.heldPresentationSeconds = this.getPresentationRenderSeconds();
     this.clock = null;
     this.clockOffsets.length = 0;
     this.frameOffset = 0;
+    this.telemetryHub?.clearVisualSyncQueue?.();
+  }
+  waitForNativeClock(timeoutMs) {
+    if (this.clock) return;
+    if (!this.nativeClockWait) {
+      let finish;
+      const promise = new Promise(resolve => {
+        finish = () => {
+          clearTimeout(timer);
+          this.nativeClockWait = null;
+          resolve();
+        };
+        const timer = setTimeout(finish,timeoutMs);
+      });
+      this.nativeClockWait = {promise,finish};
+    }
+    return this.nativeClockWait.promise;
   }
   observeClock(data) {
     const context = this.audioContext;
@@ -101,11 +126,18 @@ export class NativeAudioManager extends AudioManager {
     if (this.clockOffsets.length > 100) this.clockOffsets.shift();
     const time = engineMs + Math.min(...this.clockOffsets);
     this.frameOffset = Math.round((context.currentTime - (now - time) / 1000) * context.sampleRate - pipelineFrame);
+    this.presentationOffset ??= this.frameOffset;
     this.clock = {...this.clock,...(data.clockTimeNs ? {} : data),pipelineFrame,time};
+    this.nativeClockWait?.finish();
   }
   getEngineClock() {
     if (!this.clock) return null;
     return {frame:this.clock.pipelineFrame,time:this.clock.time};
+  }
+  getNativeRenderFrameAt(time) {
+    if (!this.clock) return null;
+    // pipelineFrame is the session position at the start of the observed device callback.
+    return this.clock.pipelineFrame + (time - this.clock.time) * this.audioContext.sampleRate / 1000 + this.frameOffset;
   }
   toEngineFrame(frame) { return Math.max(0,Math.round(frame - (this.frameOffset || 0))); }
   _getDeviceLatencyFrames(context) {
@@ -118,13 +150,27 @@ export class NativeAudioManager extends AudioManager {
     const feed = includeFeed ? FEED_BATCH_FRAMES + (this.clock?.feedDelayFrames || 0) : 0;
     return (this._getDeviceLatencyFrames(this.audioContext) + feed) / this.audioContext.sampleRate;
   }
-  getAudibleContextMs() {
-    return ((this.audioContext?.currentTime || 0) - this.getOutputLatencySeconds()) * 1000;
+  // The render origin lives for the engine timeline, until the next primary dspReady.
+  _presentationShiftSeconds() {
+    return this.presentationOffset != null ? (this.presentationOffset - this.frameOffset) / this.audioContext.sampleRate : 0;
+  }
+  getPresentationRenderSeconds(time = performance.now()) {
+    const frame = this.getNativeRenderFrameAt(time);
+    if (frame === null) return this.heldPresentationSeconds ?? (this.audioContext?.currentTime || 0);
+    return frame / this.audioContext.sampleRate + this._presentationShiftSeconds();
+  }
+  getAudibleContextMs(time) {
+    return (this.getPresentationRenderSeconds(time) - this.getOutputLatencySeconds()) * 1000;
   }
   _visualSyncNow() {
     const network = this.visualSyncEnabled && (this.networkRoute?.receiveId != null ||
       this._networkOutputLocalDelay?.active && (this.networkRoute?.sendId != null || this._appliedNetworkDelay?.syncDelayMs > 0));
-    return network ? (this.audioContext?.currentTime || 0) * 1000 : this.getAudibleContextMs();
+    return network ? this.getPresentationRenderSeconds() * 1000 : this.getAudibleContextMs();
+  }
+  _resolveVisualSyncDue(...args) {
+    const due = super._resolveVisualSyncDue(...args);
+    // Native port delivery resolves the deadline synchronously with frame conversion.
+    return Number.isFinite(due) ? due + this._presentationShiftSeconds() * 1000 : due;
   }
   // A MIDI `frame` is the engine frame at which `position` was rendered; the engine clock
   // carries it to the heard frame so the position advances smoothly between reports.
@@ -143,14 +189,23 @@ export class NativeAudioManager extends AudioManager {
       (context ? (this.getTotalPipelineLatencySamples() + converter) / context.sampleRate : 0)});
   }
   setNetworkOutputPort(port) { port?.close(); }
+  setNetworkOutputLocalDelay(active,delayMs,localEnabled = true,syncDelayMs = 0,syncRevision = 0) {
+    const changed = this._networkOutputLocalDelay?.localEnabled !== localEnabled;
+    super.setNetworkOutputLocalDelay(active,delayMs,localEnabled,syncDelayMs,syncRevision);
+    if (this.appAudio && changed) {
+      if (!localEnabled && this.appAudio.busy) void this.appAudio.stop('localDisabled');
+      this.appAudio.dispatchEvent(new Event('change'));
+    }
+  }
   getNativeSampleRate() { return this.session?.sampleRate || this.audioContext?.sampleRate || 48000; }
   failOutput(reason = 'stopped') {
     if (this.failed) return;
     this.failed = true;
+    if (this.appAudio?.busy) this.appAudio.update('failed',this.replacingAppAudioOwner ? 'unconfirmed' : 'stopUnconfirmed');
     closeNativeCounterIntervals();
     this.diagnosticActivity = 'stopped';
     this.ioManager.endSystemAudio(true);
-    void this.bridge.stop().catch(error => console.warn('Audio driver shutdown:',error));
+    void this.bridge.stop(this.connectionToken).catch(error => console.warn('Audio driver shutdown:',error));
     this.engineLifetime.abort(new Error('The audio driver stopped'));
     this._cancelPendingDspControlRequests();
     this.resetClock();
@@ -167,6 +222,7 @@ export class NativeAudioManager extends AudioManager {
     this._setAudioPreferencesMirror({...current,...changes});
   }
   async openDefaultOutput() {
+    if (this.appAudio?.busy && !await this.appAudio.stop('outputChanged')) throw new Error('App Audio release failed');
     const settings = {...this.openSettings,outputDeviceId:'default'};
     if (settings.inputDeviceId === SYSTEM_AUDIO_INPUT_DEVICE_ID &&
         !(await this.ioManager.evaluateSystemAudioGuard(settings.outputDeviceId)).allowed) settings.inputDeviceId = '';
@@ -188,17 +244,65 @@ export class NativeAudioManager extends AudioManager {
     }
     return result;
   }
-  async attachPorts(driver) {
+  async attachPorts(driver, previousToken) {
     this.diagnosticVariant = 'unknown';
     try {
-      const {ports,variant} = await connectAudioEngine(driver,{bridge:this.bridge,signal:this.engineLifetime.signal});
+      const {ports,variant,connectionToken,appAudioConnection} = await connectAudioEngine(driver,
+        {bridge:this.bridge,signal:this.engineLifetime.signal,previousToken});
+      this.connectionToken = connectionToken;
+      if (appAudioConnection) {
+        if (this.appAudio) {
+          this.appAudio.connection = appAudioConnection;
+          this.appAudio.generation = 0;
+        } else this.appAudio = new AppAudioInput(this,appAudioConnection);
+      }
       this.diagnosticVariant = variant ?? 'single';
       [this.control,this.feedPort,this.filePort] = ports;
     } catch (error) {
       this.diagnosticVariant = error?.variant ?? 'unknown';
       throw error;
     }
-    this.control.onmessage = ({data}) => this.receive(data);
+    const control = this.control;
+    control.onmessage = ({data}) => { if (control === this.control) this.receive(data); };
+  }
+  // A blocked consent call can require ending the owning process. Reuse the renderer
+  // context, feed tap, and pending transport, but rebuild the native output and graph.
+  async restoreAppAudioOwner() {
+    this.replacingAppAudioOwner = true;
+    const oldConnection = this.appAudio.connection;
+    this.control = null;
+    this.engineLifetime.abort(new Error('The previous audio engine closed'));
+    this.engineLifetime = new AbortController();
+    this._cancelPendingDspControlRequests();
+    this.ready = [];
+    this.resetClock();
+    try {
+      await this.attachPorts(this.preferences.audioDriver,oldConnection);
+      if (this.appAudio.connection === oldConnection) throw new Error('Replacement engine lacks App Audio');
+      const settings = {...this.openSettings,inputDeviceId:''};
+      delete settings.loopbackEndpointId;
+      this.openSettings = settings;
+      const [opened, {detail:ready}] = await Promise.all([
+        this.request(settings,'sessionState',s => s.state === 'open' || s.state === 'failed').then(state => {
+          if (state.state !== 'open') throw new Error('Replacement output could not open');
+          return state;
+        }),
+        this.waitFor('dspReady',s => !s.branch)
+      ]);
+      this.control.postMessage({type:'fadeOutput',gain:0,duration:0});
+      this.inputMixEnabled = false;
+      this.ioManager.setInput('none',true);
+      this.send({type:'flushFeed',generation:++this.feedGeneration});
+      this.tap.port.postMessage({port:this.feedPort,channels:opened.width,generation:this.feedGeneration},[this.feedPort]);
+      this.feedPort = null;
+      if (!await this.restorePrimary(ready,true) || this.failed || this.session.outputGeneration !== opened.outputGeneration)
+        throw new Error('Replacement output changed during startup');
+      return true;
+    } catch (error) {
+      console.warn('App Audio output restoration:',error);
+      this.failOutput();
+      return false;
+    } finally { this.replacingAppAudioOwner = false; }
   }
   getDiagnosticNativeState() {
     const s = this.session;
@@ -211,7 +315,8 @@ export class NativeAudioManager extends AudioManager {
       lastFailure:this.diagnosticFailure ?? null,
       session:s && {sampleRate:s.sampleRate,deviceRate:s.deviceRate,captureRate:s.captureRate,
         inputChannels:s.inputChannels,outputChannels:s.outputChannels,inputFailed:s.inputFailed,
-        periodFrames:s.periodFrames,width:s.width,inputLatencyFrames:s.inputLatencyFrames,outputLatencyFrames:s.outputLatencyFrames},
+        backend:s.backend,periodFrames:s.periodFrames,outputBufferFrames:s.outputBufferFrames,
+        width:s.width,inputLatencyFrames:s.inputLatencyFrames,outputLatencyFrames:s.outputLatencyFrames},
       // The engine clock reports these only while the stream runs.
       latency:c && {outputLatencyFrames:c.outputLatencyFrames,inputLatencyFrames:c.inputLatencyFrames,
         outputConverterDelayFrames:c.outputConverterDelayFrames,captureTargetFrames:c.captureTargetFrames,
@@ -219,11 +324,23 @@ export class NativeAudioManager extends AudioManager {
         feedFrames:FEED_BATCH_FRAMES + (c.feedDelayFrames || 0)},
       // Input frames consumed per pipeline frame; the input FIFO adjusts it to follow the output clock.
       captureRatio:c?.captureRatio ?? null,
-      openSettings:settings && {sampleRate:settings.sampleRate,outputChannels:settings.outputChannels,latency:settings.latency},
+      openSettings:settings && {sampleRate:settings.sampleRate,outputChannels:settings.outputChannels,...desktopBufferSettings(settings)},
       counters:this.diagnosticCounters ?? {}
     };
   }
   receive(data) {
+    if (data.type === 'appAudioWake') {
+      void this.appAudio?.wake(data.generation);
+      return;
+    }
+    if (data.type === 'appAudioOwnerRetiring') {
+      if (this.appAudio) void this.appAudio.stop(data.reason);
+      return;
+    }
+    if (data.type === 'inputState' && data.source === 'processTap') {
+      this.appAudio?.receive(data);
+      return;
+    }
     if (data.type === 'clock' || data.type === 'powerObservation') {
       this.diagnosticCounters ??= {};
       for (const key of NATIVE_COUNTERS) {
@@ -265,6 +382,7 @@ export class NativeAudioManager extends AudioManager {
     }
     if (data.type === 'sessionState' && data.state === 'open') {
       const widthChanged = this.tap && this.session.width !== data.width;
+      const outputChanged = this.session && this.session.outputGeneration !== data.outputGeneration;
       this.expectRecovery = false;
       this.session = data;
       this.contextManager.outputChannelCount = data.width;
@@ -275,11 +393,15 @@ export class NativeAudioManager extends AudioManager {
         this.tap.channelCount = data.width;
         for (const endpoint of this.endpoints) if (endpoint) endpoint.channelCount = data.width;
         this.flushFeed();
-        this.fileRecoveryNeeded ??= this.filePlayback?.current?.generation ?? null;
+        if (!this.replacingAppAudioOwner) this.fileRecoveryNeeded ??= this.filePlayback?.current?.generation ?? null;
       }
       // A compatible output reopen reuses the DSP endpoint and therefore has
       // no dspReady or releaseRecovery notification to finish file recovery.
       if (this.fileRecoveryNeeded && !data.recoveryId) this.restoreFilePlayback();
+      if (this.appAudio && outputChanged && !data.recoveryId && !this.replacingAppAudioOwner) {
+        const delay = this._networkOutputLocalDelay;
+        this.setNetworkOutputLocalDelay(delay.active,delay.delayMs,delay.localEnabled,delay.syncDelayMs,delay.syncRevision);
+      }
     } else if (data.type === 'deviceReset' && data.direction === 'output') {
       this.expectRecovery = true;
       this.fileRecoveryNeeded = this.filePlayback?.current?.generation ?? null;
@@ -294,6 +416,11 @@ export class NativeAudioManager extends AudioManager {
         }).catch(error => { console.warn('Audio output recovery:',error); this.failOutput(); });
       } else this.failOutput(DEVICE_ERRORS[data.reason] || 'stopped');
     } else if (data.type === 'dspReady') {
+      if (!data.branch) {
+        this.resetClock();
+        this.presentationOffset = null;
+        this.heldPresentationSeconds = null;
+      }
       if (data.branch && (data.requestId !== this.parallelRequest || !this.endpoints[data.branch])) return;
       this.ready ??= [];
       this.ready[data.branch || 0] = data;
@@ -312,7 +439,7 @@ export class NativeAudioManager extends AudioManager {
           console.warn('Native audio recovery:',error);
           this.failOutput();
         });
-      } else if (endpoint) this.restoreEndpoint(endpoint,data);
+      } else if (endpoint && (data.branch || !this.replacingAppAudioOwner)) this.restoreEndpoint(endpoint,data);
     } else if (data.type === 'inputState') {
       if (this.session) {
         // The sidecar reports the actual stream even if a newer selection already owns the UI.
@@ -376,7 +503,7 @@ export class NativeAudioManager extends AudioManager {
       if (contextError) throw new Error(contextError);
       this.audioContext = this.contextManager.audioContext;
       const input = this.preferences.inputDeviceId || 'default';
-      const hardwareInput = ![NO_AUDIO_INPUT_DEVICE_ID,SYSTEM_AUDIO_INPUT_DEVICE_ID].includes(input);
+      const hardwareInput = ![NO_AUDIO_INPUT_DEVICE_ID,SYSTEM_AUDIO_INPUT_DEVICE_ID,APP_AUDIO_INPUT_DEVICE_ID].includes(input);
       const permission = !hardwareInput || await window.electronAPI.requestMicrophoneAccess();
       let capture = null;
       if (input === SYSTEM_AUDIO_INPUT_DEVICE_ID) {
@@ -386,7 +513,7 @@ export class NativeAudioManager extends AudioManager {
       const settings = {type:'openSession',sampleRate:this.audioContext.sampleRate,
         ...(capture && {loopbackEndpointId:capture.groupId}),
         outputChannels:this.preferences.outputChannels || 2,outputDeviceId:this.preferences.outputDeviceId || 'default',
-        inputDeviceId:capture || (hardwareInput && permission) ? input : '',latency:this.preferences.latencyHint || 'interactive'};
+        inputDeviceId:capture || (hardwareInput && permission) ? input : '',...desktopBufferSettings(this.preferences)};
       this.openSettings = settings;
       let opened = await this.request(settings,'sessionState');
       if (opened.state !== 'open' && opened.reason === 'unavailable' &&
@@ -485,8 +612,11 @@ export class NativeAudioManager extends AudioManager {
     endpoint.port.receive(data);
     this.dispatchEvent('dspReady', data);
   }
-  async restorePrimary(data) {
-    const current = () => this.session.recoveryId === data.recoveryId && !this.failed;
+  async restorePrimary(data, freshOwner = false) {
+    const control = this.control;
+    const outputGeneration = this.session.outputGeneration;
+    const current = () => this.control === control && this.session.outputGeneration === outputGeneration &&
+      (freshOwner || this.session.recoveryId === data.recoveryId) && !this.failed;
     const previousGraph = this.workletNode?.port.appliedGraph;
     for (const node of this.endpoints) node?.port.close();
     this.endpoints.length = 0;
@@ -524,7 +654,8 @@ export class NativeAudioManager extends AudioManager {
     if (!current()) return;
     const delay = this._networkOutputLocalDelay;
     const requestId = this._networkDelayRequestId + 1;
-    const localReady = this.waitFor('networkDelayApplied',m => !m.branch && m.requestId >= requestId);
+    const localReady = this.waitFor('networkDelayApplied',m => !m.branch && m.requestId >= requestId &&
+      (!this.appAudio || m.outputGeneration === outputGeneration));
     this.setNetworkOutputLocalDelay(delay.active,delay.delayMs,delay.localEnabled,delay.syncDelayMs,delay.syncRevision);
     await localReady;
     if (!current()) return;
@@ -536,12 +667,15 @@ export class NativeAudioManager extends AudioManager {
     primary.port.recovering = false;
     delete primary.port.recoveryGraph;
     this.send({type:'fadeOutput',gain:this.outputTarget ?? 0,duration:0});
-    const result = await this.request({type:'releaseRecovery',recoveryId:data.recoveryId},'recoveryReleased',
-      m => m.recoveryId === data.recoveryId);
-    if (!current()) return;
-    recordDiagnosticEvent('recoveryReleased', {accepted:result.accepted === true});
-    if (!result.accepted) throw new Error('Replacement audio output was not released');
-    if (!this.streamRequested) await this.streamState(false);
+    if (!freshOwner) {
+      const result = await this.request({type:'releaseRecovery',recoveryId:data.recoveryId},'recoveryReleased',
+        m => m.recoveryId === data.recoveryId);
+      if (!current()) return;
+      recordDiagnosticEvent('recoveryReleased', {accepted:result.accepted === true});
+      if (!result.accepted) throw new Error('Replacement audio output was not released');
+      if (!this.streamRequested) await this.streamState(false);
+    }
+    return current();
   }
   async preparePrimary(primary) {
     const deadline = Date.now() + 15000;
@@ -644,6 +778,7 @@ export class NativeAudioManager extends AudioManager {
       if (primary.port.appliedGraph?.playable || primary.port.appliedGraph?.bypass)
         this.capacityOutputHeld = false;
       if (!this.failed) this._fadeInOutputIfOwned(owner);
+      if (this.preferences?.inputDeviceId === APP_AUDIO_INPUT_DEVICE_ID) this.appAudio?.restore();
     } catch (error) {
       if (!this.failed && this._isOutputOwnerCurrent(owner)) {
         console.error('Native audio output activation failed:',error);
@@ -735,6 +870,7 @@ export class NativeAudioManager extends AudioManager {
     if (node === this.ioManager.inputSourceNode) this.ioManager.inputRouteConnected = false;
   }
   async replaceInput(id,timeoutMs = 15000) {
+    if (id === APP_AUDIO_INPUT_DEVICE_ID) id = NO_AUDIO_INPUT_DEVICE_ID;
     const requestId = ++this.inputRequest;
     const allowed = id === NO_AUDIO_INPUT_DEVICE_ID || id === SYSTEM_AUDIO_INPUT_DEVICE_ID ||
       await window.electronAPI.requestMicrophoneAccess();
@@ -743,8 +879,7 @@ export class NativeAudioManager extends AudioManager {
     const inputDeviceId = allowed && id !== NO_AUDIO_INPUT_DEVICE_ID ? id : '';
     this.requestedInputId = inputDeviceId;
     const loopbackEndpointId = inputDeviceId === SYSTEM_AUDIO_INPUT_DEVICE_ID ? this.ioManager.nativeCapture?.groupId : undefined;
-    this.send({type:'replaceInput',inputDeviceId,loopbackEndpointId,
-      latency:this.preferences.latencyHint,requestId});
+    this.send({type:'replaceInput',inputDeviceId,loopbackEndpointId,requestId});
     const {detail} = await result;
     if (requestId !== this.inputRequest) throw this.ioManager._createStaleInputAcquisitionError();
     this.openSettings = {...this.openSettings,inputDeviceId,loopbackEndpointId};
@@ -769,6 +904,11 @@ export class NativeAudioManager extends AudioManager {
     this.tap?.port.postMessage({generation:this.feedGeneration,channels:this.tap.channelCount});
   }
   async reset(preferences = null) {
+    if (this.appAudio?.busy || this.appAudio?.waiting) {
+      const input = preferences?.inputDeviceId ?? this.preferences?.inputDeviceId;
+      if (!await this.appAudio.stop(input === APP_AUDIO_INPUT_DEVICE_ID ? 'outputChanged' : undefined))
+        return 'Audio Error: settings';
+    }
     const saved = window.electronIntegration?.audioPreferences || window.audioPreferences;
     if (!this.failed && this._canApplySilentInputInPlace(saved,preferences)) {
       return super._executeReset(preferences);

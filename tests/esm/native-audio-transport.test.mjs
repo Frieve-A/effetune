@@ -18,6 +18,19 @@ import { flushMicrotasks, withGlobals } from '../helpers/global-test-utils.mjs';
 
 const advertisedKernel = name => ({name,hash:DSP_PARAM_PACKERS.get(name).hash});
 
+test('EQ preview can play alongside the selected app input',() => {
+  const sent = [];
+  const manager = Object.assign(Object.create(NativeAudioManager.prototype), {
+    ioManager:{silentSource:{},deviceSource:{}}, tap:{}, _connectedPipelineSources:new Set(),
+    broadcastToActiveWorklets: message => sent.push(message.frequency)
+  });
+  manager.appAudio = {busy:true,stop: () => assert.fail('Preview released the live input')};
+  manager.setFrequencyPreview(440);
+  manager.setFrequencyPreview(880);
+  manager.setFrequencyPreview(null);
+  assert.deepEqual(sent,[440,880,null]);
+});
+
 test('native MIDI presentation excludes Chromium feed latency', () => {
   const native = Object.assign(Object.create(NativeAudioManager.prototype),{
     audioContext:{sampleRate:48000},
@@ -41,6 +54,70 @@ test('native MIDI presentation excludes Chromium feed latency', () => {
   Object.assign(native.clock,{fileTrack:1,fileConverterDelayFrames:24});
   assert.equal(native.getAudiblePlaybackPosition(20,1),20 - (252 + 480 + 24) / 48000);
   assert.equal(presentation(native).position,presentation(standard).position);
+});
+
+test('native Visual Sync stays on one presentation timeline across dummy context bursts', t => {
+  let now = 1001;
+  t.mock.method(performance, 'now', () => now);
+  const context = {currentTime:1,sampleRate:48000};
+  const manager = Object.assign(Object.create(NativeAudioManager.prototype), {
+    audioContext:context,contextManager:{audioContext:context},clockOffsets:[],visualSyncEnabled:true,
+    _visualSyncSource:() => ({ruleKey:'LevelMeterPlugin',tap:{output:0}})
+  });
+  const deadline = () => manager._resolveVisualSyncDue(7,48960 + manager.frameOffset);
+
+  manager.observeClock({pipelineFrame:48000,timeNs:1000e6});
+  const firstDeadline = deadline();
+  now = 1019;
+  const before = manager.getPresentationRenderSeconds();
+  const visualSyncBefore = manager._visualSyncNow();
+  context.currentTime = 1.01;
+  manager.observeClock({pipelineFrame:48864,timeNs:1018e6});
+
+  assert.equal(manager.frameOffset,-384);
+  assert.ok(Math.abs(manager.getPresentationRenderSeconds() - before) < 1e-9);
+  assert.ok(Math.abs(manager._visualSyncNow() - visualSyncBefore) < 1e-6);
+  assert.equal(firstDeadline,1020);
+  assert.ok(Math.abs(firstDeadline - visualSyncBefore - 2) < 1e-6);
+  assert.ok(Math.abs(deadline() - firstDeadline) < 1e-9);
+});
+
+test('native presentation origin survives clock reset until primary dspReady', t => {
+  let now = 1001;
+  t.mock.method(performance, 'now', () => now);
+  const context = {currentTime:1.25,sampleRate:48000};
+  let queueClears = 0;
+  const manager = Object.assign(Object.create(NativeAudioManager.prototype), {
+    audioContext:context,contextManager:{audioContext:context},clockOffsets:[],endpoints:[],engineEvents:new EventTarget(),
+    telemetryHub:{clearVisualSyncQueue:() => { queueClears++; }},
+    visualSyncEnabled:true,_visualSyncSource:() => ({ruleKey:'LevelMeterPlugin',tap:{output:0}})
+  });
+
+  manager.observeClock({pipelineFrame:48000,timeNs:1000e6});
+  now = 1251;
+  context.currentTime = 1.625;
+  manager.observeClock({pipelineFrame:60000,timeNs:1250e6});
+  assert.equal(manager.frameOffset,18000);
+  assert.equal(manager.getPresentationRenderSeconds(),1.5);
+
+  manager.resetClock();
+  assert.equal(queueClears,1);
+  assert.equal(manager.getPresentationRenderSeconds(),1.5);
+  // Engine frame 60000 plus 960 downstream frames lands on the held presentation timeline (origin 12000 frames).
+  assert.equal(manager._resolveVisualSyncDue(7,60960 + manager.frameOffset),1520);
+  now = 1501;
+  context.currentTime = 1.875;
+  assert.equal(manager.getPresentationRenderSeconds(),1.5);
+  manager.observeClock({pipelineFrame:72000,timeNs:1500e6});
+  assert.equal(manager.getPresentationRenderSeconds(),72000 / 48000 + 0.25);
+
+  manager.receive({type:'dspReady'});
+  assert.equal(manager.getNativeRenderFrameAt(now),null);
+  assert.equal(manager.getPresentationRenderSeconds(),1.875);
+  now = 1751;
+  context.currentTime = 2;
+  manager.observeClock({pipelineFrame:0,timeNs:1750e6});
+  assert.equal(manager.getPresentationRenderSeconds(),2);
 });
 
 test('native launch diagnostics distinguish no attempt from a failed handshake', async () => {
@@ -305,37 +382,54 @@ test('over-capacity native edits preserve the running revision and execution rep
   });
 });
 
-test('native startup and device recovery keep gain gated until a playable pipeline is published', async () => {
+function nativeOutputHarness({processTap = false} = {}) {
   const sent = [], errors = [];
   const opened = {type:'sessionState',state:'open',width:2,inputChannels:0,outputChannels:2,
-    sampleRate:48000,deviceRate:48000,recoveryId:0};
+    sampleRate:48000,deviceRate:48000,recoveryId:0,outputGeneration:1};
   const ready = {type:'dspReady',branch:0,endpointEpoch:1,kernels:[advertisedKernel('VolumePlugin')]};
-  const reply = data => queueMicrotask(() => control.onmessage({data}));
-  const control = {postMessage(message) {
+  const options = {};
+  function postMessage(message) {
+    const reply = data => queueMicrotask(() => this.onmessage({data}));
     sent.push(message);
     const {type,branch,revision,requestId,samples,recoveryId} = message;
-    if (type === 'openSession') { reply(opened); reply(ready); }
+    if (type === 'openSession') {
+      if (options.rejectOpen) reply({type:'sessionState',state:'failed',reason:'unavailable'});
+      else { reply(opened); reply(ready); }
+    }
     if (type === 'startStream' || type === 'stopStream')
       reply({type:'sessionState',state:type === 'startStream' ? 'running' : 'stopped'});
     if (type === 'configurePipeline') reply({type:'pipelineApplied',branch,revision});
     if (type === 'setOutputDelay') reply({type:'outputDelaySet',branch,requestId,samples});
-    if (type === 'setNetworkOutputLocalDelay') reply({type:'networkDelayApplied',branch,requestId,localDelaySamples:0});
-    if (type === 'awaitOutputReady') reply({type:'outputReady',branch,requestId});
+    if (type === 'setNetworkOutputLocalDelay')
+      reply({type:'networkDelayApplied',branch,requestId,localDelaySamples:0,outputGeneration:opened.outputGeneration});
+    if (type === 'awaitOutputReady') {
+      const resume = () => reply({type:'outputReady',branch,requestId});
+      if (options.holdOutput) options.holdOutput(resume);
+      else resume();
+    }
     if (type === 'releaseRecovery') reply({type:'recoveryReleased',recoveryId,accepted:true});
-  }};
+  }
+  const connections = [];
   const window = Object.assign(new EventTarget(),{
-    electronAPI:{audioEngine:{async start(_driver,token) {
+    electronAPI:{audioEngine:{async start(_driver,token,previousToken) {
+      const control = {postMessage}, file = {postMessage:m => sent.push(m)};
+      connections.push({token,previousToken,control});
       window.dispatchEvent(Object.assign(new Event('message'),{
-        source:window,data:{type:'effetune-audio-engine-ports',token,variant:'single'},ports:[control,{},{}]
+        source:window,data:{type:'effetune-audio-engine-ports',token,variant:'single',processTap},ports:[control,{},file]
       }));
       return {ok:true};
     },async stop() {}}},
-    uiManager:{setError:key => errors.push(key)}
+    uiManager:{t:key => key,setError:key => errors.push(key)}
   });
   class Tap {
     port = {postMessage() {}};
     connect() {}
   }
+  return {window,Tap,opened,ready,sent,errors,options,connections};
+}
+
+test('native startup and device recovery keep gain gated until a playable pipeline is published', async () => {
+  const {window,Tap,opened,ready,sent,errors} = nativeOutputHarness();
   class VolumePlugin {
     constructor(id) { this.id = id; }
     enabled = true;
@@ -391,6 +485,80 @@ test('native startup and device recovery keep gain gated until a playable pipeli
       assert.deepEqual(lastCommand('configurePipeline').plugins.map(plugin => plugin.id),[oversized[0].id]);
       assert.equal(await manager.contextManager.suspendForPowerPolicy(),true);
       assert.equal(await manager.contextManager.resumeForPowerPolicy(),true);
+    } finally {
+      manager.engineLifetime.abort();
+      manager._cancelPendingDspControlRequests();
+      manager.telemetryHub.setPort(null);
+    }
+  });
+});
+
+test('a cancelled App Audio owner restores the selected output before a new choice or waiting file can start',async () => {
+  const {window,Tap,opened,sent,options,connections} = nativeOutputHarness({processTap:true});
+  const bridge = window.electronAPI.audioEngine;
+  let closeOwner;
+  bridge.stopApp = () => new Promise(resolve => { closeOwner = () => resolve({ok:true,restartRequired:true}); });
+  const choices = [];
+  bridge.selectApp = async (owner,app) => { choices.push({owner,app}); return {ok:true}; };
+  const document = {createElement:() => ({setAttribute() {},addEventListener() {},append() {},remove() {}}),
+    body:{appendChild() {}}};
+  await withGlobals({window,document,AudioWorkletNode:Tap},async () => {
+    const manager = new NativeAudioManager({});
+    const context = {sampleRate:48000,audioWorklet:{async addModule() {}},async resume() {}};
+    manager.contextManager.initAudioContext = async () => { manager.contextManager.audioContext = context; };
+    const app = {token:'fresh',name:'Music',outputName:'DAC'};
+    try {
+      assert.equal(await manager.initAudio({audioDriver:'miniaudio',inputDeviceId:'app-audio',outputDeviceId:'DAC'}),'');
+      assert.equal(await manager.waitForDspActivationBeforeOutput(),true);
+      await manager.fadeInOutputWhenReady();
+      const capture = manager.appAudio;
+      assert.equal(await capture.select(app),true);
+      const stop = capture.stop();
+      manager.receive({type:'appAudioOwnerRetiring',reason:'cancelled'});
+      assert.equal(connections.length,1);
+      closeOwner();
+      assert.equal(await stop,true);
+      assert.equal(manager.appAudio,capture);
+      assert.equal(capture.reason,'cancelled');
+      assert.equal(connections[1].previousToken,connections[0].token);
+      assert.equal(capture.connection,connections[1].token);
+      assert.equal(manager.audioContext,context);
+      assert.equal(manager.openSettings.inputDeviceId,'');
+      assert.equal(manager.openSettings.outputDeviceId,'DAC');
+      connections[0].control.onmessage({data:{type:'engineFailure',reason:'stopped'}});
+      assert.equal(manager.failed,false);
+      const before = sent.filter(m => m.type === 'setNetworkOutputLocalDelay').at(-1).requestId;
+      manager.receive({type:'deviceReset',direction:'output'});
+      manager.receive({...opened,outputGeneration:2});
+      const after = sent.filter(m => m.type === 'setNetworkOutputLocalDelay').at(-1);
+      assert.equal(after.localEnabled,true);
+      assert.ok(after.requestId > before);
+      assert.equal(await capture.select({...app,token:'second'}),true);
+      assert.deepEqual(choices.map(c => c.owner),connections.map(c => c.token));
+      const ready = new Promise(resolve => { options.holdOutput = resolve; });
+      let scheduled = 0;
+      const transport = {metadata:{sampleRate:48000,channelCount:2},scheduleAvailable() { ++scheduled; }};
+      const file = manager.filePlayback;
+      const first = file.start(transport,100,{gain:1});
+      file.flush(first);
+      file.start(transport,200,{gain:.6});
+      const handover = capture.stop();
+      closeOwner();
+      const resume = await ready;
+      assert.equal(sent.some(m => m.type === 'fileStart'),false);
+      resume();
+      assert.equal(await handover,true);
+      assert.equal(scheduled,1);
+      assert.deepEqual(sent.filter(m => m.type === 'fileStart').map(m => [m.startFrame,m.gain]),[[200,.6]]);
+      file.flush(file.current);
+      assert.equal(await capture.select({...app,token:'last'}),true);
+      options.rejectOpen = true;
+      file.start(transport,300,{gain:1});
+      const failure = capture.stop();
+      closeOwner();
+      assert.equal(await failure,false);
+      assert.equal(manager.failed,true);
+      assert.equal(sent.filter(m => m.type === 'fileStart').length,1);
     } finally {
       manager.engineLifetime.abort();
       manager._cancelPendingDspControlRequests();
@@ -486,7 +654,7 @@ test('both native pipelines wait for compatible kernels before sending active ef
   const manager = Object.assign(Object.create(NativeAudioManager.prototype),{
     audioContext:{sampleRate:48000},getOutputChannelCount:() => 2,
     pipeline:[plugin],pipelineB:[plugin],_buildBlindPluginData:pipeline => pipeline,
-    control:{postMessage:message => sent.push(message)},engineEvents:new EventTarget(),parallelRequest:3,
+    control:{postMessage:message => sent.push(message)},engineEvents:new EventTarget(),parallelRequest:3,clockOffsets:[],
     _dspCapabilitiesByNode:new Map(),_nextDspReadyToken() {},dispatchEvent() {},
     _syncWasmAssetMembership() {},_replayPipelineWasmAssets() {},
     _postNetworkOutputLocalDelay() {},_postNetworkReceiveSession() {},

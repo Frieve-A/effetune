@@ -11,6 +11,7 @@ import { UIManager } from './ui-manager.js';
 import { isArchivePlaybackInput } from './ui/audio-player/archive-playback-selection.js';
 import { electronIntegration } from './electron-integration.js';
 import { applySerializedState } from './utils/serialization-utils.js';
+import { decodeSharedPipeline, fragmentPipelineParam, getPipelineUrlSession, readPipelineParam } from './utils/pipeline-state-codec.js';
 import { startRendererWatchdogHeartbeat } from './electron-watchdog.js';
 import {
     registerPipelineStateCloseHandler,
@@ -169,10 +170,7 @@ function getStartupDocument(windowRef = window) {
 
 const initialStartupSearchByWindow = new WeakMap();
 
-// UIManager.updateURL() reflects the pipeline into location.search as `?p=<state>` while the
-// app starts up, so the live search string stops describing what the user actually requested.
-// Startup-view decisions must look at the search string the document was loaded with, which is
-// captured on first use (bootstrap and the App constructor both run before any reflection).
+// Capture the launch request before URL reflection, including same-document share navigation.
 function captureInitialStartupSearch(windowRef = window) {
     if (!windowRef || typeof windowRef !== 'object') {
         return '';
@@ -184,11 +182,30 @@ function captureInitialStartupSearch(windowRef = window) {
     try {
         search = windowRef.location?.search || '';
         const params = new URLSearchParams(search);
-        // A reload keeps history state; a newly opened share URL has no matching provenance.
-        if (params.has('p') && windowRef.history?.state?.effetuneReflectedPipeline === params.get('p')) {
-            params.delete('p');
-            search = params.toString();
-        }
+        const session = getPipelineUrlSession(windowRef);
+        // Startup view and tour checks only need the presence of an explicit pipeline.
+        if (session.explicit) params.set('p', '');
+        else params.delete('p');
+        search = params.toString();
+        windowRef.addEventListener?.('hashchange', event => {
+            if (session.reloading || event.newURL !== windowRef.location.href) return;
+            const incoming = fragmentPipelineParam(new URL(event.newURL));
+            if (!incoming || incoming === session.reflected || incoming === readPipelineParam(new URL(event.oldURL))) return;
+            try {
+                decodeSharedPipeline(incoming);
+            } catch {
+                return;
+            }
+            session.reloading = true;
+            clearTimeout(windowRef.uiManager?._updateURLTimeout);
+            const historyState = windowRef.history.state;
+            if (historyState?.effetuneReflectedPipeline !== undefined) {
+                const explicitState = { ...historyState };
+                delete explicitState.effetuneReflectedPipeline;
+                windowRef.history.replaceState(explicitState, '', windowRef.location.href);
+            }
+            windowRef.location.reload();
+        });
     } catch (error) {
         search = '';
     }
@@ -1119,7 +1136,7 @@ class App {
         let startupConfig = this.startupConfig || getCachedStartupConfig(window) || {};
         let webUrlState = null;
         if (!isElectron) {
-            webUrlState = this.uiManager.parsePipelineState();
+            webUrlState = this.uiManager.parsePipelineState(getPipelineUrlSession(window).initial);
         }
 
         // Check config settings for startup preset.
@@ -1243,7 +1260,7 @@ class App {
         
         // If no saved state from file, try URL state (for web version)
         if (!savedState) {
-            savedState = webUrlState || this.uiManager.parsePipelineState();
+            savedState = isElectron ? this.uiManager.parsePipelineState() : webUrlState;
         }
 
         if (!savedState &&
@@ -1978,6 +1995,7 @@ function autoStartApplication({
         return null;
     }
 
+    captureInitialStartupSearch(windowRef);
     return startApplicationFn({
         AppClass,
         firstLaunchPromise,

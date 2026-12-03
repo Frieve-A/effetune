@@ -17,13 +17,10 @@ unsigned nextGeneration() noexcept {
 
 class SpectrumTaps::Track {
 public:
-  Track(unsigned id, unsigned rate, unsigned maxFrames, bool compare, bool hq)
-      : id_(id), rate_(rate), compare_(compare), hq_(hq) {
-    for (auto &b : blocks_) {
-      b.after.resize(maxFrames);
-      if (compare)
-        b.before.resize(maxFrames);
-    }
+  Track(unsigned id, unsigned rate, unsigned maxFrames, std::size_t blockCount, bool compare,
+        bool hq)
+      : id_(id), rate_(rate), maxFrames_(maxFrames), compare_(compare), hq_(hq) {
+    grow(blockCount);
     if (hq) {
       output_ = std::make_unique<Analysis>(rate);
       if (compare)
@@ -31,6 +28,16 @@ public:
     }
   }
   bool matches(bool compare, bool hq) const noexcept { return compare == compare_ && hq == hq_; }
+  // Runs only while device callbacks are stopped and on the thread that drains. Drops undrained
+  // blocks; process() restarts the generation if that leaves a discontinuity.
+  void enlarge(std::size_t blockCount) {
+    if (blockCount <= blocks_.size())
+      return;
+    grow(blockCount);
+    read_.store(0, std::memory_order_relaxed);
+    write_.store(0, std::memory_order_relaxed);
+    resetBoundary_.store(0, std::memory_order_relaxed);
+  }
   void reset() noexcept {
     resetBoundary_.store(write_.load(std::memory_order_relaxed), std::memory_order_relaxed);
     resetSerial_.fetch_add(1, std::memory_order_release);
@@ -82,6 +89,14 @@ public:
   }
 
 private:
+  void grow(std::size_t blockCount) {
+    blocks_.resize(blockCount);
+    for (auto &b : blocks_) {
+      b.after.resize(maxFrames_);
+      if (compare_)
+        b.before.resize(maxFrames_);
+    }
+  }
   struct Block {
     std::vector<float> before, after;
     unsigned frames = 0, latency = 0, remaining = 0;
@@ -173,20 +188,41 @@ private:
       send(f);
     }
   }
-  unsigned id_, gen_ = 0, rate_, index_ = 0, delayPos_ = 0;
+  unsigned id_, gen_ = 0, rate_, maxFrames_, index_ = 0, delayPos_ = 0;
   std::uint64_t nextFrame_ = UINT64_MAX, origin_ = 0, count_ = 0;
   bool compare_, hq_;
-  std::array<Block, 32> blocks_;
-  std::atomic<unsigned> read_{0}, write_{0};
-  std::atomic<unsigned> resetBoundary_{0}, resetSerial_{0};
+  std::vector<Block> blocks_;
+  std::atomic<std::uint64_t> read_{0}, write_{0}, resetBoundary_{0};
+  std::atomic<unsigned> resetSerial_{0};
   unsigned observedReset_ = 0;
   std::array<float, 4096> normalIn_{}, normalOut_{};
   std::vector<float> delay_;
   std::unique_ptr<Analysis> input_, output_;
 };
-SpectrumTaps::SpectrumTaps(unsigned rate, unsigned frames) : rate_(rate), maxFrames_(frames) {
+// Queue about 50 ms of blocks at the fastest cadence (at least 32) so small periods still cover
+// the sidecar drain interval with scheduling margin. Blocks come at most at
+// max(rate, deviceRate) / period per second. The size stays a power of two for wraparound.
+std::size_t SpectrumTaps::slotCount(unsigned deviceRate, unsigned periodFrames) const noexcept {
+  const std::size_t blockFrames = std::min(maxFrames_, periodFrames) * std::size_t(20);
+  const std::size_t wanted =
+      (std::size_t(std::max(rate_, deviceRate ? deviceRate : rate_)) + blockFrames - 1) /
+      blockFrames;
+  std::size_t count = 32;
+  while (count < wanted)
+    count <<= 1;
+  return count;
+}
+SpectrumTaps::SpectrumTaps(unsigned rate, unsigned frames, unsigned deviceRate)
+    : rate_(rate), maxFrames_(frames), blockCount_(slotCount(deviceRate, frames)) {
   active_.reserve(128);
   routed_.reserve(128);
+}
+void SpectrumTaps::reconfigure(unsigned deviceRate, unsigned periodFrames) {
+  blockCount_ = std::max(blockCount_, slotCount(deviceRate, periodFrames));
+  for (const auto &[id, track] : control_) {
+    (void)id;
+    track->enlarge(blockCount_);
+  }
 }
 void SpectrumTaps::reset() noexcept {
   for (const auto &a : active_)
@@ -208,7 +244,7 @@ SpectrumTaps::Update SpectrumTaps::prepare(unsigned id, bool enabled, bool compa
       throw std::runtime_error("too many spectrum taps");
     update.next = update.previous && update.previous->matches(compare, hq)
                       ? update.previous
-                      : std::make_shared<Track>(id, rate_, maxFrames_, compare, hq);
+                      : std::make_shared<Track>(id, rate_, maxFrames_, blockCount_, compare, hq);
     control_.insert_or_assign(id, update.next);
   } else
     control_.erase(id);

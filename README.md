@@ -4,12 +4,18 @@
 
 <div class="doc-primary-actions" aria-label="Primary actions">
   <a class="button button-primary" href="https://effetune.frieve.com/effetune.html">Open Web App</a>
-  <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">Install PWA version</a></install>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">Download Desktop App</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Download VST® Version</a>
-  <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Install Chrome Extension</a>
-  <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Install Edge Extension</a>
-  <a class="button button-secondary" href="dsp/">DSP Library</a>
+  <details class="distribution-more">
+    <summary>More options</summary>
+    <div class="distribution-links">
+      <a class="button button-secondary" data-distribution="android" href="https://play.google.com/store/apps/details?id=com.frieve.effetune">Get the Android App on Google Play</a>
+      <a class="button button-secondary" data-distribution="desktop" href="https://github.com/Frieve-A/effetune/releases/">Download Desktop App</a>
+      <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">Install PWA Version</a></install>
+      <a class="button button-secondary" data-distribution="chrome" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Install Chrome Extension</a>
+      <a class="button button-secondary" data-distribution="edge" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Install Edge Extension</a>
+      <a class="button button-secondary" data-distribution="vst" href="https://github.com/Frieve-A/effetune-mixwright/releases">Download VST® Version</a>
+      <a class="button button-secondary" data-distribution="dsp" href="dsp/">DSP Library</a>
+    </div>
+  </details>
 </div>
 
 A real-time audio effect processor designed for audio enthusiasts to enhance their music listening experience. EffeTune allows you to process any audio source through various high-quality effects, enabling you to customize and perfect your listening experience in real-time.
@@ -46,6 +52,8 @@ No audiophile myths, Just pure science.
 ### Android app
 
 Use Android 10 or later with an up-to-date Android System WebView. Open music files or select a folder in Music Library; Android asks which files and folders EffeTune may use. If a folder becomes unavailable, select it again in the library. Playback continues with the screen off, and notification and lock-screen controls operate the same player. Swiping EffeTune away from the recent apps screen quits it and stops playback, library sharing, and remote control.
+
+In **Audio Configuration**, the output buffer starts near 40 ms and adapts to interruptions. For a fixed size, choose 2–12 bursts. A burst is the number of frames the device transfers at once. Smaller values reduce delay. If playback breaks up, increase the value or choose the system mixer buffer. **Restore default buffer** returns to adaptive buffering when you apply the change.
 
 Save or share exported files through Android's file and sharing screens. Batch audio export asks for an output folder and runs while the app is open. The Android app and the web app keep separate data. Use Backup / Restore to exchange presets, impulse responses, measurements, and visualizer data (up to 256 MB); music files, the music catalog, connection credentials, and settings are not included. Effects process audio played or received by EffeTune; they do not replace the sound of other Android apps.
 
@@ -108,7 +116,7 @@ Process up to four Chrome or Edge tabs with separate effect pipelines, URL-based
 
 To process audio from streaming services (Spotify, YouTube Music, etc.):
 
-In the desktop app, first try [Desktop Browser Setup](#desktop-browser-setup). To use a separate streaming app or a source that the built-in browser cannot play, the Windows desktop app can capture sound from other apps directly: in **Audio Configuration**, set **Output Device** to a device other than the Windows default output (for example, a USB DAC) and **Input Device** to **System Audio (sound from other apps)**. In the web app, on macOS, or with only one output device, use the virtual audio device setup below.
+In the desktop app, first try [Desktop Browser Setup](#desktop-browser-setup). To use a separate streaming app or a source that the built-in browser cannot play, the Windows desktop app can capture sound from other apps directly: in **Audio Configuration**, set **Output Device** to a device other than the Windows default output (for example, a USB DAC) and **Input Device** to **System Audio (sound from other apps)**. If **App Audio** is available in Audio Configuration on your Mac, you can select one playing app. For other setups, use the virtual audio device instructions below.
 
 1. Prerequisites:
    - Install a virtual audio device (e.g., VB Cable, Voice Meeter, or ASIO Link Tool)
@@ -143,9 +151,17 @@ In the desktop app, open **Settings > Audio Configuration** and choose a **Drive
 
 Set **Sample Rate** for your effects as usual. EffeTune converts the processed audio when your output device uses a different rate. Small rounding differences can change the exact sample values compared with **Standard**.
 
+For live input, reduce the buffer to hear changes sooner. If playback crackles or drops out, raise it one step. Core Audio offers 16–4096 frames and starts at 512. WASAPI offers 3–80 ms and starts at 50 ms. PulseAudio offers 5–80 ms and starts at 40 ms. With ALSA, choose 32–4096 frames per period and 2–8 periods per buffer. The default is 512 frames × 3 periods. The device can round the request. The dialog shows the current output buffer in frames and milliseconds. Choose **Restore default buffer**, then **Apply**, to restore the selected driver’s defaults.
+
 EffeTune uses the channels that the operating system reports for the selected input device. To capture up to 16 channels together, choose an interface that your operating system lists as a single multichannel device. Enable **Audio input even when using Player** to mix the input with the music player. On Windows, **System Audio (sound from other apps)** requires an output device different from the Windows default.
 
-If audio does not start, choose **Reset Audio** or return to **Standard**. On macOS, allow microphone access for EffeTune when prompted if you want to use an input device.
+On macOS 15 or later, if **App Audio** appears under **Input Device** with **Core Audio** selected, you can listen to one app through EffeTune. Start playback in that app and select the same stereo output device in EffeTune. If you change the driver or output, choose **Apply** and reopen **Audio Configuration** first. Choose **App Audio**, select the **Target app**, and choose **Apply**. Allow system audio recording if macOS asks. Other apps keep playing normally.
+
+EffeTune remembers the selected app after a reload or restart. It waits if the app closes or its audio is unavailable, then resumes processing automatically when the app plays on the same stereo output as EffeTune. Opening or closing **Browser** keeps the selection.
+
+If you change your mind while connecting, choose **Cancel connection**. To hear the original sound and clear the saved selection, choose **Stop capture** or switch to a different **Input Device**.
+
+If audio does not start, choose **Reset Audio** or return to **Standard**. On macOS, allow microphone access for EffeTune when prompted if you want to use a hardware input.
 
 ### VST 3 and Audio Unit plug-ins
 

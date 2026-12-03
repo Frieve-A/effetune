@@ -320,7 +320,7 @@ test('handlePaste decodes pipeline share URLs and falls back after URL failures'
 
   const tailRuntime = createRuntime({ pipeline: [createPlugin('Existing', [])] });
   await withClipboardGlobals(tailRuntime.calls, {}, async ({ frameCallbacks, timeoutCallbacks }) => {
-    await tailRuntime.manager.handlePaste(`https://example.test/share?p=${encoded}`);
+    await tailRuntime.manager.handlePaste(`https://example.test/share?p=ignored#p=${encodeURIComponent(encoded)}`);
     frameCallbacks.forEach(fn => fn());
     timeoutCallbacks.forEach(fn => fn());
   });

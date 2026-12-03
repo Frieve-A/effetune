@@ -1,6 +1,9 @@
 #include "device/device.h"
 #include "device/planar_buffer.h"
 #include "negotiation.h"
+#ifdef ET_AUDIO_ENGINE_MAC_PROCESS_TAP
+#include "mac_process_tap.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -39,7 +42,8 @@ std::uint32_t selectAlsaRate(const ma_device_info &info, std::uint32_t channels,
   return nearest != std::numeric_limits<std::uint32_t>::max() ? nearest : maximum;
 }
 
-ma_device_config deviceConfig(ma_device_type type, DeviceLatency latency) {
+ma_device_config deviceConfig(ma_device_type type, ma_backend backend,
+                              const DeviceBufferSettings &buffer) {
   auto config = ma_device_config_init(type);
   config.playback.format = ma_format_f32;
   config.capture.format = ma_format_f32;
@@ -50,10 +54,18 @@ ma_device_config deviceConfig(ma_device_type type, DeviceLatency latency) {
   config.alsa.noAutoChannels = MA_TRUE;
   config.coreaudio.allowNominalSampleRateChange = MA_FALSE;
   config.performanceProfile = ma_performance_profile_low_latency;
-  config.periodSizeInMilliseconds = latency == DeviceLatency::Low    ? 4u
-                                    : latency == DeviceLatency::High ? 30u
-                                                                     : 10u;
-  config.periods = latency == DeviceLatency::High ? 3u : 2u;
+  if (backend == ma_backend_pulseaudio) {
+    // miniaudio uses one period for PulseAudio's target length and capture fragment.
+    config.periodSizeInMilliseconds = buffer.pulseBufferMs;
+    config.periods = 2;
+  } else if (backend == ma_backend_alsa) {
+    config.periodSizeInFrames = buffer.alsaPeriodFrames;
+    config.periods = buffer.alsaPeriods;
+  } else {
+    // Core Audio negotiates a single I/O buffer in frames at the device rate.
+    config.periodSizeInFrames = buffer.coreAudioBufferFrames;
+    config.periods = 1;
+  }
   return config;
 }
 
@@ -161,7 +173,7 @@ public:
     if (!selectDeviceChannels(physicalChannels, request.selection.channels, channels_))
       return DeviceError::UnsupportedFormat;
 
-    auto config = miniaudio::deviceConfig(type, request.latency);
+    auto config = miniaudio::deviceConfig(type, backend_, request.buffer);
     config.pUserData = this;
     config.notificationCallback = onNotification;
     config.dataCallback = onData;
@@ -202,11 +214,20 @@ public:
 
     format_ = {format.internalRate, format.internalChannels,
                static_cast<std::uint32_t>(channels_.size()), period, period * periods};
+    format_.bufferFrames = backend_ == ma_backend_alsa ? period * periods : period;
     planar_.resize(std::size_t(period) * channels_.size());
+#ifdef ET_AUDIO_ENGINE_MAC_PROCESS_TAP
+    // CoreAudio fills this with the UID it actually opened, including for a default request.
+    if (output && backend_ == ma_backend_coreaudio && channels_ == std::vector<std::uint32_t>{0, 1})
+      outputUid_ = device_.playback.id.coreaudio;
+#endif
     return DeviceError::None;
   }
 
   const DeviceStreamFormat &format() const noexcept { return format_; }
+#ifdef ET_AUDIO_ENGINE_MAC_PROCESS_TAP
+  const std::string &outputUid() const noexcept { return outputUid_; }
+#endif
 
   DeviceError start() {
     if (running_.exchange(true, std::memory_order_acq_rel))
@@ -318,6 +339,9 @@ private:
   std::vector<float> planar_;
   std::atomic<std::uint64_t> position_{};
   std::atomic<bool> running_{};
+#ifdef ET_AUDIO_ENGINE_MAC_PROCESS_TAP
+  std::string outputUid_;
+#endif
   std::uint64_t observed_{};
   Clock::time_point lastProgress_{};
   bool opened_{};
@@ -388,7 +412,7 @@ public:
     result = {};
     if (!request)
       return DeviceError::None;
-    if (request->selection.id == systemAudioId)
+    if (request->selection.id == systemAudioId || request->selection.id == "app-audio")
       return DeviceError::Unavailable;
     if (status_ != MA_SUCCESS)
       return classify(status_);
@@ -404,6 +428,15 @@ public:
   }
 
   DeviceError start() override { return output_ ? output_->start() : DeviceError::Internal; }
+
+#ifdef ET_AUDIO_ENGINE_MAC_PROCESS_TAP
+  std::unique_ptr<ProcessTap> makeProcessTap() override {
+    return status_ == MA_SUCCESS && context_.backend == ma_backend_coreaudio
+               ? makeMacProcessTap(callbacks_)
+               : nullptr;
+  }
+  std::string outputUid() const override { return output_ ? output_->outputUid() : std::string{}; }
+#endif
 
   void stop() noexcept override {
     if (output_)

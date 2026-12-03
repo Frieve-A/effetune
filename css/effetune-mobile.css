@@ -36,6 +36,10 @@ body.layout-mobile {
     box-sizing: border-box;
 }
 
+body.layout-mobile .app-version-footer {
+    display: none;
+}
+
 body.layout-mobile .title-container {
     margin-top: calc(env(safe-area-inset-top) + var(--et-mobile-page-padding));
     margin-bottom: 8px;
@@ -332,11 +336,7 @@ body.layout-mobile.view-effects:has(> .double-blind-test) {
     --et-mobile-fab-bottom-space: 0px;
 }
 
-/* Lay the Player tab out as a flex column so the player fills the space left
-   over by the title and the version/copyright footer. A fixed viewport-based
-   min-height cannot know those heights and always overflowed by their sum,
-   forcing a scroll even when everything fit. Flex-grow sizes the player to the
-   exact remaining space, so the page only scrolls when content truly overflows. */
+/* The player fills the space between the header and bottom navigation and scrolls internally. */
 body.layout-mobile.view-player {
     display: flex;
     flex-direction: column;

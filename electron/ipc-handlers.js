@@ -691,7 +691,7 @@ function restoreApplicationMenu() {
 }
 
 // Register all IPC handlers
-function registerIpcHandlers({ onConfigSaved, onDesktopAudioActivity, getDesktopPowerStatus,
+function registerIpcHandlers({ onConfigSaved, onAudioReloadScheduled, onAudioInputChanged, onDesktopAudioActivity, getDesktopPowerStatus,
   alacPlaybackSource } = {}) {
   const fileIpc = {
     handle(channel, action) {
@@ -1108,6 +1108,10 @@ function registerIpcHandlers({ onConfigSaved, onDesktopAudioActivity, getDesktop
         options,
         NO_AUDIO_INPUT_DEVICE_ID
       );
+      if (options?.applyInPlace === 'app-audio' && (!persistWithoutReload ||
+          Object.keys(preferences).some(key => key !== 'inputDeviceId' && key !== 'inputDeviceLabel'))) {
+        return { success:false, error:'App Audio input must be saved separately' };
+      }
       if (options?.applyInPlace === 'player-preferences') {
         // A Player-only change is applied in place by the renderer and must
         // never schedule a reload. When the request would change anything
@@ -1140,10 +1144,14 @@ function registerIpcHandlers({ onConfigSaved, onDesktopAudioActivity, getDesktop
       }
       
       fs.writeFileSync(prefsPath, JSON.stringify(nextPreferences, null, 2));
+      if (previousPreferences.inputDeviceId === 'app-audio' &&
+          (nextPreferences.inputDeviceId !== 'app-audio' || nextPreferences.audioDriver !== 'miniaudio'))
+        onAudioInputChanged?.();
       
       // Show message that audio settings are saved and the application will reload shortly
       const mainWin = constants.getMainWindow();
       if (mainWin && !persistWithoutReload) {
+        onAudioReloadScheduled?.();
         mainWin.webContents.send('show-message', 'Audio settings saved. The application will reload shortly.');
         
         // Wait for a few seconds before reloading

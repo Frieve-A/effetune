@@ -9,7 +9,8 @@ import {
 import { findParamsSchema, readParamsSchema, readPluginManifest } from '../../tools/dsp-parity/cases.mjs';
 import { compareAudio, formatComparison } from '../../tools/dsp-parity/tolerance.mjs';
 import { withNativeWorkletParity } from '../helpers/native-audio-engine-parity.mjs';
-import { buildIrAssetPayload, IR_ASSET_TOPOLOGY } from '../../js/ir-library/ir-asset-payload.js';
+import { createHeadphoneEqForDesign } from '../helpers/headphone-eq.mjs';
+import { buildIrAssetPayload, IR_ASSET_HEADER_BYTES, IR_ASSET_TOPOLOGY } from '../../js/ir-library/ir-asset-payload.js';
 
 const frames = 1024;
 let catalog;
@@ -125,6 +126,56 @@ for (const name of Object.values(executableNames(process.platform, process.arch)
           });
         });
       }
+    });
+
+    await context.test('Headphone EQ recalculates correction after a measurement is removed from a restored design', async () => {
+      const plugin = createHeadphoneEqForDesign();
+      plugin.setParameters({ tp: 8192 });
+      assert.ok(await plugin._loadText('frequency,raw,target\n20,8,1\n800,-1,0\n20000,3,2', 'Measured'));
+      assert.ok(await plugin._loadText('GraphicEQ: 20 4; 800 -2; 20000 1', 'Estimated', 'measurement', 'add'));
+      assert.ok(await plugin._designAndStage(plugin._designGeneration));
+      const selected = plugin.getWasmAssets().get(0);
+
+      const restored = createHeadphoneEqForDesign();
+      restored.setSerializedParameters(JSON.parse(JSON.stringify(plugin.getSerializableParameters())));
+      assert.equal(restored.selectedMeasurements.length, 2);
+      assert.ok(await restored._designAndStage(restored._designGeneration));
+      const multi = restored.getWasmAssets().get(0);
+      assert.deepEqual(multi.payload, selected.payload);
+      restored._removeMeasurement(restored.selectedMeasurements[0].key);
+      assert.ok(await restored._designAndStage(restored._designGeneration));
+      const single = restored.getWasmAssets().get(0);
+      assert.notDeepEqual(single.payload, multi.payload);
+
+      const channels = 2;
+      const plugins = [{ id: 1, type: 'HeadphoneEQPlugin', parameters: restored.getParameters() }];
+      const tolerance = await pipelineTolerance(plugins);
+      await withNativeWorkletParity(executable, { plugins, channels }, async harness => {
+        const blockFrames = 16384;
+        const signal = Float32Array.from({ length: blockFrames * channels }, (_, i) => 0.2 * Math.sin(i * 0.048));
+        const silence = new Float32Array(signal.length);
+        const impulse = silence.slice();
+        impulse[0] = impulse[blockFrames] = 1;
+        for (const asset of [multi, single]) {
+          await harness.stageAsset(1, asset.operationRevision, asset);
+          if (asset === multi) {
+            // Let both hosts reserve the initial delay before comparing bank exchanges.
+            for (let i = 0; i < 4; i++) await harness.render(silence);
+          }
+          assertParity(await harness.render(signal), tolerance, channels);
+          await harness.render(silence);
+          const result = await harness.render(impulse);
+          assertParity(result, tolerance, channels);
+          // Check that both engines actually applied this bank. Agreement on dry output
+          // or on a previous bank would otherwise also pass the native/worklet comparison.
+          const expected = new Float32Array(signal.length);
+          const fir = new Float32Array(asset.payload, IR_ASSET_HEADER_BYTES);
+          for (let channel = 0; channel < channels; channel++) {
+            expected.set(fir, channel * blockFrames + asset.headBlock);
+          }
+          assertParity({ expected, actual: result.expected }, tolerance, channels);
+        }
+      });
     });
 
     await context.test('buses, multichannel selection, disabled stages and section gates', async () => {

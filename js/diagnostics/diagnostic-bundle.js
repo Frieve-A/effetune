@@ -112,9 +112,9 @@ function nativeSection(native) {
     if (!native) return NOT_APPLICABLE;
     return {
         ...pick(native, 'variant confirmedActivity captureRatio'),
-        session: pick(native.session, 'sampleRate deviceRate captureRate width inputChannels outputChannels inputFailed periodFrames inputLatencyFrames outputLatencyFrames'),
+        session: pick(native.session, 'backend sampleRate deviceRate captureRate width inputChannels outputChannels inputFailed periodFrames outputBufferFrames inputLatencyFrames outputLatencyFrames'),
         latency: pick(native.latency, 'outputLatencyFrames inputLatencyFrames outputConverterDelayFrames captureTargetFrames captureConverterDelayFrames feedFrames'),
-        openSettings: pick(native.openSettings, 'sampleRate outputChannels latency'),
+        openSettings: pick(native.openSettings, 'sampleRate outputChannels wasapiBufferMs coreAudioBufferFrames pulseBufferMs alsaPeriodFrames alsaPeriods'),
         lastNotification: pick(native.lastNotification, 'state epochMs'),
         lastFailure: pick(native.lastFailure, 'reason epochMs'),
         counters: pick(native.counters, NATIVE_COUNTERS.join(' '))
@@ -183,12 +183,12 @@ function androidAudio(preferences, snapshot, devices) {
     const label = (list, id) => id > 0 ? list?.find(device => device.id === id)?.label : undefined;
     const inputId = snapshot.inputDeviceId;
     return {
-        selection: { ...preferences, latencyHint: snapshot.latencyHint ?? preferences.latencyHint,
+        selection: { ...preferences, androidBufferBursts: snapshot.androidBufferBursts,
             useInputWithPlayer: snapshot.useInputWithPlayer === true,
             inputDeviceId: inputId < 0 ? NO_AUDIO_INPUT_DEVICE_ID : inputId > 0 ? String(inputId) : 'default' },
         inputLabel: label(devices?.inputs, inputId),
         outputLabel: label(devices?.outputs, snapshot.actualOutputDeviceId),
-        engine: pick(snapshot, 'sampleRate deviceSampleRate outputHardwareSampleRate channelCount outputBurstFrames outputBufferFrames outputXRuns outputRenderFailures sourceUnderruns inputUnderruns latencyHint')
+        engine: pick(snapshot, 'sampleRate deviceSampleRate outputHardwareSampleRate channelCount outputBurstFrames outputBufferFrames outputXRuns outputRenderFailures sourceUnderruns inputUnderruns androidBufferBursts')
     };
 }
 
@@ -273,7 +273,8 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
             ...pick(hints, 'architecture platformVersion') },
         audio: {
             requested: request ? { ...pick(request, 'sampleRate outputChannels outputSelection creationOutputSelection'), outputDeviceLabel: label(outputLabel) } : UNAVAILABLE,
-            settings: { ...pick(selection, 'audioDriver latencyHint useWasmDsp useInputWithPlayer'),
+            settings: { ...pick(selection, 'audioDriver useWasmDsp useInputWithPlayer'),
+                ...(!native && !android && pick(selection, 'latencyHint')), ...(android && pick(selection, 'androidBufferBursts')),
                 inputSelection: noInput ? 'none' : selection.inputDeviceId && selection.inputDeviceId !== 'default' ? 'explicit' : 'default',
                 ...(!noInput && { inputDeviceLabel: label(inputLabel) }) },
             ...(androidState && { androidEngine: androidState.engine }),

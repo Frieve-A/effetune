@@ -9,7 +9,9 @@ export function nativeQueueTrack(source, index, transportOrdinal = index) {
         ...(source.region ? { startFrame: Math.round(source.region.start * CUE_FRAMES_PER_SECOND),
             endFrame: source.region.end == null ? null : Math.round(source.region.end * CUE_FRAMES_PER_SECOND),
             durationSec: source.region.durationSec } : {}),
-        entryInstanceId: `android:${index}`, transportOrdinal, canonicalOrdinal: index };
+        queueEntryId: source.queueEntryId,
+        entryInstanceId: source.queueEntryId == null ? `android:${index}` : `android:entry:${source.queueEntryId}`,
+        transportOrdinal, canonicalOrdinal: index };
 }
 
 export async function reportAndroidPlaybackRestore(uiManager, bridge) {
@@ -127,6 +129,22 @@ export class AndroidPlaybackQueue {
         if (!this.explicitOrder) return this.getEntry(this.toTransportOrdinal(index));
         const { items } = await this.bridge.request('playback.queue.read', { offset: index, limit: 1, canonical: true });
         return items.length ? nativeQueueTrack(items[0], index, items[0].transportOrdinal) : null;
+    }
+    async getCanonicalOrdinals(first, last) {
+        const ordinals = [];
+        while (first + ordinals.length <= last) {
+            const offset = first + ordinals.length;
+            const known = this.toCanonicalOrdinal(offset);
+            if (known >= 0) {
+                ordinals.push(known);
+                continue;
+            }
+            const limit = Math.min(64, last - offset + 1);
+            const page = await this.bridge.request('playback.queue.read', { offset, limit });
+            if (page.revision !== this.revision || page.items.length !== limit) return null;
+            for (const item of page.items) ordinals.push(item.canonicalOrdinal);
+        }
+        return ordinals;
     }
     resolveEntrySource(entry) { return Promise.resolve(entry); }
     toCanonicalOrdinal(index) {

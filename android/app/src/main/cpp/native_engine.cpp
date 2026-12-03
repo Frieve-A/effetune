@@ -195,8 +195,7 @@ std::vector<std::uint64_t> NativeEngine::benchmark(
 int NativeEngine::openOutput() {
   if (channels_ < 2) return lastOutputError_ = static_cast<int>(oboe::Result::ErrorInvalidFormat);
   outputError_ = std::make_shared<OutputError>();
-  // Playback trades latency for the deep buffer of the regular mixer path.
-  const bool lowLatency = latency_ != 2;
+  const bool lowLatency = bufferBursts_ >= 0;
   oboe::AudioStreamBuilder builder;
   builder.setDirection(oboe::Direction::Output)
       ->setFormat(oboe::AudioFormat::Float)
@@ -212,6 +211,16 @@ int NativeEngine::openOutput() {
       ->setErrorCallback(outputError_)
       ->setDataCallback(this);
   auto status = builder.openStream(output_);
+  if (status == oboe::Result::OK && bufferBursts_ > 0) {
+    // Burst size is route-specific and becomes available only after opening the stream.
+    const int requested = output_->getFramesPerBurst() * bufferBursts_;
+    if (requested > output_->getBufferCapacityInFrames()) {
+      output_->close();
+      output_.reset();
+      builder.setBufferCapacityInFrames(requested);
+      status = builder.openStream(output_);
+    }
+  }
   if (status != oboe::Result::OK)
     return lastOutputError_ = static_cast<int>(status);
   if (output_->getChannelCount() != channels_ ||
@@ -234,15 +243,19 @@ int NativeEngine::start() {
   if (outputStatus() == 1) return 0;
   if (openOutput() != 0) return lastOutputError_;
   const auto rate = deviceFrameRate(*output_);
-  if (latency_ != 2) {
-    // The tuner starts at two bursts; observeOutput() widens it after XRuns.
-    tuner_ = std::make_unique<oboe::LatencyTuner>(*output_);
-    if (latency_ == 1) {
-      // Balanced starts near 40 ms, in whole device bursts.
-      const auto burst = std::max(1, output_->getFramesPerBurst());
-      output_->setBufferSizeInFrames(
-          std::min(output_->getBufferCapacityInFrames(),
-                   (rate / 25 + burst - 1) / burst * burst));
+  if (bufferBursts_ >= 0) {
+    const int burst = std::max(1, output_->getFramesPerBurst());
+    const int bursts = bufferBursts_ ? bufferBursts_ : std::max(2, (rate / 25 + burst - 1) / burst);
+    const int frames = std::min(output_->getBufferCapacityInFrames(), burst * bursts);
+    if (!bufferBursts_) {
+      tuner_ = std::make_unique<oboe::LatencyTuner>(*output_);
+      tuner_->setMinimumBufferSize(frames);
+    }
+    const auto result = output_->setBufferSizeInFrames(frames);
+    if (!result && bufferBursts_) {
+      output_->close();
+      output_.reset();
+      return lastOutputError_ = static_cast<int>(result.error());
     }
   }
   // Oboe reports the callback load to the OS (ADPF) on streams and devices
@@ -264,7 +277,7 @@ int NativeEngine::start() {
   __android_log_print(
       ANDROID_LOG_INFO, "EffeTuneAudio",
       "Output api=%d mmap=%d rate=%d hardware=%d host=%d burst=%d buffer=%d "
-      "capacity=%d mode=%d latency=%d",
+      "capacity=%d mode=%d requestedBursts=%d",
       static_cast<int>(output_->getAudioApi()),
       output_->getAudioApi() == oboe::AudioApi::AAudio &&
               oboe::OboeExtensions::isMMapUsed(output_.get())
@@ -273,7 +286,7 @@ int NativeEngine::start() {
       rate, output_->getHardwareSampleRate(), sampleRate_,
       output_->getFramesPerBurst(), output_->getBufferSizeInFrames(),
       output_->getBufferCapacityInFrames(),
-      static_cast<int>(output_->getPerformanceMode()), latency_);
+      static_cast<int>(output_->getPerformanceMode()), bufferBursts_);
   running_ = true;
   lastOutputError_ = 0;
   return 0;
@@ -530,22 +543,22 @@ void NativeEngine::prepareResume() {
   submit(command);
 }
 
-int NativeEngine::setOutput(int deviceId, int mode) {
+int NativeEngine::setOutput(int deviceId, int bufferBursts) {
   if (deviceId < 0)
     throw std::invalid_argument("Invalid output device");
-  if (mode < 0 || mode > 2)
-    throw std::invalid_argument("Invalid latency mode");
+  if (bufferBursts < -1 || bufferBursts == 1 || bufferBursts > 12)
+    throw std::invalid_argument("Invalid output buffer size");
   const bool restart = running_;
-  const int previousDevice = preferredOutput_, previousMode = latency_;
+  const int previousDevice = preferredOutput_, previousBursts = bufferBursts_;
   stop();
   preferredOutput_ = deviceId;
-  latency_ = mode;
+  bufferBursts_ = bufferBursts;
   if (!restart)
     return 0;
   const int result = start();
   if (result != 0) {
     preferredOutput_ = previousDevice;
-    latency_ = previousMode;
+    bufferBursts_ = previousBursts;
     start();
   }
   return result;

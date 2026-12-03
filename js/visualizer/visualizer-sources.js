@@ -1,7 +1,7 @@
 import { TelemetryFrameType } from '../audio/telemetry-hub.js';
 import { isWasmDspEnabled } from '../audio/dsp-rollout.js';
 import { guitarAnalysis, NOTE_TEXT_TYPES } from './visualizer-model.js';
-import { MIDI_VISUALIZER_TYPES, MidiVisualizerAdapter } from './visualizer-midi.js';
+import { MIDI_VISUALIZER_TYPES, MidiVisualizerAdapter, hasMidiPerformance } from './visualizer-midi.js';
 import { getMidiEventList } from '../midi/event-list.js';
 import { midiBeatAt } from '../midi/smf-timeline.js';
 
@@ -106,6 +106,7 @@ export class VisualizerSources {
         this.getMidiPresentation = getMidiPresentation;
         this.midiAdapter = new MidiVisualizerAdapter();
         this.midiMode = false;
+        this.midiPerformance = false;
         this.midiItems = new Map();
         this.midiMixerTarget = null;
         this.releaseMidiMixerMetering = null;
@@ -139,7 +140,10 @@ export class VisualizerSources {
 
     setLayout(layout) {
         this.layout = layout;
-        this.midiMode = this.getMidiPresentation()?.hasMidi === true;
+        const presentation = this.getMidiPresentation();
+        // The MIDI mixer follows any MIDI source; analyzer displays follow only a performance.
+        this.midiMode = presentation?.hasMidi === true;
+        this.midiPerformance = hasMidiPerformance(presentation);
         this.midiItems.clear();
         const wanted = new Map();
         const itemKeys = new Map();
@@ -150,7 +154,7 @@ export class VisualizerSources {
             }
             const definition = SOURCE_TYPES[item?.type];
             if (!definition) continue;
-            if (this.midiMode && MIDI_VISUALIZER_TYPES.includes(item.type) && item.params?.preferMidi !== false) {
+            if (this.midiPerformance && MIDI_VISUALIZER_TYPES.includes(item.type) && item.params?.preferMidi !== false) {
                 this.midiItems.set(item.id, item);
                 // Rhythm keeps its audio analysis; MIDI supplies only its displayed clock.
                 if (item.type !== 'rhythm-analyzer') continue;
@@ -307,7 +311,8 @@ export class VisualizerSources {
 
     getFrame(itemId) {
         const presentation = this.getMidiPresentation();
-        if ((presentation?.hasMidi === true) !== this.midiMode) this.setLayout(this.layout);
+        if ((presentation?.hasMidi === true) !== this.midiMode ||
+            hasMidiPerformance(presentation) !== this.midiPerformance) this.setLayout(this.layout);
         if (this.midiItems.has(itemId) && (presentation?.timeline || presentation?.live)) return this.midiAdapter.snapshot(presentation);
         return this.sources.get(this.itemKeys.get(itemId))?.frame ?? null;
     }

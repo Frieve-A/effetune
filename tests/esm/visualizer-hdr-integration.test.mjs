@@ -28,7 +28,7 @@ test('Visualizer shares compatible Clean Feed compositions and renders independe
         stageHost: { getBoundingClientRect: () => ({ width: 640, height: 360 }), classList: { contains: () => false } },
         stage: { style: {} }, canvas: { width: 640, height: 360 }, status: {}, editor: { open: false },
         sources: { getStatus: () => status },
-        feed: { visible: true, canvas: { width: 1280, height: 720 }, renderer: feedRenderer },
+        feed: { visible: true, hasFrame: false, canvas: { width: 1280, height: 720 }, renderer: feedRenderer },
         renderer: {
             quality: 0,
             copyFrom(source, options) { calls.push(['copy', source, options.hdr]); return compatible; },
@@ -40,6 +40,10 @@ test('Visualizer shares compatible Clean Feed compositions and renders independe
     await withGlobals({ document: { body: { style: {}, classList: { contains: () => false } } },
         window: { devicePixelRatio: 1 }, requestAnimationFrame: () => 1 }, () => {
         view.frame(0);
+        assert.deepEqual(calls, [['draw', true, sharedVideo]], 'Keep drawing locally until the first feed frame');
+        calls.length = 0;
+        view.feed.hasFrame = true;
+        view.frame(4);
         assert.deepEqual(calls, [['copy', feedRenderer, true]]);
         assert.deepEqual([view.canvas.width, view.canvas.height], [1280, 720]);
         calls.length = 0;
@@ -73,18 +77,23 @@ test('Clean Feed follows the shared HDR preference and clears and disposes its o
         sources: { getStatus: () => status }, metadata: () => null, lyrics: () => null,
         videoFrame: () => video, counters: () => new Map(), playback: () => ({}), syncPlaybackControls() {} };
     const feed = Object.assign(Object.create(VisualizerFeed.prototype), {
-        view, visible: true, canvas, hdrCanvas: { style: {} },
+        view, visible: false, canvas, hdrCanvas: { style: {} },
         window: { closed: false, innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1,
+            performance: { timeOrigin: performance.timeOrigin + 4000 },
             requestAnimationFrame: () => 9, cancelAnimationFrame: id => calls.push(['cancel', id]), close() { this.closed = true; } },
         renderer: { quality: 0,
-            draw(_layout, _sources, _metadata, _time, options) { calls.push(['draw', options.hdr, options.video]); },
+            copyArtworkFrom(source) { calls.push(['artwork', source]); },
+            draw(_layout, _sources, _metadata, time, options) { calls.push(['draw', options.hdr, options.video, time]); },
             clear() { calls.push(['clear']); }, dispose() { calls.push(['dispose']); }
         }
     });
+    view.renderer = {};
+    feed.setVisible(true);
+    assert.deepEqual(calls.splice(0), [['artwork', view.renderer]]);
     feed.frame(0);
     view.hdr = false;
     feed.frame(16);
-    assert.deepEqual(calls, [['draw', true, video], ['draw', false, video]]);
+    assert.deepEqual(calls, [['draw', true, video, 4], ['draw', false, video, 4.016]]);
     assert.deepEqual(feed.hdrCanvas.style, canvas.style);
     assert.deepEqual([canvas.width, canvas.height], [1920, 1080]);
     status = 'unavailable';

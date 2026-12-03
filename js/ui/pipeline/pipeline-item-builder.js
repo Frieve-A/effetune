@@ -469,7 +469,11 @@ export class PipelineItemBuilder {
         const defaultParameters = JSON.parse(JSON.stringify(plugin.defaultParameters || {}));
         const historyManager = this.pipelineManager && this.pipelineManager.historyManager;
         const applyDefaults = () => {
-            plugin.setParameters(defaultParameters);
+            if (typeof plugin.resetToDefaults === 'function') {
+                plugin.resetToDefaults(defaultParameters);
+            } else {
+                plugin.setParameters(defaultParameters);
+            }
             this.pipelineCore.updateWorkletPlugin(plugin);
             this.pipelineCore.updatePipelineUI(true);
         };

@@ -497,6 +497,18 @@ bool gatesLatencyChanges() {
   return silent && session.output().topologyReady() && session.latency() == 240 && signal[0] > .1f;
 }
 
+bool rendersLargeDevicePeriod() {
+  Session session;
+  SessionFormat format{384000, 0, 1, 4096, 48000};
+  if (!session.open(format) || session.maxBlock() != 32768)
+    return false;
+  // At 44.1 kHz the same device period needs more than one prepared block.
+  format.deviceRate = 44100;
+  std::array<float, 4096> output{};
+  return session.reconfigureDevice(format) && session.renderDevice(output, format.periodFrames) &&
+         session.position() > session.maxBlock();
+}
+
 bool observesPhysicalRender() {
   Session session;
   if (!session.open({48000, 0, 2, 128}))
@@ -843,8 +855,9 @@ int main() {
     return 1;
   }
   if (!keepsWetHistoryWhileBypassed() || !preservesRamp() || !loadsIrAsset(false) ||
-      !gatesLatencyChanges() || !observesPhysicalRender() || !checksRuntimeFloatingPoint() ||
-      !mapsStreamBoundaries() || !comparesSpectrum(false) || !comparesSpectrum(true)) {
+      !gatesLatencyChanges() || !rendersLargeDevicePeriod() || !observesPhysicalRender() ||
+      !checksRuntimeFloatingPoint() || !mapsStreamBoundaries() || !comparesSpectrum(false) ||
+      !comparesSpectrum(true)) {
     std::cerr << "Pipeline state or impulse response test failed\n";
     return 1;
   }

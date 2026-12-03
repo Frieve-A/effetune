@@ -10,12 +10,12 @@ import { parseArgs } from 'node:util';
 import { retryAcquisition } from './retry-acquisition.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const ECS_VERSION = '45.2.1';
+export const ECS_VERSION = '45.5.0';
 const archiveHashes = Object.freeze({
-  'win32-x64': 'a17f87a95a62e8f336d6fa18e57b9bc83d513b02211e4e5771a45cfd7482740e',
-  'linux-x64': '18953cdab1cdc2499f9b0089f85d069559bf992145008a40aacd0d7714b97960',
-  'darwin-x64': '865396e65fc869c2d824a77e1c1bb4c2f5d3392566f00b5e5edeeec1b3f11bed',
-  'darwin-arm64': '93e1976a66d58004bf25e5b777c979cc3c03513868d5faf294bcd6f58e63bd24',
+  'win32-x64': '395da63f026e8327dee5dde28f493290ffd8ef6fa7b428dc46fbcd5ab9913dc5',
+  'linux-x64': 'e935b347a661ad4f12714fae91bdc63d3be650bc2742d20485114f13a600914f',
+  'darwin-x64': '6e864854a9690ff4f21af9592f70ba7fa87ac9e1e9110bffa6eab18ace78ab3f',
+  'darwin-arm64': '5c711801edb571493a88c7810496b7c0fbf7b17d190abfc473fd60ca19e6134e',
 });
 
 export function getEcsRuntime(platform = process.platform, architecture = process.arch) {

@@ -44,7 +44,14 @@ public:
            Boundary boundary) noexcept;
   bool popEvent(Event &event) noexcept;
   bool activeThisBlock() const noexcept { return activeThisBlock_; }
+  bool hasPlaybackIntent() const noexcept {
+    return (current_.info.track && !current_.finished) || running_ || fadeTail_;
+  }
   Snapshot snapshot() const noexcept;
+  bool hasPendingCommands() const noexcept {
+    return commands_.read.load(std::memory_order_acquire) !=
+           commands_.written.load(std::memory_order_acquire);
+  }
 
 private:
   using Frame = std::array<float, maxChannels>;

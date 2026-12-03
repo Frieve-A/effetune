@@ -1,20 +1,149 @@
-/* Full-width search field above the load buttons; the field itself uses the standard text input style. */
-.headphone-eq-plugin-ui .headphone-eq-search {
-    display: block;
+.headphone-eq-plugin-ui .headphone-eq-search-bar {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-search-field.parameter-row {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    --et-mobile-field-min-width: 0;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-search-field > .headphone-eq-search[type='text'] {
     width: 100%;
-    box-sizing: border-box;
-    margin-bottom: 8px;
+    min-width: 0;
+    padding-inline-end: 26px;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-search-field > .input-clear-button {
+    inset-inline-end: 4px;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-search-bar button {
+    white-space: nowrap;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-search-bar button:disabled {
+    opacity: 0.55;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-search-status,
+.headphone-eq-plugin-ui .headphone-eq-selection-notice {
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-search-status:not(:empty),
+.headphone-eq-plugin-ui .headphone-eq-selection-notice:not(:empty) {
+    margin-top: 6px;
+}
+
+.headphone-eq-plugin-ui :is(.headphone-eq-results, .headphone-eq-selected ul) {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    max-height: 15rem;
+    overflow-y: auto;
+}
+
+.headphone-eq-plugin-ui :is(.headphone-eq-option, .headphone-eq-selection-row) {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--et-surface-22);
+}
+
+.headphone-eq-plugin-ui .headphone-eq-result-name {
+    flex: 1;
+    padding: 4px 8px;
+    border: 0;
+    background: transparent;
+    color: var(--et-text-primary);
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-result-name:hover {
+    background: var(--et-surface-14);
+}
+
+.headphone-eq-plugin-ui .headphone-eq-result-name:focus-visible {
+    outline-offset: -2px;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-option input[type='checkbox'] {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: 4px 8px;
+    cursor: pointer;
 }
 
 .headphone-eq-plugin-ui .headphone-eq-buttons {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
-    margin-bottom: 12px;
+    margin: 8px 0 12px;
 }
 
 .headphone-eq-plugin-ui .headphone-eq-buttons > button {
     flex: 1 1 0;
     min-width: 0;
+}
+
+.headphone-eq-plugin-ui .analog-meter-reset-button {
+    margin-top: 0;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-selected {
+    margin-bottom: 12px;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-selection-heading {
+    font-weight: 600;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-selection-row {
+    flex-wrap: wrap;
+    padding: 4px;
+}
+
+.headphone-eq-plugin-ui .headphone-eq-selection-row > div:first-child {
+    flex: 1 1 14rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.headphone-eq-plugin-ui :is(.headphone-eq-result-name, .headphone-eq-selection-row) small {
+    display: block;
+    color: var(--et-text-secondary);
+}
+
+.headphone-eq-plugin-ui .headphone-eq-selection-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.headphone-eq-graph .graph-readout-legend {
+    max-width: calc(100% - 24px);
+    white-space: normal;
+}
+
+body.layout-mobile .headphone-eq-plugin-ui .headphone-eq-option input[type='checkbox'] {
+    width: 28px;
+    height: 28px;
+}
+
+body.layout-mobile .headphone-eq-plugin-ui .analog-meter-reset-button {
+    padding-inline: 6px;
+    min-height: 36px;
 }
 
 /* Long status texts and file names wrap at narrow widths. */

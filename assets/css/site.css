@@ -333,18 +333,36 @@ img {
   line-height: 1.6;
 }
 
-.hero-actions {
+.hero-actions,
+.doc-primary-actions,
+.distribution-links {
   display: flex;
   flex-wrap: wrap;
   gap: 0.8rem;
+}
+
+.hero-actions {
   margin-top: 2rem;
 }
 
 .doc-primary-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.8rem;
   margin: 0 0 1.2rem;
+}
+
+.distribution-more {
+  flex-basis: 100%;
+}
+
+.distribution-more > summary {
+  width: fit-content;
+  padding-block: 0.4rem;
+  color: var(--cyan);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.distribution-links {
+  margin-top: 0.6rem;
 }
 
 .home-metrics {
@@ -368,19 +386,32 @@ img {
   text-decoration: none;
 }
 
+.hero-actions .button,
+.doc-primary-actions .button {
+  /* The browser's install control uses a content box, including on touch screens. */
+  box-sizing: content-box;
+  min-height: 1.6em;
+  margin: 0;
+  line-height: 1.4;
+  text-align: center;
+}
+
 install.button {
-  padding: 0 1rem;
+  position: relative;
+  /* An opaque background and contrasting border keep the native control usable at full width. */
+  background-color: var(--surface-soft);
+  border-color: var(--muted);
 }
 
 install.button > a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 46px;
-  margin: 0 -1rem;
-  padding: 0.72rem 1rem;
   color: inherit;
   text-decoration: none;
+}
+
+install.button > a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
 }
 
 .button-primary {
@@ -1271,12 +1302,16 @@ install.button > a {
     padding-top: 1rem;
   }
 
-  .hero-actions .button {
-    width: 100%;
+  .hero-actions,
+  .doc-primary-actions,
+  .distribution-links {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
+  .hero-actions .button,
   .doc-primary-actions .button {
-    width: 100%;
+    width: auto;
   }
 
   .hero-stats {

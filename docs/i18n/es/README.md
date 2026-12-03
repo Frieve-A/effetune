@@ -2,12 +2,18 @@
 
 <div class="doc-primary-actions" aria-label="Acciones principales">
   <a class="button button-primary" href="https://effetune.frieve.com/effetune.html">Abrir aplicación web</a>
-  <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">Instalar versión PWA</a></install>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">Descargar aplicación de escritorio</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Descargar versión VST®</a>
-  <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Instalar extensión para Chrome</a>
-  <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Instalar extensión para Edge</a>
-  <a class="button button-secondary" href="/dsp/">DSP Library</a>
+  <details class="distribution-more">
+    <summary>Más opciones</summary>
+    <div class="distribution-links">
+      <a class="button button-secondary" data-distribution="android" href="https://play.google.com/store/apps/details?id=com.frieve.effetune">Obtener la aplicación para Android en Google Play</a>
+      <a class="button button-secondary" data-distribution="desktop" href="https://github.com/Frieve-A/effetune/releases/">Descargar aplicación de escritorio</a>
+      <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">Instalar versión PWA</a></install>
+      <a class="button button-secondary" data-distribution="chrome" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Instalar extensión para Chrome</a>
+      <a class="button button-secondary" data-distribution="edge" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Instalar extensión para Edge</a>
+      <a class="button button-secondary" data-distribution="vst" href="https://github.com/Frieve-A/effetune-mixwright/releases">Descargar versión VST®</a>
+      <a class="button button-secondary" data-distribution="dsp" href="/dsp/">DSP Library</a>
+    </div>
+  </details>
 </div>
 
 Un procesador de efectos de audio en tiempo real, diseñado para entusiastas del audio que desean mejorar su experiencia musical. EffeTune te permite procesar cualquier fuente de audio a través de diversos efectos de alta calidad, lo que te posibilita personalizar y perfeccionar tu experiencia auditiva en tiempo real.
@@ -44,6 +50,8 @@ Sin mitos audiófilos, solo pura ciencia.
 ### Aplicación para Android
 
 Utiliza Android 10 o posterior y mantén Android System WebView actualizado. Abre archivos de música o elige una carpeta en la biblioteca musical; Android te permite seleccionar los archivos y carpetas a los que EffeTune puede acceder. Si una carpeta deja de estar disponible, selecciónala de nuevo en la biblioteca. La reproducción continúa con la pantalla apagada y puedes controlar el mismo reproductor desde las notificaciones y la pantalla de bloqueo. Si deslizas EffeTune para quitarlo de la pantalla de aplicaciones recientes, la aplicación se cierra y se detienen la reproducción, el uso compartido de la biblioteca y el control remoto.
+
+En la configuración de audio, el búfer de salida empieza en unos 40 ms y se ajusta si hay interrupciones. Para fijar su tamaño, elige de 2 a 12 ráfagas. Una ráfaga es la cantidad de fotogramas que el dispositivo transfiere de una vez. Un valor menor reduce el retardo. Si hay cortes, aumenta el valor o selecciona el búfer del mezclador del sistema. Pulsa **Restablecer el búfer predeterminado** y aplica el cambio para volver al ajuste adaptativo.
 
 Guarda o comparte los archivos exportados mediante las pantallas de archivos y de compartir de Android. Para exportar audio por lotes, elige una carpeta de destino y mantén la aplicación abierta. La aplicación Android y la web guardan sus datos por separado. Copia de seguridad / Restauración permite intercambiar presets, respuestas al impulso, mediciones y datos del visualizador (hasta 256 MB); no incluye archivos de música, el catálogo musical, credenciales de conexión ni ajustes. Los efectos procesan el audio reproducido o recibido por EffeTune, sin sustituir el sonido de otras aplicaciones Android.
 
@@ -106,7 +114,7 @@ Procesa hasta cuatro pestañas de Chrome o Edge con cadenas independientes, prea
 
 Para procesar audio de servicios de streaming (Spotify, YouTube Music, etc.):
 
-En la aplicación de escritorio, prueba primero el [navegador integrado](#navegador-integrado-de-la-aplicación-de-escritorio). Si usas una aplicación de streaming independiente o una fuente que el navegador integrado no puede reproducir, la aplicación de escritorio para Windows puede capturar directamente el sonido de otras aplicaciones: en **Configuración de audio**, elige en **Dispositivo de salida** un dispositivo distinto de la salida predeterminada de Windows (por ejemplo, un DAC USB) y en **Dispositivo de entrada**, **System Audio (sonido de otras aplicaciones)**. En la aplicación web, en macOS o si solo tienes un dispositivo de salida, sigue la configuración con un dispositivo de audio virtual que se indica a continuación.
+En la aplicación de escritorio, prueba primero el [navegador integrado](#navegador-integrado-de-la-aplicación-de-escritorio). Si usas una aplicación de streaming independiente o una fuente que el navegador integrado no puede reproducir, la aplicación de escritorio para Windows puede capturar directamente el sonido de otras aplicaciones: en **Configuración de audio**, elige en **Dispositivo de salida** un dispositivo distinto de la salida predeterminada de Windows (por ejemplo, un DAC USB) y en **Dispositivo de entrada**, **System Audio (sonido de otras aplicaciones)**. Si tu Mac muestra **Audio de una aplicación** en Configuración de audio, puedes elegir una aplicación que esté reproduciendo sonido. Para otras configuraciones, sigue las instrucciones sobre dispositivos de audio virtuales que aparecen a continuación.
 
 1. Requisitos:
    - Instala un dispositivo de audio virtual (por ejemplo, VB Cable, Voice Meeter o ASIO Link Tool)
@@ -141,9 +149,17 @@ Abre **Configuración > Configuración de audio** y elige un **Controlador**. Lo
 
 Ajusta la **Tasa de muestreo** de los efectos como siempre. Si el dispositivo de salida utiliza otra tasa, EffeTune convierte el audio después de procesarlo. Las diferencias de redondeo pueden cambiar ligeramente los valores de las muestras respecto al controlador **Estándar**.
 
+Para escuchar antes la entrada en directo, reduce el búfer. Si oyes chasquidos o cortes, súbelo un paso. Core Audio ofrece de 16 a 4096 fotogramas de audio (512 de forma predeterminada), WASAPI de 3 a 80 ms (50 ms) y PulseAudio de 5 a 80 ms (40 ms). En ALSA puedes elegir entre 32 y 4096 fotogramas por período y entre 2 y 8 períodos por búfer. El valor inicial es 512 × 3. El dispositivo puede ajustar el tamaño solicitado. El diálogo muestra el búfer de salida actual en fotogramas y milisegundos. Pulsa **Restablecer el búfer predeterminado** y aplica el cambio para recuperar los valores del controlador seleccionado.
+
 EffeTune utiliza los canales que el sistema operativo detecta en el dispositivo de entrada seleccionado. Para capturar hasta 16 canales a la vez, elige una interfaz que el sistema muestre como un único dispositivo multicanal. Activa **Entrada de audio incluso cuando se usa el reproductor** para mezclar la entrada con el reproductor. En Windows, **System Audio (sonido de otras aplicaciones)** requiere un dispositivo de salida distinto al predeterminado de Windows.
 
-Si el audio no se inicia, elige **Reiniciar audio** o vuelve al controlador **Estándar**. En macOS, si quieres usar un dispositivo de entrada, permite que EffeTune acceda al micrófono cuando se te solicite.
+En macOS 15 o posterior, si al usar **Core Audio** aparece **Audio de una aplicación** en **Dispositivo de entrada**, puedes escuchar una sola aplicación a través de EffeTune. Inicia la reproducción en esa aplicación y elige la misma salida estéreo en EffeTune. Si cambias de controlador o de salida, pulsa primero **Aplicar** y vuelve a abrir **Configuración de audio**. Selecciona **Audio de una aplicación**, elige la **Aplicación de origen** y pulsa **Aplicar**. Si macOS te lo pide, permite la grabación del audio del sistema. Las demás aplicaciones siguen sonando como antes.
+
+EffeTune recuerda la aplicación elegida aunque lo recargues o reinicies. Si la aplicación se cierra o su audio deja de estar disponible, EffeTune espera y reanuda el procesamiento automáticamente cuando la aplicación vuelve a sonar por la misma salida estéreo que EffeTune. La selección se conserva al abrir o cerrar el navegador integrado.
+
+Si cambias de idea mientras se establece la conexión, pulsa **Cancelar conexión**. Para volver a escuchar el sonido original y borrar la selección, pulsa **Detener captura** o cambia el **Dispositivo de entrada**.
+
+Si el audio no se inicia, elige **Reiniciar audio** o vuelve al controlador **Estándar**. En macOS, si quieres usar una entrada física, permite que EffeTune acceda al micrófono cuando se te solicite.
 
 ### Plugins VST 3 y Audio Unit
 

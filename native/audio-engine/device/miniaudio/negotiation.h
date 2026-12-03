@@ -31,6 +31,7 @@ inline Negotiation verifyNegotiatedFormat(std::uint32_t enumeratedChannels,
 std::uint32_t listChannels(const ma_device_info &info) noexcept;
 std::uint32_t selectAlsaRate(const ma_device_info &info, std::uint32_t channels,
                              std::uint32_t targetRate) noexcept;
-ma_device_config deviceConfig(ma_device_type type, DeviceLatency latency);
+ma_device_config deviceConfig(ma_device_type type, ma_backend backend,
+                              const DeviceBufferSettings &buffer);
 
 } // namespace effetune::audio::miniaudio

@@ -59,6 +59,7 @@ Notas, pausas, acordes, vozes, ligaduras de prolongamento, mudanças de andament
 
 ## Controles de reprodução
 
+- Para mudar a ordem de reprodução, expanda o player e arraste a faixa até a linha que indica a posição desejada. Você também pode clicar com o botão direito na faixa (ou tocar e segurar na tela sensível ao toque). Escolha **Mover para cima** ou **Mover para baixo** para deslocá-la uma posição, ou **Mover para o início** ou **Mover para o fim** para colocá-la na primeira ou na última posição da fila. A faixa que você está ouvindo continua tocando.
 - Pausar, retomar ou fechar o player com **×** aplica um fade curto para evitar estalos.
 - Clique no botão de velocidade ao lado de **Aleatório** para escolher uma das nove predefinições ou definir qualquer velocidade de `0.25x` a `4x` em passos de `0.01x`. **Manter o tom** vem ativado por padrão, mantendo o tom constante quando a velocidade muda; desative-o para que o tom suba e desça com a velocidade, como em uma fita ou em um disco.
 - No aplicativo desktop, escolha **Visualizar > Minirreprodutor** (`Ctrl/Cmd+Shift+M`) ou clique no botão de minirreprodutor do player para mudar para uma janela compacta. Clique no botão de fixar para mantê-la sempre no topo.

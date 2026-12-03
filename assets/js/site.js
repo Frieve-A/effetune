@@ -28,6 +28,7 @@
 
   setupLanguageControls(preferredLanguage);
   redirectToPreferredLanguage(preferredLanguage);
+  setupDistributionLinks();
   setupInstallElements();
 
   const currentPath = normalizePath(window.location.pathname);
@@ -271,6 +272,52 @@
     if (navToggle) {
       navToggle.setAttribute("aria-expanded", "false");
     }
+  }
+
+  function setupDistributionLinks() {
+    const menus = document.querySelectorAll(".distribution-more");
+    if (!menus.length) return;
+
+    const { userAgent = "", userAgentData, maxTouchPoints } = navigator;
+    const platform = userAgentData?.platform || userAgent;
+    // Android browsers in desktop mode can report Linux but retain the mobile orientation event.
+    const isAndroid = /Android/i.test(platform)
+      || (/Linux/i.test(platform) && maxTouchPoints > 0 && "onorientationchange" in window);
+    // iPadOS can report the same desktop platform and user agent as macOS.
+    const isMobile = userAgentData?.mobile || /iPhone|iPad|iPod|Mobile/i.test(userAgent)
+      || (/Mac/i.test(platform) && maxTouchPoints > 1);
+    const isChromeOS = /CrOS|Chrome OS/i.test(platform);
+    const isDesktop = !isAndroid && !isMobile && !isChromeOS && /Windows|Mac|Linux/i.test(platform);
+    const hasVst = isDesktop && /Windows|Mac/i.test(platform);
+    const extension = (isDesktop || isChromeOS) && getDesktopExtension(userAgent, userAgentData?.brands);
+
+    for (const menu of menus) {
+      const native = isAndroid ? "android" : isDesktop ? "desktop" : null;
+      if (native) {
+        const app = menu.querySelector(`[data-distribution="${native}"]`);
+        const web = menu.parentElement.querySelector(".button-primary");
+        web.before(app);
+        web.classList.replace("button-primary", "button-secondary");
+        app.classList.replace("button-secondary", "button-primary");
+      } else {
+        menu.before(menu.querySelector("install"));
+      }
+      if (extension) menu.before(menu.querySelector(`[data-distribution="${extension}"]`));
+      if (hasVst) menu.before(menu.querySelector('[data-distribution="vst"]'));
+    }
+  }
+
+  function getDesktopExtension(userAgent, brands) {
+    if (brands?.length) {
+      const browser = brands.find(({ brand }) => brand === "Microsoft Edge" || brand === "Google Chrome");
+      if (!browser || Number.parseInt(browser.version, 10) < 116) return null;
+      return browser.brand === "Microsoft Edge" ? "edge" : "chrome";
+    }
+    if (navigator.brave || /OPR\/|Vivaldi\/|YaBrowser\/|Electron\//i.test(userAgent)) return null;
+    const edge = userAgent.match(/\bEdg\/(\d+)/);
+    if (edge) return Number(edge[1]) >= 116 ? "edge" : null;
+    const chrome = userAgent.match(/\bChrome\/(\d+)/);
+    return chrome && Number(chrome[1]) >= 116 ? "chrome" : null;
   }
 
   function setupInstallElements() {

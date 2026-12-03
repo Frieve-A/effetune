@@ -59,6 +59,7 @@ Les notes, silences, accords, voix, liaisons de tenue, changements de tempo et r
 
 ## Commandes de lecture
 
+- Pour changer l’ordre de lecture, dépliez le lecteur et faites glisser un morceau jusqu’au trait qui indique sa nouvelle position. Vous pouvez aussi faire un clic droit sur le morceau (ou un appui long sur écran tactile), puis choisir **Monter** ou **Descendre** pour le déplacer d’un rang. **Placer au début** et **Placer à la fin** permettent de le mettre en première ou en dernière position dans la file de lecture. Le morceau en cours continue de jouer.
 - La mise en pause, la reprise et la fermeture du lecteur avec **×** s’accompagnent d’un court fondu pour éviter les clics.
 - Cliquez sur le bouton de vitesse à côté du bouton **Aléatoire** pour choisir l’un des neuf préréglages ou régler n’importe quelle vitesse de `0.25x` à `4x` par pas de `0.01x`. **Conserver la hauteur** est activé par défaut : la hauteur reste la même quand la vitesse change. Désactivez-le pour que la hauteur monte et descende avec la vitesse, comme sur une bande ou un disque.
 - Dans l’application de bureau, choisissez **Affichage > Mini-lecteur** (`Ctrl/Cmd+Shift+M`) ou cliquez sur le bouton mini-lecteur du lecteur pour passer à une fenêtre compacte. Cliquez sur le bouton d’épingle pour la garder toujours au premier plan.

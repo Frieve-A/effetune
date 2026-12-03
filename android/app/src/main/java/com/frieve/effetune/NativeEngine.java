@@ -59,10 +59,8 @@ public final class NativeEngine implements AutoCloseable {
     public int getSampleRate() { return sampleRate(handle); }
     public int getOutputDeviceId() { return outputDeviceId(handle); }
     public int setOutputDevice(int deviceId) { return outputDevice(handle, deviceId); }
-    /** 0 interactive, 1 balanced, 2 playback. */
-    public int setLatency(int mode) { return latency(handle, mode); }
-    /** Applies the output device and the latency mode together, with one reopen of a running output. */
-    public int setOutput(int deviceId, int mode) { return output(handle, deviceId, mode); }
+    /** Applies the output device and buffer together, with one reopen of a running output. */
+    public int setOutput(int deviceId, int bufferBursts) { return output(handle, deviceId, bufferBursts); }
     public void setMeasurementNoiseFile(int fd, int frames) { measurementNoiseFile(handle, fd, frames); }
     public void stopMeasurementNoise() { stopMeasurementNoise(handle); }
     int measurementChannels() { return measurementChannels(handle); }
@@ -258,8 +256,7 @@ public final class NativeEngine implements AutoCloseable {
     private static native int sampleRate(long handle);
     private static native int outputDeviceId(long handle);
     private static native int outputDevice(long handle, int deviceId);
-    private static native int latency(long handle, int mode);
-    private static native int output(long handle, int deviceId, int mode);
+    private static native int output(long handle, int deviceId, int bufferBursts);
     private static native int[] observeOutput(long handle);
     private static native void measurementNoiseFile(long handle, int fd, int frames);
     private static native void stopMeasurementNoise(long handle);

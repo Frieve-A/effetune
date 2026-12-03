@@ -43,7 +43,7 @@ function confirmedAudioPreferences(snapshot, requested, saved) {
     const actual = {
         inputDeviceId: snapshot.inputDeviceId < 0 ? NO_AUDIO_INPUT_DEVICE_ID : deviceId(snapshot.inputDeviceId),
         outputDeviceId: deviceId(snapshot.preferredOutputDeviceId),
-        outputChannels: snapshot.channelCount, sampleRate: snapshot.sampleRate, latencyHint: snapshot.latencyHint,
+        outputChannels: snapshot.channelCount, sampleRate: snapshot.sampleRate, androidBufferBursts: snapshot.androidBufferBursts,
         gaplessPlayback: snapshot.gaplessPlayback, useInputWithPlayer: snapshot.useInputWithPlayer
     };
     for (const device of ['input', 'output']) {
@@ -819,7 +819,7 @@ export class AndroidAudioManager extends AudioManager {
     async reset(preferences = null) {
         const previous = this.snapshot;
         const settings = {};
-        for (const key of ['sampleRate', 'latencyHint', 'gaplessPlayback', 'useInputWithPlayer', 'powerSettings']) {
+        for (const key of ['sampleRate', 'androidBufferBursts', 'gaplessPlayback', 'useInputWithPlayer', 'powerSettings']) {
             if (preferences?.[key] !== undefined) settings[key] = preferences[key];
         }
         if (preferences?.outputDeviceId != null) settings.outputDeviceId = preferences.outputDeviceId === 'default' ? 0 : Number(preferences.outputDeviceId);
@@ -850,7 +850,7 @@ export class AndroidAudioManager extends AudioManager {
                     rollback.channelCount = previous.channelCount;
                 }
                 if (this.snapshot.preferredOutputDeviceId !== previous.preferredOutputDeviceId) rollback.outputDeviceId = previous.preferredOutputDeviceId;
-                if (this.snapshot.latencyHint !== previous.latencyHint) rollback.latencyHint = previous.latencyHint;
+                if (this.snapshot.androidBufferBursts !== previous.androidBufferBursts) rollback.androidBufferBursts = previous.androidBufferBursts;
                 failure = error;
                 await configure(rollback);
                 try { await repack(); }

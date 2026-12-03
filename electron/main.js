@@ -1385,6 +1385,27 @@ async function initializeApp() {
     systemPreferences, nativeAudio, redactDiagnosticText });
   const configPath = configModule.getConfigPath();
   const audioPreferencesPath = path.join(path.dirname(configPath), 'audio-preferences.json');
+  if (process.platform === 'darwin') {
+    const targetPath = path.join(path.dirname(configPath), 'app-audio-input.json');
+    nativeAudio.appAudioTargetStore = {
+      load() {
+        try {
+          const prefs = JSON.parse(fs.readFileSync(audioPreferencesPath, 'utf8'));
+          if (prefs.audioDriver !== 'miniaudio' || prefs.inputDeviceId !== 'app-audio') return null;
+          const target = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
+          return typeof target?.identity === 'string' && typeof target.name === 'string' &&
+            typeof target.outputName === 'string' ? target : null;
+        } catch { return null; }
+      },
+      save(target) {
+        try {
+          if (!target) return fs.rmSync(targetPath, {force:true});
+          fs.writeFileSync(targetPath + '.tmp', JSON.stringify(target), {mode:0o600});
+          fs.renameSync(targetPath + '.tmp', targetPath);
+        } catch (error) { console.warn('Could not save the selected audio app:', error); }
+      }
+    };
+  }
   if (nativeAudio.available()) {
     initializeAudioPreferences(configPath, audioPreferencesPath, nativeDriverFor(process.platform));
   }
@@ -1593,7 +1614,9 @@ async function initializeApp() {
     getMainWindow: () => constants.getMainWindow(),
     config: configModule, constants
   });
-  void networkOutputHost.setConfiguration(sanitizeNetworkOutputConfiguration(cfg.networkOutput, networkOutputHost.onDiagnostic)).catch(error => console.error('Network output startup diagnostic:', error));
+  const initialNetworkOutput = sanitizeNetworkOutputConfiguration(cfg.networkOutput, networkOutputHost.onDiagnostic);
+  nativeAudio.localPlaybackEnabled = initialNetworkOutput.localEnabled;
+  void networkOutputHost.setConfiguration(initialNetworkOutput).catch(error => console.error('Network output startup diagnostic:', error));
 
   // LAN remote control (remote-v1). IPC is always registered; the server
   // runs while Settings > Remote Control is on (or EFFETUNE_REMOTE=1 / --remote).
@@ -1629,6 +1652,11 @@ async function initializeApp() {
   // Register IPC before the application can request its startup preferences/files.
   alacPlaybackSource = new AlacPlaybackSource();
   ipcHandlers.registerIpcHandlers({
+    onAudioInputChanged: () => {
+      nativeAudio.appAudioTargetStore?.save(null);
+      void nativeAudio.active?.appAudio?.stop();
+    },
+    onAudioReloadScheduled: () => { void nativeAudio.active?.appAudio?.retire(); },
     onConfigSaved: config => {
       applyNativeTheme(config);
       macPlaybackPower?.refreshConfig();
@@ -1815,26 +1843,30 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('before-quit', (event) => {
+app.on('before-quit', async (event) => {
+  if (appServicesShutdownReady) return;
+  event.preventDefault();
+  if (isAppQuitting) return;
   isAppQuitting = true;
   windowState.flushScheduledSave();
   macPlaybackPower?.stop('quit');
   void windowsRendererPower?.dispose();
   stopWatchdog();
   armQuitProtection();
-  if (!appServicesShutdownReady && (appServicesClosePromise || disposeAudioEngineIpc || libraryCatalogRecovery ||
-      openHomeControlHost || airPlayReceiverHost || networkOutputHost || alacPlaybackSource)) {
-    event.preventDefault();
-    closeApplicationServices()
-      .catch(error => {
-        console.error('Failed to close application services cleanly:', error?.code || error?.name || 'unknown');
-      })
-      .finally(() => {
-        if (appServicesShutdownReady) return;
-        appServicesShutdownReady = true;
-        app.quit();
-      });
+  const mainWindow = constants.getMainWindow();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    // The renderer needs the live audio engine until its final save completes.
+    const closed = new Promise(resolve => mainWindow.once('closed', resolve));
+    mainWindow.close();
+    await closed;
   }
+  try {
+    await closeApplicationServices();
+  } catch (error) {
+    console.error('Failed to close application services cleanly:', error?.code || error?.name || 'unknown');
+  }
+  appServicesShutdownReady = true;
+  app.quit();
 });
 
 app.on('will-quit', () => {
@@ -1845,9 +1877,9 @@ app.on('will-quit', () => {
   disposeRemoteControlIpc = null;
 });
 
-// Quit the app when all windows are closed (except on macOS unless explicitly quitting)
+// Closing the last window initiates an app quit outside macOS.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' || isAppQuitting) {
+  if (process.platform !== 'darwin' && !isAppQuitting) {
     app.quit();
   }
 });

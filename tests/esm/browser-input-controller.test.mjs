@@ -4,6 +4,8 @@ import { BrowserInputController } from '../../js/audio/browser-input-controller.
 import { AudioIOManager } from '../../js/audio/audio-io-manager.js';
 import { NO_AUDIO_INPUT_DEVICE_ID } from '../../js/audio/audio-device-constants.js';
 import { PowerPolicyController } from '../../js/audio/power-policy-controller.js';
+import { NativeAudioManager } from '../../js/native/audio-manager.js';
+import { AppAudioInput } from '../../js/native/app-audio-input.js';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 
 function deferred() {
@@ -35,7 +37,7 @@ async function withBrowser(callback, preferences = { inputDeviceId: NO_AUDIO_INP
     const context = {
         resume: async () => { calls.push('resume'); },
         createMediaStreamSource: captured => ({
-            captured, disconnect() { calls.push('disconnect'); connected.delete(this); }
+            captured, connect() {}, disconnect() { calls.push('disconnect'); connected.delete(this); }
         })
     };
     const io = new AudioIOManager({ audioContext: context });
@@ -119,6 +121,34 @@ test('repeated Browser visits reuse pending and active capture without restartin
         assert.equal(await input.select(), true);
         assert.deepEqual(calls, []);
     });
+});
+
+test('opening Browser leaves the selected native app connected and permits a new selection with the Browser open', async () => {
+    await withBrowser(async ({ input, audioManager, io }) => {
+        const native = NativeAudioManager.prototype;
+        Object.assign(audioManager,{
+            openSettings:{inputDeviceId:''}, preferences:{inputDeviceId:'app-audio'},
+            tap:{}, filePlayback:{}, _connectedPipelineSources:new Set(),
+            isSourceConnectedToPipeline:native.isSourceConnectedToPipeline,
+            connectSourceToPipeline:native.connectSourceToPipeline,
+            ensureSourceConnectedToPipeline:native.ensureSourceConnectedToPipeline,
+            send(message) { this.inputMixEnabled = message.enabled; },
+            bridge:{selectApp:async () => ({ok:true})}
+        });
+        io.silentSource = io.ensureSilentSourceFallback();
+        const app = audioManager.appAudio = new AppAudioInput(audioManager,'owner');
+        app.update = function(state,reason) { this.state = state; this.reason = reason; };
+        app.state = 'processing';
+        assert.equal(await input.select(),true);
+        assert.equal(app.state,'processing');
+        assert.equal(audioManager.isSourceConnectedToPipeline(input.sourceNode),true);
+        // Even during actual player playback the Browser's normal route mixes both inputs.
+        audioManager.filePlayback.current = {};
+        assert.equal(app.shouldMix(),true);
+        app.state = 'waiting';
+        assert.equal(await app.select({name:'Music',outputName:'DAC',token:'fresh'}),true);
+        assert.equal(audioManager.isSourceConnectedToPipeline(input.sourceNode),true);
+    }, {inputDeviceId:'app-audio'});
 });
 
 test('captured Browser audio is silenced while the page audio is handed to the Music Player', async () => {

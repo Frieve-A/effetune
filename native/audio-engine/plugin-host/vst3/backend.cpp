@@ -189,14 +189,19 @@ public:
   }
   void updateMidi() override { midi_.map(controller_); }
   bool takeEdited() override {
-    std::vector<std::pair<ParamID, ParamValue>> outputs;
     {
       std::lock_guard lock(outputMutex_);
-      outputs.swap(outputs_);
+      reported_.swap(outputs_);
     }
-    if (controller_)
-      for (const auto &[pid, value] : outputs)
-        controller_->setParamNormalized(pid, value);
+    if (controller_) {
+      // Preserve the order of the latest updates, including controls changed after a program.
+      std::sort(reported_.begin(), reported_.end(),
+                [](const Report &a, const Report &b) { return a.order < b.order; });
+      for (const auto &report : reported_)
+        controller_->setParamNormalized(report.pid, report.value);
+    }
+    // Keeps the capacity, which the audio thread gets back at the next swap.
+    reported_.clear();
     return handler_.edited.exchange(false);
   }
 
@@ -365,6 +370,11 @@ public:
     shm_.header().latency = latency;
     syncController();
     midi_.map(controller_);
+    // The audio thread reports parameter changes into this storage without allocating.
+    const std::size_t reports =
+        std::size_t(controller_ ? controller_->getParameterCount() : 0) + pluginshm::kMaxEvents;
+    outputs_.reserve(reports);
+    reported_.reserve(reports);
     processor_->setProcessing(true);
     loaded_ = true;
     return nullptr;
@@ -421,6 +431,24 @@ public:
       controller_->getState(&controller);
     return effetune::pluginframe::packBody(streamBytes(component), streamBytes(controller));
   }
+  struct Report {
+    ParamID pid;
+    ParamValue value;
+    std::uint64_t order;
+  };
+
+  // Keep one notification per parameter across all blocks before the controller's next turn.
+  void reportParam(ParamID pid, ParamValue value) {
+    const auto pos =
+        std::lower_bound(outputs_.begin(), outputs_.end(), pid,
+                         [](const Report &report, ParamID id) { return report.pid < id; });
+    const Report report{pid, value, ++reportOrder_};
+    if (pos != outputs_.end() && pos->pid == pid)
+      *pos = report;
+    else if (outputs_.size() < outputs_.capacity())
+      outputs_.insert(pos, report);
+  }
+
   bool render(unsigned frames) override {
     auto &header = shm_.header();
     if (header.flags & (kReset | kStreamBoundary)) {
@@ -461,14 +489,15 @@ public:
       midiChanges_.fetch_add(1, std::memory_order_relaxed);
     const int32 count = outputChanges_.getParameterCount();
     if ((count || !mapped.empty()) && outputMutex_.try_lock()) {
-      outputs_.insert(outputs_.end(), mapped.begin(), mapped.end());
+      for (const auto &[pid, value] : mapped)
+        reportParam(pid, value);
       for (int32 i = 0; i < count; ++i) {
         auto *queue = outputChanges_.getParameterData(i);
         int32 offset = 0;
         ParamValue value = 0;
         if (queue && queue->getPointCount() > 0 &&
             queue->getPoint(queue->getPointCount() - 1, offset, value) == kResultOk)
-          outputs_.emplace_back(queue->getParameterId(), value);
+          reportParam(queue->getParameterId(), value);
       }
       outputMutex_.unlock();
     }
@@ -495,7 +524,9 @@ public:
   effetune::pluginhost::MidiInput midi_;
   ProcessContext context_{};
   std::mutex outputMutex_;
-  std::vector<std::pair<ParamID, ParamValue>> outputs_;
+  // The audio thread fills outputs_; takeEdited swaps it with reported_, so both keep capacity.
+  std::vector<Report> outputs_, reported_;
+  std::uint64_t reportOrder_ = 0;
 };
 } // namespace
 

@@ -655,7 +655,7 @@ export class VisualizerEditor {
         if (VISUAL_TYPES.includes(item.type) && !['midi', 'midi-event-list'].includes(item.type)) {
             const channels = [['', '1–2'], ['L', 'L'], ['R', 'R'], ...Array.from({ length: 7 }, (_, i) => [`${i * 2 + 3}${i * 2 + 4}`, `${i * 2 + 3}–${i * 2 + 4}`]), ...Array.from({ length: 16 }, (_, i) => [`${i + 1}`, `${i + 1}`])];
             const midiMode = ['notes', 'drums', 'guitar'].includes(item.type) &&
-                item.params.preferMidi !== false && this.view.sources?.getMidiPresentation?.()?.hasMidi === true;
+                item.params.preferMidi !== false && this.hasFileMidi();
             this.field(properties, this.t('visualizer.channel', 'Channel'), 'select', item.channel || '', value => { item.channel = value || null; this.changed(); }, { values: channels, disabled: midiMode });
         }
         if (item.type === 'text') this.field(properties, this.t('visualizer.textContent', 'Text'), 'textarea', item.params.text,
@@ -804,6 +804,12 @@ export class VisualizerEditor {
         range(shadow, 'shadowY', 'Offset Y', -50, 50, 1, 'px');
     }
 
+    hasFileMidi() {
+        // A live port can fall back to audio while this panel stays open.
+        const midi = this.view?.sources?.getMidiPresentation?.();
+        return midi?.hasMidi === true && !midi.live;
+    }
+
     parameters(parent, item) {
         const params = item.params;
         if (item.type === 'counter') {
@@ -862,7 +868,7 @@ export class VisualizerEditor {
         }
         const analogMeter = item.type === 'analog-meter';
         const supportsMidi = ['notes', 'drums', 'guitar', 'rhythm-analyzer'].includes(item.type);
-        const midiMode = supportsMidi && params.preferMidi !== false && this.view?.sources?.getMidiPresentation?.()?.hasMidi === true;
+        const midiMode = supportsMidi && params.preferMidi !== false && this.hasFileMidi();
         if (supportsMidi) this.field(parent, this.t('visualizer.param.preferMidi', 'Prefer MIDI'), 'checkbox',
             params.preferMidi !== false, value => { params.preferMidi = value; this.changed(true); });
         const rhythm = item.type === 'rhythm-analyzer';

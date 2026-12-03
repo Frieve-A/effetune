@@ -504,7 +504,7 @@ test('Portrait editing caps the render surface while playback and clean feed kee
         assert.equal(editor.panX, 0);
         assert.equal(editor.panY, 0);
         editor.zoomAt(4);
-        view.feed = { visible: true, canvas: { width: 1920, height: 1080 }, renderer: {} };
+        view.feed = { visible: true, hasFrame: true, canvas: { width: 1920, height: 1080 }, renderer: {} };
         view.frame(32);
         assert.deepEqual([view.canvas.width, view.canvas.height], [2304, 4096]);
         assert.deepEqual([view.feed.canvas.width, view.feed.canvas.height], [1920, 1080]);

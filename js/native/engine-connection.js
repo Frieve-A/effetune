@@ -16,7 +16,7 @@ export function waitForEvent(target, type, accept, timeoutMs = DRIVER_RESPONSE_T
   });
 }
 
-export async function connectAudioEngine(driver, {target = window, bridge = target.electronAPI.audioEngine, signal} = {}) {
+export async function connectAudioEngine(driver, {target = window, bridge = target.electronAPI.audioEngine, signal, previousToken} = {}) {
   const connection = new AbortController();
   const token = crypto.randomUUID();
   let ports;
@@ -24,18 +24,18 @@ export async function connectAudioEngine(driver, {target = window, bridge = targ
     event.data?.type === 'effetune-audio-engine-ports' && event.data.token === token && event.ports.length === 3,
     DRIVER_RESPONSE_TIMEOUT_MS,signal ? AbortSignal.any([connection.signal,signal]) : connection.signal).then(event => {
     ports = event.ports;
-    return event.data.variant;
+    return {variant:event.data.variant,...(event.data.processTap === true && {appAudioConnection:token})};
   });
   try {
-    const [, variant] = await Promise.all([Promise.resolve().then(async () => {
-      const result = await bridge.start(driver,token);
+    const [, capabilities] = await Promise.all([Promise.resolve().then(async () => {
+      const result = await bridge.start(driver,token,previousToken);
       if (!result.ok) {
         const error = new Error('Audio driver unavailable');
         if (['v3','baseline','single'].includes(result.variant)) error.variant = result.variant;
         throw error;
       }
     }),received]);
-    return {ports,variant};
+    return {ports,connectionToken:token,...capabilities};
   } catch (error) {
     connection.abort(error);
     ports?.forEach(port => port.close());

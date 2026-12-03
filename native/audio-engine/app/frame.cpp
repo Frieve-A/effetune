@@ -78,8 +78,7 @@ bool isFileControl(const JsonValue &message) {
          type == "fileFlush" || type == "fileCancelNext";
 }
 
-bool readFrame(std::istream &input, Frame &frame,
-               const std::function<void(const Frame &)> &onFeed) {
+bool readFrame(std::istream &input, Frame &frame, const std::function<void(Frame &)> &onFeed) {
   if (!readWire(input, frame))
     return false;
   if (frame.message.GetString("type") != "attachmentPart")

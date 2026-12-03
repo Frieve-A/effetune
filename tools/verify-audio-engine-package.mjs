@@ -70,23 +70,26 @@ export async function verifyAudioEngineResources(resources, platform, architectu
   }
   assert.deepEqual(readFileSync(join(directory, notice)), readFileSync(expectedNotice));
 
-  if (platform !== process.platform || architecture !== process.arch) return;
-  if (platform === 'darwin') {
-    const plist = spawnSync('plutil', ['-extract', 'NSMicrophoneUsageDescription', 'raw', '-o', '-',
-      join(resources, '..', 'Info.plist')], { encoding: 'utf8', timeout: 15_000 });
-    if (plist.error) throw plist.error;
-    assert.equal(plist.status, 0, plist.stderr);
-    assert.ok(plist.stdout.trim(), 'The packaged app must describe its microphone access.');
-  }
-  if (verifySignature && platform === 'darwin') {
-    for (const name of names) {
-      const result = spawnSync('codesign', ['--verify', '--strict', join(directory, name)], {
-        encoding: 'utf8', timeout: 15_000,
-      });
-      if (result.error) throw result.error;
-      assert.equal(result.status, 0, result.stderr);
+  if (platform === 'darwin' && process.platform === 'darwin') {
+    const contents = resolve(resources, '..');
+    for (const key of ['NSAudioCaptureUsageDescription', 'NSMicrophoneUsageDescription']) {
+      const plist = spawnSync('plutil', ['-extract', key, 'raw', '-expect', 'string', '-o', '-',
+        join(contents, 'Info.plist')], { encoding: 'utf8', timeout: 15_000 });
+      if (plist.error) throw plist.error;
+      assert.equal(plist.status, 0, plist.stderr);
+      assert.ok(plist.stdout.trim(), `The packaged app must describe its use of ${key}.`);
+    }
+    if (verifySignature) {
+      for (const target of [resolve(contents, '..'), ...names.map(name => join(directory, name))]) {
+        const result = spawnSync('codesign', ['--verify', '--strict', target], {
+          encoding: 'utf8', timeout: 15_000,
+        });
+        if (result.error) throw result.error;
+        assert.equal(result.status, 0, result.stderr);
+      }
     }
   }
+  if (platform !== process.platform || architecture !== process.arch) return;
   await verifyNullSession(join(directory, baseline), false);
   verifyHostScan(join(directory, host), directory);
   if (v3) {

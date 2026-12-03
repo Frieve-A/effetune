@@ -59,7 +59,7 @@ test('Clean Feed passes ready lyrics and immediate absence to its renderer uncha
     let rendered;
     const feed = Object.assign(Object.create(VisualizerFeed.prototype), {
         visible: true, canvas, hdrCanvas: { style: {} },
-        window: { closed: false, innerWidth: 128, innerHeight: 72, devicePixelRatio: 1, requestAnimationFrame: () => 1 },
+        window: { closed: false, innerWidth: 128, innerHeight: 72, devicePixelRatio: 1, performance, requestAnimationFrame: () => 1 },
         view: { layout: { aspect: '16:9' }, sources: { getStatus: () => 'ready' },
             playback: () => ({}), syncPlaybackControls() {},
             metadata: () => null, lyrics: () => descriptor, counters: () => new Map(), quality: 'auto', videoFrame: () => null },

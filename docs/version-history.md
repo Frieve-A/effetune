@@ -8,8 +8,8 @@ lang: en
 
 ### Version 2.21.0 (Dec 4, 2026)
 - Added VST 3 plug-in support, running installed VST 3 effects and instruments in the pipeline with a native audio driver (desktop version)
-- Added Just Intonation effect
 - Added Android version
+- Added Just Intonation effect
 - Various minor improvements
 
 ### Version 2.20.1 (Nov 28, 2026)

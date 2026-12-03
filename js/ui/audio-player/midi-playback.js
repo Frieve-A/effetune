@@ -6,6 +6,7 @@ import { MidiFileOutput } from '../../midi/midi-file-output.js';
 import { audibleContextTime } from '../../audio/visual-sync.js';
 import { readMidiWrdBytes } from './midi-wrd-source.js';
 import { isMidiTarget, isHostedInstrument } from '../../audio/audio-manager-live-midi.js';
+import { isLocalFilePath } from './audio-context-manager-metadata.js';
 
 // The MIDI target whose state is checkpointed with the song (H-17).
 const MIDI_CHECKPOINT_TYPE = 'SoundFontPlayerPlugin';
@@ -17,8 +18,11 @@ const MIDI_POSITION_REPORT_SECONDS = 1 / 30;
 const selectedMidiOutput = () => globalThis.window?.midiControllerManager?.getSelectedOutput?.() ?? null;
 
 function scoreFileName(track) {
-  if (typeof track === 'string') return track;
-  return track?.file?.name ?? track?.fileName ?? track?.path ?? track?.name ?? '';
+  const name = track?.file?.name ?? track?.fileName;
+  if (name != null) return name;
+  const path = typeof track === 'string' ? track : track?.path;
+  if (isLocalFilePath(path)) return path.split(path.startsWith('/') ? '/' : /[\\/]/).at(-1);
+  return path ?? track?.name ?? '';
 }
 
 function* enabledMidiInstruments(pipeline) {
@@ -444,14 +448,17 @@ export const midiPlaybackMethods = {
     this.midiPosition = position;
     this.midiSpeed = this.getCurrentState()?.playbackSpeed ?? 1;
     this.midiPlaying = true;
-    this.midiAnchorTime = context.currentTime + .02;
+    const delay = .02;
+    const contextTime = context.currentTime;
+    this.midiAnchorTime = contextTime + delay;
+    const outputAnchor = (this.audioManager.getPresentationRenderSeconds?.() ?? contextTime) + delay;
     for (const node of this.getMidiWorklets()) node.port.postMessage({ type: 'midiStart',
       generation: this.midiGeneration, anchorFrame: Math.round(this.midiAnchorTime * context.sampleRate),
-      delayFrames: Math.round(.02 * context.sampleRate) });
+      delayFrames: Math.round(delay * context.sampleRate) });
     if (this.midiTimeline) {
       this.midiOutput ??= new MidiFileOutput({ getOutput: selectedMidiOutput,
         getClockOffset: now => this.getMidiOutputClockOffset(now) });
-      this.midiOutput.start(this.midiTimeline, { position, anchorTime: this.midiAnchorTime,
+      this.midiOutput.start(this.midiTimeline, { position, anchorTime: outputAnchor,
         speed: this.midiSpeed, generation: this.midiGeneration });
       this.midiStartedTimeline = this.midiTimeline;
     }
@@ -463,7 +470,7 @@ export const midiPlaybackMethods = {
   // performance.now() milliseconds at which render context time zero is heard.
   getMidiOutputClockOffset(now) {
     const context = this.audioPlayer.audioContext;
-    const heard = this.audioManager.getAudibleContextMs?.() ?? audibleContextTime({ outputTimestamp: context.getOutputTimestamp?.(),
+    const heard = this.audioManager.getAudibleContextMs?.(now) ?? audibleContextTime({ outputTimestamp: context.getOutputTimestamp?.(),
       currentTime: context.currentTime, outputLatency: context.outputLatency,
       baseLatency: context.baseLatency, performanceTime: now });
     return now - heard + (this.audioManager.getTotalPipelineLatencySamples?.() ?? 0) / context.sampleRate * 1000;
@@ -475,7 +482,7 @@ export const midiPlaybackMethods = {
     this.midiSpeed = this.getCurrentState()?.playbackSpeed ?? 1;
     this.midiPosition = position;
     this.midiAnchorTime = context.currentTime;
-    this.midiOutput?.retime(context.currentTime, this.midiSpeed);
+    this.midiOutput?.retime(this.audioManager.getPresentationRenderSeconds?.() ?? this.midiAnchorTime, this.midiSpeed);
     for (const node of this.getMidiWorklets()) node.port.postMessage({ type: 'midiSpeed',
       position, speed: this.midiSpeed, anchorFrame: Math.round(context.currentTime * context.sampleRate) });
   },

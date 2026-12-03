@@ -18,6 +18,7 @@
 #include "render_priority.h"
 #include "sample_format.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <future>
@@ -278,26 +279,40 @@ private:
   bool default_;
 };
 
-HRESULT initializeSharedStream(IAudioClient *client, const WAVEFORMATEX *format,
-                               DeviceDirection direction, DeviceLatency latency, bool loopback,
-                               std::uint64_t &periodNs) {
+HRESULT initializeSharedStream(IMMDevice *endpoint, ComPtr<IAudioClient> &client,
+                               const WAVEFORMATEX *format, DeviceDirection direction,
+                               unsigned bufferMs, bool loopback, std::uint64_t &periodNs) {
   const auto flags = static_cast<DWORD>(AUDCLNT_STREAMFLAGS_EVENTCALLBACK) |
                      (loopback ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0u) |
                      (direction == DeviceDirection::Output ? AUDCLNT_STREAMFLAGS_NOPERSIST : 0u);
-  // IAudioClient::Initialize supports the nonpersistent playback session flag.
   REFERENCE_TIME defaultPeriod = 0;
   const auto periodResult = client->GetDevicePeriod(&defaultPeriod, nullptr);
   if (FAILED(periodResult))
     return periodResult;
   periodNs = static_cast<std::uint64_t>(defaultPeriod) * 100u;
-  // Each period event refills the whole buffer, so capacity beyond one period
-  // is the margin for a late render. Requests at or below the engine minimum
-  // (about two periods) all leave a single period and make the levels equal.
-  const REFERENCE_TIME periods = latency == DeviceLatency::Low    ? 3
-                                 : latency == DeviceLatency::High ? 9
-                                                                  : 5;
-  return client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, periods * defaultPeriod, 0, format,
-                            nullptr);
+  const REFERENCE_TIME duration = static_cast<REFERENCE_TIME>(bufferMs) * 10000;
+  if (!loopback && duration < defaultPeriod) {
+    // IAudioClient3 can request a shorter shared period on supporting endpoints.
+    // Keep the original client for a busy engine or a driver with a fixed period.
+    ComPtr<IAudioClient3> fast;
+    UINT32 normal = 0, step = 0, minimum = 0, maximum = 0;
+    if (SUCCEEDED(endpoint->Activate(__uuidof(IAudioClient3), CLSCTX_ALL, nullptr,
+                                     reinterpret_cast<void **>(fast.GetAddressOf()))) &&
+        SUCCEEDED(fast->GetSharedModeEnginePeriod(format, &normal, &step, &minimum, &maximum)) &&
+        step && minimum && minimum <= maximum) {
+      const auto frames = (std::uint64_t(format->nSamplesPerSec) * bufferMs + 999) / 1000;
+      const auto period = static_cast<UINT32>(
+          std::clamp<std::uint64_t>((frames + step - 1) / step * step, minimum, maximum));
+      if (SUCCEEDED(fast->InitializeSharedAudioStream(AUDCLNT_STREAMFLAGS_EVENTCALLBACK, period,
+                                                      format, nullptr))) {
+        client = fast;
+        periodNs = std::uint64_t(period) * 1000000000u / format->nSamplesPerSec;
+        return S_OK;
+      }
+    }
+  }
+  return client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags,
+                            duration <= defaultPeriod ? 0 : duration, 0, format, nullptr);
 }
 
 class WasapiStream {
@@ -355,8 +370,8 @@ public:
         mix->nSamplesPerSec == 0 ||
         !selectDeviceChannels(mix->nChannels, request.selection.channels, channels_))
       return DeviceError::UnsupportedFormat;
-    hr = initializeSharedStream(client_.Get(), mix.get(), direction_, request.latency, loopback_,
-                                periodNs_);
+    hr = initializeSharedStream(endpoint.Get(), client_, mix.get(), direction_,
+                                request.buffer.wasapiBufferMs, loopback_, periodNs_);
     if (FAILED(hr))
       return classify(hr);
     event_.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
@@ -376,8 +391,13 @@ public:
         (static_cast<std::uint64_t>(std::max(latency, REFERENCE_TIME{0})) * mix->nSamplesPerSec +
          9999999u) /
         10000000u;
-    format_ = {mix->nSamplesPerSec, mix->nChannels, static_cast<std::uint32_t>(channels_.size()),
-               buffer, static_cast<std::uint32_t>(bufferedLatency + (input ? 0u : buffer))};
+    format_ = {mix->nSamplesPerSec,
+               mix->nChannels,
+               static_cast<std::uint32_t>(channels_.size()),
+               buffer,
+               static_cast<std::uint32_t>(bufferedLatency + (input ? 0u : buffer)),
+               false,
+               buffer};
     planar_.resize(std::size_t(buffer) * channels_.size());
     notifications_.Attach(new StreamNotification(callbacks_, direction_, id_, usingDefault));
     hr = client_->GetService(IID_PPV_ARGS(&sessionControl_));
@@ -463,6 +483,37 @@ private:
                       sample_.encode(value, bytes + index * sample_.bytes);
                     });
     return service->ReleaseBuffer(frames, 0);
+  }
+
+  // A requested stop lets the endpoint play every frame already handed to it, such as
+  // the end of the shutdown fade. Stopping at once cuts that queued audio mid-signal and
+  // can leave its last fragment to sound after the stream ends.
+  void drain(IAudioRenderClient *service) noexcept {
+    constexpr std::uint64_t limitNs = 500'000'000;
+    ComPtr<IAudioClock> clock;
+    UINT64 frequency = 0;
+    if (FAILED(client_->GetService(IID_PPV_ARGS(&clock))) ||
+        FAILED(clock->GetFrequency(&frequency)) || !frequency)
+      return;
+    const double target = static_cast<double>(writtenFrames_) * frequency / format_.sampleRate;
+    const auto deadline = monotonicNs() + limitNs;
+    for (;;) {
+      UINT64 position = 0;
+      if (FAILED(clock->GetPosition(&position, nullptr)) ||
+          static_cast<double>(position) >= target || monotonicNs() >= deadline ||
+          WaitForSingleObject(event_.get(), 100) != WAIT_OBJECT_0)
+        return;
+      UINT32 padding = 0;
+      if (FAILED(client_->GetCurrentPadding(&padding)))
+        return;
+      if (padding >= format_.periodFrames)
+        continue;
+      const auto frames = format_.periodFrames - padding;
+      BYTE *bytes = nullptr;
+      if (FAILED(service->GetBuffer(frames, &bytes)) ||
+          FAILED(service->ReleaseBuffer(frames, AUDCLNT_BUFFERFLAGS_SILENT)))
+        return;
+    }
   }
 
   HRESULT capture(IAudioCaptureClient *service) noexcept {
@@ -576,6 +627,8 @@ private:
         }
         break;
       }
+      if (renderService && WaitForSingleObject(stopEvent_.get(), 0) == WAIT_OBJECT_0)
+        drain(renderService.Get());
       client_->Stop();
       client_->Reset();
     }

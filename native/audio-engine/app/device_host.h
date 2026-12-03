@@ -1,6 +1,7 @@
 #pragma once
 
 #include "device/device.h"
+#include "frame.h"
 #include "host/file_fifo.h"
 #include "host/session.h"
 #include "measurement.h"
@@ -12,6 +13,8 @@
 #include <functional>
 
 namespace effetune::audio {
+DeviceBufferSettings deviceBufferSettings(const JsonValue &message);
+
 class DeviceHost {
 public:
   explicit DeviceHost(std::string_view backend, bool muteOutput = false);
@@ -22,9 +25,26 @@ public:
   PluginHostKernels pluginHost{0};
   PluginHostKernels pluginHostParallel{1};
   DeviceList list();
+  std::unique_ptr<ProcessTap> makeProcessTap(bool test);
+  std::string tapOutputUid() const;
+  unsigned outputGeneration() const noexcept { return outputGeneration_; }
+  unsigned deviceResetGeneration() const noexcept { return resetGeneration_.load(); }
+  bool tapInputAvailable() const noexcept { return inputId_.empty() || inputId_ == "none"; }
+  bool tapReturnAlive() const noexcept;
+  bool tapReturnReady() const noexcept { return tapReturnReady_.load() && tapReturnAlive(); }
+  bool tapCapable() const noexcept { return tapCapable_; }
+  bool tapInputRendered() const noexcept { return tapInputRendered_.load(); }
+  unsigned physicalDelayRequest() const noexcept { return physicalDelayRequest_.load(); }
+  int physicalLocalGain() const noexcept { return physicalLocalGain_.load(); }
+  bool renderedCommands() const noexcept { return renderedCommands_.load() == written_.load(); }
+  bool tapSourceConflict() const noexcept { return tapSourceConflict_.load(); }
+  void muteTapInput(bool mute) noexcept { tapInputMuted_.store(mute); }
+  void preserveMixedHistory() noexcept { mixedHistory_.store(true); }
+  bool switchTapInput(const DeviceStreamFormat &format);
   DeviceError openMeasurement(unsigned rate, const std::string &outputId, unsigned channels,
                               const std::string &inputId, std::vector<unsigned> indices,
-                              unsigned deviceRate, unsigned captureRate, bool synchronous);
+                              unsigned deviceRate, unsigned captureRate, bool synchronous,
+                              DeviceBufferSettings buffer);
   void closeMeasurement() noexcept;
   bool measuring() const noexcept { return measuring_.load(); }
   Measurement measurement;
@@ -37,7 +57,7 @@ public:
   void endAsset() noexcept { assetDeadline_.reset(); }
   bool assetBusy() const noexcept { return assetDeadline_.has_value(); }
   DeviceError open(SessionFormat &format, const std::string &output, const std::string &input,
-                   DeviceLatency latency, const std::string &loopbackEndpointId = {});
+                   DeviceBufferSettings buffer, const std::string &loopbackEndpointId = {});
   DeviceError start();
   void stop() noexcept;
   void stall() noexcept;
@@ -55,8 +75,8 @@ public:
   bool commandsSettled() const noexcept {
     return written_.load(std::memory_order_acquire) == consumed_.load(std::memory_order_acquire);
   }
-  DeviceError replaceInput(const std::string &id, DeviceLatency latency,
-                           const std::string &loopbackEndpointId = {});
+  bool commandsFinished() const noexcept { return commandsSettled() && completions_.empty(); }
+  DeviceError replaceInput(const std::string &id, const std::string &loopbackEndpointId = {});
   DeviceError recover(bool inputOnly);
   DeviceError recoverReset(int reasons);
   bool resetTestDevice(unsigned sampleRate, unsigned channels, std::string_view unavailableId,
@@ -70,6 +90,7 @@ public:
   bool setTestInput(float level);
   int takeReset() noexcept { return reset_.exchange(0, std::memory_order_acq_rel); }
   const DeviceStreamFormat &outputFormat() const noexcept { return output_; }
+  const std::string &backend() const noexcept { return backend_; }
   const DeviceStreamFormat &inputFormat() const noexcept { return input_; }
   struct ClockSnapshot {
     std::uint64_t timeNs, pipelineFrame, feedDelay, feedUnderruns, captureUnderruns;
@@ -90,6 +111,7 @@ private:
   static void capture(void *, std::span<const float>, unsigned, DeviceClock) noexcept;
   static void reset(void *, DeviceDirection, DeviceResetReason) noexcept;
   void renderOutput(std::span<float>, std::span<const float>, unsigned, DeviceClock) noexcept;
+  bool exchangeCapture(unsigned channels, unsigned rate, bool muteInput, bool fromTap);
   void applyCommands() noexcept;
   std::unique_ptr<AudioDevice> device_;
   std::atomic<bool> measuring_{false};
@@ -98,7 +120,8 @@ private:
   DeviceError inputError_ = DeviceError::None;
   SessionFormat requested_;
   std::string outputId_, inputId_, loopbackEndpointId_;
-  DeviceLatency latency_ = DeviceLatency::Balanced;
+  DeviceBufferSettings buffer_;
+  std::string backend_;
   bool reopening_ = false, rebuilt_ = false;
   bool openedOnce_ = false;
   std::array<unsigned, 2> endpointEpochs_{};
@@ -127,6 +150,19 @@ private:
   std::atomic<double> converterDelay_{0}, captureRatio_{1}, captureConverterDelay_{0};
   std::atomic<unsigned> captureState_{0}, feedTarget_{0}, captureTarget_{0};
   bool running_ = false, resumeAfterStall_ = false;
+  unsigned outputGeneration_ = 0;
+  std::atomic<unsigned> resetGeneration_{0};
+  bool tapCapable_ = false, testProcessTap_ = false;
+  std::atomic<bool> tapSourceConflict_{false}, tapInputMuted_{false}, tapReturnReady_{false};
+  std::atomic<bool> tapInputRendered_{false};
+  std::atomic<unsigned> physicalDelayRequest_{0};
+  std::atomic<int> physicalLocalGain_{-1};
+  std::atomic<std::uint64_t> renderedCommands_{0};
+  enum class TapPark { Idle, Requested, Parked };
+  std::atomic<bool> mixedHistory_{false};
+  bool tapSwitchPending_ = false;
+  std::atomic<TapPark> tapPark_{TapPark::Idle};
+  std::atomic<std::uint64_t> lastRenderNs_{0}, lastTapReturnNs_{0}, outputTimeoutNs_{2000000000};
   const bool muteOutput_;
   std::chrono::steady_clock::time_point deadline_{};
   std::optional<std::chrono::steady_clock::time_point> assetDeadline_;

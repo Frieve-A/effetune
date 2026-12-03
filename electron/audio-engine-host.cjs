@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const { existsSync } = require('node:fs');
 const { constants: osConstants } = require('node:os');
 const path = require('node:path');
+const { AppAudioSession } = require('./app-audio-session.cjs');
 const { VERSION, UNSUPPORTED_CPU, MAX_FRAME_BYTES, CHUNK_BYTES, kinds, encodeFrame, frameReader, instrumentFrames } = require('./audio-engine-protocol.cjs');
 
 const STARTUP_MS = 10000;
@@ -14,7 +15,7 @@ const MAX_FEED_PENDING = 1024 * 1024;
 const MAX_FILE_PENDING = 512 * 1024;
 const FILE_CONTROLS = new Set(['fileStart','fileNext','fileEnd','fileGain','fileFlush','fileCancelNext']);
 const MAIN_ONLY_TYPES = new Set(['pluginHostModules','pluginHostPresetImport','pluginHostPresetExport',
-  'attachmentPart','beginPluginAsset','pluginAssetChunk','finishPluginAsset']);
+  'attachmentPart','beginPluginAsset','pluginAssetChunk','finishPluginAsset','listTapApps','watchTapApp','prepareTap','startTap','stopTap']);
 const MAIN_REPLY_TYPES = new Set(['pluginHostPresetResult','pluginHostPresetData']);
 const PLUGIN_HOST_REQUEST_MS = 30000;
 
@@ -211,6 +212,19 @@ class AudioEngineHost {
         // An initialized empty catalog lets the engine report missing classes immediately.
         if (this.pluginHostModules !== null) this.write(session, kinds.control, { type: 'pluginHostModules', modules: this.pluginHostModules });
         session.helloSent = true;
+        if (this.platform === 'darwin' && driver === 'miniaudio' && hello.message.processTap === true) {
+          session.appAudio = new AppAudioSession({
+            targetStore: this.appAudioTargetStore,
+            localEnabled: () => this.localPlaybackEnabled !== false,
+            send: message => this.write(session,kinds.control,message),
+            notify: message => { if (!session.ended) session.control.postMessage(message); },
+            terminate: () => {
+              if (this.active === session) void this.stop();
+              if (proc.child.exitCode === null) proc.child.kill('SIGKILL');
+            }
+          });
+          void proc.exited.then(() => session.appAudio.ownerExited());
+        }
         return {read:next, variant};
       });
       for (const [port, kind] of [[control,kinds.control],[feed,kinds.feed]]) {
@@ -222,6 +236,7 @@ class AudioEngineHost {
               return;
             }
             if (message.type === 'pluginHostEditor') this.ownEditor(message);
+            session.appAudio?.outgoing(message);
             const actual = kind === kinds.feed && message.type === 'feedSilence' ? kinds.control : kind;
             this.write(session, actual, message, attachment);
           } catch (error) {
@@ -236,6 +251,7 @@ class AudioEngineHost {
           if (message.type !== 'feed' && !FILE_CONTROLS.has(message.type)) throw new Error('Invalid file audio command');
           const pcm = message.type === 'feed';
           if (pcm) message.stream = 'file';
+          session.appAudio?.outgoing(message);
           if (message.type === 'fileStart') this.dropStaleFilePcm(session, message.generation);
           this.write(session, pcm ? kinds.feed : kinds.control, message, attachment, true);
         } catch (error) {
@@ -348,6 +364,7 @@ class AudioEngineHost {
         } else if (kind === kinds.telemetry) {
           session.control.postMessage({ ...message, packet: buffer, recycle: false });
         } else if (kind === kinds.control) {
+          if (session.appAudio?.receive(message) || ['tapApps','tapPrepared','tapMatch','tapWake'].includes(message.type)) continue;
           if (message.type === 'dspReady' && !message.branch) session.primaryEpoch = message.endpointEpoch;
           if (attachment.length) message.attachment = buffer;
           if (message.type === 'powerObservation') message.droppedFeedPackets = session.droppedFeed;
@@ -439,6 +456,7 @@ class AudioEngineHost {
       this.lastExit = session.exitInfo;
     }
     this.active = null;
+    session.appAudio?.invalidateList();
     session.ended = true;
     session.writes.length = 0;
     session.feedWrites.length = 0;
@@ -449,12 +467,25 @@ class AudioEngineHost {
     session.file?.close();
     session.network?.close();
     if (!session.proc) return this.stopping;
+    if (session.appAudio?.current) {
+      const exited = session.proc.exited.then(() => {
+        if (this.appAudioOwnerExit === exited) this.appAudioOwnerExit = null;
+        return {ok:true};
+      });
+      this.appAudioOwnerExit = exited;
+    }
     void session.proc.exited.then(() => this.onSessionExit?.());
     session.proc.child.stdin.end();
-    this.stopping = timeout(session.proc.exited, SHUTDOWN_MS).catch(async () => {
+    const grace = timeout(session.proc.exited, SHUTDOWN_MS).catch(async () => {
+      if (session.appAudio?.current) {
+        session.proc.child.kill('SIGKILL');
+        return session.proc.exited;
+      }
       session.proc.child.kill();
       await timeout(session.proc.exited, SHUTDOWN_MS).catch(error => this.diagnostic('Audio engine shutdown:',error));
-    }).finally(() => { this.stopping = null; });
+    });
+    const stopping = grace.finally(() => { if (this.stopping === stopping) this.stopping = null; });
+    this.stopping = stopping;
     return this.stopping;
   }
 }

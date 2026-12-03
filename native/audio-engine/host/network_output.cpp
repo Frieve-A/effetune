@@ -154,7 +154,9 @@ void NetworkLocalDelay::process(float *planar, unsigned frames) noexcept {
     for (unsigned i = 0; i < frames; ++i) {
       ring[write] = channel[i];
       const auto delayed = [&](unsigned delay) {
-        return ring[write >= delay ? write - delay : write + length_ - delay];
+        return written_ + i >= delay
+                   ? ring[write >= delay ? write - delay : write + length_ - delay]
+                   : 0.f;
       };
       float sample = delayed(current_);
       if (transition_) {

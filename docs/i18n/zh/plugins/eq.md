@@ -507,28 +507,29 @@ Group Delay PEQ是Group Delay EQ的参数版本。它不使用15个固定滑块�
 
 ## Headphone EQ
 
-Headphone EQ 将耳机的频率响应校正到目标曲线。搜索您所用的耳机型号后，插件会从 AutoEQ 项目下载该型号的测量数据和对应的目标曲线，并设计一条 FIR 校正滤波器，缩小两者之间的差距。也可以载入您自己的测量数据和目标曲线文件。同样的校正会应用到所有声道。与把现成设置导入 15Band PEQ 不同，校正由本插件自行设计，因此校正强度、校正的频率范围、提升上限和目标都可以随时修改。使用时需要 WASM DSP 引擎，无法使用时信号将原样通过。
+Headphone EQ 将耳机的频率响应校正到目标曲线。搜索您所用的耳机型号后，插件会从 AutoEQ 项目下载该型号的测量数据和对应的目标曲线，并设计一条 FIR 校正滤波器，缩小两者之间的差距。也可以载入您自己的测量数据和目标曲线文件。同样的校正会应用到所有声道。与把现成设置导入 15Band PEQ 不同，校正由本插件自行设计，因此校正强度、校正的频率范围、提升上限和目标都可以随时修改。在 Web 版和桌面版 Standard 播放中，Headphone EQ 需要 WASM DSP 引擎；引擎不可用时信号将原样通过。桌面版原生播放也支持此校正。
 
 ### 音质增强指南
 
-- **从搜索耳机开始**：在搜索框中输入型号名称，然后从列表中选择。测量数据和目标会一起载入，校正随即开始。如果同一型号有多个测量来源，选哪个都可以；带真实测量数据的条目都附带同一来源、同一测量设备对应的目标。若想校正到其他目标，请点击 **Load Target** 并选择目标曲线文件。
-- **标有“estimated from EQ”的条目**：对于部分型号，AutoEQ 只公开了校正设置，没有公开测量数据。对于这类条目，插件把该校正的反向曲线当作测量数据，并把目标视为一条平直线，再以公开的曲线为基础，按当前的 **Upper Limit**、**Smoothing** 和 **Max Boost** 重新设计校正。在图表上，目标就是 0 dB 线。如果列表中有带真实测量数据的条目，请优先选择。要改变音色平衡，请使用 **Target Adjust**，而不是 **Load Target**，因为目标文件与这种推算出的测量数据并不对应。
+- 首先搜索型号，点击一个结果的名称。结果会显示测量来源以及有记录时的测量设备。**Estimated from EQ** 表示根据公开的 EQ 设置推算的曲线，并非直接测量。有实测结果时请优先选择实测结果。
+- **标有“Estimated from EQ”的条目**：对于部分型号，AutoEQ 只公开了校正设置，没有公开测量数据。对于这类条目，插件把该校正的反向曲线当作测量数据，并把目标视为一条平直线，再以公开的曲线为基础，按当前的 **Upper Limit**、**Smoothing** 和 **Max Boost** 重新设计校正。在图表上，目标就是 0 dB 线。如果列表中有带真实测量数据的条目，请优先选择。要改变音色平衡，请使用 **Target Adjust**，而不是 **Load Target**，因为目标文件与这种推算出的测量数据并不对应。
 - **起始设置**：默认值（**Minimum Phase**、**Correction Amount: 100%**、**Upper Limit: 10000 Hz**、**Max Boost: 6 dB**、**Smoothing: 0.17 oct**、**Auto Headroom** 开启）是不错的起点。可以开关效果进行对比。
+- 也可勾选同一型号的更多结果进行组合，并留意各自的来源、设备和目标。每个结果权重相同：先将各自相对目标的偏差在 500 Hz～2 kHz 对齐电平，再对偏差求平均。不同目标或设备可能产生不同结果，平均并不保证改善。取消勾选或在 **Selected measurements (n)** 中点击 **Remove** 即可移除。
 - **高频范围**：约 10 kHz 以上的测量值会随佩戴状态和测量环境而变化，因此默认的 **Upper Limit** 不校正这一区域。只有在信任该区域的测量时才提高它；如果校正高频段后高音反而变差，请降低它（例如 6000 Hz）。
 - **避免大幅提升**：如果校正试图用很大的提升去填补狭窄的凹陷，请降低 **Max Boost** 或提高 **Smoothing**。设为 0 dB 时，峰值仍会被削减，但任何频段都不会被提升。
 - **让校正更温和**：降低 **Correction Amount**（例如 50%），只向目标靠近一部分。
 - **模拟另一副耳机**：用第一个 Headphone EQ 校正你自己的耳机，再添加第二个 Headphone EQ，载入另一型号的测量数据并把 **Correction Amount** 设为 -100%。第二个会加上该型号相对其目标的偏差，让你的耳机带上它的特点。两者使用相同的目标，效果最接近。
 - **按喜好增加低音**：在 **Target Adjust** 中，把一个频段的类型设为 **LowShelv**，放在 100 Hz 附近，并将增益提高 2 到 4 dB。与 Room EQ 的 Additional EQ 一样，Target Adjust 作用于整个频率范围，不受 **Correction Amount**、**Upper Limit** 和 **Max Boost** 的限制。
-- **为每副耳机保存预设**：载入的曲线会保存在预设和 URL 中，因此可以为每副耳机各保存一个预设。
+- **每副耳机保存一个预设**：将所选曲线和目标保存到预设，离线时也可使用；共享 URL 也会保留选择。
 
 ### 参数
 
-- **搜索框**（`Search headphones (AutoEQ) or paste a URL`）- 输入耳机型号并从列表中选择，即可载入该型号的测量数据和目标。也可以粘贴测量数据文件的链接后按 Enter 键载入；GitHub 上 AutoEQ 结果页面或文件夹的链接同样可用。耳机列表和测量数据来自 Jaakko Pasanen 的 [AutoEQ 项目](https://github.com/jaakkopasanen/AutoEq)，只有在使用此搜索框时才会从 GitHub 下载。载入的测量数据会以型号名称加测量来源（例如 oratory1990）命名，状态行也会显示这个名称。下载失败时状态行会显示错误，此前载入的曲线继续使用。只有校正设置的条目会在列表中标有 `estimated from EQ`；载入这类条目后，状态行也会注明测量数据是推算出来的。
+- **搜索框** (`Search headphones or paste a measurement URL`) - 搜索型号，或粘贴测量 URL 后按 Enter。GitHub 上的 AutoEQ 结果页面和文件夹也可使用。列表和测量数据来自 Jaakko Pasanen 的 [AutoEQ 项目](https://github.com/jaakkopasanen/AutoEq)。 点击搜索框中的 × 或在框内按 Esc 可清除搜索内容，已选测量会保留。
 - **拖放** - 将 `.csv` 或 `.txt` 文件拖放到插件上，即可像 **Load Measurement** 一样将其作为测量数据载入。
-- **Load Measurement** - 从 `.csv` 或 `.txt` 文件载入您自己的测量数据。对于 AutoEQ 的 CSV，使用 `raw` 列；如果有 `target` 列，也会同时替换目标。没有该列时会继续使用当前的目标，但推算测量数据附带的平直目标不会沿用，此时请载入目标。
-- **Load Target** - 载入目标曲线。对于 AutoEQ 的 CSV，有 `target` 列时使用该列，否则使用 `raw` 列。
-- **可读取的文件** - 第一行列出包含 `frequency` 的列名的 AutoEQ 格式 CSV，或以逗号、制表符、分号、空格分隔频率与电平（dB）两列的纯文本文件。非数字的行会被跳过，有三列以上时只使用前两列。读取失败时状态行会显示错误，此前载入的曲线继续使用。测量与目标的电平不必一致，比较之前会先对齐整体电平。GraphicEQ 文件（即 AutoEQ 结果中以 `GraphicEQ:` 开头的单行文件）会像 `estimated from EQ` 条目一样，作为根据 EQ 推算的测量数据载入。
-- 只有在测量和目标都已载入后才会开始校正。在此之前信号原样通过，校正设置和 Target Adjust 无法操作。
+- **Load Measurement** - 载入自己的 `.csv` 或 `.txt` 测量文件并替换选择。AutoEQ CSV 使用 `raw` 列及存在时的 `target` 列。没有目标时，可沿用预先载入的目标或前一个单独测量的可用目标；推算结果的隐含平直目标和聚合参考不会沿用。否则请载入目标。
+- **Load Target** - 载入目标曲线。对于 AutoEQ 的 CSV，有 `target` 列时使用该列，否则使用 `raw` 列。 如果目标载入失败，请检查文件并再次使用 **Load Target**。
+- 点击结果名称、粘贴 URL 后按 Enter、拖入文件或使用 **Load Measurement** 都会替换当前选择。要保留当前选择并添加结果，请使用复选框、**Add URL** 或 **Add Measurement**。每条测量都需要目标：只要有一行显示 **Target needed**，全部校正就会暂停，信号原样通过。在该行使用 **Load Target** 或移除该行即可恢复。只有一条测量时使用主 **Load Target** 按钮。加载失败时可用 **Retry** 重试或用 **Dismiss** 清除；加载中可用 **Cancel** 取消。失败时原有选择会保留。
+- **可读取的文件** - 第一行列出包含 `frequency` 的列名的 AutoEQ 格式 CSV，或以逗号、制表符、分号、空格分隔频率与电平（dB）两列的纯文本文件。非数字的行会被跳过，有三列以上时只使用前两列。测量与目标的电平不必一致，比较之前会先对齐整体电平。GraphicEQ 文件（即 AutoEQ 结果中以 `GraphicEQ:` 开头的单行文件）会像 `Estimated from EQ` 条目一样，作为根据 EQ 推算的测量数据载入。
 - **Phase**
   - **Minimum Phase** - 除所选的 Latency 之外，不增加 FIR 带来的延迟。
   - **Linear Phase** - 所有频率延迟相同的时间。在所选 Latency 之外，还会增加 `Taps / 2` samples 的延迟。
@@ -548,7 +549,8 @@ Headphone EQ 将耳机的频率响应校正到目标曲线。搜索您所用的�
 - **Target** 是包含 Target Adjust 的目标曲线。
 - **Correction** 以 0 dB 为中心显示校正滤波器的提升和衰减，包含 Target Adjust。**Auto Headroom** 带来的整体电平降低不包含在内，其数值显示在状态行中。
 - **Corrected** 是校正后响应的计算值，并非新的测量。与 **Target** 重合的频段已校正到位；在 **Upper Limit** 以上、**Max Boost** 限制了提升的频段，以及 **Correction Amount** 不是 100% 时，它会与 Target 分开。
-- 在测量和目标都载入之前，只显示已载入的曲线。
+- 单条测量等待目标时会显示已有曲线。多条测量中只要有目标缺失，就不会显示平均曲线。
+- 选择多条测量时，图表和光标读数显示 **Mean Deviation (Level-Aligned)**，设计完成后变为 **Mean Deviation (Level-Aligned, Smoothed)**，并显示 **Relative Reference + Target Adjust**、**Correction** 和 **Corrected Mean Deviation (Predicted)**。最后一条是预测曲线，并非新的测量。状态显示使用数量以及实测和推算的数量。
 - 竖线表示 **Upper Limit** 的位置。
 - 带编号的手柄表示 Target Adjust 的频段。拖动手柄可改变频率和增益，在手柄上滚动鼠标滚轮可改变 Q，右键点击可开启或关闭该频段。
 - 状态行显示滤波器正在设计还是已就绪、应用的余量（headroom），以及滤波器可能不准确时的警告（请增大 **Taps** 或 **Smoothing**）。其下一行显示总处理延迟（samples 和 milliseconds）。

@@ -19,7 +19,7 @@ When updating Electron or preparing a desktop release, check
 [Chromium issue 572363272](https://issues.chromium.org/issues/572363272),
 [the Chromium fix](https://chromium.googlesource.com/chromium/src/+/3d2d8d9b2e7f7fdf7179a452088bfd537d72ecb0),
 and [Symphonia #585](https://github.com/pdeljanov/Symphonia/issues/585).
-Development Electron 45.5.0 uses Chromium 156.0.8078.109, whose decoder source still has the
+Development Electron 45.6.1 uses Chromium 156.0.8078.129, whose decoder source still has the
 affected 32-bit side-channel path. An upstream fix alone is not enough: verify
 that the Electron runtime being shipped contains it.
 
@@ -669,7 +669,7 @@ succeeds. Ordinary CI, pull requests, forks, and Dependabot runs do not sign.
 Missing credentials, authentication failures, or signature verification failures
 fail the affected release job; it does not fall back to an unsigned release.
 
-The workflow downloads the official ECS 45.2.1+wvcus archive for the runner's
+The workflow downloads the official ECS 45.5.0+wvcus archive for the runner's
 architecture and verifies its pinned SHA-256. Linux packages that runtime as an
 AppImage, retaining the separate GPG signing and OpenHome provenance checks.
 
@@ -699,10 +699,10 @@ a GitHub Release.
 #### Local ECS packaging
 
 Use the opt-in ECS pack command to prepare a local Widevine-enabled build.
-Download the Windows x64 ZIP from the [pinned ECS release](https://github.com/castlabs/electron-releases/releases/tag/v45.2.1%2Bwvcus), then run:
+Download the Windows x64 ZIP from the [pinned ECS release](https://github.com/castlabs/electron-releases/releases/tag/v45.5.0%2Bwvcus), then run:
 
 ```powershell
-npm run pack:ecs:win -- --runtime-zip 'C:\Downloads\electron-v45.2.1+wvcus-win32-x64.zip'
+npm run pack:ecs:win -- --runtime-zip 'C:\Downloads\electron-v45.5.0+wvcus-win32-x64.zip'
 ```
 
 For an already prepared application snapshot with its own installed dependencies,

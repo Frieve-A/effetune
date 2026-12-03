@@ -11,6 +11,8 @@ import * as rendererStartup from '../../js/startup.js';
 import { resetWebAppConfigRuntimeForTests } from '../../js/electron/webSettingsStorage.js';
 import { createUpdateNotification } from '../../js/update-notification.js';
 import { expandArchivePlaybackSelection } from '../../js/ui/audio-player/archive-playback-selection.js';
+import { encodePipelineState } from '../../js/utils/pipeline-state-codec.js';
+import { UIManager } from '../../js/ui-manager.js';
 
 let appModulePromise = null;
 
@@ -1246,6 +1248,51 @@ test('A Visualizer share link is removed from the address at launch and opened o
     assert.equal(app.hasExplicitStartupViewRequest(), true);
     assert.deepEqual(calls.filter(call => call[0].startsWith('ui.show') || call[0] === 'ui.openSharedVisualizer'),
       [['ui.openSharedVisualizer', 'layout']]);
+  });
+});
+
+test('only an external valid fragment with a new pipeline reloads the captured startup document', async () => {
+  const base = 'https://example.test/effetune.html';
+  const old = encodePipelineState([{ nm: 'Old' }]);
+  const incoming = encodePipelineState([{ nm: 'New' }]);
+  const hashFor = encoded => '#' + new URLSearchParams({ p: encoded });
+  await withAppModule({ search: '?p=ignored', hash: hashFor(old),
+    historyState: { effetuneReflectedPipeline: old, other: 1 } }, async ({ calls, mod, window }) => {
+    const app = new mod.App(createDependencies(calls));
+    assert.equal(app.hasExplicitStartupViewRequest(), false);
+    assert.equal(window.listeners.get('hashchange').length, 1);
+    const oldURL = base + hashFor(old);
+    const change = (hash, previous = oldURL, current = base + hash) => {
+      const newURL = base + hash;
+      window.location.href = current;
+      window.dispatch('hashchange', { oldURL: previous, newURL });
+    };
+    change('#anchor');
+    change('#p=broken!');
+    change(hashFor(encodePipelineState([{ nm: 'broken', en: 42 }])));
+    change(hashFor(old), base + '#anchor');
+    change(hashFor(incoming), oldURL, base + '#later');
+    change(hashFor(incoming), base + '?p=' + encodeURIComponent(incoming));
+    assert.equal(calls.filter(([call]) => call === 'location.reload').length, 0);
+    change(hashFor(incoming));
+    change(hashFor(incoming));
+    assert.equal(calls.filter(([call]) => call === 'location.reload').length, 1);
+    assert.deepEqual(calls.find(([call]) => call === 'history.replaceState')[1], { other: 1 });
+  });
+});
+
+test('the captured fragment restores the shared pipeline ahead of a Web startup preset and autosave', async () => {
+  const incoming = encodePipelineState([{ nm: 'Incoming', en: false, mix: 0.5 }]);
+  await withAppModule({ search: '?p=obsolete', hash: '#' + new URLSearchParams({ p: incoming }) }, async ({ calls, mod, window }) => {
+    window.electronIntegration = { isElectron: false };
+    const deps = createDependencies(calls, { localState: [{ name: 'Previous' }] });
+    deps.startupConfig = { pipelineStartup: 'preset', startupPreset: 'Startup' };
+    deps.uiManager.parsePipelineState = UIManager.prototype.parsePipelineState;
+    const app = new mod.App(deps);
+    window.location.hash = '#later';
+    await app.initializeAndBuildPipeline();
+    assert.deepEqual(app.audioManager.pipelineA.map(plugin => plugin.name), ['Incoming']);
+    assert.equal(calls.some(([call]) => ['presetManager.loadPreset', 'ui.loadPipelineStateFromLocalStorage'].includes(call)), false);
   });
 });
 

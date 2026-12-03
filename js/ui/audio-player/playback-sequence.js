@@ -331,6 +331,8 @@ export class CatalogSequence {
 }
 
 export class CompositeCatalogSequence {
+  #segmentEnds;
+
   constructor({
     sequenceId,
     segments,
@@ -348,7 +350,9 @@ export class CompositeCatalogSequence {
     this.kind = 'catalog';
     this.sequenceId = sequenceId;
     this.segments = Object.freeze(segments.map(normalizeCompositeSegment));
-    this.itemCount = this.segments.reduce((total, segment) => total + segment.itemCount, 0);
+    let end = 0;
+    this.#segmentEnds = this.segments.map(segment => end += segment.itemCount);
+    this.itemCount = end;
     if (this.itemCount < 1 || this.itemCount > MAX_SEQUENCE_ITEMS) {
       throw new RangeError(`Composite itemCount must be from 1 to ${MAX_SEQUENCE_ITEMS}`);
     }
@@ -416,14 +420,14 @@ export class CompositeCatalogSequence {
 
   async getEntry(transportOrdinal) {
     const canonicalOrdinal = this.toCanonicalOrdinal(transportOrdinal);
-    const { segment, offset } = this.#findSegment(canonicalOrdinal);
+    const { segment, offset } = this.getCanonicalSegment(canonicalOrdinal);
     const sourceEntry = await segment.sequence.getEntry(segment.startOrdinal + offset);
     return compositeEntry(sourceEntry, segment.sequence.sequenceId, transportOrdinal, canonicalOrdinal);
   }
 
   peekEntry(transportOrdinal) {
     const canonicalOrdinal = this.toCanonicalOrdinal(transportOrdinal);
-    const { segment, offset } = this.#findSegment(canonicalOrdinal);
+    const { segment, offset } = this.getCanonicalSegment(canonicalOrdinal);
     const sourceEntry = segment.sequence.peekEntry?.(segment.startOrdinal + offset) ?? null;
     return sourceEntry
       ? compositeEntry(sourceEntry, segment.sequence.sequenceId, transportOrdinal, canonicalOrdinal)
@@ -489,19 +493,99 @@ export class CompositeCatalogSequence {
     }
   }
 
-  #findSegment(canonicalOrdinal) {
-    let remaining = canonicalOrdinal;
-    for (const segment of this.segments) {
-      if (remaining < segment.itemCount) return { segment, offset: remaining };
-      remaining -= segment.itemCount;
+  getCanonicalSegment(ordinal) {
+    validateOrdinal(ordinal, this.itemCount);
+    let low = 0;
+    let high = this.segments.length - 1;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (ordinal < this.#segmentEnds[middle]) high = middle;
+      else low = middle + 1;
     }
-    throw new RangeError('Composite ordinal is outside the playback sequence');
+    return { segment: this.segments[low], offset: ordinal - (this.#segmentEnds[low - 1] ?? 0) };
   }
 
   #refreshPermutation() {
     const epochSeed = shuffleEpochSeed(this.shuffleSeed, this.shuffleEpoch);
     this.permutation = new ReversibleShufflePermutation(this.itemCount, epochSeed);
   }
+}
+
+export function ordinalAfterQueueMove(ordinal, from, to) {
+  if (ordinal === from) return to;
+  if (from < ordinal && ordinal <= to) return ordinal - 1;
+  if (to <= ordinal && ordinal < from) return ordinal + 1;
+  return ordinal;
+}
+
+// Express a move in the displayed order as slices of the underlying queue.
+// Even for a shuffled catalog, only the slots between the two rows are visited.
+function queueRangesAfterMove(count, from, to, canonicalAt) {
+  if (!canonicalAt) {
+    const first = Math.min(from, to);
+    const last = Math.max(from, to);
+    const shifted = { start: from < to ? first + 1 : first, length: last - first };
+    const moved = { start: from, length: 1 };
+    return [
+      { start: 0, length: first },
+      ...(from < to ? [shifted, moved] : [moved, shifted]),
+      { start: last + 1, length: count - last - 1 }
+    ];
+  }
+  const slots = [];
+  for (let ordinal = Math.min(from, to); ordinal <= Math.max(from, to); ordinal++) {
+    const previous = ordinalAfterQueueMove(ordinal, to, from);
+    slots.push({ destination: canonicalAt(ordinal), source: canonicalAt(previous) });
+  }
+  slots.sort((a, b) => a.destination - b.destination);
+  const ranges = [];
+  function append(start, length) {
+    if (!length) return;
+    const last = ranges.at(-1);
+    if (last && last.start + last.length === start) last.length += length;
+    else ranges.push({ start, length });
+  }
+  let next = 0;
+  for (const { destination, source } of slots) {
+    append(next, destination - next);
+    append(source, 1);
+    next = destination + 1;
+  }
+  append(next, count - next);
+  return ranges;
+}
+
+export function moveQueueEntries(entries, from, to, canonicalAt) {
+  const ranges = queueRangesAfterMove(entries.length, from, to, canonicalAt);
+  return ranges.flatMap(({ start, length }) => entries.slice(start, start + length));
+}
+
+export function moveCatalogQueueEntry(sequence, from, to, sequenceId) {
+  // Composite segments already describe canonical order. A shuffled leaf needs
+  // an unshuffled view so the outer sequence applies its permutation only once.
+  const leaf = sequence.segments ? null : {
+    sequence: sequence.shuffleEnabled ? new CatalogSequence({ ...sequence, shuffleEnabled: false }) : sequence,
+    startOrdinal: 0, itemCount: sequence.itemCount
+  };
+  const segments = [];
+  const canonicalAt = sequence.shuffleEnabled ? index => sequence.toCanonicalOrdinal(index) : null;
+  const ranges = queueRangesAfterMove(sequence.itemCount, from, to, canonicalAt);
+  for (const { start, length } of ranges) {
+    const end = start + length;
+    for (let index = start; index < end;) {
+      const { segment, offset } = leaf ? { segment: leaf, offset: index } : sequence.getCanonicalSegment(index);
+      const count = Math.min(end - index, segment.itemCount - offset);
+      const startOrdinal = segment.startOrdinal + offset;
+      const last = segments.at(-1);
+      if (last?.sequence === segment.sequence && last.startOrdinal + last.itemCount === startOrdinal) {
+        last.itemCount += count;
+      } else {
+        segments.push({ sequence: segment.sequence, startOrdinal, itemCount: count });
+      }
+      index += count;
+    }
+  }
+  return new CompositeCatalogSequence({ ...sequence, sequenceId, segments });
 }
 
 export class SequenceQueueProvider {

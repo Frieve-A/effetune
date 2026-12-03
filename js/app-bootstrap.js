@@ -20,11 +20,18 @@ export function registerPipelineStateCloseHandler(
             const pipelineState = Promise.resolve(getPipelineStateForSave());
             // Silence the output before the window closes.
             await fadeOutOutput();
-            // Release the capture before the main process persists state so a
-            // loopback capture (which mutes the Windows default output) ends
-            // with the window instead of lingering until the process exits.
-            releaseAudioInput();
-            electronAPI.sendPipelineStateForClose(await pipelineState);
+            // Wait for the final state first: releasing a native App Audio input can stop the
+            // audio engine, which would make hosted plug-in state retrieval fail.
+            let state;
+            try {
+                state = await pipelineState;
+            } finally {
+                // Release the capture before the main process persists state so a
+                // loopback capture (which mutes the Windows default output) ends
+                // with the window instead of lingering until the process exits.
+                releaseAudioInput();
+            }
+            electronAPI.sendPipelineStateForClose(state);
         });
     }
 }

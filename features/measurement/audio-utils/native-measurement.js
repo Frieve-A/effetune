@@ -1,4 +1,6 @@
 import { connectAudioEngine, NativeControlClient } from '../../../js/native/engine-connection.js';
+import { desktopBufferSettings } from '../../../js/audio/native-buffer-settings.js';
+import { loadAudioPreferences } from '../../../js/electron/audio-preference-store.js';
 import i18n from '../i18n.js';
 
 const CHUNK_SAMPLES = 65536;
@@ -31,6 +33,7 @@ export class NativeMeasurement {
         this.bridge = bridge;
         this.connect = connect;
         this.queue = Promise.resolve();
+        this.inputPeak = 0;
     }
 
     async listDevices() {
@@ -62,11 +65,14 @@ export class NativeMeasurement {
                 for (const port of unusedPorts) port.close();
                 this.client = new NativeControlClient(control);
             }
+            const preferences = globalThis.window?.electronAPI?.loadAudioPreferences ? await loadAudioPreferences(true) : null;
             signal.throwIfAborted();
-            const session = await this.client.request({ type: 'openMeasurement', ...options }, 'measurementState',
+            const session = await this.client.request({ type: 'openMeasurement', ...options,
+                ...(preferences && desktopBufferSettings(preferences)) }, 'measurementState',
                 reply => reply.state === 'open' || reply.state === 'failed');
             if (session.state !== 'open') throw new Error(`Native measurement device open failed: ${session.reason}`);
             this.session = session;
+            this.inputPeak = 0;
             signal.throwIfAborted();
             return session;
         } catch (error) {
@@ -112,6 +118,8 @@ export class NativeMeasurement {
         if (!session || this.client.lifetime.signal.aborted) return Promise.resolve(null);
         this.statusRequest ??= this.client.request({ type: 'measurementStatus' }, 'measurementStatus')
             .then(status => {
+                if (this.session !== session) return null;
+                if (status.inputPeak > this.inputPeak) this.inputPeak = status.inputPeak;
                 if (status.status === 'failed' && status.reason === 'deviceLost') {
                     void this.enqueue(() => this.closeDevices(session))
                         .catch(error => console.warn('Could not release interrupted native measurement:', error));
@@ -120,6 +128,15 @@ export class NativeMeasurement {
             })
             .finally(() => { this.statusRequest = null; });
         return this.statusRequest;
+    }
+
+    // The engine resets its input peak on every status read, so keep the peak seen by any poll for the level meter.
+    async takeInputPeak() {
+        const session = this.session;
+        if (!await this.status() || this.session !== session) return 0;
+        const peak = this.inputPeak;
+        this.inputPeak = 0;
+        return peak;
     }
 
     cancel(session = this.session) {

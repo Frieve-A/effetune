@@ -722,6 +722,21 @@ export function decidePowerTarget(facts = {}, settings = {}, now = 0) {
   if (!isObject(facts)) throw new TypeError('facts must be an object');
   if (!Number.isFinite(now) || now < 0) throw new TypeError('now must be a non-negative finite number');
 
+  // Self-wake leases are force-active leases whose processor already wakes on
+  // its own (MIDI enqueue under automatic monitoring). They need no command
+  // while automatic monitoring stays in effect; any other outcome keeps them
+  // as ordinary full-process leases.
+  const selfWakeLeases = getLeaseCount(facts.selfWakeLeases);
+  if (selfWakeLeases > 0) {
+    const forceActiveLeases = getLeaseCount(facts.forceActiveLeases) - selfWakeLeases;
+    const relaxed = decidePowerTarget({
+      ...facts,
+      forceActiveLeases: forceActiveLeases > 0 ? forceActiveLeases : 0,
+      selfWakeLeases: 0
+    }, settings, now);
+    if (relaxed.processingDirective === ProcessingDirective.ALLOW_AUTOMATIC) return relaxed;
+  }
+
   const normalizedSettings = normalizePowerSettings(settings);
   const routeIntent = classifyInputRoute(facts);
   const transportDemand = deriveTransportDemand(facts);

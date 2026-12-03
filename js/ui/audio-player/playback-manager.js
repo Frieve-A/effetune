@@ -9,6 +9,9 @@ import {
   createPlaybackSourceResolutionScope,
   MaterializedSequence,
   MAX_MATERIALIZED_SEQUENCE_ITEMS,
+  moveCatalogQueueEntry,
+  moveQueueEntries,
+  ordinalAfterQueueMove,
   PendingTransportSlot,
   SequenceQueueProvider
 } from './playback-sequence.js';
@@ -515,6 +518,58 @@ export class PlaybackManager {
       this.audioPlayer.stateManager.updatePlaylist(this.playlist, currentIndex);
     }
   }
+
+  canMoveQueueEntry(state = this.audioPlayer.stateManager.getStateSnapshot()) {
+    return this.sequence.itemCount > 1 && !state.liveInputActive && !state.isTransitioning && !state.isPlaybackPending;
+  }
+
+  async moveQueueEntry(from, to, track) {
+    const { contextManager, stateManager } = this.audioPlayer;
+    const state = stateManager.getStateSnapshot();
+    const count = this.sequence.itemCount;
+    if (![from, to].every(index => Number.isSafeInteger(index) && index >= 0 && index < count) ||
+        from === to || !this.canMoveQueueEntry(state)) return false;
+    const { startOrdinal, rows } = state.queueWindow;
+    const pageStart = Math.min(to, Math.max(startOrdinal, to - rows.length + 1));
+    if (contextManager?.nativeQueueOwned) {
+      if (this.catalogSequence !== contextManager.nativeQueue ||
+          !await contextManager.moveNativeQueueEntry(from, to, track)) return false;
+      await this.refreshCatalogQueuePage(pageStart);
+      return true;
+    }
+    const visibleEntry = this.catalogSequence ? rows[from - startOrdinal] : this.playlist[from];
+    const movingCurrent = from === state.currentTrackIndex && track === state.currentTrack;
+    if (!movingCurrent && (!samePlaybackEntry(visibleEntry, track) ||
+        (this.catalogSequence && visibleEntry.canonicalOrdinal !== this.catalogSequence.toCanonicalOrdinal(from)))) return false;
+
+    const currentOrdinal = ordinalAfterQueueMove(state.currentTrackIndex, from, to);
+    this.pendingTransport.invalidate();
+    this.trackCommandGeneration++;
+    let page;
+    if (this.catalogSequence) {
+      const reordered = moveCatalogQueueEntry(this.catalogSequence, from, to, createCompositeSequenceId('move'));
+      page = this.installCatalogSequence(reordered, {
+        currentOrdinal, currentTrack: state.currentTrack,
+        resolvedEntries: new Map([[currentOrdinal, state.currentTrack]]),
+        preservePlaybackGeneration: true, queuePageStart: pageStart, saveSession: false
+      });
+    } else {
+      const original = this.originalPlaylist;
+      const canonical = new Map(original.map((entry, index) => [this.playbackEntryIds.get(entry), index]));
+      this.originalPlaylist = moveQueueEntries(original, from, to,
+        index => canonical.get(this.playbackEntryIds.get(this.playlist[index])));
+      this.playlist = [...this.playlist];
+      const [entry] = this.playlist.splice(from, 1);
+      this.playlist.splice(to, 0, entry);
+      this.reindexFailedTrackSkipState(this.failedTrackSkipState);
+      this.syncMaterializedSequence();
+      stateManager.updatePlaylist(this.playlist, currentOrdinal, { preserveCurrentTrack: true });
+    }
+    contextManager?.refreshActiveRegionTransportPlan?.();
+    this.savePlaybackSession(true, { committed: true });
+    await page;
+    return true;
+  }
   
   /**
    * Get track at specified index
@@ -762,6 +817,7 @@ export class PlaybackManager {
     currentOrdinal = 0,
     currentTrack = null,
     resolvedEntries = null,
+    queuePageStart,
     preservePlaybackGeneration = false,
     saveSession = true
   } = {}) {
@@ -781,9 +837,12 @@ export class PlaybackManager {
       currentTrack,
       playbackGeneration: this.playbackGeneration
     });
-    void this.refreshCatalogQueueWindow(currentOrdinal);
+    const page = queuePageStart === undefined
+      ? this.refreshCatalogQueueWindow(currentOrdinal)
+      : this.refreshCatalogQueuePage(queuePageStart);
     this.queueChangeListener?.();
     if (saveSession) this.savePlaybackSession(true, { committed: true });
+    return page;
   }
 
   async refreshCatalogQueueWindow(centerOrdinal = this.audioPlayer.stateManager?.getCurrentTrackIndex?.() ?? 0) {

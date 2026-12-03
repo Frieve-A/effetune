@@ -53,6 +53,7 @@ class NetworkLocalDelay {
 public:
   NetworkLocalDelay(unsigned sampleRate, unsigned channels);
   void set(bool active, unsigned samples) noexcept;
+  void resetHistory() noexcept { written_ = 0; }
   void process(float *planar, unsigned frames) noexcept;
   unsigned samples() const noexcept { return current_; }
   bool active() const noexcept { return active_; }

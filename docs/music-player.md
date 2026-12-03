@@ -60,6 +60,7 @@ Notes, rests, chords, voices, ties, tempo changes, and standard repeats with alt
 
 ## Playback Controls
 
+- To change the playback order, expand the Player and drag a track to the insertion line. You can also right-click a track (or touch and hold) and choose **Move Up** or **Move Down** to move it one place, or **Move to Top** or **Move to Bottom** to make it the first or last track in the queue. The current track keeps playing.
 - Pausing, resuming, or closing the player with **×** uses a short fade to avoid clicks.
 - Click the playback speed button next to **Shuffle** to choose one of nine presets or set any speed from `0.25x` to `4x` in `0.01x` steps. **Preserve Pitch** is on by default so pitch stays constant as speed changes; turn it off to let pitch rise and fall with speed like a tape or record.
 - In the desktop app, choose **View > Mini Player** (`Ctrl/Cmd+Shift+M`) or click the player's mini-player button to switch to a compact window. Click the pin button to keep it always on top.
