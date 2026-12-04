@@ -109,8 +109,10 @@ test('contracts skips lightweight and failed runs to prove the entire effective 
   const full = run(100, baseline);
   const intermediate = run(101, fast);
   const failed = run(102, 'd'.repeat(40), { conclusion: 'failure' });
+  const firstPage = `<https://api.github.com/repositories/926029975/compare/${baseline}...${checkedOut}?per_page=100&page=1>; rel="first"`;
   const fixture = simulate(runs(failed, intermediate, full), intermediate,
-    jobs(intermediate, [{ ...step, name: 'Verify release workflow contracts' }]), full, jobs(full), comparison());
+    jobs(intermediate, [{ ...step, name: 'Verify release workflow contracts' }]), full, jobs(full),
+    Response.json(comparison(), { headers: { link: firstPage } }));
   assert.deepEqual(await fixture.check('contracts'), { sha: baseline, runId: 100, attempt: 1, files: 2 });
   assert.equal(fixture.calls[0].searchParams.has('head_sha'), false);
   assert.match(fixture.calls.at(-1).pathname, new RegExp(`/compare/${baseline}\\.\\.\\.${checkedOut}$`));

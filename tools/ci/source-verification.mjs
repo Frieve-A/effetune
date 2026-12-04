@@ -84,7 +84,10 @@ export async function sourceVerification(mode, sha, { token, fetcher = fetch } =
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }
     });
     if (!response.ok) throw new Error('GitHub verification metadata unavailable');
-    return { data: await response.json(), paginated: response.headers.has('link') };
+    const link = response.headers.get('link');
+    // GitHub may emit a lone first-page link even when the comparison fits on one page.
+    const paginated = link !== null && !/^<[^>]+>; rel="first"$/.test(link);
+    return { data: await response.json(), paginated };
   };
   try {
     const query = new URLSearchParams({ branch: 'main', event: 'push', status: 'success', per_page: String(runPageSize) });
