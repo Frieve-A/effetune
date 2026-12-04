@@ -568,18 +568,32 @@ test('a VST 3 editor opens, resizes, records its edit and closes', async context
     return;
   }
   await withEngine(async engine => {
+    // Share a deadline across editor operations so the failure can report the
+    // current phase before the audio engine session's command timeout.
+    const deadline = performance.now() + 10_000;
+    async function waitForEditor(description, received) {
+      while (performance.now() < deadline) {
+        await engine.render();
+        if (received()) return;
+        await delay(5);
+      }
+      const replies = engine.messages.filter(m => m.id === 1 || m.type === 'commandRejected');
+      assert.fail(`${description} did not arrive. Editor events: ${JSON.stringify(engine.editorEvents())}. ` +
+        `Host replies: ${JSON.stringify(replies)}`);
+    }
+
     await engine.open(2);
     await engine.configure([{ id: 1, plugin: 'fault' }]);
     await engine.until(1, ['ready']);
     await engine.send({ type: 'pluginHostGetParams', id: 1 });
     // Host replies are relayed while the engine renders.
     const params = () => engine.messages.find(m => m.type === 'pluginHostParams' && m.id === 1);
-    await engine.renderUntil(params, { limit: 2000 });
+    await waitForEditor('VST 3 editor parameters', params);
     assert.equal(params().editor, true);
     await engine.send({ type: 'pluginHostEditor', id: 1, open: true });
-    const edit = () => engine.messages.find(m => m.type === 'pluginHostStateBody' && m.reason === 'edit');
+    const edit = () => engine.messages.some(m => m.type === 'pluginHostStateBody' && m.id === 1 && m.reason === 'edit');
     // The edit's state follows kEditSettle (300 ms) after the edit.
-    await engine.renderUntil(edit, { render: async () => { await delay(5); return engine.render(); }, limit: 400 });
+    await waitForEditor('VST 3 editor state after the edit', edit);
     assert.deepEqual(engine.editorEvents(), ['attached 320 200', 'size 400 300']);
     // The edit reaches the next block: the node now processes at the edited gain.
     const result = await engine.render(signal);
@@ -588,8 +602,8 @@ test('a VST 3 editor opens, resizes, records its edit and closes', async context
     // A second press brings the open editor forward without opening another.
     await engine.send({ type: 'pluginHostEditor', id: 1, open: true });
     await engine.send({ type: 'pluginHostEditor', id: 1, open: false });
-    await engine.renderUntil(() => engine.messages.some(m => m.type === 'pluginHostEditorClosed' && m.id === 1),
-      { limit: 2000 });
+    await waitForEditor('VST 3 editor close notification',
+      () => engine.messages.some(m => m.type === 'pluginHostEditorClosed' && m.id === 1));
     assert.deepEqual(engine.editorEvents(), ['attached 320 200', 'size 400 300', 'removed']);
     await engine.finish();
   });

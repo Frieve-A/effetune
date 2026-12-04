@@ -1,4 +1,4 @@
-self.EFFECTUNE_CACHE_VERSION = "effetune-v2.21.0-366cefad83a6933d";
+self.EFFECTUNE_CACHE_VERSION = "effetune-v2.21.0-b5ffbcd30bb72d14";
 self.EFFECTUNE_PRECACHE_URLS = [
   "./LICENSE",
   "./css/asset-library.css",
@@ -881,7 +881,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/app-bootstrap.js": "sha256-c9X0B6HNqvzYkJdC7NMwV6m2BSFgl59RW1hds9Q37XE=",
   "./js/app.js": "sha256-7YEJNMElw5QTjRdL6rDdSoNdHkvPMiTn2m+vjVhXPYU=",
   "./js/audio-manager.js": "sha256-DJ8X5MWZFE52g+3xrlkuKlb0D1aUUMo12WASZY2WcjU=",
-  "./js/audio/audio-activation-coordinator.js": "sha256-IGZbo3qnlalwMxfL+3okfX+Pe3tOaNoO1A7fPK6anuY=",
+  "./js/audio/audio-activation-coordinator.js": "sha256-f8Mws1tsgj8Qk8RevEdWaY8lQxAO+esQj1TabfdXteA=",
   "./js/audio/audio-context-manager.js": "sha256-RpXcjR4X8S6zR23QwEyyaadLnWdhNszPHmZrjukxWH0=",
   "./js/audio/audio-device-constants.js": "sha256-bSUHhVyXdLsOWO8ByyCTKVO0l8IG0zd44scPx3mV3hI=",
   "./js/audio/audio-encoder.js": "sha256-4pgH9DLdMwCj16hjCti9VbG/DNAKOZ0iuxYuHKUEmhk=",
@@ -1093,7 +1093,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/midi/system-reset.js": "sha256-BMX9gckY+gzdysANVOjPzYxHu+R50as5d0nti8N3lVw=",
   "./js/midi/wrd-parser.js": "sha256-dYPvUaf+NgXHnyieDJvHr+IyFbMiFF8tHvFwraiRE70=",
   "./js/native/app-audio-input.js": "sha256-iGhK1Jce2Ki9RonLuGbf6/Gqu6DKjBzN0Y+7DVYtxZk=",
-  "./js/native/audio-manager.js": "sha256-aoeiD++vO+C6ZGE22FdZTzpJ6ehbkV2B4JNUF9EyhJA=",
+  "./js/native/audio-manager.js": "sha256-aCV0l5iBVR/n/jO7bXZlbFzMep81Fnk5MOpMwfQziSA=",
   "./js/native/engine-connection.js": "sha256-Sy3qYAUnCfcQQPnvM0DzKxbAbDyF2+eWWY/t7GSwpPM=",
   "./js/native/engine-endpoint.js": "sha256-z0hOx5qWJPRDTXytc/WQqM0SQjz49lf8SxRDw6JMBek=",
   "./js/native/feed-worklet.js": "sha256-vctEfS0FCeqS2Nk+PROK1Zcpxv/dZczxb0QEy8vuhxw=",

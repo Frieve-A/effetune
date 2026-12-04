@@ -14,6 +14,7 @@ const MIB = 1024 * 1024;
 const runProcess = promisify(execFile);
 const FAULT = 'EffeTune Test Fault';
 const TEST_CLASSES = ['EffeTune Test Fault','EffeTune Test Gain','EffeTune Test Instrument','EffeTune Test Latency'];
+const WINDOW_STATE = JSON.stringify({bounds:{width:1280,height:800}});
 
 // The test plug-ins are built with the C++ tests of any configuration.
 const vst3Fixture = findBuiltFixture('vst3-test-plugins/effetune-test-fault.vst3');
@@ -23,6 +24,13 @@ const vst3Node = page => page.evaluate(() => {
   const plugin = window.audioManager.pipeline.find(candidate => candidate instanceof Vst3);
   return plugin && {id:plugin.id,state:plugin._runtimeState,bytes:plugin.getStateBytes()?.length ?? 0};
 });
+
+async function openEffectList(page) {
+  // Startup layout can collapse the list after the catalog has already loaded.
+  await page.waitForFunction(() => window.uiManager.pluginListManager.collapseManager.readyForLayout);
+  const sidebar = page.locator('#sidebarButton');
+  if (await sidebar.getAttribute('aria-expanded') === 'false') await sidebar.click();
+}
 
 // Launches the app with a catalog containing only the test plug-ins.
 async function launchWithTestPlugins(t, env = {}) {
@@ -34,14 +42,12 @@ async function launchWithTestPlugins(t, env = {}) {
     return null;
   }
   const catalog = {version:2,folders:[{id:'e'.repeat(24),path:plugins}],modules:[],audioUnits:[]};
-  // The effect list hides itself when the pipeline does not fit beside it, as in the default
-  // 1440-pixel window on a display without a window manager to enlarge it.
-  const windowState = {bounds:{width:1920,height:1080}};
   const fixture = await launchNativeAudioFixture(t,{preferences:{outputChannels:4},
-    files:{'plugin-host-catalog.json':JSON.stringify(catalog),'window-state.json':JSON.stringify(windowState)},env});
+    files:{'plugin-host-catalog.json':JSON.stringify(catalog),'window-state.json':WINDOW_STATE},env});
   if (!fixture) return null;
   const items = fixture.page.locator('.category-row[data-category^="VST 3"] .plugin-item');
   await items.filter({hasText:FAULT}).waitFor({timeout:30000});
+  await openEffectList(fixture.page);
   return {page:fixture.page,items};
 }
 
@@ -216,7 +222,7 @@ test('a VST 3 editor edit records one undo entry and the editor closes', {timeou
 
 if (auRun) {
   test('Audio Unit catalog, settings and editor work in the native desktop pipeline', {timeout:120000}, async t => {
-    const fixture = await launchNativeAudioFixture(t, {files:{'window-state.json':JSON.stringify({bounds:{width:1920,height:1080}})}});
+    const fixture = await launchNativeAudioFixture(t,{files:{'window-state.json':WINDOW_STATE}});
     const {application, page, profile} = fixture;
     const windows = async () => {
       const {stdout} = await runProcess(auRun.windowProbe,[String(application.process().pid)],{timeout:5000});
@@ -233,6 +239,7 @@ if (auRun) {
       const categories = await page.locator('.plugin-list-content .category-row').evaluateAll(rows => rows.map(row => row.dataset.category));
       const index = categories.indexOf(title);
       assert.ok(index > categories.indexOf('Analyzer') && index < categories.indexOf('Basics'));
+      await openEffectList(page);
       await category.getByText(`${entry.name}${entry.vendor}`,{exact:true}).dblclick();
       return waitForNativeObservation(() => page.evaluate(cid => {
         const plugin = window.audioManager.pipeline.find(candidate => candidate instanceof window.AuPlugin && candidate.cid === cid);

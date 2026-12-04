@@ -617,65 +617,86 @@ export class NativeAudioManager extends AudioManager {
     const outputGeneration = this.session.outputGeneration;
     const current = () => this.control === control && this.session.outputGeneration === outputGeneration &&
       (freshOwner || this.session.recoveryId === data.recoveryId) && !this.failed;
-    const previousGraph = this.workletNode?.port.appliedGraph;
-    for (const node of this.endpoints) node?.port.close();
-    this.endpoints.length = 0;
-    this._parallelWorkletB = null;
-    this._parallelPreparing = this._parallelActive = false;
-    const primary = this.makeEndpoint(0);
-    primary.port.recovering = true;
-    if (previousGraph?.playable) primary.port.recoveryGraph = previousGraph;
-    this.contextManager.workletNode = window.workletNode = primary;
-    this.updateExposedProperties();
-    this._primaryWorkletEpoch++;
-    this._advanceAudioGraphGeneration();
-    this._pruneInactiveDspWorklets();
-    this.telemetryHub.setPort(primary.port);
-    this.networkRoute = this.networkPaths = null;
-    this.telemetryHub.routeRevision = -1;
-    this.restoreEndpoint(primary,data,false);
-    this.send({type:'setInputMix',enabled:this.inputMixEnabled === true});
-    // The device keeps its recovery gate closed while real callbacks install
-    // assets, prepare instruments and settle both Double-Blind Test branches.
-    const stream = await this.request({type:'startStream'},'sessionState',s => s.state === 'running' || s.state === 'failed');
-    if (!current()) return;
-    if (stream.state !== 'running') throw new Error('The replacement audio stream could not start');
-    const ready = this.parallelIntent ? await this.enableParallelPipelines(this.parallelIntent) : await this.preparePrimary(primary);
-    if (!current()) return;
-    if (!ready || !await this.waitForSfzRuntimeStarts()) throw new Error('Instrument or pipeline recovery failed');
-    const player = window.uiManager?.audioPlayer?.contextManager;
-    if (player?.midiTimeline && !await player.restoreMidiAfterDeviceReset(current))
-      throw new Error('MIDI transport recovery failed');
-    if (!current()) return;
-    this.resumeSfzRuntimes();
-    this._syncLiveMidiInputTargets();
-    await this._applyWorkletOutputDelays([...this._getActiveDspWorklets()]);
-    if (await this._networkOutputPortRequester?.() === false) throw new Error('Network audio registration failed');
-    if (!current()) return;
-    const delay = this._networkOutputLocalDelay;
-    const requestId = this._networkDelayRequestId + 1;
-    const localReady = this.waitFor('networkDelayApplied',m => !m.branch && m.requestId >= requestId &&
-      (!this.appAudio || m.outputGeneration === outputGeneration));
-    this.setNetworkOutputLocalDelay(delay.active,delay.delayMs,delay.localEnabled,delay.syncDelayMs,delay.syncRevision);
-    await localReady;
-    if (!current()) return;
-    if (!await this._requestDspControl(primary,'awaitOutputReady','outputReady',{},DRIVER_RESPONSE_TIMEOUT_MS))
-      throw new Error('Replacement audio output did not become ready');
-    if (!current()) return;
-    if (primary.port.appliedGraph?.playable || primary.port.appliedGraph?.bypass || this._parallelActive)
-      this.capacityOutputHeld = false;
-    primary.port.recovering = false;
-    delete primary.port.recoveryGraph;
-    this.send({type:'fadeOutput',gain:this.outputTarget ?? 0,duration:0});
-    if (!freshOwner) {
-      const result = await this.request({type:'releaseRecovery',recoveryId:data.recoveryId},'recoveryReleased',
-        m => m.recoveryId === data.recoveryId);
+    const progress = {recoveryId:data.recoveryId ?? null,phase:'restore-endpoint'};
+    this.outputRecoveryProgress = progress;
+    try {
+      const previousGraph = this.workletNode?.port.appliedGraph;
+      for (const node of this.endpoints) node?.port.close();
+      this.endpoints.length = 0;
+      this._parallelWorkletB = null;
+      this._parallelPreparing = this._parallelActive = false;
+      const primary = this.makeEndpoint(0);
+      primary.port.recovering = true;
+      if (previousGraph?.playable) primary.port.recoveryGraph = previousGraph;
+      this.contextManager.workletNode = window.workletNode = primary;
+      this.updateExposedProperties();
+      this._primaryWorkletEpoch++;
+      this._advanceAudioGraphGeneration();
+      this._pruneInactiveDspWorklets();
+      this.telemetryHub.setPort(primary.port);
+      this.networkRoute = this.networkPaths = null;
+      this.telemetryHub.routeRevision = -1;
+      this.restoreEndpoint(primary,data,false);
+      this.send({type:'setInputMix',enabled:this.inputMixEnabled === true});
+      // The device keeps its recovery gate closed while real callbacks install
+      // assets, prepare instruments and settle both Double-Blind Test branches.
+      progress.phase = 'start-stream';
+      const stream = await this.request({type:'startStream'},'sessionState',s => s.state === 'running' || s.state === 'failed');
       if (!current()) return;
-      recordDiagnosticEvent('recoveryReleased', {accepted:result.accepted === true});
-      if (!result.accepted) throw new Error('Replacement audio output was not released');
-      if (!this.streamRequested) await this.streamState(false);
+      if (stream.state !== 'running') throw new Error('The replacement audio stream could not start');
+      progress.phase = 'prepare-pipeline';
+      const ready = this.parallelIntent ? await this.enableParallelPipelines(this.parallelIntent) : await this.preparePrimary(primary);
+      if (!current()) return;
+      if (!ready) throw new Error('Pipeline recovery failed');
+      progress.phase = 'start-instruments';
+      if (!await this.waitForSfzRuntimeStarts()) throw new Error('Instrument recovery failed');
+      const player = window.uiManager?.audioPlayer?.contextManager;
+      progress.phase = 'restore-midi';
+      if (player?.midiTimeline && !await player.restoreMidiAfterDeviceReset(current))
+        throw new Error('MIDI transport recovery failed');
+      if (!current()) return;
+      this.resumeSfzRuntimes();
+      this._syncLiveMidiInputTargets();
+      progress.phase = 'apply-output-delays';
+      await this._applyWorkletOutputDelays([...this._getActiveDspWorklets()]);
+      progress.phase = 'register-network-output';
+      if (await this._networkOutputPortRequester?.() === false) throw new Error('Network audio registration failed');
+      if (!current()) return;
+      progress.phase = 'apply-network-delay';
+      const delay = this._networkOutputLocalDelay;
+      const requestId = this._networkDelayRequestId + 1;
+      const localReady = this.waitFor('networkDelayApplied',m => !m.branch && m.requestId >= requestId &&
+        (!this.appAudio || m.outputGeneration === outputGeneration));
+      this.setNetworkOutputLocalDelay(delay.active,delay.delayMs,delay.localEnabled,delay.syncDelayMs,delay.syncRevision);
+      await localReady;
+      if (!current()) return;
+      progress.phase = 'await-output-ready';
+      if (!await this._requestDspControl(primary,'awaitOutputReady','outputReady',{},DRIVER_RESPONSE_TIMEOUT_MS))
+        throw new Error('Replacement audio output did not become ready');
+      if (!current()) return;
+      if (primary.port.appliedGraph?.playable || primary.port.appliedGraph?.bypass || this._parallelActive)
+        this.capacityOutputHeld = false;
+      primary.port.recovering = false;
+      delete primary.port.recoveryGraph;
+      this.send({type:'fadeOutput',gain:this.outputTarget ?? 0,duration:0});
+      if (!freshOwner) {
+        progress.phase = 'release-output';
+        const result = await this.request({type:'releaseRecovery',recoveryId:data.recoveryId},'recoveryReleased',
+          m => m.recoveryId === data.recoveryId);
+        if (!current()) return;
+        recordDiagnosticEvent('recoveryReleased', {accepted:result.accepted === true});
+        if (!result.accepted) throw new Error('Replacement audio output was not released');
+        if (!this.streamRequested) {
+          progress.phase = 'stop-stream';
+          await this.streamState(false);
+        }
+      }
+      return current();
+    } catch (cause) {
+      throw new Error(`Native output recovery ${progress.recoveryId ?? 'new-owner'} failed at ${progress.phase}: ${cause.message}`, {cause});
+    } finally {
+      if (this.outputRecoveryProgress === progress) this.outputRecoveryProgress = null;
     }
-    return current();
   }
   async preparePrimary(primary) {
     const deadline = Date.now() + 15000;
