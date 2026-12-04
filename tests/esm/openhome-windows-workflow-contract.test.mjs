@@ -175,8 +175,8 @@ test('Windows release signing is mandatory before installers and artifact upload
   assert.ok(pack < signing && signing < installers && installers < upload);
   const signStep = windows.slice(signing, installers);
   assert.doesNotMatch(signStep, /\n\s+if:|continue-on-error:/);
-  assert.match(signStep, /GITHUB_REPOSITORY -ne 'Frieve-A\/effetune'/);
-  assert.match(signStep, /GITHUB_REF_TYPE -ne 'tag'.*GITHUB_REF_NAME -ne "v\$version"/);
+  assert.match(signStep, /DESKTOP_RELEASE_AUTHORIZED -ne 'true'/);
+  assert.match(signStep, /DESKTOP_RELEASE_TAG -ne "v\$version".*\(git rev-parse HEAD\) -ne \$env:DESKTOP_SOURCE_SHA/);
   assert.match(signStep, /-not \$env:EVS_ACCOUNT_NAME -or -not \$env:EVS_PASSWD/);
   assert.match(signStep, /castlabs_evs\.account --no-ask reauth/);
   assert.match(signStep, /castlabs_evs\.vmp --no-ask sign-pkg --streaming dist\/win-unpacked/);
@@ -210,8 +210,8 @@ test('macOS ECS release signs VMP before ad-hoc signing and preserves it through
   assert.ok(signing >= 0 && signing < packaging && packaging < upload);
   const signStep = macos.slice(signing, packaging);
   assert.doesNotMatch(signStep, /\n\s+if:|continue-on-error:/);
-  assert.match(signStep, /GITHUB_REPOSITORY" != 'Frieve-A\/effetune'/);
-  assert.match(signStep, /GITHUB_REF_TYPE" != 'tag'.*GITHUB_REF_NAME" != "v\$\{version\}"/);
+  assert.match(signStep, /DESKTOP_RELEASE_AUTHORIZED" != 'true'/);
+  assert.match(signStep, /DESKTOP_RELEASE_TAG" != "v\$\{version\}".*git rev-parse HEAD\)" != "\$DESKTOP_SOURCE_SHA"/);
   assert.match(signStep, /EVS_ACCOUNT_NAME:\?Configure/);
   assert.match(signStep, /EVS_PASSWD:\?Configure/);
   assert.match(signStep, /EVS_CONFIG_FILE: \$\{\{ runner\.temp \}\}\/effetune-evs\.json/);
@@ -249,8 +249,8 @@ test('Linux release signatures are required and verified before packaging and up
   assert.ok(signing >= 0 && signing < packaging && packaging < upload);
   const signStep = linux.slice(signing, packaging);
   assert.doesNotMatch(signStep, /\n\s+if:|continue-on-error:/);
-  assert.match(signStep, /GITHUB_REPOSITORY" != 'Frieve-A\/effetune'/);
-  assert.match(signStep, /GITHUB_REF_TYPE" != 'tag'.*GITHUB_REF_NAME" != "v\$\{version\}"/);
+  assert.match(signStep, /DESKTOP_RELEASE_AUTHORIZED" != 'true'/);
+  assert.match(signStep, /DESKTOP_RELEASE_TAG" != "v\$\{version\}".*git rev-parse HEAD\)" != "\$DESKTOP_SOURCE_SHA"/);
   assert.match(signStep, /APPIMAGE_GPG_PRIVATE_KEY:\?Configure/);
   assert.match(signStep, /APPIMAGE_GPG_PASSPHRASE:\?Configure/);
   assert.match(signStep, /APPIMAGE_GPG_KEY_FINGERPRINT:\?Configure/);
@@ -449,7 +449,7 @@ test('pinned ohNet size format corrections reject unexpected upstream source bef
   }
 });
 
-test('desktop tag jobs build every platform package after exact-version preflight', () => {
+test('desktop builds use the verified tag commit for every platform and source archive', () => {
   const desktopPackageContract = [
     workflows.build,
     workflows.ci,
@@ -462,13 +462,26 @@ test('desktop tag jobs build every platform package after exact-version prefligh
   );
   assert.match(workflows.desktopRelease, /^\s+tags:\s*$/m);
   assert.match(workflows.desktopRelease, /^\s+- 'v\*'$/m);
-  assert.doesNotMatch(workflows.desktopRelease, /pull_request:|workflow_dispatch:/);
+  assert.match(workflows.desktopRelease, /^\s+workflow_dispatch:$/m);
+  assert.doesNotMatch(workflows.desktopRelease, /pull_request:/);
 
   const preflight = jobBlock(workflows.desktopRelease, 'preflight');
   assert.match(preflight, /github\.repository == 'Frieve-A\/effetune'/);
+  assert.match(preflight, /github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  assert.match(preflight, /github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main' && github\.ref_protected/);
+  assert.match(preflight, /git\/ref\/tags\/\$RELEASE_TAG/);
+  assert.match(preflight, /\[\[ "\$ref" == "commit:\$SOURCE_SHA" \]\]/);
+  assert.match(preflight, /compare\/\$SOURCE_SHA\.\.\.\$GITHUB_SHA\?per_page=1/);
+  assert.match(preflight, /\[\[ "\$relation" == ahead \|\| "\$relation" == identical \]\]/);
+  assert.match(preflight, /ref: refs\/tags\/\$\{\{ steps\.source\.outputs\.release_tag \}\}/);
   assert.match(preflight, /expected="v\$\(node -p "require\('\.\/package\.json'\)\.version"\)"/);
-  assert.match(preflight, /test "\$GITHUB_REF_NAME" = "\$expected"/);
-  assert.match(preflight, /dsp-v\*/);
+  assert.match(preflight, /test "\$RELEASE_TAG" = "\$expected"/);
+  assert.match(preflight, /test "\$\(git rev-parse HEAD\)" = "\$SOURCE_SHA"/);
+  assert.match(preflight, /test "\$GITHUB_REF" = "refs\/tags\/\$RELEASE_TAG"/);
+  assert.match(preflight, /name: desktop-release-source-receipt/);
+  assert.match(workflows.build, /github\.repository == 'Frieve-A\/effetune'/);
+  assert.match(workflows.build, /github\.workflow_ref == format\('\{0\}\/\.github\/workflows\/desktop-release\.yml@\{1\}', github\.repository, github\.ref\)/);
+  assert.match(workflows.build, /github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main' && github\.ref_protected/);
   assert.match(preflight, /^\s+run: npm run verify:npm-signatures$/m);
   assert.equal(preflight.match(/^\s+run: npm run verify$/gm)?.length, 1);
 
@@ -494,6 +507,17 @@ test('desktop tag jobs build every platform package after exact-version prefligh
 
   const buildWindows = jobBlock(workflows.build, 'build-windows');
   const buildMacos = jobBlock(workflows.build, 'build-macos');
+  for (const platform of [linux, windows, macos]) {
+    assert.match(platform, /release_tag: \$\{\{ needs\.preflight\.outputs\.release_tag \}\}/);
+    assert.match(platform, /source_sha: \$\{\{ needs\.preflight\.outputs\.source_sha \}\}/);
+  }
+  for (const platform of ['build-linux', 'build-windows', 'build-macos']) {
+    assert.match(jobBlock(workflows.build, platform), /ref: \$\{\{ inputs\.source_sha \}\}/);
+  }
+  const sources = jobBlock(workflows.desktopRelease, 'sources');
+  assert.match(sources, /needs: \[preflight, linux, windows, macos\]/);
+  assert.match(sources, /ref: \$\{\{ needs\.preflight\.outputs\.source_sha \}\}/);
+  assert.match(buildWindows, /run: npm run test:audio-engine\n\n      - name: Run rolling PCM Electron tests/);
   assert.match(buildWindows, /node scripts\/pack-ecs\.mjs --prepackaged dist\/win-unpacked --output dist/);
   assert.match(buildMacos, /node scripts\/pack-ecs\.mjs --sign-vmp --output dist/);
   for (const build of [buildWindows, buildMacos]) {

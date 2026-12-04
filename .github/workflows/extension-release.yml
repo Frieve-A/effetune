@@ -1,4 +1,5 @@
 name: Browser Extension Release
+run-name: ${{ inputs.edge_recovery_run && format('Edge recovery from run {0}', inputs.edge_recovery_run) || '' }}
 
 on:
   push:
@@ -15,6 +16,14 @@ on:
         description: Submit for review and publish after approval (unchecked uploads a draft only)
         type: boolean
         default: false
+      edge_recovery_run:
+        description: Original failed tag run ID for Edge-only recovery from protected main
+        type: string
+        required: false
+      edge_recovery_zip_sha256:
+        description: SHA-256 of the verified ZIP from the original run (Edge recovery only)
+        type: string
+        required: false
 
 concurrency:
   group: extension-release
@@ -29,7 +38,7 @@ env:
 jobs:
   package:
     name: Verify and package extension
-    if: github.repository == 'Frieve-A/effetune'
+    if: github.repository == 'Frieve-A/effetune' && !inputs.edge_recovery_run && !inputs.edge_recovery_zip_sha256
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -125,3 +134,45 @@ jobs:
           EDGE_ADDONS_CLIENT_ID: ${{ vars.EDGE_ADDONS_CLIENT_ID }}
           EDGE_ADDONS_PRODUCT_ID: ${{ vars.EDGE_ADDONS_PRODUCT_ID }}
         run: node scripts/release-extension.mjs edge
+
+  edge-recovery:
+    name: Recover an Edge submission
+    if: >-
+      github.repository == 'Frieve-A/effetune' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (inputs.edge_recovery_run || inputs.edge_recovery_zip_sha256)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    env:
+      EDGE_RECOVERY_SOURCE_RUN: ${{ inputs.edge_recovery_run }}
+      EDGE_RECOVERY_ZIP_SHA256: ${{ inputs.edge_recovery_zip_sha256 }}
+      EXTENSION_STORE: ${{ inputs.store }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check protected main and verify original Edge release run
+        id: source
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-extension.mjs edge-recovery-check
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.source.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.edge_recovery_run }}
+          merge-multiple: true
+          path: out
+      - name: Upload verified ZIP and submit the Edge update
+        env:
+          EDGE_ADDONS_API_KEY: ${{ secrets.EDGE_ADDONS_API_KEY }}
+          EDGE_ADDONS_CLIENT_ID: ${{ vars.EDGE_ADDONS_CLIENT_ID }}
+          EDGE_ADDONS_PRODUCT_ID: ${{ vars.EDGE_ADDONS_PRODUCT_ID }}
+        run: node scripts/release-extension.mjs edge-recovery

@@ -12,6 +12,10 @@ const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const repository = 'Frieve-A/effetune';
 const environment = 'microsoft-store';
+const desktopWorkflow = 'desktop-release.yml';
+const sourceReceiptArtifact = 'desktop-release-source-receipt';
+const sourceReceiptFile = 'desktop-source.json';
+const storeArtifact = 'store-msix-x64';
 const storeApi = 'https://manage.devcenter.microsoft.com/v1.0/my';
 const terminalStates = new Set(['success', 'failure', 'error', 'inactive']);
 const activeSubmissionStates = new Set([
@@ -135,32 +139,113 @@ async function recordStatus(github, deployment, phase, submissionId, state = 'in
   });
 }
 
-async function downloadEvidence(github, { tag, commit }, env) {
-  const runs = await allPages(github,
-    `actions/workflows/desktop-release.yml/runs?head_sha=${encodeURIComponent(commit)}&event=push`, 'workflow_runs');
-  const run = runs.filter(item => item.conclusion === 'success' && item.head_sha === commit &&
-    item.head_branch === tag).sort((a, b) => b.id - a.id)[0];
-  if (!run) throw new Error('No successful desktop build exists for this exact tag and commit.');
-  const artifacts = await allPages(github, `actions/runs/${run.id}/artifacts`, 'artifacts');
-  if (!artifacts.some(item => item.name === 'store-msix-x64' && !item.expired)) {
-    throw new Error('Missing retained store-msix-x64 evidence. Rebuild the same release tag.');
+function manualArtifact(artifacts, name, run) {
+  const matches = artifacts.filter(artifact => artifact.name === name && artifact.expired === false);
+  if (matches.length !== 1) return undefined;
+  const artifact = matches[0];
+  const producer = artifact.workflow_run;
+  if (producer?.id === run.id && producer.repository_id === run.repository.id &&
+      producer.head_repository_id === run.head_repository.id && producer.head_branch === 'main' &&
+      producer.head_sha === run.head_sha) return artifact;
+}
+
+export async function selectEvidenceBuild(github, { tag, commit, buildRunId, buildRunAttempt }, readReceipt) {
+  const workflows = `actions/workflows/${desktopWorkflow}/runs`;
+  const artifactsFor = run => allPages(github, `actions/runs/${run.id}/artifacts`, 'artifacts');
+  if (buildRunAttempt === undefined) {
+    const runs = await allPages(github,
+      `${workflows}?head_sha=${encodeURIComponent(commit)}&event=push`, 'workflow_runs');
+    const run = runs.filter(item => item.conclusion === 'success' && item.head_sha === commit &&
+      item.head_branch === tag).sort((a, b) => b.id - a.id)[0];
+    if (run && (await artifactsFor(run)).some(item => item.name === storeArtifact && !item.expired)) {
+      return { runId: run.id };
+    }
   }
+
+  const manualRuns = await allPages(github,
+    `${workflows}?branch=main&event=workflow_dispatch&status=success`, 'workflow_runs');
+  for (const run of manualRuns.sort((a, b) => b.id - a.id)) {
+    if (run.event !== 'workflow_dispatch' || run.conclusion !== 'success' ||
+        run.path !== `.github/workflows/${desktopWorkflow}` || run.head_branch !== 'main' ||
+        run.repository?.full_name !== repository || run.head_repository?.full_name !== repository ||
+        !Number.isSafeInteger(run.repository.id) || run.head_repository.id !== run.repository.id ||
+        !/^[a-f0-9]{40}$/.test(run.head_sha) || run.display_title !== `Desktop packages ${tag}` ||
+        !Number.isSafeInteger(run.id) || run.id <= 0 ||
+        !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0 ||
+        (buildRunAttempt !== undefined && (run.id !== buildRunId || run.run_attempt !== buildRunAttempt))) continue;
+    const artifacts = await artifactsFor(run);
+    const source = manualArtifact(artifacts, sourceReceiptArtifact, run);
+    const store = manualArtifact(artifacts, storeArtifact, run);
+    if (!source || !store) continue;
+    const receipt = await readReceipt(source);
+    if (receipt?.repository !== repository || receipt.release_tag !== tag || receipt.source_sha !== commit ||
+        receipt.workflow_sha !== run.head_sha || receipt.run_id !== run.id ||
+        receipt.run_attempt !== run.run_attempt) continue;
+    const jobs = await allPages(github, `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, 'jobs');
+    if (jobs.some(job => job.name === 'Windows release package / Build Windows' && job.conclusion === 'success' &&
+      job.steps?.some(step => step.name === 'Upload Microsoft Store package' && step.conclusion === 'success'))) {
+      return { runId: run.id, runAttempt: run.run_attempt, artifact: store };
+    }
+  }
+  throw new Error('No verified retained Store MSIX was found for this exact release tag and commit.');
+}
+
+async function downloadVerifiedArtifact(artifact, temporary, members, env) {
+  const { id, digest, size_in_bytes: size } = artifact;
+  if (!Number.isSafeInteger(id) || id <= 0 || !/^sha256:[a-f0-9]{64}$/.test(digest) ||
+      !Number.isSafeInteger(size) || size < 1 || size > 512 * 1024 * 1024) {
+    throw new Error('GitHub returned invalid artifact archive metadata.');
+  }
+  const { stdout: bytes } = await retryAcquisition(() =>
+    execute('gh', ['api', `repos/${repository}/actions/artifacts/${id}/zip`], {
+      env, encoding: 'buffer', timeout: 300_000, maxBuffer: size + 1, windowsHide: true
+    }), { shouldRetry: error => error.code > 0 || error.killed });
+  if (bytes.length !== size || `sha256:${createHash('sha256').update(bytes).digest('hex')}` !== digest) {
+    throw new Error('The downloaded GitHub artifact archive does not match its digest.');
+  }
+  const directory = path.join(temporary, String(id));
+  const archive = path.join(temporary, `${id}.zip`);
+  await fs.writeFile(archive, bytes, { flag: 'wx' });
+  const { stdout } = await execute('unzip', ['-Z1', archive], { timeout: 30_000, windowsHide: true });
+  const entries = stdout.trimEnd().split(/\r?\n/);
+  if (entries.length !== members.length || !members.every(member => entries.includes(member))) {
+    throw new Error('The GitHub artifact does not contain the expected files.');
+  }
+  await execute('unzip', ['-q', archive, '-d', directory], { timeout: 60_000, windowsHide: true });
+  for (const member of members) {
+    if (!(await fs.lstat(path.join(directory, member))).isFile()) {
+      throw new Error('The GitHub artifact contains a non-regular file.');
+    }
+  }
+  return directory;
+}
+
+async function downloadEvidence(github, release, env) {
+  const { tag, commit } = release;
+  const filename = `EffeTune-${tag.slice(1)}-Store-x64.msix`;
   const temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'effetune-store-')));
   try {
-    const packageDirectory = path.join(temporary, 'store-msix-x64');
-    await retryAcquisition(async () => {
-      // gh skips existing files. Discard any partial extraction before starting again.
-      await fs.rm(packageDirectory, { recursive: true, force: true });
-      await execute('gh', ['run', 'download', String(run.id), '--repo', repository,
-        '--name', 'store-msix-x64', '--dir', packageDirectory],
-      { env, timeout: 300_000, maxBuffer: 1024 * 1024, windowsHide: true });
-    }, { shouldRetry: error => error.code > 0 || error.killed });
+    const { runId, runAttempt, artifact } = await selectEvidenceBuild(github, release, async source => {
+      const directory = await downloadVerifiedArtifact(source, temporary, [sourceReceiptFile], env);
+      return JSON.parse(await fs.readFile(path.join(directory, sourceReceiptFile), 'utf8'));
+    });
+    let packageDirectory = path.join(temporary, storeArtifact);
+    if (artifact) {
+      packageDirectory = await downloadVerifiedArtifact(artifact, temporary, ['store-package.json', filename], env);
+    } else {
+      await retryAcquisition(async () => {
+        // gh skips existing files. Discard any partial extraction before starting again.
+        await fs.rm(packageDirectory, { recursive: true, force: true });
+        await execute('gh', ['run', 'download', String(runId), '--repo', repository,
+          '--name', storeArtifact, '--dir', packageDirectory],
+        { env, timeout: 300_000, maxBuffer: 1024 * 1024, windowsHide: true });
+      }, { shouldRetry: error => error.code > 0 || error.killed });
+    }
     const metadata = JSON.parse(await fs.readFile(path.join(packageDirectory, 'store-package.json'), 'utf8'));
-    const filename = `EffeTune-${tag.slice(1)}-Store-x64.msix`;
     const packagePath = path.join(packageDirectory, filename);
     const identity = JSON.parse(await fs.readFile(path.join(root, 'build/msix/store-identity.json'), 'utf8'));
     verifyEvidence({ metadata, identity, tag, commit, bytes: await fs.readFile(packagePath) });
-    return { temporary, packagePath, metadata, runId: run.id };
+    return { temporary, packagePath, metadata, runId, runAttempt };
   } catch {
     await fs.rm(temporary, { recursive: true, force: true });
     throw new Error('Could not download and verify release MSIX evidence. Rebuild the exact tag if artifacts expired.');
@@ -197,7 +282,8 @@ async function prepare(env) {
         const deployment = await github('deployments', 'POST', {
           ref: tag, environment, auto_merge: false, required_contexts: [],
           description: `Microsoft Store ${version}`,
-          payload: { ...evidence.metadata, buildRunId: evidence.runId }
+          payload: { ...evidence.metadata, buildRunId: evidence.runId,
+            ...(evidence.runAttempt === undefined ? {} : { buildRunAttempt: evidence.runAttempt }) }
         });
         await recordStatus(github, deployment, 'queued', undefined, 'queued', env);
         deployments.unshift(deployment);
