@@ -15,6 +15,7 @@ const dspLibraryRelease = readFileSync(
   new URL('../../.github/workflows/dsp-library-release.yml', import.meta.url),
   'utf8'
 );
+const extensionRelease = readFileSync(new URL('../../.github/workflows/extension-release.yml', import.meta.url), 'utf8');
 
 function jobBlock(workflow, jobName) {
   const lines = workflow.split(/\r?\n/);
@@ -41,6 +42,19 @@ test('desktop and DSP Library release tags select only their owning workflows', 
     dspLibraryRelease,
     /Package Electron application|electron-builder|pack:win|smoke:dsp-package/
   );
+});
+
+test('CI contract checks and release verification require trusted source evidence', () => {
+  const scope = jobBlock(ci, 'scope');
+  const common = jobBlock(ci, 'common');
+  assert.match(scope, /github\.ref == 'refs\/heads\/main' && github\.ref_protected/);
+  assert.match(scope, /if node tools\/ci\/source-verification\.mjs contracts "\$GITHUB_SHA"; then/);
+  assert.match(common, /Verify CI and release contracts\n\s+if: needs\.scope\.outputs\.contracts_only == 'true'/);
+  assert.match(common, /Verify source and tests\n\s+if: needs\.scope\.outputs\.contracts_only != 'true' && steps\.source-verification\.outputs\.reused != 'true'\n\s+run: npm run verify/);
+  for (const preflight of [jobBlock(desktopRelease, 'preflight'), jobBlock(extensionRelease, 'package')]) {
+    assert.match(preflight, /node tools\/ci\/source-verification\.mjs reuse /);
+    assert.match(preflight, /Verify source and tests\n\s+if: steps\.source-verification\.outputs\.reused != 'true'\n\s+run: npm run verify/);
+  }
 });
 
 test('Android native builds select configured ABI directories, not prefab directories', {

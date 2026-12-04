@@ -25,15 +25,17 @@ jobs:
     name: Resolve validation scope
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
+      contracts_only: ${{ steps.source-scope.outputs.contracts_only == 'true' }}
       dsp_core: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || ((github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.dsp_core == 'true') }}
       dsp_library: ${{ github.event_name == 'workflow_dispatch' || ((github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.dsp_library == 'true') }}
       dsp_docs: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.dsp_docs == 'true' }}
       openhome: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.openhome == 'true' }}
       audio_engine: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.audio_engine == 'true' }}
-      pages: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) }}
+      pages: ${{ steps.source-scope.outputs.contracts_only != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))) }}
       codeql: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
       power_browser: ${{ github.event_name == 'pull_request' }}
       any: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/feature/') || steps.changes.outputs.dsp_core == 'true' || steps.changes.outputs.dsp_library == 'true' || steps.changes.outputs.dsp_docs == 'true' || steps.changes.outputs.openhome == 'true' || steps.changes.outputs.audio_engine == 'true')) }}
@@ -41,6 +43,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      - name: Check for changes limited to CI contracts
+        id: source-scope
+        if: github.repository == 'Frieve-A/effetune' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if node tools/ci/source-verification.mjs contracts "$GITHUB_SHA"; then
+            echo contracts_only=true >> "$GITHUB_OUTPUT"
+          fi
       - name: Match path-scoped workflows
         id: changes
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))
@@ -210,6 +223,7 @@ jobs:
       (needs.dsp-library-preflight.result == 'success' || needs.dsp-library-preflight.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -253,7 +267,28 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Verify dependency registry signatures
         run: npm run verify:npm-signatures
+      - name: Find full verification on main for the tag commit
+        id: source-verification
+        if: github.repository == 'Frieve-A/effetune' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if node tools/ci/source-verification.mjs reuse "$GITHUB_SHA"; then
+            echo reused=true >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify CI and release contracts
+        if: needs.scope.outputs.contracts_only == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run lint
+          node --test tests/esm/ci-release-trigger-contract.test.mjs tests/esm/ci-source-verification.test.mjs \
+            tests/esm/desktop-sources.test.mjs tests/esm/openhome-windows-workflow-contract.test.mjs \
+            tests/esm/msstore-release.test.mjs tests/esm/extension-release.test.mjs tests/esm/dsp-library-docs.test.mjs
       - name: Verify source and tests
+        if: needs.scope.outputs.contracts_only != 'true' && steps.source-verification.outputs.reused != 'true'
         run: npm run verify
 
   codeql-actions:

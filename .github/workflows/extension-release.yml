@@ -41,6 +41,9 @@ jobs:
     if: github.repository == 'Frieve-A/effetune' && !inputs.edge_recovery_run && !inputs.edge_recovery_zip_sha256
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +56,20 @@ jobs:
         run: node scripts/release-extension.mjs check
       - run: npm ci --ignore-scripts
       - run: npm run verify:npm-signatures
-      - run: npm run verify
+      - name: Find full verification on main for the tag commit
+        id: source-verification
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if node tools/ci/source-verification.mjs reuse "$(git rev-parse HEAD)"; then
+            echo reused=true >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify source and tests
+        if: steps.source-verification.outputs.reused != 'true'
+        run: npm run verify
       - run: npm run build:extension
       - name: Install browser and virtual audio output
         run: |
