@@ -430,15 +430,7 @@ export class NativeAudioManager extends AudioManager {
         delete endpoint.port.pendingCommands;
       }
       if (!data.branch && endpoint && data.recoveryId > 0) {
-        void this.restorePrimary(data).then(() => {
-          if (this.fileRecoveryNeeded && this.session.recoveryId === data.recoveryId) {
-            this.restoreFilePlayback();
-          }
-        }).catch(error => {
-          if (this.session.recoveryId !== data.recoveryId) return;
-          console.warn('Native audio recovery:',error);
-          this.failOutput();
-        });
+        this.startPrimaryRecovery(data);
       } else if (endpoint && (data.branch || !this.replacingAppAudioOwner)) this.restoreEndpoint(endpoint,data);
     } else if (data.type === 'inputState') {
       if (this.session) {
@@ -612,12 +604,25 @@ export class NativeAudioManager extends AudioManager {
     endpoint.port.receive(data);
     this.dispatchEvent('dspReady', data);
   }
+  startPrimaryRecovery(data) {
+    const control = this.control;
+    const outputGeneration = this.session.outputGeneration;
+    const current = () => this.control === control && this.session.outputGeneration === outputGeneration &&
+      this.session.recoveryId === data.recoveryId && !this.failed;
+    void this.restorePrimary(data).then(restored => {
+      if (restored && current() && this.fileRecoveryNeeded) this.restoreFilePlayback();
+    }).catch(error => {
+      if (!current()) return;
+      console.warn('Native audio recovery:',error);
+      this.failOutput();
+    });
+  }
   async restorePrimary(data, freshOwner = false) {
     const control = this.control;
     const outputGeneration = this.session.outputGeneration;
     const current = () => this.control === control && this.session.outputGeneration === outputGeneration &&
       (freshOwner || this.session.recoveryId === data.recoveryId) && !this.failed;
-    const progress = {recoveryId:data.recoveryId ?? null,phase:'restore-endpoint'};
+    const progress = {recoveryId:data.recoveryId ?? null,outputGeneration,phase:'restore-endpoint'};
     this.outputRecoveryProgress = progress;
     try {
       const previousGraph = this.workletNode?.port.appliedGraph;
@@ -650,6 +655,7 @@ export class NativeAudioManager extends AudioManager {
       if (!ready) throw new Error('Pipeline recovery failed');
       progress.phase = 'start-instruments';
       if (!await this.waitForSfzRuntimeStarts()) throw new Error('Instrument recovery failed');
+      if (!current()) return;
       const player = window.uiManager?.audioPlayer?.contextManager;
       progress.phase = 'restore-midi';
       if (player?.midiTimeline && !await player.restoreMidiAfterDeviceReset(current))
@@ -659,6 +665,7 @@ export class NativeAudioManager extends AudioManager {
       this._syncLiveMidiInputTargets();
       progress.phase = 'apply-output-delays';
       await this._applyWorkletOutputDelays([...this._getActiveDspWorklets()]);
+      if (!current()) return;
       progress.phase = 'register-network-output';
       if (await this._networkOutputPortRequester?.() === false) throw new Error('Network audio registration failed');
       if (!current()) return;

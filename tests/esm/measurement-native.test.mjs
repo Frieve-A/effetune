@@ -176,6 +176,33 @@ test('native ESS starts the input level graph and excites the selected outputs',
     });
 });
 
+test('native speaker distortion capture reports its actual recording span at playback start', async t => {
+    const sampleRate = 8000;
+    t.mock.property(audioUtils, 'audioContext', { sampleRate, createBuffer(count, length) {
+        const channels = Array.from({ length: count }, () => new Float32Array(length));
+        return { numberOfChannels: count, length, sampleRate, getChannelData: index => channels[index] };
+    } });
+    const starts = [];
+    const samples = Float32Array.of(.25, .5);
+    const previous = audioUtils.nativeMeasurement;
+    t.after(() => { audioUtils.nativeMeasurement = previous; });
+    audioUtils.nativeMeasurement = {
+        session: { outputChannels: 2 },
+        async record(buffer, _gain, _overload, _signal, onCaptureStart) {
+            assert.deepEqual(buffer.getChannelData(1), samples);
+            assert.deepEqual(starts, []);
+            onCaptureStart(1 + buffer.length / sampleRate);
+            return { recording: Float32Array.of(0, ...samples), sampleRate, playbackStartFrame: 1, captureStartFrame: 0 };
+        }
+    };
+    const controller = { ...AudioProcessing };
+    const result = await controller.playAndRecordBuffer(samples, 'right', undefined, {
+        onCaptureStart: duration => starts.push(duration)
+    });
+    assert.deepEqual(starts, [1 + samples.length / sampleRate]);
+    assert.deepEqual(result.recording, samples);
+});
+
 test('native recording uses the rendered playback buffer and forwards timing, even after an early overload stop', async () => {
     const original = audioUtils.nativeMeasurement;
     const rendered = { numberOfChannels: 4 };

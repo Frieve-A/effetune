@@ -120,9 +120,9 @@ export const speakerDistortionAudio = {
             { signal, outputDeviceId: config.audioOutputId, outputChannelCount: config.outputChannelCount });
         signal?.throwIfAborted();
     },
-    async play(buffer, settings, signal, stopWhen) {
+    async play(buffer, settings, signal, stopWhen, onCaptureStart) {
         const result = await measurementController.playAndRecordBuffer(buffer, INDIVIDUAL_CHANNELS[settings.index],
-            undefined, { signal, stopWhen });
+            undefined, { signal, stopWhen, onCaptureStart });
         return result.recording;
     },
     release() {
@@ -593,7 +593,23 @@ function borrowLevelGraph() {
     const placeholder = document.createComment('levelGraph');
     canvas.before(placeholder);
     byId('speakerDistortionLevelGraph').append(canvas);
+    canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
     return () => placeholder.replaceWith(canvas);
+}
+
+async function playRunCapture(buffer, settings, stopWhen, signal) {
+    let interval;
+    try {
+        return await speakerDistortionAudio.play(buffer, settings, signal, stopWhen, duration => {
+            measurementController.startChannelLevelGraph(duration);
+            interval = measurementController.levelGraphInterval;
+        });
+    } finally {
+        if (interval && measurementController.levelGraphInterval === interval) {
+            clearInterval(interval);
+            measurementController.levelGraphInterval = null;
+        }
+    }
 }
 
 function renderRunRows(settingsList) {
@@ -638,8 +654,7 @@ async function performRun(current, { plan, judged }, deps) {
         record = await runSpeakerDistortionMeasurement({
             settingsList, placement, averaging: settingsList[0].averaging, first: { plan, judged },
             retryOnNoise: current.noiseRetry,
-            play: (buffer, settings, stopWhen, playSignal) =>
-                speakerDistortionAudio.play(buffer, settings, playSignal, stopWhen),
+            play: playRunCapture,
             pause: (kind, info) => showPause(current, kind, info),
             onStatus: status => onRunStatus(current, status),
             onRestartable: restart => showRestart(current, restart), signal, deps

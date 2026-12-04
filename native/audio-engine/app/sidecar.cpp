@@ -621,6 +621,13 @@ void sendInputState(DeviceHost &device, unsigned requestId = 0, bool reopened = 
   send(std::move(state));
 }
 
+void clearParallelControls(DeviceHost &device) {
+  clearSampleStreams(1);
+  device.pluginHostParallel.retainCopies({});
+  clearPowerRequests(1);
+  retireParallelMidiRequests(device);
+}
+
 void sendOpenState(DeviceHost &device, bool reportInput = false) {
   const auto &format = device.session.format();
   const auto inputFailed = device.inputError() != DeviceError::None;
@@ -649,6 +656,10 @@ void sendOpenState(DeviceHost &device, bool reportInput = false) {
       clearPowerRequests(branch);
       clearMidiRequests(branch);
     }
+  } else if (device.recoveryId()) {
+    clearParallelControls(device);
+  }
+  if (device.rebuilt() || device.recoveryId()) {
     sendDspReady(device, 0, device.recoveryId());
   }
 }
@@ -797,11 +808,8 @@ void handleControl(DeviceHost &device, Frame &frame) {
       throw std::runtime_error("cannot start parallel pipeline");
     sendDspReady(device, 1, 0, readNumber(frame.message, "requestId", 0));
   } else if (type == "stopParallel") {
-    clearSampleStreams(1);
     device.session.stopParallel();
-    device.pluginHostParallel.retainCopies({});
-    clearPowerRequests(1);
-    retireParallelMidiRequests(device);
+    clearParallelControls(device);
   } else if (type == "setBlindSelection") {
     device.session.selectParallel(frame.message.GetString("selection") == "B",
                                   frame.message.GetNumber("duration").value_or(.03));

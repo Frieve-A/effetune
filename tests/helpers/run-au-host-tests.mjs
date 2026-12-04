@@ -42,7 +42,7 @@ async function runInLoginSession() {
   const stderr = join(scratch, 'stderr');
   const result = join(scratch, 'result');
   const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-    ['PATH', 'HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'ELECTRON_OVERRIDE_DIST_PATH'].includes(name) ||
+    ['PATH', 'HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'ELECTRON_OVERRIDE_DIST_PATH', 'GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT'].includes(name) ||
     name.startsWith('EFFETUNE_')));
   environment.EFFETUNE_AU_TEST_LOGIN_RESULT = result;
   const readIfPresent = path => readFile(path, 'utf8').catch(error => {
@@ -98,6 +98,35 @@ async function registry() {
   return scan.classes;
 }
 
+async function refreshNewHostedRegistry() {
+  const uid = process.getuid();
+  const domain = `gui/${uid}`;
+  const service = `${domain}/com.apple.audio.AudioComponentRegistrar`;
+  const registrarPid = async () => {
+    const { stdout } = await exec(launchctl, ['print', service], { timeout: 8_000 });
+    assert.ok(stdout.startsWith(`${service} = {`) && stdout.split('\n').some(line =>
+      line.trimStart().startsWith(`domain = ${domain} [`)), 'Unexpected Audio Unit registrar domain.');
+    return Number(stdout.match(/^\s*pid = ([1-9]\d*)$/m)?.[1] ?? 0);
+  };
+  const previousPid = await registrarPid();
+  if (!previousPid) return false;
+  const { stdout } = await exec('/bin/ps', ['-p', String(previousPid), '-o', 'uid=', '-o', 'comm='], { timeout: 8_000 });
+  const [owner, executable] = stdout.trim().split(/\s+/, 2);
+  const systemRegistrar = '/System/Library/Frameworks/AudioToolbox.framework/AudioComponentRegistrar';
+  assert.ok(owner === String(uid) && executable && await realpath(executable) === await realpath(systemRegistrar),
+    'Unexpected Audio Unit registrar owner or executable.');
+  if (await registrarPid() !== previousPid) return false;
+  // The registrar can ignore SIGTERM. Only restart the verified GUI registrar.
+  process.kill(previousPid, 'SIGKILL');
+  const deadline = performance.now() + 8_000;
+  while (await registrarPid() === previousPid) {
+    if (performance.now() >= deadline) throw new Error('The old Audio Unit registrar is still running.');
+    await delay(250);
+  }
+  console.log('Refreshed the hosted runner’s Audio Unit registrar after creating the Components directory.');
+  return true;
+}
+
 async function runTests() {
   async function reportRegistrationFailure() {
     const account = userInfo();
@@ -115,9 +144,10 @@ async function runTests() {
       ['components', '/usr/bin/plutil', ['-extract', 'AudioComponents', 'json', '-o', '-', info]],
       ['signatureDetails', '/usr/bin/codesign', ['--display', '--verbose=2', installed]],
       ['signature', '/usr/bin/codesign', ['--verify', '--strict', '--verbose=2', installed]],
+      ['quarantine', '/usr/bin/xattr', ['-p', 'com.apple.quarantine', installed]],
       ['systemScan', '/usr/bin/auval', ['-a'], line => componentCodes.includes(line.trim().split(/\s+/, 3).join(''))],
-      ['registrarLog', '/usr/bin/log', ['show', '--last', '2m', '--style', 'compact', '--predicate',
-        'process == "AudioComponentRegistrar" AND eventMessage CONTAINS[c] "effetune-au-"']],
+      ['registrarLog', '/usr/bin/log', ['show', '--last', '2m', '--info', '--style', 'compact', '--predicate',
+        'process == "AudioComponentRegistrar"']],
     ];
     const results = await Promise.all(probes.map(async ([label, program, args, include = () => true]) => {
       try {
@@ -150,11 +180,24 @@ async function runTests() {
       ids.filter(cid => visible.has(cid) !== present).join(', ')}`);
   }
 
-  const before = await registry();
-  assert.ok(before.some(unit => unit.cid === appleAuClasses.delay), 'Apple AUDelay must be registered.');
-  assert.ok(ids.every(cid => !before.some(unit => unit.cid === cid)), 'A component with a test class ID is already registered.');
   const components = join(homedir(), 'Library', 'Audio', 'Plug-Ins', 'Components');
   const createdComponentsDirectory = Boolean(await mkdir(components, { recursive: true }));
+  const hosted = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted';
+  // A registrar started before Components existed can keep an incomplete directory watch.
+  const refreshed = createdComponentsDirectory && hosted && await refreshNewHostedRegistry().catch(error => {
+    console.warn('Audio Unit registrar refresh:', error.message);
+    return false;
+  });
+  let before = await registry();
+  if (refreshed) {
+    const deadline = performance.now() + 12_000;
+    while (!before.some(unit => unit.cid === appleAuClasses.delay) && performance.now() < deadline) {
+      await delay(250);
+      before = await registry();
+    }
+  }
+  assert.ok(before.some(unit => unit.cid === appleAuClasses.delay), 'Apple AUDelay must be registered.');
+  assert.ok(ids.every(cid => !before.some(unit => unit.cid === cid)), 'A component with a test class ID is already registered.');
   const temporary = await realpath(await mkdtemp(join(tmpdir(), 'effetune-au-')));
   const staged = join(temporary, 'fixture.component');
   const installed = join(components, `${basename(temporary)}.component`);

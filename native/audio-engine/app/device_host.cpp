@@ -197,6 +197,10 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
   } else if (!session.reconfigureDevice(format)) {
     close();
     return DeviceError::UnsupportedFormat;
+  } else if (pendingRecovery_) {
+    // The graph is still held, but commands from before this reopen no longer own its release.
+    session.stopParallel();
+    pendingRecovery_ = ++lastRecovery_;
   }
   format = session.format();
   session.io()->initialGainReported = false;
