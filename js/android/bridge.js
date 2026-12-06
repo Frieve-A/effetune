@@ -116,3 +116,30 @@ export function getAndroidBridge() {
     }
     return bridge;
 }
+
+let screenOnUsers = 0;
+
+export function holdAndroidScreenOn() {
+    if (!isAndroidHost()) return () => {};
+    const host = getAndroidBridge();
+    const setEnabled = enabled => {
+        void host.request('window.keepScreenOn', { enabled }).catch(error =>
+            console.warn('Unable to change the Android screen timeout behavior:', error));
+    };
+    if (++screenOnUsers === 1) setEnabled(true);
+    let released = false;
+    return () => {
+        if (released) return;
+        released = true;
+        if (--screenOnUsers === 0) setEnabled(false);
+    };
+}
+
+export async function withAndroidScreenOn(work) {
+    const release = holdAndroidScreenOn();
+    try {
+        return await work();
+    } finally {
+        release();
+    }
+}

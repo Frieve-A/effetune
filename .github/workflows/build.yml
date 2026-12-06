@@ -7,6 +7,14 @@ on:
         description: Platform stage to build
         required: true
         type: string
+      release_tag:
+        description: Desktop version tag verified by release preflight
+        required: true
+        type: string
+      source_sha:
+        description: Exact tagged source commit verified by release preflight
+        required: true
+        type: string
       third_party_source_bundle:
         description: Collect corresponding sources for the unified desktop release archive
         required: false
@@ -47,6 +55,15 @@ on:
 permissions:
   contents: read
 
+env:
+  DESKTOP_RELEASE_TAG: ${{ inputs.release_tag }}
+  DESKTOP_SOURCE_SHA: ${{ inputs.source_sha }}
+  DESKTOP_RELEASE_AUTHORIZED: >-
+    ${{ github.repository == 'Frieve-A/effetune' &&
+        github.workflow_ref == format('{0}/.github/workflows/desktop-release.yml@{1}', github.repository, github.ref) &&
+        ((github.event_name == 'push' && github.ref == format('refs/tags/{0}', inputs.release_tag) && github.sha == inputs.source_sha) ||
+         (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected)) }}
+
 jobs:
   build-linux:
     if: inputs.stage == 'linux'
@@ -56,9 +73,12 @@ jobs:
     steps:
       - name: Check out Git repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -151,8 +171,8 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          if [[ "$GITHUB_REPOSITORY" != 'Frieve-A/effetune' ||
-                "$GITHUB_REF_TYPE" != 'tag' || "$GITHUB_REF_NAME" != "v${version}" ]]; then
+          if [[ "$DESKTOP_RELEASE_AUTHORIZED" != 'true' ||
+                "$DESKTOP_RELEASE_TAG" != "v${version}" || "$(git rev-parse HEAD)" != "$DESKTOP_SOURCE_SHA" ]]; then
             echo 'AppImage signing requires the official repository and exact desktop version tag.' >&2
             exit 1
           fi
@@ -246,9 +266,12 @@ jobs:
     steps:
       - name: Check out Git repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -291,6 +314,9 @@ jobs:
       - name: Build native audio engine
         run: npm run build:audio-engine
 
+      - name: Build and verify native audio test plug-ins
+        run: npm run test:audio-engine
+
       - name: Run rolling PCM Electron tests
         run: npm run test:rolling-pcm:electron
         env:
@@ -331,8 +357,8 @@ jobs:
           try {
             $version = node -p "require('./package.json').version"
             if ($LASTEXITCODE -ne 0) { throw 'Could not read the application version.' }
-            if ($env:GITHUB_REPOSITORY -ne 'Frieve-A/effetune' -or
-                $env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -ne "v$version") {
+            if ($env:DESKTOP_RELEASE_AUTHORIZED -ne 'true' -or
+                $env:DESKTOP_RELEASE_TAG -ne "v$version" -or (git rev-parse HEAD) -ne $env:DESKTOP_SOURCE_SHA) {
               throw 'VMP signing requires the official repository and exact desktop version tag.'
             }
             if (-not $env:EVS_ACCOUNT_NAME -or -not $env:EVS_PASSWD) {
@@ -357,7 +383,8 @@ jobs:
           $before = (Get-FileHash -LiteralPath dist/win-unpacked/EffeTune.exe -Algorithm SHA256).Hash
           $audioBefore = Get-FileHash -Algorithm SHA256 -LiteralPath @(
             'dist/win-unpacked/resources/audio-engine/effetune-audio-engine.exe',
-            'dist/win-unpacked/resources/audio-engine/effetune-audio-engine-v3.exe'
+            'dist/win-unpacked/resources/audio-engine/effetune-audio-engine-v3.exe',
+            'dist/win-unpacked/resources/audio-engine/effetune-plugin-host.exe'
           )
           node scripts/pack-ecs.mjs --prepackaged dist/win-unpacked --output dist
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer packaging failed.' }
@@ -420,7 +447,7 @@ jobs:
             [System.Text.UTF8Encoding]::new($false))
           [System.IO.Compression.ZipFile]::CreateFromDirectory($portableRoot,
             (Join-Path $dist "EffeTune-${version}-Windows-Portable.zip"),
-            [System.IO.Compression.CompressionLevel]::Optimal, $false)
+            [System.IO.Compression.CompressionLevel]::SmallestSize, $false)
           $setupZip = [System.IO.Compression.ZipFile]::Open(
             (Join-Path $dist "EffeTune-${version}-Windows-Setup.zip"),
             [System.IO.Compression.ZipArchiveMode]::Create)
@@ -472,9 +499,12 @@ jobs:
     steps:
       - name: Check out Git repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -542,8 +572,8 @@ jobs:
           set -euo pipefail
           trap 'rm -f -- "$EVS_CONFIG_FILE"' EXIT
           version="$(node -p "require('./package.json').version")"
-          if [[ "$GITHUB_REPOSITORY" != 'Frieve-A/effetune' ||
-                "$GITHUB_REF_TYPE" != 'tag' || "$GITHUB_REF_NAME" != "v${version}" ]]; then
+          if [[ "$DESKTOP_RELEASE_AUTHORIZED" != 'true' ||
+                "$DESKTOP_RELEASE_TAG" != "v${version}" || "$(git rev-parse HEAD)" != "$DESKTOP_SOURCE_SHA" ]]; then
             echo 'VMP signing requires the official repository and exact desktop version tag.' >&2
             exit 1
           fi

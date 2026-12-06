@@ -1,5 +1,5 @@
 import { AudioIOManager } from '../audio/audio-io-manager.js';
-import { NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
+import { APP_AUDIO_INPUT_DEVICE_ID, NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
 import { evaluateSystemAudioGuard, getDefaultOutputGroupId } from '../audio/system-audio-guard.js';
 import { listDriverDevices } from '../electron/audio-drivers.js';
 
@@ -12,6 +12,14 @@ export class NativeInputAdapter extends AudioIOManager {
     this.silentInputGainNode = this.silentSource;
   }
   ensureSilentSourceFallback() { return this.silentSource; }
+  getInputSnapshot() {
+    const snapshot = super.getInputSnapshot();
+    if (this.manager.preferences?.inputDeviceId === APP_AUDIO_INPUT_DEVICE_ID) {
+      snapshot.inputConfigured = this.manager.appAudio?.state === 'processing';
+      snapshot.appInput = snapshot.inputConfigured;
+    }
+    return snapshot;
+  }
   _refreshInputTrackState(options) {
     if (this.inputSourceNode !== this.deviceSource) super._refreshInputTrackState(options);
   }
@@ -69,6 +77,8 @@ export class NativeInputAdapter extends AudioIOManager {
     this.manager.send({type:'setInputMix',enabled:this.inputRouteConnected});
   }
   inputMixAllowed() {
+    if (this.manager.preferences.inputDeviceId === APP_AUDIO_INPUT_DEVICE_ID)
+      return !this.manager.openSettings?.inputDeviceId;
     return this.manager.preferences.inputDeviceId !== SYSTEM_AUDIO_INPUT_DEVICE_ID ||
       this.nativeCapture?.confirmed === true;
   }
@@ -92,6 +102,7 @@ export class NativeInputAdapter extends AudioIOManager {
   beginReacquireAudioInput(options = {}) {
     const preferences = options.preferences || this.manager.preferences;
     const key = preferences.inputDeviceId || 'default';
+    if (key === APP_AUDIO_INPUT_DEVICE_ID) return Promise.resolve(this.getInputSnapshot());
     if (key === NO_AUDIO_INPUT_DEVICE_ID) {
       this.inputResourceState = 'not-configured';
       return Promise.resolve(this.getInputSnapshot());
@@ -133,6 +144,12 @@ export class NativeInputAdapter extends AudioIOManager {
   releaseAudioInput(options = {}) {
     if (this.inputStream) return super.releaseAudioInput(options);
     const before = this.getInputSnapshot();
+    if (this.manager.appAudio?.busy) {
+      return this.manager.appAudio.stop(options.reason === 'user-disabled-input' ? undefined : 'suspended').then(released => {
+        if (!released) throw new Error('App Audio release was not confirmed');
+        return {before,after:this.getInputSnapshot(),alreadyAbsent:false,stoppedTrackCount:1};
+      });
+    }
     this.invalidatePendingInputAcquisition();
     if (before.state !== 'live' && before.state !== 'acquiring')
       return {before,after:before,alreadyAbsent:true,stoppedTrackCount:0};

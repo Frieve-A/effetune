@@ -57,6 +57,11 @@ test('HDR retains decoded video and effect headroom through GPU presentation, sh
             return read(renderer.hdrStage);
         };
         const none = render([]), neutral = render([{ type: 'color-adjust' }]);
+        const artworkFades = [null, video].map(previous => {
+            const canvas = createLayer(32, 32, true);
+            drawPictures(renderer, canvas.getContext('2d'), item, 32, 32, video, { image: previous }, .5);
+            return read(canvas);
+        });
         const brightness = render([{ type: 'color-adjust', brightness: .1 }]);
         const blur = render([{ type: 'blur', amount: .3 }]);
         const glow = render([{ type: 'glow', amount: .3 }]);
@@ -113,7 +118,7 @@ test('HDR retains decoded video and effect headroom through GPU presentation, sh
         renderer.draw(layout, sources, null, .5, { video, hdr: true });
         const lost = { active: renderer.hdrActive, hidden: overlay.hidden };
         renderer.dispose(); other.dispose();
-        return { none, neutral, brightness, blur, glow, glowAlpha, mixed, trail, presented, initializing, pendingCopy,
+        return { none, neutral, artworkFades, brightness, blur, glow, glowAlpha, mixed, trail, presented, initializing, pendingCopy,
             shared, copied, mixedDisplay, fallback, resumed, disabled, lost, colorComparisons, errors: unexpectedErrors };
     }, videoData);
     assert.deepEqual(result.errors, []);
@@ -127,6 +132,10 @@ test('HDR retains decoded video and effect headroom through GPU presentation, sh
     assert.equal(result.initializing.hidden, true);
     assert.ok(result.initializing.sdr > 200);
     assert.ok(result.none[0] > 1.5, JSON.stringify(result));
+    for (const [index, rgba] of result.artworkFades.entries()) {
+        assert.ok(Math.abs(rgba[0] - result.none[0]) < .03, JSON.stringify(rgba));
+        assert.ok(Math.abs(rgba[3] - (index ? 1 : .5)) < .01, JSON.stringify(rgba));
+    }
     assert.ok(Math.abs(result.neutral[0] - result.none[0]) < .03, JSON.stringify(result));
     assert.ok(result.brightness[0] > result.none[0] + .05);
     assert.ok(Math.abs(result.blur[0] - result.none[0]) < .03);

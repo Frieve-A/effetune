@@ -5,14 +5,29 @@ import static org.junit.Assume.assumeFalse;
 
 import androidx.core.content.FileProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.KeyFactory;
+import java.security.KeyStore;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateFactory;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.util.Base64;
+import java.util.Scanner;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManagerFactory;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -272,11 +287,91 @@ public class AndroidLibraryShareTest {
         }
     }
 
+    private static SSLContext subsonicTestTls() throws Exception {
+        var assets = InstrumentationRegistry.getInstrumentation().getContext().getAssets();
+        Certificate certificate;
+        try (InputStream input = assets.open("tls/localhost.crt")) {
+            certificate = CertificateFactory.getInstance("X.509").generateCertificate(input);
+        }
+        byte[] encodedKey;
+        try (Scanner input = new Scanner(assets.open("tls/localhost.key"), "US-ASCII")) {
+            String pem = input.useDelimiter("\\A").next();
+            encodedKey = Base64.getMimeDecoder().decode(pem.replace("-----BEGIN PRIVATE KEY-----", "")
+                    .replace("-----END PRIVATE KEY-----", ""));
+        }
+        var key = KeyFactory.getInstance(certificate.getPublicKey().getAlgorithm())
+                .generatePrivate(new PKCS8EncodedKeySpec(encodedKey));
+        char[] password = "test".toCharArray();
+        KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
+        store.load(null);
+        store.setKeyEntry("localhost", key, password, new Certificate[]{certificate});
+        store.setCertificateEntry("test-trust", certificate);
+        KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keys.init(store, password);
+        TrustManagerFactory roots = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        roots.init(store);
+        SSLContext tls = SSLContext.getInstance("TLS");
+        tls.init(keys.getKeyManagers(), roots.getTrustManagers(), null);
+        return tls;
+    }
+
+    @Test public void rejectsCleartextSubsonicRegistrationAndLegacyConnections() throws Exception {
+        try (AndroidHostTest.ServiceLease lease = new AndroidHostTest.ServiceLease()) {
+            String id = "subsonic:" + java.util.UUID.randomUUID();
+            JSONObject legacy = AudioService.object("id", id, "name", "Test legacy server",
+                    "url", "http://127.0.0.1:1/", "user", "tester", "password", "fixture");
+            SubsonicHost.dispatch(lease.context, "subsonic.add", legacy, (value, error) -> {
+                assertNull(value);
+                assertEquals("subsonicHttpsRequired", error.code);
+            });
+
+            // Store the same encrypted entry an older release would have allowed.
+            var encrypt = SubsonicHost.class.getDeclaredMethod("encrypt", String.class, JSONObject.class);
+            encrypt.setAccessible(true);
+            var store = lease.context.getSharedPreferences("subsonic-sources", android.content.Context.MODE_PRIVATE);
+            assertTrue(store.edit().putString(id, (String) encrypt.invoke(null, id, legacy)).commit());
+            try {
+                assertEquals("subsonicHttpsRequired", assertThrows(AudioService.HostError.class,
+                        () -> SubsonicHost.pwaResource(lease.context, id, "song", "cover", "raw", false)).code);
+                JSONObject source = AudioService.object("uri", WebHostBridge.ORIGIN + "/subsonic/stream?source=" + id + "&id=song");
+                AudioService.HostError playback = assertThrows(AudioService.HostError.class,
+                        () -> SubsonicHost.playbackUri(lease.context, source));
+                assertEquals("source-unavailable", playback.code);
+                assertTrue(playback.getMessage().contains("https://"));
+                SubsonicHost.dispatch(lease.context, "subsonic.test", AudioService.object("id", id),
+                        (value, error) -> assertEquals("subsonicHttpsRequired", error.code));
+                SubsonicHost.dispatch(lease.context, "subsonic.list", new JSONObject(), (value, error) -> {
+                    assertNull(error);
+                    assertTrue(value.toString().contains(id));
+                });
+            } finally {
+                SubsonicHost.dispatch(lease.context, "subsonic.remove", AudioService.object("id", id),
+                        (value, error) -> assertNull(error));
+            }
+            assertFalse(store.contains(id));
+        }
+    }
+
+    @Test public void limitsMediaRedirectsToTheRegisteredSubsonicHost() throws Exception {
+        var headers = new java.util.HashMap<String, String>();
+        SubsonicHost.restrictMediaRedirects(AudioService.object("uri", "https://example.com/subsonic/stream"), headers);
+        assertTrue(headers.isEmpty());
+        SubsonicHost.restrictMediaRedirects(AudioService.object("uri", WebHostBridge.ORIGIN + "/subsonic/stream"), headers);
+        assertEquals("0", headers.get("android-allow-cross-domain-redirect"));
+    }
+
     @Test public void relaysSubsonicRangeOnlyToTheRegisteredPlayer() throws Exception {
+        SSLContext tls = subsonicTestTls();
+        SSLContext previousContext = SSLContext.getDefault();
+        SSLSocketFactory previousSockets = HttpsURLConnection.getDefaultSSLSocketFactory();
         try (AndroidHostTest.ServiceLease lease = new AndroidHostTest.ServiceLease();
-             java.net.ServerSocket stub = new java.net.ServerSocket(0, 2, java.net.InetAddress.getByName("127.0.0.1"))) {
+             SSLServerSocket stub = (SSLServerSocket) tls.getServerSocketFactory()
+                     .createServerSocket(0, 2, InetAddress.getByName("127.0.0.1"))) {
             JSONObject before = AndroidHostTest.call(lease.service, "share.status", new JSONObject(), null, null);
             assumeFalse("Requires sharing off and no individually published files", before.getBoolean("enabled") || before.getBoolean("hasFiles"));
+            // Registration uses HttpsURLConnection and the relay uses the default SSLContext.
+            SSLContext.setDefault(tls);
+            HttpsURLConnection.setDefaultSSLSocketFactory(tls.getSocketFactory());
             String target = AndroidHostTest.call(lease.service, "share.route", AudioService.object("host", "192.168.1.1"), null, null).getString("address");
             stub.setSoTimeout(10000);
             java.util.concurrent.FutureTask<Void> upstream = new java.util.concurrent.FutureTask<>(() -> {
@@ -311,7 +406,7 @@ public class AndroidLibraryShareTest {
             String serverId = null;
             try {
                 java.util.concurrent.atomic.AtomicReference<JSONObject> saved = new java.util.concurrent.atomic.AtomicReference<>();
-                SubsonicHost.dispatch(lease.context, "subsonic.add", AudioService.object("url", "http://127.0.0.1:" + stub.getLocalPort(),
+                SubsonicHost.dispatch(lease.context, "subsonic.add", AudioService.object("url", "https://127.0.0.1:" + stub.getLocalPort(),
                         "user", "tester", "password", "fixture"), (value, error) -> { assertNull(error); saved.set(value); });
                 serverId = saved.get().getString("id");
                 String token = NetworkStreamServer.token();
@@ -350,6 +445,9 @@ public class AndroidLibraryShareTest {
                     assertFalse(worker.isAlive());
                 }
             }
+        } finally {
+            SSLContext.setDefault(previousContext);
+            HttpsURLConnection.setDefaultSSLSocketFactory(previousSockets);
         }
     }
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -25,7 +26,11 @@ public:
     unsigned id;
     std::shared_ptr<Track> previous, next;
   };
-  SpectrumTaps(unsigned rate, unsigned maxFrames);
+  // deviceRate 0 means the pipeline rate.
+  SpectrumTaps(unsigned rate, unsigned maxFrames, unsigned deviceRate);
+  // Grows existing queues for a compatible device reopen; never shrinks. Call only while device
+  // callbacks are stopped, on the thread that drains.
+  void reconfigure(unsigned deviceRate, unsigned periodFrames);
   Update prepare(unsigned id, bool enabled, bool compare, bool hq);
   void apply(const Update &update) noexcept;
   void begin(const Pipeline &pipeline) noexcept;
@@ -37,7 +42,9 @@ public:
   void drain(const std::function<void(const SpectrumFrame &)> &send);
 
 private:
-  unsigned rate_, maxFrames_, generation_ = 0;
+  std::size_t slotCount(unsigned deviceRate, unsigned periodFrames) const noexcept;
+  unsigned rate_, maxFrames_;
+  std::size_t blockCount_;
   std::map<unsigned, std::shared_ptr<Track>> control_;
   struct Active {
     unsigned id, instance, remaining;

@@ -484,6 +484,23 @@ test('Android feature returns traverse the main entry and the saved tab takes pr
   });
 });
 
+test('the initial effective pipeline selects Effects on mobile only for an explicit link', async () => {
+  for (const [reflected, expectedTab] of [['query', 'effects'], ['fragment', 'player']]) {
+    const calls = [];
+    const nav = Object.assign(Object.create(MobileNav.prototype), {
+      ensureElements() {}, mountAudioPlayer() {}, attachPlayerState() {}, updateMiniPlayer() {},
+      updatePlayerPlaceholder() {}, updateAudioResumePrompt() {}, setView(view) { calls.push(view); }
+    });
+    const window = { location: { search: '?p=query', hash: '#p=fragment' }, history: { state: { effetuneReflectedPipeline: reflected } } };
+    await withGlobals({ window, document: createDocument() }, async () => {
+      nav.applyMode('mobile');
+      window.location.hash = '#p=later';
+      nav.applyMode('mobile');
+      assert.deepEqual(calls, [expectedTab, expectedTab]);
+    });
+  }
+});
+
 test('Android MobileNav restores the selected tab in a fresh document', async () => {
   const window = {
     location: { origin: 'https://appassets.androidplatform.net', search: '' },

@@ -418,11 +418,11 @@ test('catalog and explicit automatic prefetch use WAV snapshots with original pr
 
 test('stale automatic ALAC prefetch discards both conversion success and platform failure', async () => {
   const errors = [];
-  let finishConversion;
+  let conversionStarted;
   await withAudioContextGlobals({
     electronIntegration: { isElectron: true },
     electronAPI: {
-      prepareLocalPlaybackSource() { return new Promise(resolve => { finishConversion = resolve; }); }
+      prepareLocalPlaybackSource() { return new Promise(resolve => conversionStarted.resolve(resolve)); }
     },
     uiManager: { setError(...args) { errors.push(args); } }
   }, async ({ calls }) => {
@@ -434,13 +434,15 @@ test('stale automatic ALAC prefetch discards both conversion success and platfor
       const { playbackManager } = installMaterializedPlaybackManager(harness, [
         { path: '/music/current.wav' }, { path: '/music/next.m4a' }
       ]);
-      const pending = playbackManager.preparePlannedAutomaticMove();
-      assert.equal(typeof finishConversion, 'function');
-      playbackManager.playbackGeneration += 1;
-      finishConversion(result);
-      assert.equal(await pending, null);
-      assert.equal(harness.manager.nextBuffer, null);
-      harness.manager.disconnect();
+      try {
+        conversionStarted = Promise.withResolvers();
+        const pending = playbackManager.preparePlannedAutomaticMove();
+        const finishConversion = await conversionStarted.promise;
+        playbackManager.playbackGeneration += 1;
+        finishConversion(result);
+        assert.equal(await pending, null);
+        assert.equal(harness.manager.nextBuffer, null);
+      } finally { harness.manager.disconnect(); }
     }
     assert.deepEqual(errors, []);
   });
@@ -3829,11 +3831,11 @@ test('gapless prefetch uses a refreshed ReplayGain measurement when decoding fin
 for (const operation of ['load', 'prefetch']) {
   test(`ReplayGain enabled during ${operation} preparation applies before the track is published`, async () => {
     const reads = [];
-    let completeRead;
+    const readStarted = Promise.withResolvers();
     const electronAPI = {
       readReplayGain(path) {
         reads.push(path);
-        return new Promise(resolve => { completeRead = resolve; });
+        return new Promise(resolve => readStarted.resolve(resolve));
       }
     };
     await withAudioContextGlobals({ electronAPI, electronIntegration: { isElectron: true } }, async ({ calls }) => {
@@ -3865,7 +3867,7 @@ for (const operation of ['load', 'prefetch']) {
         await manager.applyReplayGainPreference();
         assert.deepEqual(reads, [], 'the in-flight track is not published yet');
         completeBuffer({ duration: 20 });
-        await flushMicrotasks();
+        const completeRead = await readStarted.promise;
         assert.deepEqual(reads, [track.path]);
         assert.equal(manager.nextBuffer, null);
         assert.notEqual(harness.state.currentTrack, track);
@@ -3888,13 +3890,13 @@ for (const operation of ['load', 'prefetch']) {
 for (const operation of ['load', 'transition']) {
   test(`ReplayGain enabled during ${operation} media readiness is settled before publication`, async () => {
     const reads = [];
-    let completeRead;
+    const readStarted = Promise.withResolvers();
     await withAudioContextGlobals({
       audioElements: [{ readyState: 0, duration: Number.NaN }],
       electronIntegration: { isElectron: true },
       electronAPI: { readReplayGain(path) {
         reads.push(path);
-        return new Promise(resolve => { completeRead = resolve; });
+        return new Promise(resolve => readStarted.resolve(resolve));
       } }
     }, async ({ calls }) => {
       const track = { name: 'Media tags', path: `C:\\Music\\media-readiness-${operation}.flac`,
@@ -3915,7 +3917,7 @@ for (const operation of ['load', 'transition']) {
         element.readyState = 1;
         element.duration = 12;
         element.dispatch('loadedmetadata');
-        await flushMicrotasks();
+        const completeRead = await readStarted.promise;
         assert.deepEqual(reads, [track.path]);
         assert.notEqual(state.currentTrack, track);
         completeRead({ trackGainDb: -9 });
@@ -4371,10 +4373,10 @@ test('structured fallback reserves aggregate bytes before read and releases admi
 
 for (const operation of ['load', 'prefetch', 'selection']) {
   test(`structured fallback ${operation} releases prepared PCM when superseded during ReplayGain`, async () => {
-    let completeRead;
+    const readStarted = Promise.withResolvers();
     await withAudioContextGlobals({
       electronIntegration: { isElectron: true },
-      electronAPI: { readReplayGain() { return new Promise(resolve => { completeRead = resolve; }); } }
+      electronAPI: { readReplayGain() { return new Promise(resolve => readStarted.resolve(resolve)); } }
     }, async ({ calls }) => {
       const file = new FakeFile(`stale-tags-${operation}.flac`, new Uint8Array(1024).buffer);
       const track = { name: file.name, file, path: `C:\\Music\\${file.name}`,
@@ -4396,7 +4398,7 @@ for (const operation of ['load', 'prefetch', 'selection']) {
         const pending = operation === 'load' ? manager.loadTrack(track, 1)
           : operation === 'prefetch' ? manager.prepareNextTrackBufferForTrack(track, 1)
             : manager.prepareTrackSelection(track, () => currentSelection);
-        await flushMicrotasks();
+        const completeRead = await readStarted.promise;
         assert.equal(manager.rollingReservationLedger.totalReservedBytes(), 48000 * 2 * Float32Array.BYTES_PER_ELEMENT);
         if (operation === 'prefetch') manager.clearNextTrackBuffer();
         else if (operation === 'selection') currentSelection = false;
@@ -7120,6 +7122,7 @@ test('desktop path tracks show embedded tags read by path', async () => {
           title: 'PENIA',
           artist: 'Frieve-A',
           album: '',
+          sourceFormat: { sampleRate: 96000, bitsPerSample: 24, codec: 'FLAC' },
           picture: { data: new Uint8Array([1, 2, 3]), format: 'image/jpeg' }
         };
       }
@@ -7137,6 +7140,8 @@ test('desktop path tracks show embedded tags read by path', async () => {
     await flushMicrotasks();
 
     assert.deepEqual(tagReads, ['D:\\Music\\penia.flac']);
+    // Diagnostics reuse the format of this read.
+    assert.deepEqual(pathTrack.sourceFormat, { sampleRate: 96000, bitsPerSample: 24, codec: 'FLAC' });
     assert.equal(state.currentTrackName, 'Frieve-A - PENIA');
     assert.ok(state.artworkUrl);
     assert.equal(manager.currentArtworkURL, state.artworkUrl);

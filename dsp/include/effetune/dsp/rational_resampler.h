@@ -22,7 +22,10 @@ public:
     cutoff_hz_ = cutoff_hz;
     phase_step_ = std::gcd(input_rate_, output_rate_);
     phase_count_ = output_rate_ / phase_step_;
-    coefficients_.assign(phase_count_ * kTapCount, 0.0F);
+    const auto maximum_outputs = 1u + (output_rate_ - 1u) / input_rate_;
+    phase_groups_ = maximum_outputs == kMaximumOutputs ? input_rate_ / phase_step_ : 0u;
+    const auto slots = phase_groups_ ? phase_groups_ * kMaximumOutputs : phase_count_;
+    coefficients_.assign(slots * kTapCount, 0.0F);
     design();
     reset();
   }
@@ -38,15 +41,27 @@ public:
     history_[history_position_] = input;
     history_position_ = history_position_ + 1u == kTapCount ? 0u : history_position_ + 1u;
 
-    const std::uint64_t current_numerator = input_index_ * output_rate_;
+    const std::uint64_t current_numerator = input_index_++ * output_rate_;
+    if (phase_groups_ != 0u) {
+      // Consecutive output phases from this input differ by input_rate / gcd.
+      // Their tap coefficients occupy adjacent lanes, in playback order.
+      const auto phase =
+          static_cast<std::size_t>((current_numerator - next_output_numerator_) / phase_step_);
+      const auto count = 1u + phase / phase_groups_;
+      const auto sums = convolve<kMaximumOutputs>(phase % phase_groups_);
+      for (std::size_t i = 0u; i < count; ++i)
+        output[i] = static_cast<float>(sums[kMaximumOutputs - count + i]);
+      next_output_numerator_ += count * static_cast<std::uint64_t>(input_rate_);
+      return count;
+    }
     std::size_t count = 0u;
     while (next_output_numerator_ <= current_numerator && count < output.size()) {
       const std::uint64_t delta = current_numerator - next_output_numerator_;
       const std::size_t phase = static_cast<std::size_t>(delta / phase_step_);
-      output[count++] = convolve(phase < phase_count_ ? phase : phase_count_ - 1u);
+      output[count++] =
+          static_cast<float>(convolve<1u>(phase < phase_count_ ? phase : phase_count_ - 1u)[0]);
       next_output_numerator_ += input_rate_;
     }
-    ++input_index_;
     return count;
   }
 
@@ -79,6 +94,11 @@ private:
     for (std::size_t phase = 0u; phase < phase_count_; ++phase) {
       const double fraction =
           static_cast<double>(phase * phase_step_) / static_cast<double>(output_rate_);
+      const auto stride = phase_groups_ ? kMaximumOutputs : 1u;
+      // Right-align each group so the startup sample and shorter groups share the same loop.
+      const auto first = phase_groups_ ? (phase % phase_groups_) * kTapCount * stride +
+                                             (stride - 1u - phase / phase_groups_)
+                                       : phase * kTapCount;
       double sum = 0.0;
       for (std::size_t tap = 0u; tap < kTapCount; ++tap) {
         const double offset = static_cast<double>(tap) - (static_cast<double>(kCenter) + fraction);
@@ -87,37 +107,40 @@ private:
         const double window =
             besselI0(kBeta * std::sqrt(inside > 0.0 ? inside : 0.0)) / denominator;
         const double coefficient = 2.0 * cutoff * sinc(2.0 * cutoff * offset) * window;
-        coefficients_[phase * kTapCount + tap] = static_cast<float>(coefficient);
+        coefficients_[first + tap * stride] = static_cast<float>(coefficient);
         sum += coefficient;
       }
       if (sum != 0.0) {
         for (std::size_t tap = 0u; tap < kTapCount; ++tap) {
-          coefficients_[phase * kTapCount + tap] =
-              static_cast<float>(static_cast<double>(coefficients_[phase * kTapCount + tap]) / sum);
+          float &coefficient = coefficients_[first + tap * stride];
+          coefficient = static_cast<float>(static_cast<double>(coefficient) / sum);
         }
       }
     }
   }
 
-  [[nodiscard]] float convolve(std::size_t phase) const noexcept {
-    const float *coefficients = coefficients_.data() + phase * kTapCount;
-    const float *history = history_.data() + history_position_;
-    double sum = 0.0;
-    std::size_t tap = 0u;
-    for (; tap < history_position_; ++tap) {
-      sum += static_cast<double>(*--history) * coefficients[tap];
-    }
-    history = history_.data() + kTapCount;
-    for (; tap < kTapCount; ++tap) {
-      sum += static_cast<double>(*--history) * coefficients[tap];
-    }
-    return static_cast<float>(sum);
+  template <std::size_t Lanes>
+  [[nodiscard]] std::array<double, Lanes> convolve(std::size_t group) const noexcept {
+    const float *weights = coefficients_.data() + group * kTapCount * Lanes;
+    std::array<double, Lanes> sums{};
+    const auto accumulate = [&](const float *history, std::size_t length) {
+      for (std::size_t tap = 0u; tap < length; ++tap) {
+        const double sample = *--history;
+        for (std::size_t lane = 0u; lane < Lanes; ++lane)
+          sums[lane] += sample * weights[lane];
+        weights += Lanes;
+      }
+    };
+    accumulate(history_.data() + history_position_, history_position_);
+    accumulate(history_.data() + kTapCount, kTapCount - history_position_);
+    return sums;
   }
 
   std::uint32_t input_rate_ = 1u;
   std::uint32_t output_rate_ = 1u;
   std::uint32_t phase_step_ = 1u;
   std::size_t phase_count_ = 1u;
+  std::size_t phase_groups_ = 0u;
   double cutoff_hz_ = 1.0;
   std::vector<float> coefficients_{};
   std::array<float, kTapCount> history_{};

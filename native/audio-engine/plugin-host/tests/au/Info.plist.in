@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>effetune-test</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.frieve.effetune.test.audio-unit</string>
+	<key>CFBundleName</key>
+	<string>EffeTune Test</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>AudioComponents</key>
+	<array>
+		<dict>
+			<key>type</key>
+			<string>aufx</string>
+			<key>subtype</key>
+			<string>EtGn</string>
+			<key>manufacturer</key>
+			<string>EtTs</string>
+			<key>name</key>
+			<string>EffeTune Test: Gain</string>
+			<key>description</key>
+			<string>Gain</string>
+			<key>factoryFunction</key>
+			<string>EffeTuneTestAUFactory</string>
+			<key>version</key>
+			<integer>65536</integer>
+			<key>sandboxSafe</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>type</key>
+			<string>aufx</string>
+			<key>subtype</key>
+			<string>EtLt</string>
+			<key>manufacturer</key>
+			<string>EtTs</string>
+			<key>name</key>
+			<string>EffeTune Test: Latency</string>
+			<key>description</key>
+			<string>Latency</string>
+			<key>factoryFunction</key>
+			<string>EffeTuneTestAUFactory</string>
+			<key>version</key>
+			<integer>65536</integer>
+			<key>sandboxSafe</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>type</key>
+			<string>aumu</string>
+			<key>subtype</key>
+			<string>EtIn</string>
+			<key>manufacturer</key>
+			<string>EtTs</string>
+			<key>name</key>
+			<string>EffeTune Test: Instrument</string>
+			<key>description</key>
+			<string>Instrument</string>
+			<key>factoryFunction</key>
+			<string>EffeTuneTestAUFactory</string>
+			<key>version</key>
+			<integer>65536</integer>
+			<key>sandboxSafe</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>type</key>
+			<string>aufx</string>
+			<key>subtype</key>
+			<string>EtFt</string>
+			<key>manufacturer</key>
+			<string>EtTs</string>
+			<key>name</key>
+			<string>EffeTune Test: Fault</string>
+			<key>description</key>
+			<string>Fault</string>
+			<key>factoryFunction</key>
+			<string>EffeTuneTestAUFactory</string>
+			<key>version</key>
+			<integer>65536</integer>
+			<key>sandboxSafe</key>
+			<true/>
+		</dict>
+	</array>
+</dict>
+</plist>

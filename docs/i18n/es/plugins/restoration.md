@@ -39,6 +39,8 @@ Click Remover repara defectos breves y aislados, como crujidos de discos, chasqu
 
 Clip Restorer reconstruye picos aplanados por recorte digital duro. Sirve para grabaciones con distorsión de picos claramente plana, pero no puede recuperar todos los detalles perdidos antes de llegar a EffeTune.
 
+A 48 kHz, activar Clip Restorer retrasa la reproducción unos 8,9 ms (426 muestras) en todos los canales.
+
 ### Guía de escucha
 
 1. Empiece con **Threshold** en -0,10 dB y **Output Gain** en -3 dB.

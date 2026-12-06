@@ -51,7 +51,6 @@ final class OpenHomeHost implements Closeable {
     private final SharedPreferences prefs;
     private final Handler control;
     private final AudioService.Events events;
-    private final Runnable foregroundChanged;
     private final Ssdp ssdp;
     private final MediaGateway gateway;
     private final LanHttp http;
@@ -76,13 +75,12 @@ final class OpenHomeHost implements Closeable {
     private final Runnable startupExpired = () -> failed(pipe);
 
     OpenHomeHost(Context context, Handler control, Ssdp ssdp, MediaGateway gateway, LanHttp http,
-                 AudioService.Events events, Runnable foregroundChanged) {
+                 AudioService.Events events) {
         this.control = control;
         this.ssdp = ssdp;
         this.gateway = gateway;
         this.http = http;
         this.events = events;
-        this.foregroundChanged = foregroundChanged;
         networks = context.getSystemService(ConnectivityManager.class);
         prefs = context.getSharedPreferences("audio", Context.MODE_PRIVATE);
         defaultName = nameOr(Settings.Global.getString(context.getContentResolver(), Settings.Global.DEVICE_NAME),
@@ -113,7 +111,6 @@ final class OpenHomeHost implements Closeable {
                     prefs.edit().putBoolean(av ? AV : OH, value).apply();
                     if (av) { avEnabled = value; if (!value) releaseLive(); }
                     else enabled = value;
-                    foregroundChanged.run();
                     if (!isEnabled()) { snapshot = null; needsReset = true; releaseAll(); }
                     requestReset();
                     retryMs = 500;

@@ -51,6 +51,11 @@ export class PluginPresetProvider {
         };
     }
 
+    // A plugin hosting several classes keeps separate presets per class.
+    get presetKey() {
+        return this.plugin.presetKey ?? this.plugin.name;
+    }
+
     getTitleKey() {
         return 'ui.title.effectPresets';
     }
@@ -100,7 +105,7 @@ export class PluginPresetProvider {
 
     async listUserPresetNames() {
         if (!this.store) return [];
-        return Object.keys(await this.store.getForPlugin(this.plugin.name));
+        return Object.keys(await this.store.getForPlugin(this.presetKey));
     }
 
     async applySystemPreset(id) {
@@ -118,7 +123,7 @@ export class PluginPresetProvider {
 
     async applyUserPreset(name) {
         if (!this.store) return false;
-        const presets = await this.store.getForPlugin(this.plugin.name);
+        const presets = await this.store.getForPlugin(this.presetKey);
         if (!Object.hasOwn(presets, name)) return false;
         return this.applyParameters(() => {
             const parameters = clone(presets[name]);
@@ -151,22 +156,24 @@ export class PluginPresetProvider {
 
     async saveUserPreset(name) {
         if (!this.store || !this.isAttachedToPipeline()) return false;
+        // A hosted node first fetches its current state body from the engine.
+        await this.plugin.fetchStateBody?.();
         const params = clone(this.plugin.getSerializableParameters());
         delete params.enabled;
         delete params.ib;
         delete params.ob;
         delete params.ch;
-        return this.store.save(this.plugin.name, name, params);
+        return this.store.save(this.presetKey, name, params);
     }
 
     renameUserPreset(oldName, newName) {
         if (!this.store) return false;
-        return this.store.rename(this.plugin.name, oldName, newName);
+        return this.store.rename(this.presetKey, oldName, newName);
     }
 
     deleteUserPresets(names) {
         if (!this.store) return false;
-        return this.store.remove(this.plugin.name, names);
+        return this.store.remove(this.presetKey, names);
     }
 }
 

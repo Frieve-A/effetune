@@ -19,6 +19,25 @@ const {
 
 const noInput = '__effetune_no_audio_input__';
 
+test('App Audio stores just the input kind without reload and rejects mixed or identifying fields',async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'effetune-app-audio-')));
+  t.after(() => fs.rm(root,{recursive:true,force:true}));
+  const file = path.join(root,'audio-preferences.json');
+  await fs.writeFile(file,JSON.stringify({audioDriver:'miniaudio',sampleRate:48000,inputDeviceId:'mic'}));
+  const handlers = registerAudioPreferencesHandlers(root,{webContents:{send() { assert.fail('Unexpected reload'); }}});
+  const save = handlers.get('save-audio-preferences');
+  const input = {inputDeviceId:'app-audio',inputDeviceLabel:''};
+  const options = {applyInPlace:'app-audio'};
+  for (const extra of [{inputDeviceLabel:'Player'}, {token:'candidate'}, {sampleRate:48000}, {outputDeviceId:'other'}])
+    assert.equal((await save(null,{...input,...extra},options)).success,false);
+  assert.equal((await save(null,input,options)).success,true);
+  const stored = (await handlers.get('load-audio-preferences')()).preferences;
+  assert.equal(stored.inputDeviceId,'app-audio');
+  assert.equal(stored.inputDeviceLabel,'');
+  assert.equal(stored.sampleRate,48000);
+  assert.equal((await save(null,{inputDeviceId:noInput,inputDeviceLabel:''},options)).success,true);
+});
+
 test('only fresh desktop profiles receive the native audio driver by default', async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'effetune-audio-default-')));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -171,6 +190,12 @@ test('Electron keeps the existing silent-input in-place policy', () => {
     { applyInPlace: 'silent-input' },
     noInput
   ), true);
+  assert.equal(canPersistAudioPreferencesWithoutReload(
+    previous,
+    { ...previous, inputDeviceId: noInput, coreAudioBufferFrames: 32 },
+    { applyInPlace: 'silent-input' },
+    noInput
+  ), false);
 });
 
 function registerAudioPreferencesHandlers(userDataPath, mainWindow) {
@@ -383,7 +408,8 @@ test('registered Electron IPC keeps a drifted renderer mirror out of the stored 
     latencyHint: 'interactive'
   };
   const normalizedPreferences = { ...storedPreferences, audioDriver: 'standard',
-    replayGainTarget: 'manual', replayGainAutoCoverage: 95, replayGainPeakCeilingDb: 0 };
+    replayGainTarget: 'manual', replayGainAutoCoverage: 95, replayGainPeakCeilingDb: 0,
+    replayGainSource: 'library', replayGainAnalyzeBeforePlay: false, replayGainTagTargetLufs: -18 };
 
   try {
     await fs.writeFile(preferencesPath, JSON.stringify(storedPreferences));

@@ -326,7 +326,8 @@ class GroupDelayEqPlugin extends FirAssetEqPlugin {
         });
 
         const { container: graphContainer, canvas } = this.createResponsiveGraph({
-            maxWidth: 600,
+            maxWidth: 2048,
+            maxHeight: 240,
             aspectRatio: '5 / 2',
             mobileAspectRatio: '2 / 1',
             className: 'group-delay-eq-graph-container',

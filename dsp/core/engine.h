@@ -54,6 +54,9 @@ public:
   et_status setTelemetryRate(float rate_hz) noexcept;
 
   et_instance createInstance(const char *type_name) noexcept;
+  // Host-only: creates a kernel type that is not in the registry. The descriptor
+  // must outlive every instance created from it.
+  et_instance createInstance(const KernelDescriptor &type) noexcept;
   void destroyInstance(et_instance instance) noexcept;
   et_status resetInstance(et_instance instance) noexcept;
   et_status setInstanceMidiEvents(et_instance instance, const et_midi_event *events,

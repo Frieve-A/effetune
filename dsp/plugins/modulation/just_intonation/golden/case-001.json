@@ -1,0 +1,29 @@
+{
+  "formatVersion": 1,
+  "type": "JustIntonationPlugin",
+  "id": "delayed-dry-stereo-impulse",
+  "stimulus": "imp",
+  "sampleRate": 48000,
+  "channels": 2,
+  "frameCount": 9217,
+  "blockSize": 127,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 0,
+  "seed": "0xeffe7a5e",
+  "params": {
+    "ky": "C",
+    "md": "Major"
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:fdb7c5d6a9ac309974fd899741aa796927cd0a1162f9082f7e59b8080d88a141",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type JustIntonationPlugin --promote-production-native",
+  "outputFloats": 18434,
+  "byteLength": 73736,
+  "binary": "case-001.f32"
+}

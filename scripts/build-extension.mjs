@@ -120,7 +120,7 @@ export async function buildExtension() {
         await fs.writeFile(path.join(output, filename), bytes);
         zip.file(filename, bytes, { date, createFolders: false });
     }
-    const bytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+    const bytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
     const archive = path.join(root, 'out', `effetune-extension-${manifest.version}.zip`);
     await fs.writeFile(archive, bytes);
     const sha256 = createHash('sha256').update(bytes).digest('hex');

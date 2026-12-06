@@ -6589,6 +6589,61 @@ test('worklet type fuse overrides mixed Tube Simulator support reasons', async (
   assert.deepEqual(latestState(8), { state: 'bypassed', reason: 'runtimeFallback' });
 });
 
+test('worklet skips the native Just Intonation instance on unsupported audio configurations', async t => {
+  const type = 'JustIntonationPlugin';
+  const packer = DSP_PARAM_PACKERS.get(type);
+  const parameters = { enabled: true, ky: 'C', md: 'Major' };
+  const retune = pluginConfig({ type, channel: null, parameters,
+    executionCapabilities: { requiresWasm: true, supportedSampleRates: [48000, 96000],
+      supportedChannelModes: ['mono', 'stereo-pair'] },
+    wasmParams: packer.pack(parameters), wasmParamsHash: packer.hash });
+  const wasm = await fs.readFile(path.join(repoRoot, 'plugins/dsp/effetune-dsp.wasm'));
+  const initialize = async (sampleRate, channel, gate = false) => {
+    const binding = await instantiateDspBinding(wasm);
+    const harness = await createWorkletHarness({ binding, sampleRate, gate });
+    await harness.send({ type: 'updatePlugins', plugins: [{ ...retune, channel }] });
+    await harness.send({ type: 'dspEnableTypes', types: [type] });
+    await harness.send({ type: 'dspModule', module: {} });
+    return harness;
+  };
+  const latest = harness => messagesOf(harness.posts, 'dspExecutionState').at(-1).message;
+  const checkBypass = (harness, reason) => {
+    assert.deepEqual(messagesOf(harness.posts, 'dspFailed').map(entry => entry.message), []);
+    assert.equal(latest(harness).state, 'bypassed');
+    assert.equal(latest(harness).reason, reason);
+    assert.equal(harness.processor.wasmInstances.has(retune.id), false);
+    assert.equal(harness.processor.dspPipelineLatencySamples, 0);
+    assert.ok(processBlock(harness.processor, 0.25).every(channel =>
+      channel.every(sample => sample === 0.25)));
+  };
+
+  await t.test('44.1 kHz is an ordinary dry bypass', async () => {
+    const harness = await initialize(44100, null);
+    checkBypass(harness, 'unsupportedSampleRate');
+  });
+
+  await t.test('48 kHz routing returns from bypass to native processing', async () => {
+    const harness = await initialize(48000, 'A', true);
+    const source = { process: processor => processBlock(processor, 0.25) };
+    runUntilOpen(harness.processor, source);
+    checkBypass(harness, 'unsupportedChannelMode');
+    await harness.send({ type: 'updatePlugin', plugin: retune });
+    assert.equal(harness.processor.transition.phase, 'closing');
+    runUntilOpen(harness.processor, source);
+    assert.equal(latest(harness).state, 'active');
+    const activeInstance = harness.processor.wasmInstances.get(retune.id);
+    assert.equal(activeInstance?.ready, true);
+    assert.equal(harness.processor.dspPipelineLatencySamples, 5963);
+    await harness.send({ type: 'updatePlugin', plugin: {
+      ...retune, channel: 'L', wasmParams: packer.pack(parameters)
+    } });
+    assert.equal(harness.processor.transition.phase, 'closing');
+    assert.equal(harness.processor.wasmInstances.get(retune.id), activeInstance);
+    runUntilOpen(harness.processor, source);
+    checkBypass(harness, 'unsupportedChannelMode');
+  });
+});
+
 test('worklet preserves routing for declaratively unsupported execution modes', async t => {
   const cases = [
     {

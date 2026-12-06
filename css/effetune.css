@@ -64,6 +64,13 @@ body:not(.layout-mobile) .subtitle-container {
 }
 
 /* Global styles */
+.app-version-footer {
+    margin-top: 20px;
+    color: var(--et-surface-35);
+    font-size: 12px;
+    text-align: center;
+}
+
 body {
     font-family: Arial, sans-serif;
     font-size: 14px;
@@ -181,6 +188,42 @@ input[type="checkbox"] + label::before {
     flex: 0 0 auto;
     min-height: 26px;
     white-space: nowrap;
+}
+
+/* MIDI Channel: All stands apart from the channels. A wide row holds all 16
+   channels on one line; otherwise channels 1-8 and 9-16 fill two compact rows
+   beside All. */
+body:not(.layout-mobile) .parameter-row:has(> .midi-channel-options) {
+    container-type: inline-size;
+}
+
+body:not(.layout-mobile) .radio-options.midi-channel-options {
+    display: grid;
+    grid-template-columns: repeat(9, auto);
+    justify-content: start;
+    column-gap: 12px;
+}
+
+body:not(.layout-mobile) .midi-channel-options > :first-child {
+    grid-row: span 2;
+    align-self: start;
+    margin-right: 10px;
+}
+
+@container (min-width: 960px) {
+    body:not(.layout-mobile) .radio-options.midi-channel-options {
+        grid-template-columns: repeat(17, auto);
+    }
+
+    body:not(.layout-mobile) .midi-channel-options > :first-child {
+        grid-row: auto;
+    }
+}
+
+body:not(.layout-mobile) .midi-channel-options label {
+    width: auto;
+    min-width: 2ch;
+    margin-right: 0;
 }
 
 .header-button {
@@ -439,6 +482,24 @@ body.layout-desktop .header-buttons.show-captions > .header-button:has(.header-c
 
 .message-display.error-message {
     color: var(--et-danger);
+}
+
+.app-audio-connection {
+    position: fixed;
+    inset-inline: 1rem;
+    bottom: 1rem;
+    z-index: 999;
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    width: fit-content;
+    max-width: calc(100% - 2rem);
+    margin: auto;
+    padding: 0.75rem;
+    background: var(--et-surface-13);
+    color: var(--et-text-primary);
+    border: 1px solid var(--et-surface-20);
+    border-radius: 6px;
 }
 
 /* Main layout */
@@ -1611,6 +1672,16 @@ body.layout-mobile #pipelineStats {
     cursor: pointer;
 }
 
+/* Buttons that share a row with other controls align with them instead of dropping 10px. */
+.plugin-parameter-ui .parameter-row > .analog-meter-reset-button {
+    margin-top: 0;
+}
+
+/* The class sets display, which would otherwise override the hidden attribute. */
+.analog-meter-reset-button[hidden] {
+    display: none;
+}
+
 .plugin-parameter-ui .radio-group label {
     margin-top: 0;
     margin-bottom: 0;
@@ -2087,6 +2158,22 @@ body.layout-mobile .plugin-parameter-ui .graph-axis-titled::after {
     color: var(--et-text-primary);
 }
 
+.player-playlist-item[data-drop-edge] {
+    position: relative;
+}
+
+.player-playlist-item[data-drop-edge]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    height: 2px;
+    background: var(--et-accent);
+    pointer-events: none;
+}
+
+.player-playlist-item[data-drop-edge="before"]::after { top: 0; }
+.player-playlist-item[data-drop-edge="after"]::after { bottom: 0; }
+
 .player-queue-pagination {
     position: sticky;
     top: 0;
@@ -2399,6 +2486,17 @@ body.layout-mini-player .audio-player[data-mini-player="true"] .player-artwork-i
     border: 0;
     border-radius: 4px;
     cursor: pointer;
+}
+
+.player-library-context-menu {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+}
+
+.player-library-context-menu button:disabled {
+    opacity: 0.45;
+    cursor: default;
 }
 
 .player-library-context-menu button:hover,
@@ -4160,6 +4258,7 @@ input[type="radio"]:disabled {
 .audio-config-dialog,
 .config-dialog,
 .remote-control-dialog,
+.plugin-host-settings-dialog,
 .about-dialog {
     background: var(--et-panel-gradient) !important;
     color: var(--et-text-primary) !important;
@@ -4169,6 +4268,7 @@ input[type="radio"]:disabled {
 .audio-config-dialog h2,
 .config-dialog h2,
 .remote-control-dialog h2,
+.plugin-host-settings-dialog h2,
 .about-dialog h2 {
     color: var(--et-text-primary) !important;
     text-shadow: 0 1px 0 rgba(255, 255, 255, 0.045), 0 8px 22px rgba(0, 0, 0, 0.28);
@@ -4221,7 +4321,8 @@ input[type="radio"]:disabled {
     background: linear-gradient(180deg, var(--et-accent-hover), var(--et-accent)) !important;
 }
 
-.remote-control-overlay {
+.remote-control-overlay,
+.plugin-host-settings-overlay {
     position: fixed;
     inset: 0;
     display: flex;
@@ -4232,7 +4333,8 @@ input[type="radio"]:disabled {
     z-index: 1000;
 }
 
-.remote-control-dialog {
+.remote-control-dialog,
+.plugin-host-settings-dialog {
     display: flex;
     flex-direction: column;
     width: 460px;
@@ -4244,7 +4346,8 @@ input[type="radio"]:disabled {
     box-sizing: border-box;
 }
 
-.remote-control-dialog h2 {
+.remote-control-dialog h2,
+.plugin-host-settings-dialog h2 {
     margin: 0 0 16px;
 }
 
@@ -4325,7 +4428,8 @@ input[type="radio"]:disabled {
     user-select: all;
 }
 
-.remote-control-dialog .dialog-buttons {
+.remote-control-dialog .dialog-buttons,
+.plugin-host-settings-dialog .dialog-buttons {
     display: flex;
     justify-content: flex-end;
     gap: 10px;
@@ -4334,7 +4438,8 @@ input[type="radio"]:disabled {
     border: none;
 }
 
-.remote-control-dialog .dialog-buttons button {
+.remote-control-dialog .dialog-buttons button,
+.plugin-host-settings-dialog .dialog-buttons button {
     padding: 8px 16px;
     margin: 0;
     border-radius: 4px;
@@ -4343,7 +4448,8 @@ input[type="radio"]:disabled {
     cursor: pointer;
 }
 
-.remote-control-dialog .dialog-buttons button:disabled {
+.remote-control-dialog .dialog-buttons button:disabled,
+.plugin-host-settings-dialog .dialog-buttons button:disabled {
     opacity: 0.5;
     cursor: default;
 }
@@ -4379,10 +4485,51 @@ input[type="radio"]:disabled {
     margin-top: 0;
 }
 
-.remote-control-error {
+.remote-control-error,
+.plugin-host-settings-error {
     color: var(--et-danger);
     font-size: 12px;
     line-height: 1.45;
+}
+
+.plugin-host-settings-status {
+    margin: 0;
+    color: var(--et-text-secondary);
+}
+
+.plugin-host-settings-section {
+    margin-top: 16px;
+}
+
+.plugin-host-settings-section h3 {
+    margin: 0 0 6px;
+    font-size: 13px;
+    color: var(--et-text-secondary);
+}
+
+.plugin-host-settings-list {
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+}
+
+.plugin-host-settings-list li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+}
+
+.plugin-host-settings-label {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.plugin-host-settings-dialog .plugin-host-settings-footer {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--et-surface-20);
 }
 
 @keyframes et-pop-in {
@@ -5233,7 +5380,6 @@ body.view-visualizer .network-effects,
 body.layout-mobile .library-local-nav, body.layout-mobile .network-library-nav { display: flex; gap: 6px; }
 body.layout-mobile .network-playback-target { flex: 1 0 100%; }
 body.layout-mobile .network-playback-target .network-select { flex: 1 1 0; min-width: 0; max-width: none; width: 100%; padding: 0 8px; }
-body.layout-mobile .library-source .library-entity-sort-select { max-width: none; width: 100%; padding: 0 8px; }
 body.layout-mobile .title-container:has(.network-playback-target) { min-height: 138px; }
 body.layout-mobile .title-container:has(.network-playback-target) .header-buttons { position: static; margin-top: 12px; flex-wrap: wrap; }
 body.layout-mobile .header-buttons #openMusicButton { display: inline-flex !important; }

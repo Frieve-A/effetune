@@ -97,6 +97,8 @@ No PC, clique duas vezes na linha de uma faixa para reproduzir a partir dela, ou
 
 Use **Reescanear** após adicionar, remover, renomear ou editar tags de arquivos nas suas pastas de música. A nova varredura atualiza as faixas modificadas, remove do catálogo os arquivos excluídos e reconecta itens de playlists quando arquivos correspondentes são encontrados.
 
+No Android, o EffeTune mantém a tela ligada durante a varredura enquanto o aplicativo está em primeiro plano. O status mostra quantos itens já foram verificados e é atualizado conforme as informações das faixas são lidas.
+
 Estado das pastas em **Pastas**:
 - **OK:** Pronta para navegar e reproduzir.
 - **Não escaneado:** Adicionada, mas ainda não indexada.
@@ -113,7 +115,7 @@ Selecione **Analisar sonoridade** na parte superior da biblioteca para medir as 
 
 O EffeTune pode medir MP3, AAC, FLAC, WAV, Vorbis e Opus, além de trilhas de áudio de vídeos compatíveis e faixas individuais de folhas CUE. A compatibilidade depende do decodificador. O aplicativo para macOS também mede ALAC. A análise aceita áudio mono, estéreo e 5.1. DSD, MIDI, MusicXML e músicas da rede ficam de fora. Se algum arquivo estiver indisponível, reconecte a pasta e execute a análise novamente.
 
-Nos aplicativos de desktop e Android, **Gravar tags ReplayGain** salva as medições nos arquivos FLAC, MP3 e M4A compatíveis para uso em outros players. No aplicativo Android, os arquivos precisam estar em uma pasta na qual o EffeTune possa renomear e excluir arquivos. Ao confirmar, você altera os arquivos originais e substitui as tags ReplayGain existentes. A referência das tags é sempre −18 LUFS, independentemente do alvo de reprodução. Faixas CUE são ignoradas. Até você gravar as tags, as medições ficam na biblioteca.
+Nos aplicativos de desktop e Android, **Gravar tags ReplayGain** salva as medições nos arquivos FLAC, MP3 e M4A compatíveis para uso em outros players. No aplicativo Android, os arquivos precisam estar em uma pasta na qual o EffeTune possa renomear e excluir arquivos. Ao confirmar, você altera os arquivos originais e substitui as tags ReplayGain existentes. As tags são gravadas para atingir o **Alvo das tags (LUFS)** de **Configuração de Áudio** (padrão −18 LUFS, a referência do ReplayGain), independentemente do alvo de reprodução. Com outro alvo e **Evitar clipping** ativado, os ganhos gravados mantêm o pico verdadeiro dentro do **Limite de pico (dB)**. Faixas CUE são ignoradas. Até você gravar as tags, as medições ficam na biblioteca.
 
 ## Playlists
 
@@ -156,7 +158,7 @@ Outros servidores de música mostram as categorias e a estrutura de pastas que d
 
 ### Servidores Subsonic / OpenSubsonic
 
-No aplicativo de desktop ou no Android, abra **Configurações > Configuração... > Rede > Subsonic / OpenSubsonic**. Preencha **Nome**, **URL do servidor**, **Usuário** e **Senha**, e escolha **Adicionar**. Selecione o servidor em **Library** para explorar álbuns, faixas e playlists do servidor, pesquisar e reproduzir ou adicionar músicas à fila do destino escolhido. A ordem e as faixas repetidas são preservadas; edite playlists no servidor. **Testar conexão** verifica uma conexão salva e **Remover** a desconecta.
+No aplicativo de desktop ou no Android, abra **Configurações > Configuração... > Rede > Subsonic / OpenSubsonic**. Preencha **Nome**, **URL do servidor**, **Usuário** e **Senha**, e escolha **Adicionar**. No Android, a URL do servidor precisa começar com `https://`. Selecione o servidor em **Library** para explorar álbuns, faixas e playlists do servidor, pesquisar e reproduzir ou adicionar músicas à fila do destino escolhido. A ordem e as faixas repetidas são preservadas; edite playlists no servidor. **Testar conexão** verifica uma conexão salva e **Remover** a desconecta.
 
 Na PWA, escolha **Library > Adicionar servidor de música…** para conectar diretamente por HTTPS. O servidor deve permitir acesso pelo navegador (CORS); conexão e login duram apenas durante a sessão. Para reproduzir em outro dispositivo, ou se o acesso direto falhar, adicione o servidor em um aplicativo desktop ou Android do EffeTune cadastrado e permita acessar outros servidores nele. Escolha a biblioteca oferecida por esse dispositivo; veja a [configuração da PWA](openhome.md#pwa).
 

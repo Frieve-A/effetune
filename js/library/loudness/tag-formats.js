@@ -12,13 +12,20 @@ export function supported(condition) {
     if (!condition) throw Object.assign(new Error('Unsupported tag structure'), { code: 'UNSUPPORTED_TAG' });
 }
 
+export const REPLAY_GAIN_REFERENCE_LUFS = -18;
+
+// `targetLufs` defaults to the ReplayGain 2.0 reference. A custom target also
+// keeps the true peak at or below `peakCeilingDb` when the ceiling is given.
 export function tagValues(track) {
+    const { targetLufs = REPLAY_GAIN_REFERENCE_LUFS, peakCeilingDb = null } = track;
+    const limited = targetLufs !== REPLAY_GAIN_REFERENCE_LUFS && Number.isFinite(peakCeilingDb);
     const result = {};
     for (const [prefix, loudness, peak] of [
         ['TRACK', track.integrated, track.truePeak], ['ALBUM', track.albumIntegrated, track.albumTruePeak]
     ]) {
         if (!Number.isFinite(loudness) || !Number.isFinite(peak)) continue;
-        const gain = -18 - loudness;
+        const target = targetLufs - loudness;
+        const gain = limited && target > peakCeilingDb - peak ? peakCeilingDb - peak : target;
         result[`REPLAYGAIN_${prefix}_GAIN`] = `${gain >= 0 ? '+' : ''}${gain.toFixed(2)} dB`;
         result[`REPLAYGAIN_${prefix}_PEAK`] = (10 ** (peak / 20)).toFixed(9);
     }

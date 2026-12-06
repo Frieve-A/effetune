@@ -52,7 +52,15 @@ test('unified source release requires every platform and rejects missing or alte
 
 test('release aggregation waits for all producers and installers exclude only AirPlay source material', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/desktop-release.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /needs: \[linux, windows, macos\]/);
+  const lines = workflow.split(/\r?\n/);
+  const start = lines.indexOf('  sources:');
+  assert.notEqual(start, -1, 'missing the source aggregation job');
+  const nextJob = lines.findIndex((line, index) => index > start && /^  [a-z0-9-]+:$/.test(line));
+  const sources = lines.slice(start, nextJob === -1 ? undefined : nextJob).join('\n');
+  const needs = sources.match(/^    needs: \[([^\n]+)\]$/m)?.[1].split(',').map(job => job.trim());
+  for (const producer of ['linux', 'windows', 'macos']) {
+    assert.ok(needs?.includes(producer), `the source aggregation job must wait for ${producer}`);
+  }
   assert.equal(workflow.match(/third_party_source_bundle: true/g).length, 3);
   assert.match(workflow, /node scripts\/collect-desktop-sources.mjs --verify out\/desktop-sources/);
   assert.match(workflow, /ThirdParty-Source\.zip/);

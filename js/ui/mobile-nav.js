@@ -1,6 +1,7 @@
 import { cancelExitMotion, runExitMotion } from './motion.js';
 import { featureReturnTab } from '../../features/measurement/return-to-effetune.js';
 import { isAndroidHost } from '../android/bridge.js';
+import { getPipelineUrlSession } from '../utils/pipeline-state-codec.js';
 
 const ANDROID_TAB_KEY = 'effetune_android_mobile_tab';
 
@@ -57,7 +58,7 @@ export class MobileNav {
             const currentView = this.getCurrentView();
             if (returnTab) this.setView(returnTab);
             else if (currentView === 'visualizer') this.applyViewState('visualizer', { fromLibraryView: true });
-            else if (currentView === 'player' && params.has('p')) this.setView('effects');
+            else if (currentView === 'player' && getPipelineUrlSession(window).explicit) this.setView('effects');
             else this.setView(Object.hasOwn(MOBILE_NAV_LABELS, savedTab) ? savedTab : currentView);
             this.attachPlayerState();
             this.updateMiniPlayer();

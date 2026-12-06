@@ -82,7 +82,6 @@ final class LibraryShareServer implements Closeable {
     private final Handler control;
     private final Ssdp ssdp;
     private final AudioService.Events events;
-    private final Runnable foregroundChanged;
     private final String defaultName, id;
     private JSONArray folders = new JSONArray();
     private Session session;
@@ -91,13 +90,12 @@ final class LibraryShareServer implements Closeable {
     private volatile boolean sharing;
     private volatile long updateId;
 
-    LibraryShareServer(Context context, Handler control, Ssdp ssdp, MediaGateway gateway, AudioService.Events events, Runnable foregroundChanged) {
+    LibraryShareServer(Context context, Handler control, Ssdp ssdp, MediaGateway gateway, AudioService.Events events) {
         this.control = control;
         this.ssdp = ssdp;
         this.app = context.getApplicationContext();
         this.gateway = gateway;
         this.events = events;
-        this.foregroundChanged = foregroundChanged;
         resolver = context.getContentResolver();
         prefs = context.getSharedPreferences("audio", Context.MODE_PRIVATE);
         String name = Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME);
@@ -117,8 +115,6 @@ final class LibraryShareServer implements Closeable {
             if (settings.optBoolean("enabled")) apply(true, files);
         } catch (Exception error) { Log.w(TAG, "Cannot restore library sharing", error); }
     }
-
-    boolean isEnabled() { return session != null; }
 
     String pwaLibraryId() { return id; }
     boolean pwaSharing() { return sharing; }
@@ -152,10 +148,7 @@ final class LibraryShareServer implements Closeable {
         try {
             session.listen(local);
             if (!current.getAsBoolean()) throw PwaNetworkHost.denied();
-            if (session.playerGrants != owner) {
-                session.playerGrants = owner;
-                foregroundChanged.run();
-            }
+            session.playerGrants = owner;
             return session.url(local);
         } catch (Exception error) {
             apply(sharing, files);
@@ -319,7 +312,6 @@ final class LibraryShareServer implements Closeable {
             session.close();
             session = null;
         }
-        foregroundChanged.run();
         if (failure != null) throw failure;
     }
 

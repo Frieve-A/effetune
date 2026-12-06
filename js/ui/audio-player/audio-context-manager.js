@@ -353,11 +353,12 @@ export class AudioContextManager {
   /**
    * Read the ReplayGain values of a track so its source node starts at the right gain.
    * Resolves to null without reading while ReplayGain is off; score files never carry it.
+   * `readTags` replaces the default tag reader for sources it cannot open.
    */
-  readPlaybackReplayGain(track) {
-    const mode = this.audioPlayer.replayGain?.mode;
+  readPlaybackReplayGain(track, readTags) {
+    const { mode, source } = this.audioPlayer.replayGain ?? {};
     if ((mode !== 'track' && mode !== 'album') || !track || this.isMidiTrack(track)) return null;
-    const reading = readReplayGain(track);
+    const reading = readReplayGain(track, { source, readTags });
     return this.audioPlayer.replayGainReady
       ? Promise.all([reading, this.audioPlayer.replayGainReady]).then(([value]) => value)
       : reading;
@@ -4856,7 +4857,9 @@ export class AudioContextManager {
     const playbackManager = this.audioPlayer.playbackManager;
     if (typeof playbackManager.preparePlannedAutomaticMove === 'function') {
       const state = this.getCurrentState();
+      const requestToken = this.nextBufferRequestToken;
       const plan = await playbackManager.preparePlannedAutomaticMove(state?.currentTrack ?? null);
+      if (requestToken !== this.nextBufferRequestToken) return;
       if (!plan) {
         this.clearNextTrackBuffer();
         return;

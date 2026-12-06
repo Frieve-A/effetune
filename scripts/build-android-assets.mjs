@@ -12,7 +12,13 @@ const require = createRequire(import.meta.url);
 const { collectPrecacheUrls } = require('./generate-sw-precache.js');
 const destination = path.join(root, 'out', 'android', 'assets', 'web');
 await rm(destination, { recursive: true, force: true });
-const inputs = new Set(collectPrecacheUrls(root).filter(file => !['sw.js', 'manifest.json'].includes(file)));
+const excludedWebAssets = new Set([
+    'sw.js',
+    'manifest.json',
+    'images/icon_512x512.png',
+    'images/icon_512x512_maskable.png'
+]);
+const inputs = new Set(collectPrecacheUrls(root).filter(file => !excludedWebAssets.has(file)));
 inputs.add('features/effetune_bench.html');
 
 // Measurement pages are bundled in addition to the established PWA runtime

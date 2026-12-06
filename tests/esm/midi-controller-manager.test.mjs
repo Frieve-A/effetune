@@ -91,6 +91,29 @@ test('opening the dialog and adding automation do not request MIDI; Learn does',
   manager.dispose();
 });
 
+test('the device list requests MIDI when opened and either dialog keeps watching after the other closes', async () => {
+  const { manager, input, requests, stateAdds, stateRemoves } = harness([]);
+  await manager.initialize({});
+  await manager.setDialogOpen(true);
+  assert.equal(requests(), 0);
+  await manager.setDialogOpen(true, 'devices');
+  assert.equal(requests(), 1);
+  assert.equal(stateAdds(), 1);
+  assert.deepEqual(manager.listInputs().map(entry => entry.key), ['Input']);
+  await manager.setDialogOpen(false);
+  assert.equal(stateRemoves(), 0);
+  assert.equal(typeof input.onmidimessage, 'function');
+  await manager.setDialogOpen(true);
+  await manager.setDialogOpen(false, 'devices');
+  assert.equal(stateRemoves(), 0);
+  assert.equal(typeof input.onmidimessage, 'function');
+  await manager.setDialogOpen(false);
+  assert.equal(stateRemoves(), 1);
+  assert.equal(input.onmidimessage, null);
+  assert.equal(requests(), 1);
+  manager.dispose();
+});
+
 test('saved physical MIDI mappings request access during initialization', async () => {
   const { manager, requests } = harness([{
     id: 'cc', device: 'Input', source: { kind: 'cc', channel: 0, number: 1, mode: 'abs' }
@@ -134,6 +157,31 @@ test('selected musical input shares MIDI access and preserves pressure/program m
   assert.equal(input.onmidimessage, null);
   assert.equal(other.onmidimessage, null);
   assert.equal(stateRemoves(), 1);
+  manager.dispose();
+});
+
+test('a device that returns under a new port ID keeps its key and still reaches musical input', async () => {
+  const { manager, input, access } = harness([]);
+  input.id = 'port-a';
+  const received = [];
+  await manager.initialize({});
+  await manager.setPerformanceInput('Input', message => received.push(message));
+  input.state = 'disconnected';
+  manager.handleStateChange();
+  const returned = { id: 'port-b', name: 'Input', state: 'connected', onmidimessage: null };
+  access.inputs.set('port-b', returned);
+  manager.handleStateChange();
+  assert.deepEqual(manager.listInputs().filter(entry => entry.connected).map(entry => entry.key), ['Input']);
+  assert.equal(manager.findInput('Input'), returned);
+  returned.onmidimessage({ data: [0x90, 60, 100], timeStamp: 1 });
+  assert.equal(received.length, 1);
+  assert.equal(received[0].sourceKey, 'Input');
+  assert.equal(received[0].port, returned);
+
+  input.state = 'connected';
+  manager.handleStateChange();
+  const [first, second] = manager.listInputs();
+  assert.notEqual(first.key, second.key);
   manager.dispose();
 });
 
@@ -410,7 +458,7 @@ const withTimeoutGuard = async (promise, timeoutMs = 1000) => {
   }
 };
 
-test('a MIDI request that never answers is abandoned after its deadline and MIDI stays off for the session', async t => {
+test('a MIDI request that misses its deadline keeps MIDI off until it settles and a late answer is adopted', async t => {
   t.mock.method(console, 'warn', () => {});
   let resolvePermission;
   const permission = new Promise(resolve => { resolvePermission = resolve; });
@@ -449,27 +497,38 @@ test('a MIDI request that never answers is abandoned after its deadline and MIDI
   manager.dispose();
 });
 
-test('a late MIDI answer is ignored once the manager is disposed or the answer is a failure', async t => {
+test('a late MIDI failure after the deadline is recorded and lets a new request run; a disposed manager ignores late answers', async t => {
   t.mock.method(console, 'warn', () => {});
   let rejectPermission;
   const permission = new Promise((resolve, reject) => { rejectPermission = reject; });
-  const { manager, requests, stateAdds } = harness([physicalCcMapping], {
-    requestMidiAccess: () => permission,
+  let attempts = 0;
+  const { manager, access, requests, stateAdds } = harness([physicalCcMapping], {
+    requestMidiAccess: () => (++attempts === 1 ? permission : access),
     midiAccessTimeoutMs: 5
   });
+  let changes = 0;
+  manager.onChange(() => { changes++; });
   await withTimeoutGuard(manager.initialize({}));
   assert.equal(manager.midiAccessStalled, true);
+  await manager.syncRuntime();
+  assert.equal(requests(), 1);
+
+  const changesBeforeFailure = changes;
   rejectPermission(new Error('NotAllowedError'));
   await permission.catch(() => {});
   await tick();
   assert.equal(manager.midiAccess, null);
-  assert.equal(manager.midiAccessStalled, true);
-  assert.equal(manager.midiAccessError?.name, 'TimeoutError');
+  assert.equal(manager.midiAccessStalled, false);
+  assert.equal(manager.midiAccessError?.message, 'NotAllowedError');
+  assert.equal(changes, changesBeforeFailure + 1);
   assert.equal(stateAdds(), 0);
   assert.equal(requests(), 1);
 
-  manager.adoptLateMidiAccess({ access: { inputs: new Map(), outputs: new Map() } });
-  assert.equal(manager.midiAccess.inputs.size, 0);
+  await manager.syncRuntime();
+  assert.equal(requests(), 2);
+  assert.equal(manager.midiAccess, access);
+  assert.equal(manager.midiAccessError, null);
+  assert.equal(stateAdds(), 1);
   manager.dispose();
   manager.midiAccess = null;
   manager.adoptLateMidiAccess({ access: { inputs: new Map(), outputs: new Map() } });

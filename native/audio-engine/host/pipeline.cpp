@@ -1,6 +1,7 @@
 #include "pipeline.h"
 #include "engine.h"
 #include "network_paths.h"
+#include "plugin_roles.h"
 #include "registry.h"
 #include "stream_boundaries.h"
 #include <algorithm>
@@ -15,15 +16,31 @@ std::uint32_t u32(const std::uint8_t *value) {
   std::memcpy(&result, value, sizeof(result));
   return result;
 }
-bool validParameters(const PluginSettings &settings) {
-  const auto *type = registry::find(settings.type.c_str());
-  return type && type->paramsHash == settings.layoutHash &&
-         type->paramsFloatCount == settings.params.size() &&
-         settings.bytes.size() <= type->paramsByteCapacity &&
+} // namespace
+
+const KernelDescriptor *Pipeline::type(const std::string &name) const noexcept {
+  const auto *found = external ? external->find(name) : nullptr;
+  return found ? found : registry::find(name.c_str());
+}
+
+bool Pipeline::validParameters(const PluginSettings &settings) const {
+  const auto *descriptor = type(settings.type);
+  return descriptor && descriptor->paramsHash == settings.layoutHash &&
+         descriptor->paramsFloatCount == settings.params.size() &&
+         settings.bytes.size() <= descriptor->paramsByteCapacity &&
          std::all_of(settings.params.begin(), settings.params.end(),
                      [](float v) { return std::isfinite(v); });
 }
-} // namespace
+
+std::uint32_t Pipeline::create(Slot &slot, const PluginSettings &settings) {
+  slot.instrumentReady = nullptr;
+  if (!external || !external->find(settings.type))
+    return engine_.createInstance(settings.type.c_str());
+  const auto handle = external->create(engine_, settings);
+  if (handle)
+    slot.instrumentReady = external->instrumentReady(settings.id);
+  return handle;
+}
 
 std::uint32_t Pipeline::instance(std::uint32_t id) const noexcept {
   const auto found = slots_.find(id);
@@ -58,7 +75,7 @@ bool Pipeline::stage(Slot &slot, const PluginSettings &settings, bool force) {
                                 static_cast<std::uint32_t>(settings.params.size()),
                                 settings.layoutHash, 0) != ET_OK)
     return false;
-  if ((force ? registry::find(settings.type.c_str())->paramsByteCapacity != 0
+  if ((force ? type(settings.type)->paramsByteCapacity != 0
              : slot.settings.bytes != settings.bytes) &&
       engine_.setInstanceParamBytes(slot.kernel, settings.bytes.data(),
                                     static_cast<std::uint32_t>(settings.bytes.size()),
@@ -84,7 +101,7 @@ bool Pipeline::updateOwned(PluginSettings &settings) {
 }
 bool Pipeline::stageUpdate(PluginSettings &settings, bool allowGate, bool &deferred) {
   auto found = slots_.find(settings.id);
-  if (found == slots_.end() || found->second.settings.type != settings.type ||
+  if (found == slots_.end() || !sameNode(found->second.settings, settings) ||
       !validParameters(settings))
     return false;
   auto &slot = found->second;
@@ -148,15 +165,14 @@ bool Pipeline::configure(std::vector<PluginSettings> plugins,
   std::erase_if(slots_, [&](auto &item) {
     auto found = desired.find(item.first);
     auto &slot = item.second;
-    const bool retained = found != desired.end() && found->second->type == slot.settings.type;
+    const bool retained = found != desired.end() && sameNode(*found->second, slot.settings);
     if (retained && !found->second->skip && !found->second->displayOnly && slot.passthrough) {
       engine_.destroyInstance(slot.passthrough);
       slot.passthrough = 0;
     }
     if (retained && (!found->second->skip || !slot.kernel))
       return false;
-    if (slot.settings.type == "SoundFontPlayerPlugin" ||
-        slot.settings.type == "SFZNotePlayerPlugin")
+    if (assetSampler(slot.settings.type))
       ++runtimeRevision_;
     cancelBanks(item.first);
     if (slot.kernel)
@@ -188,19 +204,19 @@ bool Pipeline::configure(std::vector<PluginSettings> plugins,
     if (created)
       slot.holdAsset = true;
     if (created) {
-      slot.kernel = engine_.createInstance(settings.type.c_str());
+      slot.kernel = create(slot, settings);
       if (slot.kernel)
         engine_.setInstanceTap(slot.kernel, id);
     }
     if (!settings.skip && !stage(slot, settings, created || slot.settings.skip))
       return false;
     if (created && slot.kernel) {
-      if (settings.type == "SoundFontPlayerPlugin" && !midi.installMap(engine_, slot.kernel))
+      if (midiTarget(settings) && !midi.installMap(engine_, slot.kernel))
         return false;
       for (auto it = assets_.lower_bound({id, 0}); it != assets_.end() && it->first.first == id;
            ++it) {
         const bool soundfont = settings.type == "SoundFontPlayerPlugin";
-        const bool sampler = soundfont || settings.type == "SFZNotePlayerPlugin";
+        const bool sampler = assetSampler(settings.type);
         if (sampler && !materializeInstrument(soundfont, it->second))
           return false;
         if (!applyAsset(id, slot.kernel, it->first.second, it->second, sampler))
@@ -363,18 +379,23 @@ unsigned Pipeline::processingChannels(unsigned id, unsigned width) const noexcep
 unsigned Pipeline::midiTargets(std::array<MidiScheduler::Instrument, 128> &targets) const noexcept {
   unsigned count = 0;
   for (const auto &[id, slot] : slots_) {
-    if (!slot.kernel || slot.settings.type != "SoundFontPlayerPlugin")
+    if (!slot.kernel || !midiTarget(slot.settings))
       continue;
     Engine::PipelineTapLatency latency{};
     const bool enabled = !masterBypass_ && engine_.pipelineTapLatency(slot.kernel, latency);
     const auto asset = assets_.find({id, 0});
     const auto token = asset == assets_.end() ? 0 : asset->second.operationRevision.value_or(0);
+    // A sampler is ready with its asset; an external instrument with its host (H-17).
+    const bool ready =
+        assetSampler(slot.settings.type)
+            ? (assetState(id, 0) & 255u) == ET_ASSET_STATE_ACTIVE
+            : slot.instrumentReady && slot.instrumentReady->load(std::memory_order_acquire);
     targets[count++] = {id,
                         slot.kernel,
                         token,
                         enabled ? engine_.pipelineLatency() - latency.input : 0,
                         enabled,
-                        (assetState(id, 0) & 255u) == ET_ASSET_STATE_ACTIVE,
+                        ready,
                         slot.streaming,
                         slot.settings.midiChannelMask};
   }
@@ -431,7 +452,7 @@ std::optional<Pipeline::Instrument> Pipeline::instrument(unsigned id) {
   if (it == slots_.end() || !it->second.kernel)
     return {};
   const auto &s = it->second;
-  if (s.settings.type != "SoundFontPlayerPlugin" && s.settings.type != "SFZNotePlayerPlugin")
+  if (!assetSampler(s.settings.type))
     return {};
   const auto a = assets_.find({id, 0});
   if (a == assets_.end() || (assetState(id, 0) & 255) != ET_ASSET_STATE_ACTIVE)
@@ -494,8 +515,8 @@ bool Pipeline::resetTemporal(std::span<const unsigned> ids) noexcept {
     if (it == slots_.end())
       return false;
     const auto &s = it->second;
-    if ((s.settings.type == "SoundFontPlayerPlugin" || s.settings.type == "SFZNotePlayerPlugin") &&
-        (assetState(id, 0) & 255u) == ET_ASSET_STATE_ACTIVE && !s.frozen)
+    if (assetSampler(s.settings.type) && (assetState(id, 0) & 255u) == ET_ASSET_STATE_ACTIVE &&
+        !s.frozen)
       return false;
   }
   for (auto id : ids) {
@@ -503,8 +524,7 @@ bool Pipeline::resetTemporal(std::span<const unsigned> ids) noexcept {
     if (found == slots_.end())
       continue;
     const auto &s = found->second;
-    if ((s.settings.type == "SoundFontPlayerPlugin" || s.settings.type == "SFZNotePlayerPlugin") &&
-        (assetState(id, 0) & 255u) == ET_ASSET_STATE_ACTIVE)
+    if (assetSampler(s.settings.type) && (assetState(id, 0) & 255u) == ET_ASSET_STATE_ACTIVE)
       continue;
     if (s.kernel && engine_.resetInstance(s.kernel) != ET_OK)
       return false;
@@ -520,9 +540,7 @@ bool Pipeline::assetPending() const noexcept {
     const auto state = assetState(id, 0) & 255u;
     if ((state == ET_ASSET_STATE_NONE && slot.settings.assetPending.value_or(false)) ||
         state == ET_ASSET_STATE_STAGED || state == ET_ASSET_STATE_PREPARING ||
-        (slot.kernel && !slot.frozen &&
-         (slot.settings.type == "SFZNotePlayerPlugin" ||
-          slot.settings.type == "SoundFontPlayerPlugin") &&
+        (slot.kernel && !slot.frozen && assetSampler(slot.settings.type) &&
          (engine_.instanceMidiState(slot.kernel) & 23)))
       return true;
   }
@@ -530,8 +548,7 @@ bool Pipeline::assetPending() const noexcept {
 }
 bool Pipeline::needsInstrumentCheckpoint() const noexcept {
   for (const auto &[id, s] : slots_)
-    if (!s.frozen &&
-        (s.settings.type == "SFZNotePlayerPlugin" || s.settings.type == "SoundFontPlayerPlugin") &&
+    if (!s.frozen && assetSampler(s.settings.type) &&
         (assetState(id, 0) & 255u) == ET_ASSET_STATE_ACTIVE)
       return true;
   return false;

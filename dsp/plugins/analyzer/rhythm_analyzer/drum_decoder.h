@@ -64,6 +64,9 @@ public:
   void (*event)(void *, double, float, unsigned) = nullptr;
   void prepare(double rate) {
     rate_ = rate;
+    recurrenceInterval_ =
+        std::max(1u, static_cast<unsigned>(rate / (100u * Inference::kRecurrentSlices)));
+    stageInterval_ = std::max(1u, static_cast<unsigned>(rate / 300.0));
     setInstanceSalt(salt_);
     frontend_.prepare(rate);
     inference_.prepare();
@@ -74,27 +77,35 @@ public:
     inference_.reset();
     decoder_.reset();
     pending_ = false;
+    stage_ = 0u;
+    untilRecurrence_ = recurrenceInterval_;
   }
   void setInstanceSalt(std::uint32_t salt) noexcept {
     salt_ = salt;
     delaySamples_ = static_cast<unsigned>(rate_ * (salt % 32u) / 4000.0);
   }
-  double latency() const noexcept { return .07 + frontend_.delay() + delaySamples_ / rate_; }
+  double latency() const noexcept {
+    return .07 + frontend_.delay() + (delaySamples_ + 2u * stageInterval_) / rate_;
+  }
   void push(float value) noexcept {
+    if (--untilRecurrence_ == 0u) {
+      inference_.advanceRecurrence();
+      untilRecurrence_ = recurrenceInterval_;
+    }
+    if (stage_ != 0u && --untilStage_ == 0u)
+      advanceStage();
     frontend_.push(value, this, &frame);
     if (pending_) {
       if (remaining_ == 0u)
-        infer();
+        beginInference();
       else
         --remaining_;
     }
   }
   void finish() noexcept {
-    if (pending_)
-      infer();
+    flushInference();
     frontend_.finish(this, &frame);
-    if (pending_)
-      infer();
+    flushInference();
     decoder_.finish(this, &accepted);
   }
 
@@ -102,16 +113,37 @@ private:
   static void frame(void *context, const float *feature) noexcept {
     auto &self = *static_cast<Detector *>(context);
     if (self.pending_)
-      self.infer();
+      self.flushInference();
     std::copy_n(feature, 128u, self.feature_.data());
     self.remaining_ = self.delaySamples_;
     self.pending_ = true;
   }
-  void infer() noexcept {
-    float logits[5];
-    inference_.push(feature_.data(), logits);
-    decoder_.push(logits, this, &accepted);
+  void beginInference() noexcept {
+    // A salt change can bring the next feature's start forward.
+    while (stage_ != 0u)
+      advanceStage();
+    inference_.begin(feature_.data());
+    stage_ = 1u;
+    untilStage_ = stageInterval_;
     pending_ = false;
+  }
+  void advanceStage() noexcept {
+    if (stage_ == 1u) {
+      inference_.advanceFirstLayer();
+      stage_ = 2u;
+      untilStage_ = stageInterval_;
+    } else {
+      float logits[5];
+      inference_.finish(logits);
+      decoder_.push(logits, this, &accepted);
+      stage_ = 0u;
+    }
+  }
+  void flushInference() noexcept {
+    if (pending_)
+      beginInference();
+    while (stage_ != 0u)
+      advanceStage();
   }
   static void accepted(void *context, unsigned cls, std::int64_t anchor, float logit) noexcept {
     auto &self = *static_cast<Detector *>(context);
@@ -128,6 +160,8 @@ private:
   std::array<float, 128> feature_{};
   double rate_ = 44100.0;
   std::uint32_t salt_ = 0u, delaySamples_ = 0u, remaining_ = 0u;
+  unsigned recurrenceInterval_ = 1u, untilRecurrence_ = 1u;
+  unsigned stageInterval_ = 1u, untilStage_ = 0u, stage_ = 0u;
   bool pending_ = false;
 };
 } // namespace effetune::plugins::analyzer::drum

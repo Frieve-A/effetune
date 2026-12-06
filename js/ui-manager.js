@@ -21,12 +21,19 @@ import {
 } from './language-options.js';
 import {
     getSerializablePluginStateShort,
+    omitStateBody,
     convertPresetToShortFormat
 } from './utils/serialization-utils.js';
 import {
     encodePipelineStateJson,
     decodePipelineState,
-    createShareUrl
+    decodeSharedPipeline,
+    createShareUrl,
+    getPipelineUrlSession,
+    hasMultipleHeadphoneMeasurements,
+    placePipelineParam,
+    readPipelineParam,
+    SHARE_URL_MAX_LENGTH
 } from './utils/pipeline-state-codec.js';
 import { copyTextToClipboard, readTextFromClipboard } from './utils/clipboard-utils.js';
 import { LayoutModeManager } from './ui/layout-mode-manager.js';
@@ -630,57 +637,23 @@ export class UIManager {
     }
 
     // URL state management
-    parsePipelineState() {
-        const params = new URLSearchParams(window.location.search);
-        const pipelineParam = params.get('p');
+    parsePipelineState(pipelineParam = readPipelineParam(window.location)) {
         if (!pipelineParam) return null;
 
         try {
-            // Validate base64 format using regex
-            if (!/^[A-Za-z0-9+/=]+$/.test(pipelineParam)) {
-                throw new Error('Invalid base64 characters in pipeline parameter');
-            }
-
-            const state = decodePipelineState(pipelineParam);
-
-            // Validate that state is an array
-            if (!Array.isArray(state)) {
-                throw new Error('Pipeline state must be an array');
-            }
-
-            // Validate each plugin in the state
-            const result = state.map(serializedParams => {
-                // Validate required fields
-                if (typeof serializedParams !== 'object' || serializedParams === null) {
-                    throw new Error('Each plugin state must be an object');
-                }
-
-                const { nm: name, en: enabled, ib: inputBus, ob: outputBus, ch: channel, ...allParams } = serializedParams;
-
-                // Validate plugin name
-                if (typeof name !== 'string' || name.trim() === '') {
-                    throw new Error('Plugin name is required and must be a string');
-                }
-
+            return decodeSharedPipeline(pipelineParam).map(serializedParams => {
+                const { nm: name, en: enabled, ib: inputBus, ob: outputBus, ch: channel, ...parameters } = serializedParams;
                 // Validate that the plugin exists in the plugin manager
                 if (this.pluginManager && !this.pluginManager.isPluginAvailable(name)) {
                     console.warn(`Plugin "${name}" is not available in the current configuration`);
                     // We don't throw here to allow for backward compatibility with older configs
                 }
 
-                // Validate enabled state
-                if (enabled !== undefined && typeof enabled !== 'boolean') {
-                    throw new Error('Plugin enabled state must be a boolean');
-                }
-
-                // Create a deep copy of all parameters
-                const paramsCopy = JSON.parse(JSON.stringify(allParams));
-
                 // Return the complete plugin state
                 const result = {
                     name,
                     enabled: enabled === undefined ? true : enabled, // Default to enabled if not specified
-                    parameters: paramsCopy
+                    parameters
                 };
 
                 // Add input and output bus if they exist
@@ -696,8 +669,6 @@ export class UIManager {
 
                 return result;
             });
-
-            return result;
         } catch (error) {
             console.error('Failed to parse pipeline state:', error);
             // Show error to user
@@ -708,13 +679,17 @@ export class UIManager {
         }
     }
 
-    getPipelineState(pipeline = this.audioManager.pipeline) {
+    getPipelineState(pipeline = this.audioManager.pipeline, options) {
         // Get current pipeline state for URL sharing
-        return encodePipelineStateJson(this.getPipelineStateJson(pipeline));
+        return encodePipelineStateJson(this.getPipelineStateJson(pipeline, options));
     }
 
-    getPipelineStateJson(pipeline = this.audioManager.pipeline) {
-        return JSON.stringify(pipeline.map(plugin => getSerializablePluginStateShort(plugin)));
+    // H-19: the address bar and the Web autosave leave out hosted plug-in state bodies.
+    getPipelineStateJson(pipeline = this.audioManager.pipeline, { withStateBodies = true } = {}) {
+        return JSON.stringify(pipeline.map(plugin => {
+            const state = getSerializablePluginStateShort(plugin);
+            return withStateBodies ? state : omitStateBody(state);
+        }));
     }
 
     /**
@@ -887,12 +862,15 @@ export class UIManager {
     updateURL() {
         // Suppressed while the Double Blind Test is open so pipeline data never
         // leaks into the address bar.
-        if (!this.urlReflectionEnabled) return;
+        const session = getPipelineUrlSession(window);
+        if (!this.urlReflectionEnabled || session.reloading) return;
 
         // Snapshot the state now: it may change before the timers fire through paths
         // that must not be reflected (e.g. MIDI automation). Only the base64 step, the
         // bulk of the cost, is deferred; both writes share one encode per debounce window.
-        const json = this.getPipelineStateJson();
+        const json = this.getPipelineStateJson(undefined, { withStateBodies: false });
+        const forceFragment = hasMultipleHeadphoneMeasurements(this.audioManager.pipeline);
+        const previous = readPipelineParam(new URL(window.location.href));
         let state;
         const getState = () => (state ??= encodePipelineStateJson(json));
         this.savePipelineStateToLocalStorage(getState);
@@ -904,17 +882,36 @@ export class UIManager {
         // Set a new timeout
         this._updateURLTimeout = setTimeout(() => {
             // Reflect only the pipeline; other URL state may have changed while waiting.
+            this._updateURLTimeout = null;
             const newURL = new URL(window.location.href);
-            const reflectsLocalPipeline = !newURL.searchParams.has('p') ||
-                window.history.state?.effetuneReflectedPipeline === newURL.searchParams.get('p');
+            if (session.reloading || readPipelineParam(newURL) !== previous) return;
+            const reflectsLocalPipeline = previous === null || window.history.state?.effetuneReflectedPipeline === previous;
             const state = getState();
-            newURL.searchParams.set('p', state);
+            placePipelineParam(newURL, state, forceFragment);
+            if (newURL.href.length > SHARE_URL_MAX_LENGTH) {
+                this.reportPipelineUrlTooLarge();
+                return;
+            }
             const historyState = { ...window.history.state };
             if (reflectsLocalPipeline) historyState.effetuneReflectedPipeline = state;
             else delete historyState.effetuneReflectedPipeline;
             window.history.replaceState(historyState, '', newURL);
-            this._updateURLTimeout = null;
+            session.reflected = state;
         }, 100); // Throttle to once every 100ms
+    }
+
+    reportPipelineUrlTooLarge() {
+        clearTimeout(this._updateURLTimeout);
+        this._updateURLTimeout = null;
+        const url = new URL(window.location.href);
+        if (readPipelineParam(url) !== null) {
+            placePipelineParam(url, null);
+            const historyState = { ...window.history.state };
+            delete historyState.effetuneReflectedPipeline;
+            window.history.replaceState(historyState, '', url);
+        }
+        getPipelineUrlSession(window).reflected = null;
+        this.setError('error.pipelineUrlTooLarge', true);
     }
 
     savePipelineStateToLocalStorage(getEncodedState) {
@@ -939,7 +936,8 @@ export class UIManager {
             this._pipelineStorageTimeout = null;
         }
         try {
-            getSettingsStorage().setItem('effetune_pipeline_state', this.getPipelineState());
+            getSettingsStorage().setItem('effetune_pipeline_state',
+                this.getPipelineState(undefined, { withStateBodies: false }));
         } catch (error) {
             console.warn('Failed to flush web pipeline state:', error);
         }
@@ -1663,8 +1661,17 @@ export class UIManager {
             this.shareButton.addEventListener('click', async () => {
                 const attemptRevision = ++this.shareAttemptRevision;
                 const pipeline = [...this.audioManager.pipeline];
+                const refresh = window.HostedPlugin?.refreshStateBodies(pipeline);
+                if (refresh) {
+                    await refresh;
+                    if (attemptRevision !== this.shareAttemptRevision) return;
+                }
                 const state = this.getPipelineState(pipeline);
-                const url = createShareUrl('p', state);
+                const url = createShareUrl('p', state, hasMultipleHeadphoneMeasurements(pipeline));
+                if (url.length > SHARE_URL_MAX_LENGTH) {
+                    this.reportPipelineUrlTooLarge();
+                    return;
+                }
                 if (isAndroidHost()) {
                     try {
                         await shareAndroidContent({ text: url, title: this.t('ui.title.sharePipeline') });

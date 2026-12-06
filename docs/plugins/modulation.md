@@ -15,6 +15,7 @@ A collection of plugins that add movement and variation to your music through mo
 - [Chorus](#chorus) - Adds moving delayed voices for chorus, ensemble, flanging, or vibrato
 - [Doppler Distortion](#doppler-distortion) - Simulates the natural, dynamic shifts in sound from subtle speaker cone movement
 - [Frequency Shifter](#frequency-shifter) - Translates frequencies, applies ring modulation, or creates a barber-pole shift
+- [Just Intonation](#just-intonation) - Retunes practice recordings and MIDI accompaniments toward just intonation
 - [Phaser](#phaser) - Creates moving peaks and notches with classic or barber-pole sweeps
 - [Pitch Shifter](#pitch-shifter) - Changes the pitch of your music without affecting playback speed
 - [Pitch Shifter HQ](#pitch-shifter-hq) - Changes pitch with fewer phase artifacts when sound quality matters more than latency or CPU use
@@ -142,6 +143,30 @@ Frequency Shifter moves every frequency component by a fixed number of hertz rat
 - **Mix** (0–100%) — blends matched-delay dry and shifted sound; 0% is dry in level but still carries the documented fixed latency.
 
 If a large shift sounds rough or metallic in an unwanted way, reduce Shift or Mix.
+
+## Just Intonation
+
+Just Intonation adjusts the pitch of notes in practice recordings and rendered MIDI accompaniments to bring their intervals closer to simple frequency ratios. This can reduce the audible pulsing, or beating, in sustained chords played in equal temperament.
+
+### Sound Enhancement Guide
+
+- Match **Key** and **Mode** to the music. For a C major accompaniment, select **C** and **Major**. For A minor, select **A** and **Minor**.
+- For MIDI practice, load a SoundFont in [**SoundFont Player**](others.md#soundfont-player) with **SoundFont Library…**, then place **Just Intonation** after it in the **Effect Pipeline**.
+- Compare the effect on and off while listening to a held chord with clear, steady notes, such as a brass chord. Listen for a change in the beating between notes.
+
+### Parameters
+
+- **Key** sets the tonic. Choose the home note of the key, from **C** through **B**. Changing it changes which notes are raised or lowered.
+- **Mode** selects **Major** or **Minor** and changes the tuning of the note a minor seventh above the tonic. The default settings are **C** and **Major**.
+
+### Compatibility and Limits
+
+- Set **Sample Rate** in **Audio Configuration** to 48 or 96 kHz, then check that the **Effect Pipeline** header shows **48000 Hz** or **96000 Hz**. The displayed processing rate can differ from the requested setting or the file’s sample rate.
+- For **Channel**, the default **Stereo** processes the first two channels or the single channel on a mono output. You can also choose an available pair such as **3+4**. **All** and individual channel selections such as **Left** bypass the effect.
+- The effect adds about 124–125 ms of delay. If it is bypassed, the status below the controls explains why and the audio passes through unchanged.
+- Note detection covers E1 through G6. Harmonics whose frequencies generally stay above 4 kHz keep their original pitch. Vibrato and sounds with irregular harmonics are harder to track, so some notes may stay unchanged. Piano can still be corrected.
+- In dense choir, string, or organ passages, some of the original pitch can remain audible alongside the adjusted note. Some organ and choir recordings can also beat more after processing.
+- The selected key and mode govern the tuning throughout playback. Chords outside that key and recordings already tuned differently can sound worse. Compare with the effect off if the beating becomes stronger or notes sound doubled.
 
 ## Phaser
 

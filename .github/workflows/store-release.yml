@@ -33,7 +33,7 @@ jobs:
       - name: Check out automation source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Queue verified release and select pending work
@@ -58,11 +58,11 @@ jobs:
       - name: Check out automation source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Set up Microsoft Store CLI
-        uses: microsoft/microsoft-store-apppublisher@8ea63a79b1687b6c37ef7dbe915d36ac7147808d # main
+        uses: microsoft/microsoft-store-apppublisher@c24887784bbe66540af0bc4b8f5a808587df15d2 # main
         with:
           version: v0.4.4
       - name: Install private credential service dependencies

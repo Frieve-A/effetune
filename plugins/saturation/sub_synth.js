@@ -385,7 +385,8 @@ class SubSynthPlugin extends PluginBase {
     dryHpfRow.appendChild(dryHpfSlopeSelect);
 
     const { container: graphContainer, canvas, dispose } = this.createResponsiveGraph({
-      maxWidth: 600,
+      maxWidth: 2048,
+      maxHeight: 240,
       aspectRatio: "5 / 2",
       mobileAspectRatio: "2 / 1",
       className: "sub-synth-graph",

@@ -51,7 +51,7 @@ async function refreshNativeInputLevel() {
     const microphone = this.microphone;
     this.nativeLevelPending = true;
     try {
-        const { inputPeak } = await this.nativeMeasurement.status() ?? {};
+        const inputPeak = await this.nativeMeasurement.takeInputPeak();
         if (this.microphone === microphone) this.currentInputLevel = inputPeak > 0 ? 20 * Math.log10(inputPeak) : -100;
     } catch (error) {
         console.warn('Native measurement input level was unavailable:', error);

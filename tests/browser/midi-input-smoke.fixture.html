@@ -33,6 +33,7 @@ window.runMidiInputSmoke = async artifact => {
         let ready = false, nativeVoices = 0, leases = 0, dspReady = false, preparation = null;
         const plugin = { id: 7, enabled: true, constructor: { name: 'SoundFontPlayerPlugin' } };
         const power = { started: true, player: null, acquireLease() { leases++; return () => leases--; },
+            midiInputWakesProcessor() { return false; },
             async requestReconcile() { await context.resume(); } };
         const manager = Object.assign({}, audioManagerLiveMidiMethods, { audioContext: context,
             powerPolicyController: power, contextManager: { resumeAudioContext: () => context.resume() },

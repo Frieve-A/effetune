@@ -197,29 +197,27 @@ test('Pitch Shifter kernel preallocates the full documented capacity', async () 
   const processStart = source.indexOf('  void process(');
   const processEnd = source.indexOf('\nprivate:', processStart);
   assert.ok(processStart >= 0 && processEnd > processStart);
-  const processBody = source.slice(processStart, processEnd);
+  const processBody = source.slice(processStart, processEnd).replace(/\/\/[^\n]*/g, '');
   assert.doesNotMatch(processBody, /\.resize\s*\(|\bnew\b|\bmalloc\s*\(/);
   assert.doesNotMatch(processBody, /std::(?:fabs|abs|max|min)\s*\(/);
   assert.match(source, /kMaximumWindowMilliseconds = 500\.0/);
   assert.match(source, /max_buffer_size_ = max_window_size_ \* 3u/);
   assert.match(source, /output_buffers_\.resize\(channels \* max_buffer_size_\)/);
-  assert.match(source, /final_output_\.resize\(channels \* max_frames_\)/);
+  assert.match(source, /pitch_factors_\.resize\(max_frames_\)/);
   assert.match(source, /std::vector<float> input_buffers_/);
   assert.match(source, /std::vector<float> output_buffers_/);
-  assert.match(source, /std::vector<float> windowed_frames_/);
+  assert.match(source, /pending_windows_\.resize\(max_channels_\)/);
   assert.match(source, /std::vector<double> output_read_positions_/);
   assert.match(source, /including old data/);
-  assert.ok(
-    processBody.indexOf('if (pitch_factor == 1.0)') <
-      processBody.indexOf('resetForShape(')
-  );
+  const unity = processBody.indexOf('if (pitch_factor_ == 1.0 && target_pitch_factor_ == 1.0)');
+  assert.ok(unity >= 0 && unity < processBody.indexOf('resetForShape('));
 
   const registry = await fs.readFile(path.join(repoRoot, 'dsp', 'registry.inc'), 'utf8');
   assert.match(registry, /EFFETUNE_PLUGIN\(PitchShifterPlugin, modulation\/pitch_shifter\)/);
 
   const decision = await fs.readFile(path.join(repoRoot, 'dsp', 'README.md'), 'utf8');
   assert.match(decision, /^#### Pitch Shifter$/m);
-  assert.match(decision, /30,720,000 bytes/);
+  assert.match(decision, /24,576,000 bytes/);
   assert.match(decision, /256 MiB limit/);
   assert.match(decision, /Why this capacity is retained/);
 });

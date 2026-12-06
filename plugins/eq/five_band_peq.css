@@ -9,7 +9,8 @@
 .five-band-peq-plugin-ui .five-band-peq-graph {
     position: relative;
     width: 100%;
-    max-width: 1024px;
+    max-width: 2048px;
+    max-height: 480px;
     aspect-ratio: 1024 / 480;
     background-color: var(--et-graph-bg-deep);
 }
@@ -266,4 +267,5 @@ body.layout-mobile .five-band-peq-plugin-ui .five-band-peq-gain-text {
 
 body.layout-mobile .five-band-peq-graph {
     aspect-ratio: 4 / 3;
+    max-height: none;
 }

@@ -14,6 +14,7 @@ import {
   runWasmPipelineCase
 } from './runners.mjs';
 import { generateStimulus, noiseSeedForCase } from './stimuli.mjs';
+import { calculateUnderrunRisk } from '../../features/benchmark-underrun-risk.js';
 
 function usage() {
   return [
@@ -27,7 +28,8 @@ function usage() {
     '  --allocations           enable the native runner allocation guard',
     '  --single-call           preset WASM/SIMD only; one pipeline process call per quantum',
     '  --artifacts-dir <path>  use a scratch baseline/SIMD/metadata artifact set',
-    '  --quantum-stats         collect bounded process-time histograms for WASM/SIMD',
+    '  --quantum-stats         collect process-time histograms and spike underrun risk',
+    '                          risk needs 3+ repetitions and at least one complete block',
     '  --g726-hard-gate        run the fixed 128-frame G.726 release acceptance gate',
     '  --power-mode <label>    required machine power-mode provenance for the hard gate',
     '  --json <file>           write machine-readable results',
@@ -318,7 +320,8 @@ async function prepareExternalOperation(mode, target, testCase, input, options) 
           schema: stage.schema,
           repoRoot: options.repoRoot,
           runnerPath: options.nativeRunner ?? undefined,
-          allocations: options.allocations
+          allocations: options.allocations,
+          onProcess: options.onProcess
         });
       } else {
         audio = await implementations.runWasmCase({
@@ -377,7 +380,8 @@ async function prepareSingleCallOperation(mode, target, testCase, input, options
     schemas,
     repoRoot: options.repoRoot,
     variant: mode === 'simd' ? 'simd' : 'baseline',
-    wasmPath: mode === 'simd' ? (options.simdPath ?? undefined) : (options.wasmPath ?? undefined)
+    wasmPath: mode === 'simd' ? (options.simdPath ?? undefined) : (options.wasmPath ?? undefined),
+    onProcess: options.onProcess
   });
 }
 
@@ -414,9 +418,10 @@ export function createQuantumTimingAccumulator() {
   let maximumPercent = 0;
   let deadlineMisses = 0;
   let clock = null;
+  let buildType = 'Release';
 
   return {
-    observe({ elapsedMilliseconds, blockFrames, sampleRate, clock: observedClock = 'wall' }) {
+    observe({ elapsedMilliseconds, blockFrames, sampleRate, buildType: observedBuild, clock: observedClock = 'wall' }) {
       if (!(elapsedMilliseconds >= 0) || !(blockFrames > 0) || !(sampleRate > 0)) {
         throw new Error('Invalid process timing observation');
       }
@@ -426,6 +431,7 @@ export function createQuantumTimingAccumulator() {
         throw new Error('Process timing observations use inconsistent clocks');
       }
       clock = observedClock;
+      if (observedBuild) buildType = observedBuild;
       count++;
       totalPercent += cpuPercent;
       if (cpuPercent > maximumPercent) maximumPercent = cpuPercent;
@@ -435,6 +441,7 @@ export function createQuantumTimingAccumulator() {
         Math.floor(cpuPercent / QUANTUM_HISTOGRAM_BIN_WIDTH_PERCENT)
       );
       counts[bucket]++;
+      return cpuPercent;
     },
     result() {
       if (count === 0) throw new Error('No process timing observations were collected');
@@ -463,7 +470,7 @@ export function createQuantumTimingAccumulator() {
         });
       }
       return {
-        buildType: 'Release',
+        buildType,
         clock,
         quantumCount: count,
         averagePercent: totalPercent / count,
@@ -476,6 +483,32 @@ export function createQuantumTimingAccumulator() {
           bins
         }
       };
+    }
+  };
+}
+
+function createPipelineTimingTrial(frames, blockSize, sampleRate, prerollFrames) {
+  const blocks = new Float64Array(Math.ceil(frames / blockSize));
+  let clock = 'wall';
+  let buildType;
+  return {
+    observe(observation) {
+      // Staged runners visit the same frame once per active effect.
+      const measuredFrame = observation.startFrame - prerollFrames;
+      if (measuredFrame < 0) return;
+      blocks[measuredFrame / blockSize] += observation.elapsedMilliseconds;
+      clock = observation.clock ?? 'wall';
+      if (observation.buildType) buildType = observation.buildType;
+    },
+    finish(aggregate) {
+      const timing = createQuantumTimingAccumulator();
+      for (let block = 0; block < blocks.length; block++) {
+        const blockFrames = Math.min(blockSize, frames - block * blockSize);
+        const observation = { elapsedMilliseconds: blocks[block], blockFrames, sampleRate, clock, buildType };
+        aggregate.observe(observation);
+        blocks[block] = timing.observe(observation);
+      }
+      return { timing: timing.result(), profile: blocks.subarray(0, Math.floor(frames / blockSize)) };
     }
   };
 }
@@ -563,6 +596,7 @@ export async function runBenchmarks({
   artifactsDir = null,
   singleCall = false,
   quantumStats = false,
+  measureFromReset = false,
   implementations = {},
   log = console.log
 }) {
@@ -577,9 +611,6 @@ export async function runBenchmarks({
   if (singleCall && modes.some(mode => mode !== 'wasm' && mode !== 'simd')) {
     throw new Error('--single-call supports only --modes wasm,simd');
   }
-  if (quantumStats && (singleCall || modes.some(mode => mode !== 'wasm' && mode !== 'simd'))) {
-    throw new Error('--quantum-stats supports per-instance --modes wasm,simd only');
-  }
   if (artifactsDir !== null && (wasmPath !== null || simdPath !== null)) {
     throw new Error('--artifacts-dir cannot be combined with --wasm-path or --simd-path');
   }
@@ -590,47 +621,50 @@ export async function runBenchmarks({
   const selectedWasmPath = artifactSet?.baselinePath ?? wasmPath;
   const selectedSimdPath = artifactSet?.simdPath ?? simdPath;
   const target = await benchmarkTargets({ type, preset, repoRoot, params });
+  // Noise Reduction learns for two seconds, then completes its first regular hop.
+  const prerollSeconds = target.plugins.some(plugin => plugin.definition.type === 'NoiseReductionPlugin') ? 2.1 : 1;
   const results = [];
   for (const sampleRate of sampleRates) {
     const frames = Math.round(sampleRate * durationSeconds);
+    const prerollFrames = quantumStats && !measureFromReset
+      ? Math.ceil(prerollSeconds * sampleRate / blockSize) * blockSize : 0;
+    const renderedFrames = prerollFrames + frames;
     for (const channels of channelCounts) {
-      const testCase = makeTestCase({ sampleRate, channels, frames, blockSize, params });
+      // Render one continuous input through the complete chain. The preroll
+      // output of each stage is the next stage's preroll input.
+      const testCase = makeTestCase({ sampleRate, channels, frames: renderedFrames, blockSize, params });
       const input = generateStimulus({
-        id: 'noise', sampleRate, frames, channels, caseIndex: 0, seed: testCase.seed
+        id: 'noise', sampleRate, frames: renderedFrames, channels, caseIndex: 0, seed: testCase.seed
       });
       for (const mode of modes) {
         const quantumTiming = quantumStats ? createQuantumTimingAccumulator() : null;
         const quantumTrials = quantumStats
-          ? Array.from({ length: repetitions }, () => createQuantumTimingAccumulator())
+          ? Array.from({ length: repetitions }, () => createPipelineTimingTrial(frames, blockSize, sampleRate, prerollFrames))
           : null;
         const operationFactory = async measurementIndex => {
+          const trial = measurementIndex - warmup;
+          const onProcess = quantumStats && trial >= 0 ? quantumTrials[trial].observe : null;
+          const measuredCase = { ...testCase, onProcess };
           if (singleCall) {
-            return prepareSingleCallOperation(mode, target, testCase, input, {
+            return prepareSingleCallOperation(mode, target, measuredCase, input, {
               repoRoot,
               wasmPath: selectedWasmPath,
               simdPath: selectedSimdPath,
               artifactSet,
-              implementations
+              implementations, onProcess
             });
           }
           return mode === 'js'
-            ? prepareJsOperation(target, testCase, input, repoRoot, implementations)
-            : prepareExternalOperation(mode, target, testCase, input, {
+            ? prepareJsOperation(target, measuredCase, input, repoRoot, implementations)
+            : prepareExternalOperation(mode, target, measuredCase, input, {
                 repoRoot,
                 nativeRunner,
                 wasmPath: selectedWasmPath,
                 simdPath: selectedSimdPath,
                 artifactSet,
                 allocations,
-                onProcess: quantumStats && measurementIndex >= warmup
-                  ? observation => {
-                      quantumTiming.observe(observation);
-                      quantumTrials[measurementIndex - warmup].observe(observation);
-                    }
-                  : null,
-                processWarmupCalls: measurementIndex >= warmup && quantumStats
-                  ? Math.ceil(sampleRate / blockSize)
-                  : 0,
+                onProcess,
+                processWarmupCalls: measureFromReset && onProcess ? Math.ceil(sampleRate / blockSize) : 0,
                 implementations
               });
         };
@@ -638,18 +672,23 @@ export async function runBenchmarks({
           operationFactory,
           warmup,
           repetitions,
-          audioSeconds: frames / sampleRate
+          audioSeconds: renderedFrames / sampleRate
         });
+        const trials = quantumTrials?.map(trial => trial.finish(quantumTiming));
+        const underrunRisk = trials?.length >= 3 && frames >= blockSize
+          ? calculateUnderrunRisk(trials.map(trial => trial.profile))
+          : null;
         const result = {
           mode,
           sampleRate,
           channels,
           frames,
+          ...(quantumStats ? { prerollFrames } : {}),
           singleCall,
           ...measurement,
           ...(quantumTiming ? {
-            quantumStats: quantumTiming.result(),
-            quantumTrials: quantumTrials.map(timing => timing.result())
+            quantumStats: { ...quantumTiming.result(), underrunRisk },
+            quantumTrials: trials.map(trial => trial.timing)
           } : {})
         };
         results.push(result);
@@ -660,6 +699,11 @@ export async function runBenchmarks({
           log(`       quantum CPU: avg ${timing.averagePercent.toFixed(2)}%, ` +
             `p99 ${timing.p99Percent.toFixed(2)}%, max ${timing.maxPercent.toFixed(2)}%, ` +
             `misses ${timing.deadlineMisses}`);
+          const risk = timing.underrunRisk;
+          const riskText = !risk ? 'unavailable (need 3+ trials and a full block)'
+            : risk.riskPercent === null ? 'average load exceeds or meets deadline'
+            : `${risk.riskPercent.toFixed(2)}%`;
+          log(`       spike underrun risk: ${riskText} (${blockSize} frames)`);
         }
       }
     }
@@ -716,6 +760,8 @@ export async function runBenchCli(argv = process.argv.slice(2), io = console) {
       params: { br: '40', og: 0, mx: 100 },
       artifactsDir: args['artifacts-dir'],
       quantumStats: true,
+      // The fixed v1 release gate measures every block starting at the instance reset.
+      measureFromReset: true,
       log: message => io.log(message)
     });
     const result = evaluateG726RealtimeGate(benchmark, {

@@ -135,7 +135,7 @@ export class AudioPlayerUI {
     this.playerPopup = null;
     this.playerPopupCleanup = null;
     this.playerPopupReturnFocus = null;
-    this.queueRenderGeneration = 0;
+    this.queueDrag = null;
     this.positionRaf = null;
     this._powerUiEnabled = true;
     this.isDisposed = false;
@@ -203,7 +203,7 @@ export class AudioPlayerUI {
     });
 
     addStateListener('queueWindow', () => {
-      this.updatePlaylistDisplay();
+      if (stateManager.getStateSnapshot().sequenceKind === 'catalog') this.updatePlaylistDisplay();
     });
 
     addStateListener('currentTrackIndex', () => {
@@ -519,6 +519,30 @@ export class AudioPlayerUI {
     this.updateVideoPresentation();
     this.lastAppliedArtworkUrl = null;
     this.playlistDisplay = container.querySelector('.player-playlist');
+    for (const type of ['dragover', 'drop']) {
+      this.playlistDisplay.addEventListener(type, event => this.handleQueueDrag(event));
+    }
+    this.playlistDisplay.addEventListener('dragleave', event => {
+      if (!this.playlistDisplay.contains(event.relatedTarget)) this.clearQueueDropMarker();
+    });
+    this.playlistDisplay.addEventListener('dragend', () => this.endQueueDrag());
+    this.playlistDisplay.addEventListener('pointerdown', event => {
+      this.cancelQueueHold();
+      this.heldQueueItem = null;
+      const item = event.target.closest?.('.player-playlist-item');
+      if (!item || this.audioPlayer.isRemote || event.pointerType !== 'touch' || !event.isPrimary) return;
+      const { clientX, clientY } = event;
+      this.queueHold = { item, clientX, clientY, timer: setTimeout(() => {
+        item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY }));
+      }, 500) };
+    });
+    this.playlistDisplay.addEventListener('pointermove', event => {
+      const hold = this.queueHold;
+      if (hold && Math.hypot(event.clientX - hold.clientX, event.clientY - hold.clientY) > 10) this.cancelQueueHold();
+    });
+    for (const type of ['pointerup', 'pointercancel']) {
+      this.playlistDisplay.addEventListener(type, () => this.cancelQueueHold());
+    }
     const initialState = this.audioPlayer.stateManager?.getStateSnapshot?.();
     if (this.isMobileLayout() && initialState?.isTrackPresentationPending === true) {
       this.mobileTrackPresentationPending = true;
@@ -533,7 +557,7 @@ export class AudioPlayerUI {
     container.addEventListener('drop', event => this.handleLibraryTrackDrop(event));
     this.trackNameDisplay.tabIndex = 0;
     this.trackNameDisplay.addEventListener('contextmenu', event => {
-      this.openLibraryTrackMenu(event, this.getCurrentTrack());
+      this.openLibraryTrackMenu(event, this.getCurrentTrack(), this.audioPlayer.stateManager.getCurrentTrackIndex?.());
     });
     this.trackNameDisplay.addEventListener('keydown', event => {
       if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
@@ -544,8 +568,9 @@ export class AudioPlayerUI {
         this.openLibraryTrackMenu({
           preventDefault() {},
           clientX: rect.left + 12,
-          clientY: rect.bottom + 4
-        }, track);
+          clientY: rect.bottom + 4,
+          currentTarget: this.trackNameDisplay
+        }, track, this.audioPlayer.stateManager.getCurrentTrackIndex?.());
       }
     });
 
@@ -1425,11 +1450,8 @@ export class AudioPlayerUI {
       return;
     }
     let activeItem = null;
-    items.forEach((item, index) => {
-      const ordinal = item.dataset?.ordinal !== undefined
-        ? Number(item.dataset.ordinal)
-        : index;
-      const isActive = ordinal === state.currentTrackIndex;
+    items.forEach(item => {
+      const isActive = Number(item.dataset.ordinal) === state.currentTrackIndex;
       setElementClass(item, 'active', isActive);
       if (isActive) activeItem = item;
     });
@@ -1439,6 +1461,9 @@ export class AudioPlayerUI {
   updatePlaylistDisplay() {
     if (!this.playlistDisplay || !this.audioPlayer.stateManager) return;
 
+    this.endQueueDrag();
+    this.cancelQueueHold();
+    this.heldQueueItem = null;
     const state = this.audioPlayer.stateManager.getStateSnapshot();
     if (state.sequenceKind === 'catalog') {
       this.renderCatalogQueueWindow(state);
@@ -1448,21 +1473,101 @@ export class AudioPlayerUI {
     this.playlistDisplay.innerHTML = '';
     this.playlistDisplay.style.display = playlist.length > 1 ? '' : 'none';
 
-    playlist.forEach((track, index) => {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'player-playlist-item';
-      setElementClass(item, 'active', index === state.currentTrackIndex);
-      item.textContent = this.getDisplayTrackName(track) || `Track ${index + 1}`;
-      if (this.audioPlayer.isRemote) item.disabled = state.controlsEnabled === false || state.transportCapabilities?.seekId !== true;
-      item.addEventListener('contextmenu', event => this.openLibraryTrackMenu(event, track));
-      item.addEventListener('click', () => this.selectQueueOrdinal(index));
-      this.playlistDisplay.appendChild(item);
+    playlist.forEach((track, index) => this.appendQueueItem(track, index, state));
+  }
+
+  appendQueueItem(track, ordinal, state) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'player-playlist-item';
+    item.dataset.ordinal = String(ordinal);
+    setElementClass(item, 'active', ordinal === state.currentTrackIndex);
+    item.textContent = this.getDisplayTrackName(track) || this.t('library.queue.trackNumber', { number: ordinal + 1 });
+    if (this.audioPlayer.isRemote) {
+      item.disabled = state.controlsEnabled === false || state.transportCapabilities?.seekId !== true;
+    } else {
+      item.draggable = true;
+      item.addEventListener('dragstart', event => {
+        if (!this.audioPlayer.playbackManager.canMoveQueueEntry?.()) {
+          event.preventDefault();
+          return;
+        }
+        this.cancelQueueHold();
+        if (this.heldQueueItem === item) this.closePlayerPopup();
+        this.queueDrag = { item, ordinal, track };
+        event.dataTransfer.setData('application/x-effetune-queue-entry', String(ordinal));
+        event.dataTransfer.effectAllowed = 'move';
+      });
+    }
+    item.addEventListener('contextmenu', event => {
+      if (this.queueHold?.item === item) {
+        this.heldQueueItem = item;
+        this.cancelQueueHold();
+      } else if (this.heldQueueItem === item && event.pointerType === 'touch') {
+        event.preventDefault();
+        return;
+      }
+      return this.openLibraryTrackMenu(event, track, ordinal);
     });
+    item.addEventListener('click', event => {
+      if (this.heldQueueItem === item && event.detail !== 0) return;
+      return this.selectQueueOrdinal(ordinal, state.sequenceKind === 'catalog');
+    });
+    this.playlistDisplay.appendChild(item);
+    return item;
+  }
+
+  clearQueueDropMarker() {
+    if (this.queueDrag?.target) {
+      delete this.queueDrag.target.dataset.dropEdge;
+      this.queueDrag.target = null;
+    }
+  }
+
+  cancelQueueHold() {
+    if (this.queueHold) clearTimeout(this.queueHold.timer);
+    this.queueHold = null;
+  }
+
+  endQueueDrag() {
+    this.clearQueueDropMarker();
+    this.queueDrag = null;
+  }
+
+  handleQueueDrag(event) {
+    const drag = this.queueDrag;
+    if (!drag || drag.item.parentNode !== this.playlistDisplay) return;
+    const target = event.target.closest('.player-playlist-item');
+    this.clearQueueDropMarker();
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = target.getBoundingClientRect();
+    const after = event.clientY >= rect.top + rect.height / 2;
+    const boundary = Number(target.dataset.ordinal) + (after ? 1 : 0);
+    const to = boundary > drag.ordinal ? boundary - 1 : boundary;
+    if (event.type === 'drop') {
+      this.endQueueDrag();
+      if (to !== drag.ordinal) return this.moveQueueItem(drag.ordinal, to, drag.track);
+    } else if (to !== drag.ordinal) {
+      target.dataset.dropEdge = after ? 'after' : 'before';
+      drag.target = target;
+    }
+  }
+
+  async moveQueueItem(from, to, track, focus = true) {
+    const player = this.audioPlayer;
+    const playback = player.playbackManager;
+    const moved = await playback.runPlaybackCommand(() => playback.moveQueueEntry(from, to, track));
+    if (moved && focus && this.audioPlayer === player) {
+      const item = this.playlistDisplay?.querySelector(`[data-ordinal="${to}"]`);
+      item?.focus({ preventScroll: true });
+      revealPlaylistItem(this.playlistDisplay, item);
+    }
   }
 
   renderCatalogQueueWindow(state) {
-    const generation = ++this.queueRenderGeneration;
     const queueWindow = state.queueWindow;
     const rows = Array.isArray(queueWindow?.rows) ? queueWindow.rows.slice(0, 80) : [];
     const startOrdinal = queueWindow?.startOrdinal ?? 0;
@@ -1499,21 +1604,9 @@ export class AudioPlayerUI {
     this.playlistDisplay.appendChild(navigation);
     let activeItem = null;
     rows.forEach((track, index) => {
-      if (generation !== this.queueRenderGeneration) return;
       const ordinal = startOrdinal + index;
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'player-playlist-item';
-      item.dataset.ordinal = String(ordinal);
-      const isActive = ordinal === state.currentTrackIndex;
-      setElementClass(item, 'active', isActive);
-      if (isActive) activeItem = item;
-      item.textContent = this.getDisplayTrackName(track) || this.t('library.queue.trackNumber', {
-        number: ordinal + 1
-      });
-      item.addEventListener('contextmenu', event => this.openLibraryTrackMenu(event, track));
-      item.addEventListener('click', () => this.selectQueueOrdinal(ordinal, true));
-      this.playlistDisplay.appendChild(item);
+      const item = this.appendQueueItem(track, ordinal, state);
+      if (ordinal === state.currentTrackIndex) activeItem = item;
     });
     revealPlaylistItem(this.playlistDisplay, activeItem);
   }
@@ -1639,21 +1732,46 @@ export class AudioPlayerUI {
     pitchControl.disabled = this.audioPlayer.stateManager?.getStateSnapshot?.()?.playbackMode === 'midi';
   }
 
-  async openLibraryTrackMenu(event, track) {
+  async openLibraryTrackMenu(event, track, ordinal) {
     if (!track) return;
     event.preventDefault?.();
     if (this.audioPlayer.isRemote) return this.openRemoteQueueMenu(event, track);
-    const manager = await this.getLibraryManager();
-    const libraryTrack = manager?.findTrackForPlaybackEntry?.(track);
-    const libraryTrackId = track?.libraryTrackId || track?.trackUid ||
-      libraryTrack?.trackUid || libraryTrack?.id;
+    const player = this.audioPlayer;
+    const trigger = event.currentTarget || event.target;
+    let libraryTrackId = track.libraryTrackId || track.trackUid;
+    if (!libraryTrackId) {
+      try {
+        const manager = await this.getLibraryManager();
+        const libraryTrack = manager?.findTrackForPlaybackEntry?.(track);
+        libraryTrackId = libraryTrack?.trackUid || libraryTrack?.id;
+      } catch (error) {
+        console.warn('Unable to look up the queue entry in the library.', error);
+      }
+    }
+    if (this.audioPlayer !== player || trigger?.isConnected === false) return;
+    const state = player.stateManager.getStateSnapshot();
+    const count = state.playlistLength ?? state.playlist?.length;
+    const queueItem = Number.isInteger(ordinal) && count > 1 && !state.liveInputActive;
+    const canMove = queueItem && player.playbackManager?.canMoveQueueEntry?.(state);
+    const moves = queueItem ? [
+      ['move-up', 'library.action.moveUp', ordinal - 1],
+      ['move-down', 'library.action.moveDown', ordinal + 1],
+      ['move-to-top', 'library.action.moveToTop', 0],
+      ['move-to-bottom', 'library.action.moveToBottom', count - 1]
+    ] : [];
     this.closePlayerPopup();
     const menu = document.createElement('div');
     menu.className = 'player-library-context-menu';
     menu.setAttribute('role', 'menu');
-    menu.style.left = `${Math.max(4, event.clientX || 0)}px`;
-    menu.style.top = `${Math.max(4, event.clientY || 0)}px`;
+    const anchor = !event.clientX && !event.clientY ? trigger?.getBoundingClientRect?.() : null;
+    menu.style.left = `${Math.max(4, anchor?.left || event.clientX || 0)}px`;
+    menu.style.top = `${Math.max(4, anchor?.bottom || event.clientY || 0)}px`;
     menu.innerHTML = `
+      ${moves.map(([action, label, destination]) => {
+        const disabled = !canMove || destination < 0 || destination >= count || destination === ordinal;
+        return `<button type="button" role="menuitem" data-action="${action}"${disabled ? ' disabled' : ''}>${escapeHtml(this.t(label))}</button>`;
+      }).join('')}
+      ${queueItem ? '<hr>' : ''}
       ${libraryTrackId ? `
         <button type="button" role="menuitem" data-action="show">${escapeHtml(this.t('library.action.showInLibrary'))}</button>
         <button type="button" role="menuitem" data-action="album">${escapeHtml(this.t('library.action.goToAlbum'))}</button>
@@ -1663,6 +1781,14 @@ export class AudioPlayerUI {
       ` : ''}
       <button type="button" role="menuitem" data-action="save-queue">${escapeHtml(this.t('library.action.saveQueueAsPlaylist'))}</button>
     `;
+    for (const [action, , destination] of moves) {
+      menu.querySelector(`[data-action="${action}"]`).addEventListener('click', () => {
+        this.closePlayerPopup();
+        if (this.audioPlayer === player && trigger?.isConnected !== false) {
+          return this.moveQueueItem(ordinal, destination, track, trigger !== this.trackNameDisplay);
+        }
+      });
+    }
     menu.querySelector('[data-action="show"]')?.addEventListener('click', async () => {
       await window.uiManager?.showLibraryTrack?.(libraryTrackId);
       this.closePlayerPopup();
@@ -1685,7 +1811,7 @@ export class AudioPlayerUI {
     });
     document.body.appendChild(menu);
     this.playerPopup = menu;
-    this.playerPopupReturnFocus = event.currentTarget || event.target || null;
+    this.playerPopupReturnFocus = trigger || null;
     menu.addEventListener('keydown', keyEvent => this.handlePlayerMenuKeyDown(keyEvent));
     this.attachPlayerPopupDismiss(menu);
     clampMenuToViewport(menu);
@@ -2058,6 +2184,9 @@ export class AudioPlayerUI {
    */
   removeUI() {
     this.isSeeking = false;
+    this.endQueueDrag();
+    this.cancelQueueHold();
+    this.heldQueueItem = null;
     this.resetVideoGestures();
     this.setVideoExpanded(false);
     this.hideVideoControls();
@@ -2118,6 +2247,10 @@ export class AudioPlayerUI {
       'library.action.goToAlbum': 'Go to Album',
       'library.action.goToArtist': 'Go to Artist',
       'library.action.addToPlaylist': 'Add to Playlist',
+      'library.action.moveUp': 'Move Up',
+      'library.action.moveDown': 'Move Down',
+      'library.action.moveToTop': 'Move to Top',
+      'library.action.moveToBottom': 'Move to Bottom',
       'library.action.saveQueueAsPlaylist': 'Save Queue as Playlist',
       'library.action.newPlaylist': 'New Playlist',
       'library.prompt.playlistName': 'Playlist name',

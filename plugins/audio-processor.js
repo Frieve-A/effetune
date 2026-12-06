@@ -1667,7 +1667,7 @@ class MidiFrameScheduler {
     configureInput({ generation, enabled, anchorFrame = 0 }) {
         if (!this.configure({ timeline: null, generation, anchorFrame, playing: enabled,
             preserveRelease: true, mode: 'input' })) return false;
-        this.input = { enabled, targets: new Map(), events: [], serial: 0, hydrationSerial: 0 };
+        this.input = { enabled, targets: new Map(), events: [], serial: 0, hydrationSerial: 0, lastFrame: 0 };
         return true;
     }
 
@@ -1685,7 +1685,11 @@ class MidiFrameScheduler {
             this.input.events.length + events.length > MIDI_EVENT_CAPACITY) return false;
         for (const event of events) {
             if (!Number.isSafeInteger(event.frame) || event.frame < 0 || !Array.isArray(event.targets)) return false;
-            this.input.events.push({ ...event, serial: ++this.input.serial });
+            // Arrival order is the performed order. A later batch can be stamped earlier, so frames
+            // never step back; otherwise one quantum could receive decreasing offsets.
+            const frame = event.frame > this.input.lastFrame ? event.frame : this.input.lastFrame;
+            this.input.lastFrame = frame;
+            this.input.events.push({ ...event, frame, serial: ++this.input.serial });
         }
         return true;
     }
@@ -3086,6 +3090,8 @@ class PluginProcessor extends AudioWorkletProcessor {
                     break;
                 case 'updateAudioConfig':
                     this._invalidatePowerSkipForMutation();
+                    const previousOutputChannelCount = this.outputChannelCount;
+                    const previousDspSampleRate = this.dspSampleRate;
                     let dspConfigurationChanged = false;
                     if (data.outputChannels !== undefined) {
                         if (data.outputChannels !== this.outputChannelCount) {
@@ -3112,6 +3118,15 @@ class PluginProcessor extends AudioWorkletProcessor {
                     }
                     if (dspConfigurationChanged) {
                         ++this.dspExecutionGeneration;
+                        if (this.dspLive) {
+                            for (const plugin of this.plugins) {
+                                const wasUnsupported = pluginExecutionUnsupportedReason(
+                                    plugin, previousDspSampleRate, previousOutputChannelCount) !== null;
+                                const isUnsupported = pluginExecutionUnsupportedReason(
+                                    plugin, this.dspSampleRate, this.outputChannelCount) !== null;
+                                if (wasUnsupported !== isUnsupported) this.reconcileDspPluginSafely(plugin);
+                            }
+                        }
                         this.refreshDspPipeline();
                         this.publishWasmOnlyExecutionStates(true);
                     }
@@ -5011,7 +5026,8 @@ class PluginProcessor extends AudioWorkletProcessor {
         if (!plugin) return;
         const kernel = this.wasmKernels.get(plugin.type);
         const eligible = this.dspLive && this.dspEnabledTypes.has(plugin.type) &&
-            !this.dspFailedTypes.has(plugin.type) && kernel;
+            !this.dspFailedTypes.has(plugin.type) && kernel &&
+            !pluginExecutionUnsupportedReason(plugin, this.dspSampleRate, this.outputChannelCount);
         let entry = this.wasmInstances.get(plugin.id);
         if (!eligible) {
             if (entry) this.destroyDspInstance(plugin.id);
@@ -6717,14 +6733,15 @@ class PluginProcessor extends AudioWorkletProcessor {
         }
 
         const channelsToWrite = output.length < outputChannelCount ? output.length : outputChannelCount;
-        for (let channel = 0; channel < output.length; channel++) output[channel].fill(0);
         for (let channel = 0; channel < channelsToWrite; channel++) {
             const offset = channel * blockSize;
             const target = output[channel];
             for (let frame = 0; frame < blockSize; frame++) {
                 target[frame] = combinedBuffer[offset + frame];
             }
+            if (target.length > blockSize) target.fill(0, blockSize);
         }
+        for (let channel = channelsToWrite; channel < output.length; channel++) output[channel].fill(0);
         this.applyOutputDelay(output, outputChannelCount, blockSize);
 
         const threshold = 2 * this.audioLevelMonitoring._silenceThresholdAmplitude;
@@ -7084,11 +7101,14 @@ class PluginProcessor extends AudioWorkletProcessor {
         const restore = [];
         for (const plugin of plugins) {
             if (this.plugins.includes(plugin)) continue;
+            // Keep the current instance running until an unsupported route is adopted.
+            if (pluginExecutionUnsupportedReason(plugin, this.dspSampleRate, this.outputChannelCount)) continue;
             const previous = this.plugins.find(candidate => candidate.id === plugin.id);
             if (previous && (previous.type !== plugin.type || (
                 previous.wasmParams === plugin.wasmParams &&
                 previous.wasmParamsHash === plugin.wasmParamsHash &&
-                previous.wasmParamBytes === plugin.wasmParamBytes))) continue;
+                previous.wasmParamBytes === plugin.wasmParamBytes &&
+                !pluginExecutionUnsupportedReason(previous, this.dspSampleRate, this.outputChannelCount)))) continue;
             this.reconcileDspPluginSafely(plugin);
             if (previous) restore.push(previous);
         }
@@ -8636,8 +8656,6 @@ class PluginProcessor extends AudioWorkletProcessor {
                 this.bufferPool.combined,
                 totalSize
             );
-            // Zero out only the portion we'll use
-            combinedBuffer.fill(0, 0, totalSize);
         } else {
             // Fallback to dynamic allocation for non-standard sizes
             if (!this.combinedBuffer || this.combinedBuffer.length !== totalSize) {
@@ -8651,17 +8669,12 @@ class PluginProcessor extends AudioWorkletProcessor {
         // output width are intentionally dropped; missing channels remain silent.
         const inputChannelsToUse = Math.min(input.length, outputChannelCount);
         for (let i = 0; i < inputChannelsToUse; i++) {
-            combinedBuffer.set(input[i], i * blockSize);
+            const offset = i * blockSize;
+            const source = input[i];
+            combinedBuffer.set(source, offset);
+            if (source.length < blockSize) combinedBuffer.fill(0, offset + source.length, offset + blockSize);
         }
-        // Zero out remaining channels in the combined buffer if necessary
-        if (outputChannelCount > inputChannelsToUse) {
-            for (let i = inputChannelsToUse; i < outputChannelCount; i++) {
-                // Calculate start and end indices for fill
-                const offset = i * blockSize;
-                // Use fill for efficiency
-                combinedBuffer.fill(0, offset, offset + blockSize);
-            }
-        }
+        if (inputChannelsToUse < outputChannelCount) combinedBuffer.fill(0, inputChannelsToUse * blockSize);
 
         // Admission is reset for each full-processing quantum. Every consumer
         // below reads the same ordered decision map, including a later

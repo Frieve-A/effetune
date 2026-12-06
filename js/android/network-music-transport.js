@@ -1,4 +1,4 @@
-import { base64ToBytes, getAndroidBridge, isAndroidHost } from './bridge.js';
+import { base64ToBytes, getAndroidBridge, isAndroidHost, withAndroidScreenOn } from './bridge.js';
 import { selectAndroidPlayerResource, startAndroidPwaHost } from './pwa-host.js';
 import { createAndroidRemoteClient } from './remote-effects-client.js';
 import { AndroidSubsonicTransport } from './subsonic.js';
@@ -548,13 +548,13 @@ export class AndroidNetworkMusicTransport extends upnpCore {
   async networkMusicPlaySelection(request = {}) {
     if (!OPERATIONS.has(request.operationKind)) throw networkMusicError('unsupported');
     await this.networkAccess(true);
-    return this.playSelection(request);
+    return withAndroidScreenOn(() => this.playSelection(request));
   }
 
   async networkMusicPlayFiles(request = {}) {
     if (!OPERATIONS.has(request.operationKind ?? 'play')) throw networkMusicError('unsupported');
     await this.networkAccess(true);
-    return this.playFiles(request);
+    return withAndroidScreenOn(() => this.playFiles(request));
   }
 
   onDiagnostic(error) { console.debug('Android network music request failed:', error); }

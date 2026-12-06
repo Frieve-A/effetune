@@ -37,7 +37,7 @@ Open **Measurement settings** to adjust how the pipeline is measured:
 
 Use the **Graph** selector above the plot to switch views without remeasuring:
 
-- **Frequency:** Magnitude response (dB) versus frequency, referenced to 0 dB.
+- **Frequency:** Magnitude response (dB) versus frequency. **Before** and **After** each use their own average power across the frequency band as the 0 dB reference, so a uniform gain change leaves the curves unchanged. Use **Level Meter** to see digital signal levels and how they change.
 - **Phase:** Phase response (degrees) versus frequency.
 - **Min Group Delay:** Group delay implied by the minimum-phase magnitude response.
 - **Excess Group Delay:** Remaining group delay after removing the minimum-phase part (the plot is limited to ±100 ms, while cursor readouts show the actual value), making pure delay and linear-phase or all-pass timing easy to spot.

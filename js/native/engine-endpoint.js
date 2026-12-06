@@ -1,7 +1,8 @@
+import { isPluginHostType } from './plugin-host-formats.js';
 import { DSP_PARAM_PACKERS } from '../audio/dsp-params.generated.js';
 import { buildDspPipelineNodes, encodeDspPipelineDescriptor } from '../audio/dsp-pipeline-descriptor.js';
 import { DISPLAY_DSP_PLUGIN_TYPES } from '../audio/power-topology.js';
-import { getPluginExecutionChannelMode, getPluginExecutionUnsupportedReason } from '../audio/plugin-execution-capabilities.js';
+import { getPluginExecutionChannelMode, getPluginExecutionChannelSelection, getPluginExecutionUnsupportedReason } from '../audio/plugin-execution-capabilities.js';
 import { packInstrumentMessage, packLiveMidi } from './instrument-transport.js';
 import { GRAPH_V1_CAPACITY } from './graph-capacity.generated.js';
 
@@ -16,7 +17,8 @@ export const ENGINE_PORT_ROUTES = new Map(Object.entries({
     'awaitOutputReady','resetProcessingState','resetPluginState','streamBoundary','frequencyPreview','userActivity',
     'updateSilenceThreshold','configurePowerPolicy','setPowerProcessingState','setUiTelemetryEnabled','setDisplayDspBypassed',
     'requestPowerObservation','prepareTemporalStateAndResume','setNetworkReceiveSession','setNetworkOutputLocalDelay',
-    'setNetworkOutputSendPaused'
+    'setNetworkOutputSendPaused','pluginHostSetState','pluginHostFetchState','pluginHostReset','pluginHostSetParam','pluginHostGetParams',
+    'pluginHostEditor','pluginHostRetry'
   ],
   pipeline:['updatePlugin','updatePlugins','batchUpdatePlugins','addPlugin','removePlugin','reorderPlugin','reset'],
   close:['setNetworkOutputPort','sfzAttachSupplyPort'],
@@ -24,17 +26,30 @@ export const ENGINE_PORT_ROUTES = new Map(Object.entries({
     'dspCleanupFailed','requestJsFallbackBudgetState','configureJsFallbackBudget']
 }).flatMap(([route,types]) => types.map(type => [type,route])));
 
+const HOSTED_PLUGIN_LAYOUT_HASH = 0x56535433;
+
 function isSampler(type) {
   return type === 'SoundFontPlayerPlugin' || type === 'SFZNotePlayerPlugin';
 }
 
-export function packed(plugin, rate, channels, useWasm) {
+export function packed(plugin, rate, channels, kernels) {
   const { id, type, parameters = {}, executionCapabilities: capabilities } = plugin;
-  const packer = DSP_PARAM_PACKERS.get(type);
   const channel = parameters.channel ?? plugin.channel ?? null;
+  if (isPluginHostType(type)) {
+    // The engine hosts the class itself; there are no packed parameters. OFF is not a skip: like a
+    // built-in effect, the descriptor's enabled flag bypasses the node while its host stays loaded.
+    const selection = getPluginExecutionChannelSelection(channel, channels);
+    return { id, type, reason:null, floats:new Float32Array(0), bytes:null, layoutHash:HOSTED_PLUGIN_LAYOUT_HASH,
+      skip:plugin.unavailable === true || !selection, cid:parameters.cid || '',
+      kind:parameters.kd === 'inst' ? 'inst' : 'fx', midiChannelMask:parameters.mco || 0,
+      channelCount:selection?.requiredChannels ?? 0 };
+  }
+  const packer = DSP_PARAM_PACKERS.get(type);
+  const compatible = packer && (!Array.isArray(kernels) ||
+    kernels.some(kernel => kernel.name === type && kernel.hash === packer.hash));
   const reason = getPluginExecutionUnsupportedReason(capabilities, {sampleRate:rate,
     channelMode:getPluginExecutionChannelMode(channel,channels)}) ||
-    (useWasm === false && capabilities?.requiresWasm ? 'rolloutDisabled' : !packer ? 'wasmUnavailable' : null);
+    (!compatible ? 'wasmUnavailable' : null);
   const floats = packer && !reason ? plugin.wasmParams ?? packer.pack(parameters) : new Float32Array(0);
   const bytes = packer && !reason ? plugin.wasmParamBytes ?? packer.packBytes?.(parameters) : null;
   return { id, type, reason, floats, bytes, layoutHash:packer?.hash || 0, skip:!packer || !!reason,
@@ -80,17 +95,42 @@ export function packRecords(items, descriptor) {
   const total = items.reduce((n,item) => n + item.floats.byteLength + (item.bytes?.byteLength || 0),0);
   const attachment = new Uint8Array(total + (descriptor?.byteLength || 0));
   let offset = 0;
-  const records = items.map(({id,type,floats,bytes,layoutHash,skip,assetPending,displayOnly,noteAnalysisSource,sf,midiChannelMask}) => {
+  const records = items.map(({id,type,floats,bytes,layoutHash,skip,assetPending,displayOnly,noteAnalysisSource,sf,midiChannelMask,cid,kind,channelCount}) => {
     const paramsOffset = offset;
     attachment.set(new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength), offset);
     offset += floats.byteLength;
     const bytesOffset = offset;
     if (bytes) { attachment.set(bytes, offset); offset += bytes.byteLength; }
-    return {id,type,layoutHash,skip,assetPending,displayOnly,noteAnalysisSource,sf,midiChannelMask,
+    return {id,type,layoutHash,skip,assetPending,displayOnly,noteAnalysisSource,sf,midiChannelMask,cid,kind,channelCount,
       paramsOffset,paramsCount:floats.length,bytesOffset,bytesLength:bytes?.byteLength || 0};
   });
   if (descriptor) attachment.set(new Uint8Array(descriptor.buffer || descriptor,descriptor.byteOffset || 0,descriptor.byteLength), offset);
   return {records,attachment:attachment.buffer,descriptorOffset:offset,descriptorBytes:descriptor?.byteLength || 0};
+}
+
+// Describe a pipeline as engine records. The offline engine uses it at the job's rate and channel count.
+export function describeEnginePipeline(plugins, rate, channels, bypass, kernels) {
+  const nodes = buildDspPipelineNodes(plugins,{getInstanceId:p => p.id,getParameters:p => p.parameters});
+  const items = [], active = [];
+  for (const plugin of plugins) {
+    if (plugin.type === 'SectionPlugin') continue;
+    const item = packed(plugin,rate,channels,kernels);
+    const node = nodes[items.length];
+    item.displayOnly = isDisplayOnly(plugin);
+    items.push(item);
+    if (node.enabled && node.sectionGate) {
+      active.push({...plugin,...node,skip:item.skip,reason:item.reason});
+    }
+  }
+  // Master bypass disconnects analysis consumers and plays dry audio. Keep the
+  // producer allocation stable so bypass cannot require an extra passthrough.
+  const sources = noteAnalysisSources(active);
+  const producers = new Set(sources.values());
+  for (const item of items) {
+    if (producers.has(item.id)) item.displayOnly = false;
+    if (item.type === 'SFZNotePlayerPlugin') item.noteAnalysisSource = bypass ? 0 : sources.get(item.id) ?? 0;
+  }
+  return {items,active,nodes};
 }
 
 export function unpackSpectrumOverlay({packet,...message}) {
@@ -122,11 +162,28 @@ export class EnginePort extends EventTarget {
     // as release pages arrive late. 16 stays well inside the sidecar's
     // 64-entry command ring and frame queue with several instruments.
     this.samplePublishWindow = 16;
+    // Last hosted plug-in state revision posted per node. A new port starts empty, so its
+    // first configure replays every stored state (restore, DBT B, offline).
+    this.pluginHostSent = new Map();
+    // Last reported state per hosted node of this branch, and the nodes that should run.
+    this.pluginHostStates = new Map();
+    this.pluginHostNodes = [];
   }
   start() {}
+  get advertisedKernels() {
+    const kernels = this.manager.ready?.[this.branch]?.kernels;
+    return Array.isArray(kernels) ? kernels : [];
+  }
+  // True once no running hosted node of the last configure is still loading.
+  pluginHostSettled() {
+    return this.pluginHostNodes.every(id => (this.pluginHostStates.get(id) ?? 'loading') !== 'loading');
+  }
   close() { this.closed = true; this.onmessage = null; this.pendingGraphs.clear(); }
   receive(message) {
     if (this.closed) return;
+    if (message.type === 'pluginHostState' && this.pluginHostNodes.includes(message.id)) {
+      this.pluginHostStates.set(message.id,message.state);
+    }
     if (message.type === 'pipelineApplied') {
       const graph = this.pendingGraphs.get(message.revision);
       if (graph) {
@@ -147,12 +204,15 @@ export class EnginePort extends EventTarget {
     if (route === 'ignore') return;
     if (route === 'close') { message.port?.close(); return; }
     if (message.type === 'updatePlugin' && message.plugin) {
-      const item = packed(message.plugin,m.audioContext.sampleRate,m.getOutputChannelCount(),m.preferences.useWasmDsp);
-      if (!item.skip && this.types?.get(item.id) === item.type &&
-          this.routing?.get(item.id) === this.routeKey(message.plugin)) {
+      const item = packed(message.plugin,m.audioContext.sampleRate,m.getOutputChannelCount(),
+        this.advertisedKernels);
+      const unchanged = this.types?.get(item.id) === item.type &&
+        this.routing?.get(item.id) === this.routeKey(message.plugin,item.skip);
+      if (unchanged && (!item.skip || isPluginHostType(item.type))) {
         const graph = this.submittedGraph;
         const index = graph?.pluginData.findIndex(plugin => plugin.id === item.id && plugin.type === item.type);
         if (index >= 0) graph.pluginData[index] = {...graph.pluginData[index],...message.plugin};
+        if (isPluginHostType(item.type)) { this.syncPluginHostStates([message.plugin]); return; }
         const { records, attachment } = packRecords([item]);
         m.send({...records[0],type:'updateParameters',pluginType:item.type,branch:this.branch,attachment});
         return;
@@ -163,6 +223,7 @@ export class EnginePort extends EventTarget {
       return;
     }
     if (message.type === 'resetProcessingState' && !this.branch) m.flushFeed();
+    if (message.type === 'pluginHostSetState' || message.type === 'pluginHostReset') this.pluginHostSent.set(message.id,message.rev);
     const { payload, ...wire } = message;
     if (payload instanceof ArrayBuffer) wire.attachment = payload;
     else if (ArrayBuffer.isView(payload)) wire.attachment = payload.buffer.slice(payload.byteOffset,payload.byteOffset+payload.byteLength);
@@ -188,37 +249,36 @@ export class EnginePort extends EventTarget {
     const binary = wire.type === 'midiTransport' || wire.type === 'sfzStartRuntime' ? packInstrumentMessage(wire) : wire;
     m.send({...binary,branch:this.branch});
   }
-  routeKey(p) {
-    return JSON.stringify([p.enabled,p.parameters?.inputBus ?? p.inputBus,p.parameters?.outputBus ?? p.outputBus,
+  routeKey(p, skip) {
+    return JSON.stringify([p.enabled,skip,p.parameters?.inputBus ?? p.inputBus,p.parameters?.outputBus ?? p.outputBus,
       p.parameters?.channel ?? p.channel,p.parameters?.ck,p.parameters?.mn,p.parameters?.mx,
-      ...(isSampler(p.type) ? [p.parameters?.sf || '',p.parameters?.mco || 0] : [])]);
+      ...(isSampler(p.type) ? [p.parameters?.sf || '',p.parameters?.mco || 0] : []),
+      ...(isPluginHostType(p.type) ? [p.parameters?.cid,p.parameters?.kd,p.parameters?.mco || 0,p.unavailable === true] : [])]);
+  }
+  // Post the stored body of every hosted node whose revision this port has not sent yet.
+  syncPluginHostStates(plugins) {
+    const m = this.manager;
+    const parallel = m._parallelActive || m._parallelPreparing;
+    const source = this.branch ? m.pipelineB : parallel ? m.pipelineA : m.pipeline;
+    for (const data of plugins) {
+      if (!isPluginHostType(data.type) || data.unavailable === true) continue;
+      const rev = data.stateRev ?? 0;
+      if (this.pluginHostSent.get(data.id) === rev) continue;
+      const payload = source?.find(plugin => plugin.id === data.id)?.getStateBytes?.();
+      if (payload) this.postMessage({type:'pluginHostSetState',id:data.id,rev,payload});
+    }
   }
   describePipeline(plugins, bypass) {
     const m = this.manager;
-    const nodes = buildDspPipelineNodes(plugins,{getInstanceId:p => p.id,getParameters:p => p.parameters});
-    const items = [], active = [];
+    const described = describeEnginePipeline(plugins,m.audioContext.sampleRate,m.getOutputChannelCount(),bypass,
+      this.advertisedKernels);
     const types = new Map(), routing = new Map();
-    for (const plugin of plugins) {
-      if (plugin.type === 'SectionPlugin') continue;
-      const item = packed(plugin,m.audioContext.sampleRate,m.getOutputChannelCount(),m.preferences.useWasmDsp);
-      const node = nodes[items.length];
-      item.displayOnly = isDisplayOnly(plugin);
-      items.push(item);
+    const effects = plugins.filter(plugin => plugin.type !== 'SectionPlugin');
+    for (const [index,item] of described.items.entries()) {
       types.set(item.id,item.type);
-      routing.set(item.id,this.routeKey(plugin));
-      if (node.enabled && node.sectionGate) {
-        active.push({...plugin,...node,skip:item.skip,reason:item.reason});
-      }
+      routing.set(item.id,this.routeKey(effects[index],item.skip));
     }
-    // Master bypass disconnects analysis consumers and plays dry audio. Keep the
-    // producer allocation stable so bypass cannot require an extra passthrough.
-    const sources = noteAnalysisSources(active);
-    const producers = new Set(sources.values());
-    for (const item of items) {
-      if (producers.has(item.id)) item.displayOnly = false;
-      if (item.type === 'SFZNotePlayerPlugin') item.noteAnalysisSource = bypass ? 0 : sources.get(item.id) ?? 0;
-    }
-    return {items,active,nodes,types,routing};
+    return {...described,types,routing};
   }
   checkCapacity(items) {
     if (fitsNativeInstanceLimit(items)) return true;
@@ -240,6 +300,14 @@ export class EnginePort extends EventTarget {
     const {records, ...binary} = packRecords(items,encodeDspPipelineDescriptor(nodes,m.getOutputChannelCount()));
     this.types = types;
     this.routing = routing;
+    this.pluginHostNodes = items.filter(item => isPluginHostType(item.type) && !item.skip).map(item => item.id);
+    // The sidecar keeps state copies for skipped hosted nodes, but drops them on removal.
+    for (const id of this.pluginHostSent.keys()) {
+      if (!isPluginHostType(types.get(id))) this.pluginHostSent.delete(id);
+    }
+    for (const id of this.pluginHostStates.keys()) {
+      if (!this.pluginHostNodes.includes(id)) this.pluginHostStates.delete(id);
+    }
     const revision = ++this.revision;
     if (primary) {
       // A rejected edit can leave the renderer and the playing pipeline on different revisions.
@@ -254,6 +322,7 @@ export class EnginePort extends EventTarget {
         sampleRate:m.audioContext.sampleRate,state:item.reason ? 'bypassed':'active',reason:item.reason});
     }
     m.send({type:'configurePipeline',branch:this.branch,revision,plugins:records,gate,masterBypass:bypass,...binary});
+    this.syncPluginHostStates(plugins);
     return true;
   }
 }

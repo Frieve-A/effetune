@@ -11,6 +11,7 @@ import { UIManager } from './ui-manager.js';
 import { isArchivePlaybackInput } from './ui/audio-player/archive-playback-selection.js';
 import { electronIntegration } from './electron-integration.js';
 import { applySerializedState } from './utils/serialization-utils.js';
+import { decodeSharedPipeline, fragmentPipelineParam, getPipelineUrlSession, readPipelineParam } from './utils/pipeline-state-codec.js';
 import { startRendererWatchdogHeartbeat } from './electron-watchdog.js';
 import {
     registerPipelineStateCloseHandler,
@@ -78,9 +79,15 @@ function getPipelineStateForSave() {
     );
 }
 
+// The saved pipeline state with fresh hosted plug-in state bodies (plan 2.9, H-19).
+async function getRefreshedPipelineStateForSave() {
+    await window.HostedPlugin?.refreshStateBodies(window.audioManager?.getCurrentPipeline?.());
+    return getPipelineStateForSave();
+}
+
 // Function to write the current pipeline state to file on app exit (legacy, used for manual save)
 async function writePipelineStateToFile() {
-    const pipelineState = getPipelineStateForSave();
+    const pipelineState = await getRefreshedPipelineStateForSave();
     if (!pipelineState) {
         return;
     }
@@ -99,7 +106,7 @@ async function writePipelineStateToFile() {
 
 // Set up listener for pipeline state request from main process (for window close)
 registerPipelineStateCloseHandler(
-    getPipelineStateForSave,
+    getRefreshedPipelineStateForSave,
     () => window.audioManager?.fadeOutOutputForTeardown?.()
 );
 
@@ -163,10 +170,7 @@ function getStartupDocument(windowRef = window) {
 
 const initialStartupSearchByWindow = new WeakMap();
 
-// UIManager.updateURL() reflects the pipeline into location.search as `?p=<state>` while the
-// app starts up, so the live search string stops describing what the user actually requested.
-// Startup-view decisions must look at the search string the document was loaded with, which is
-// captured on first use (bootstrap and the App constructor both run before any reflection).
+// Capture the launch request before URL reflection, including same-document share navigation.
 function captureInitialStartupSearch(windowRef = window) {
     if (!windowRef || typeof windowRef !== 'object') {
         return '';
@@ -178,11 +182,30 @@ function captureInitialStartupSearch(windowRef = window) {
     try {
         search = windowRef.location?.search || '';
         const params = new URLSearchParams(search);
-        // A reload keeps history state; a newly opened share URL has no matching provenance.
-        if (params.has('p') && windowRef.history?.state?.effetuneReflectedPipeline === params.get('p')) {
-            params.delete('p');
-            search = params.toString();
-        }
+        const session = getPipelineUrlSession(windowRef);
+        // Startup view and tour checks only need the presence of an explicit pipeline.
+        if (session.explicit) params.set('p', '');
+        else params.delete('p');
+        search = params.toString();
+        windowRef.addEventListener?.('hashchange', event => {
+            if (session.reloading || event.newURL !== windowRef.location.href) return;
+            const incoming = fragmentPipelineParam(new URL(event.newURL));
+            if (!incoming || incoming === session.reflected || incoming === readPipelineParam(new URL(event.oldURL))) return;
+            try {
+                decodeSharedPipeline(incoming);
+            } catch {
+                return;
+            }
+            session.reloading = true;
+            clearTimeout(windowRef.uiManager?._updateURLTimeout);
+            const historyState = windowRef.history.state;
+            if (historyState?.effetuneReflectedPipeline !== undefined) {
+                const explicitState = { ...historyState };
+                delete explicitState.effetuneReflectedPipeline;
+                windowRef.history.replaceState(explicitState, '', windowRef.location.href);
+            }
+            windowRef.location.reload();
+        });
     } catch (error) {
         search = '';
     }
@@ -333,7 +356,10 @@ async function saveMeasurementPipelineHandoff(audioManager, workletSync, speaker
         import('./pipeline-analyzer/pipeline-snapshot.js'),
         import('./pipeline-analyzer/pipeline-handoff-store.js')
     ]);
-    const put = processing => handoffStore.putPipelineHandoff({ ...processing, speakerDistortion });
+    // With the Standard driver the measurement passes enabled hosted nodes through (plan 1.3).
+    const pluginHostSkipped = window.HostedPlugin?.skippedByStandardDriver?.(
+        audioManager?.getCurrentPipeline?.() ?? audioManager?.pipeline) === true;
+    const put = processing => handoffStore.putPipelineHandoff({ ...processing, speakerDistortion, vst3Skipped: pluginHostSkipped });
     try {
         await put(await buildPipelineProcessingSnapshot({
             audioManager,
@@ -429,6 +455,14 @@ class App {
         return getFullPipelineStateForSave(this.audioManager, this.uiManager?.pipelineManager);
     }
 
+    // Plan 2.9: paths that carry hosted plug-in state bodies first fetch fresh ones from the engine.
+    async refreshPluginHostStateBodies() {
+        await window.HostedPlugin?.refreshStateBodies([
+            ...(this.audioManager?.pipelineA || []),
+            ...(this.audioManager?.pipelineB || [])
+        ]);
+    }
+
     async openFeaturePage(path, { speakerDistortion } = {}) {
         const tab = this.uiManager.layoutMode?.isMobile && this.uiManager.mobileNav?.getCurrentView();
         const rememberTab = () => {
@@ -444,6 +478,7 @@ class App {
 
         let pipelineState = null;
         try {
+            await this.refreshPluginHostStateBodies();
             pipelineState = this.getPipelineStateForFeatureNavigation();
         } catch (error) {
             console.error('Failed to prepare the effect pipeline for feature navigation:', error);
@@ -524,6 +559,7 @@ class App {
             }
         };
         try {
+            await this.refreshPluginHostStateBodies();
             const pipelineState = this.getPipelineStateForFeatureNavigation();
             if (!pipelineState) throw new Error('The effect pipeline snapshot is unavailable.');
             this.uiManager.flushPipelineStateToLocalStorage?.();
@@ -546,6 +582,7 @@ class App {
     async reloadWithPipelineState() {
         let pipelineState = null;
         try {
+            await this.refreshPluginHostStateBodies();
             pipelineState = this.getPipelineStateForFeatureNavigation();
         } catch (error) {
             console.error('Failed to prepare the effect pipeline for reload:', error);
@@ -1099,7 +1136,7 @@ class App {
         let startupConfig = this.startupConfig || getCachedStartupConfig(window) || {};
         let webUrlState = null;
         if (!isElectron) {
-            webUrlState = this.uiManager.parsePipelineState();
+            webUrlState = this.uiManager.parsePipelineState(getPipelineUrlSession(window).initial);
         }
 
         // Check config settings for startup preset.
@@ -1223,7 +1260,7 @@ class App {
         
         // If no saved state from file, try URL state (for web version)
         if (!savedState) {
-            savedState = webUrlState || this.uiManager.parsePipelineState();
+            savedState = isElectron ? this.uiManager.parsePipelineState() : webUrlState;
         }
 
         if (!savedState &&
@@ -1799,6 +1836,7 @@ class App {
         try {
             const core = window.pipelineManager?.core;
             if (window.electronAPI?.savePipelineStateToFile && core && this.audioManager) {
+                await this.refreshPluginHostStateBodies();
                 const state = getFullPipelineStateForSave(this.audioManager, window.pipelineManager);
                 await window.electronAPI.savePipelineStateToFile(state);
             }
@@ -1843,6 +1881,7 @@ class App {
         try {
             const core = window.pipelineManager?.core;
             if (window.electronAPI?.savePipelineStateToFile && core && this.audioManager) {
+                await this.refreshPluginHostStateBodies();
                 const state = getFullPipelineStateForSave(this.audioManager, window.pipelineManager);
                 await window.electronAPI.savePipelineStateToFile(state);
             } else if (!core) {
@@ -1956,6 +1995,7 @@ function autoStartApplication({
         return null;
     }
 
+    captureInitialStartupSearch(windowRef);
     return startApplicationFn({
         AppClass,
         firstLaunchPromise,
@@ -1984,6 +2024,7 @@ export {
     autoStartApplication,
     displayAppVersion,
     getPipelineStateForSave,
+    getRefreshedPipelineStateForSave,
     loadPipelineState,
     writePipelineStateToFile
 };

@@ -194,6 +194,7 @@ function createSpeakerScreenHarness() {
     };
     byId('outputChannelCount').value = '2';
     byId('sampleRate').value = '48000';
+    byId('levelGraph').getContext = () => ({ clearRect() {} });
     const manager = { currentScreen: 'resultsDisplayScreen', showScreen(id) { this.currentScreen = id; } };
     const document = { getElementById: byId, createElement, createComment: () => ({ replaceWith() {} }),
         querySelector: createElement, querySelectorAll: () => [], documentElement: { lang: 'en' } };
@@ -341,6 +342,15 @@ test('discarding a speaker draft and returning from the chooser shows saved resu
 
 test('confirming a channel restart resets only the active progress bar', async t => {
     const { byId, manager, document, window } = createSpeakerScreenHarness();
+    const canvas = byId('levelGraph');
+    const cleared = t.mock.fn();
+    t.mock.method(canvas, 'getContext', () => ({ clearRect: cleared }));
+    const graphStarted = t.mock.method(measurementController, 'startChannelLevelGraph', () => {
+        assert.equal(measurementController.levelGraphInterval, null);
+        const interval = setInterval(() => {}, 60_000);
+        measurementController.levelGraphInterval = interval;
+        t.after(() => clearInterval(interval));
+    });
     const plan = { levelDbfs: -20, levelCheck: new Float32Array(8), check: { samples: new Float32Array(8) },
         captures: [1, 2].map(marker => {
             const samples = new Float32Array(48000);
@@ -367,7 +377,13 @@ test('confirming a channel restart resets only the active progress bar', async t
     let rightAttempts = 0;
     let stopped = false;
     manager.showSpeakerDistortionResult = record => { result = record; };
-    t.mock.method(speakerDistortionAudio, 'play', async (samples, settings, signal) => {
+    t.mock.method(speakerDistortionAudio, 'play', async (samples, settings, signal, _stopWhen, onCaptureStart) => {
+        if (manager.currentScreen === 'speakerDistortionRunScreen') {
+            assert.equal(cleared.mock.callCount(), 1);
+            onCaptureStart(samples.length / 48000);
+        } else {
+            assert.equal(onCaptureStart, undefined);
+        }
         if (settings.index === 1 && samples[0] === 1) {
             rightAttempts++;
             if (rightAttempts === 2) firstRestartedProgress = rightBar.value;
@@ -412,6 +428,8 @@ test('confirming a channel restart resets only the active progress bar', async t
     assert.ok(firstRestartedProgress < before);
     assert.equal(stopped, true);
     assert.equal(result.speakerModel.channels.length, 2);
+    assert.ok(graphStarted.mock.calls.some(call => call.arguments[0] === 1));
+    assert.equal(measurementController.levelGraphInterval, null);
 });
 
 test('chooser Back returns to the original results after leaving setup or a cancelled run', { timeout: 5000 }, async t => {

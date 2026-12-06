@@ -327,7 +327,8 @@ class BandPassFilterPlugin extends PluginBase {
 
     // Create graph container and canvas *before* creating controls that need it
     const { container: graphContainer, canvas } = this.createResponsiveGraph({
-      maxWidth: 600,
+      maxWidth: 2048,
+      maxHeight: 240,
       aspectRatio: "5 / 2",
       mobileAspectRatio: "2 / 1",
       className: "band-pass-filter-graph",

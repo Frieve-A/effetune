@@ -728,6 +728,19 @@ test('Notes keeps Pitch Resolution editable with MIDI selected', () => {
     assert.equal(normalizeLayout({ ...createDefaultLayout(), items: [item] }).items[0].params.pr, 'High');
 });
 
+test('Guitar keeps the audio fallback editable for an active live MIDI port', () => {
+    for (const live of [{ hits: [60], history: [], channels: [] }, null]) {
+        const fields = new Map();
+        const editor = Object.assign(Object.create(VisualizerEditor.prototype), {
+            view: { sources: { getMidiPresentation: () => ({ hasMidi: true, live }) } },
+            t: (_key, fallback) => fallback,
+            field(_parent, label, _type, _value, _change, options) { fields.set(label, options); }
+        });
+        editor.parameters({}, createItem('guitar', 'guitar'));
+        for (const label of ['Threshold', 'Fall Time']) assert.equal(fields.get(label).disabled, !live, label);
+    }
+});
+
 test('Rhythm Analyzer edits its tempo range and span', () => {
     const fields = [], changes = [];
     const editor = Object.assign(Object.create(VisualizerEditor.prototype), {
@@ -1044,18 +1057,19 @@ test('Static background and artwork reuse layers without copying image data each
     renderer.drawItem = (_state, item) => drawn.push(item.id);
     await withGlobals({ document: { createElement: () => ({ width: 1, height: 1, getContext: () => context }) } }, () => {
         renderer.draw(layout, sources, metadata, 0);
-        renderer.draw(layout, sources, structuredClone(metadata), 1);
-        assert.deepEqual(drawn, ['background', 'art', 'title']);
+        renderer.draw(layout, sources, metadata, 1); // Artwork fade-in completes.
+        renderer.draw(layout, sources, structuredClone(metadata), 2);
+        assert.deepEqual(drawn, ['background', 'art', 'title', 'art']);
         for (const state of renderer.layers.values()) assert.ok(state.signature.length < 2048);
         metadata.title = 'Second';
-        renderer.draw(layout, sources, metadata, 2);
+        renderer.draw(layout, sources, metadata, 3);
         assert.equal(drawn.at(-1), 'title');
-        assert.equal(drawn.length, 4);
+        assert.equal(drawn.length, 5);
         metadata.artwork[0].src = 'file:///new-cover.jpg';
         images.set(metadata.artwork[0].src, {});
-        renderer.draw(layout, sources, metadata, 3);
+        renderer.draw(layout, sources, metadata, 4);
         assert.equal(drawn.at(-1), 'art');
-        assert.equal(drawn.length, 5);
+        assert.equal(drawn.length, 6);
     });
 });
 
@@ -1339,11 +1353,14 @@ test('Lyrics word fill clips the drawn width after casing, letter spacing, and l
     assert.ok(Math.abs(measured.filled - 40 / 3) < 1e-10);
 });
 
-test('Missing artwork hides its decorations and returns only after an image loads', async () => {
-    const composed = [];
+test('Missing artwork hides its decorations after fading and returns only after an image loads', async () => {
+    const composed = [], pictures = [];
+    let time = 0;
+    class ArtworkImage { complete = false; naturalWidth = 0; naturalHeight = 0; }
     const context = { clearRect() {}, save() {}, translate() {}, scale() {}, restore() {},
         getTransform: () => ({ translate() { return this; }, scale() { return this; } }),
-        fillRect() {}, fillText() {}, beginPath() {}, roundRect() {}, clip() {}, drawImage() {} };
+        fillRect() {}, fillText() {}, beginPath() {}, roundRect() {}, clip() {},
+        drawImage(image) { if (image instanceof ArtworkImage) pictures.push(image); } };
     const stage = { width: 1280, height: 720, getContext: () => ({ ...context, drawImage: image => composed.push(image) }) };
     const layout = createDefaultLayout();
     const artwork = createItem('artwork', 'art');
@@ -1354,11 +1371,11 @@ test('Missing artwork hides its decorations and returns only after an image load
     const renderer = new VisualizerRenderer(stage), applied = [];
     const apply = renderer.effects.apply.bind(renderer.effects);
     renderer.effects.apply = (...args) => { applied.push(args[0]); return apply(...args); };
-    class ArtworkImage { complete = false; naturalWidth = 0; naturalHeight = 0; }
     await withGlobals({ Image: ArtworkImage, document: { createElement: () => ({ getContext: () => context }) } }, () => {
+        // Each frame is one second apart, longer than an artwork fade.
         const draw = (metadata, visible) => {
-            composed.length = 0; applied.length = 0;
-            renderer.draw(layout, sources, metadata, 1, { editing: true });
+            composed.length = 0; applied.length = 0; pictures.length = 0;
+            renderer.draw(layout, sources, metadata, time += 1, { editing: true });
             assert.deepEqual(applied, visible ? ['background', 'art'] : ['background']);
             assert.equal(composed.length, visible ? 2 : 1);
             assert.equal(renderer.layers.has('art'), visible);
@@ -1375,6 +1392,8 @@ test('Missing artwork hides its decorations and returns only after an image load
         draw({ artwork: [], artworkPending: true }, true);
         assert.equal(renderer.layers.get('art').image, first);
         assert.equal(renderer.effects.states.get('art'), oldHistory);
+        draw({ artwork: [] }, true); // The removed artwork fades out.
+        assert.deepEqual(pictures, [first]);
         draw({ artwork: [] }, false);
         assert.equal(renderer.images.has('cover-a'), false);
         metadata.artwork[0].src = 'cover-b';
@@ -1392,9 +1411,13 @@ test('Missing artwork hides its decorations and returns only after an image load
         Object.assign(third, { complete: true, naturalWidth: 100, naturalHeight: 100 });
         draw(metadata, true);
         assert.equal(renderer.layers.get('art').image, third);
+        assert.deepEqual(pictures, [second, third]); // Crossfade from the previous artwork.
+        draw(metadata, true);
+        assert.deepEqual(pictures, [third]);
         metadata.artwork[0].src = 'failed-cover';
         draw(metadata, true);
         renderer.images.get('failed-cover').complete = true;
+        draw(metadata, true);
         draw(metadata, false);
         draw(null, false);
     });

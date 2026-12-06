@@ -681,7 +681,8 @@ class FIRCrossoverPlugin extends PluginBase {
     const graphWrap = document.createElement('div');
     graphWrap.className = 'fir-crossover-graph-container';
     const { container: graphContainer, canvas, dispose } = this.createResponsiveGraph({
-      maxWidth: 600,
+      maxWidth: 2048,
+      maxHeight: 240,
       aspectRatio: '5 / 2',
       mobileAspectRatio: '2 / 1',
       className: 'fir-crossover-graph',

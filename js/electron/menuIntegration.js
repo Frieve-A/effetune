@@ -4,6 +4,7 @@
  */
 
 import { hasDoubleBlindTestPipelines } from '../ui/double-blind-test/pipeline-availability.js';
+import { pluginHostFormatsLabel } from '../native/plugin-host-formats.js';
 
 /**
  * Update the tray menu with translated labels
@@ -120,6 +121,7 @@ export async function updateApplicationMenu(isElectron) {
       'settings.config': { label: t('menu.settings.config') },
       'settings.remoteControl': { label: t('menu.settings.remoteControl') },
       'settings.audioDevices': { label: t('menu.settings.audioDevices') },
+      'settings.pluginHost': { label: t('menu.settings.pluginHost', { format: pluginHostFormatsLabel(window) }) },
       'settings.performanceBenchmark': { label: t('menu.settings.performanceBenchmark') },
       'settings.frequencyResponseMeasurement': { label: t('menu.settings.frequencyResponseMeasurement') },
       'menu.help': { label: t('menu.help') },

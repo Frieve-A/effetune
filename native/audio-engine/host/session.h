@@ -17,6 +17,7 @@ namespace effetune {
 class Engine;
 namespace audio {
 class Pipeline;
+class ExternalKernels;
 struct PluginSettings;
 class ClockedFifo;
 class FileFifo;
@@ -28,6 +29,8 @@ struct SessionFormat {
   std::uint32_t periodFrames = 128;
   std::uint32_t deviceRate = 0, captureRate = 0;
   std::uint32_t width() const noexcept;
+  // Largest session-rate block one device period renders in a single pass.
+  std::uint32_t blockFrames() const noexcept;
 };
 
 class Session {
@@ -78,12 +81,17 @@ public:
   PowerControl &power() noexcept { return *power_; }
   SpectrumTaps &spectrum() noexcept { return *spectrum_; }
   void preview(double frequency, bool noise) noexcept;
+  bool previewAudible() const noexcept { return preview_.audible(); }
   void setMasterBypass(bool bypass);
   bool masterBypass() const noexcept { return bypass_; }
   bool startParallel(bool selectB);
   void stopParallel() noexcept;
+  void reclaimRetiredParallel() noexcept;
   void selectParallel(bool selectB, double duration = .03) noexcept;
   Session *branch(unsigned index) noexcept;
+  // Kernel types outside the registry for this session's pipelines and for its parallel
+  // branch, kept across reopen.
+  void setExternalKernels(ExternalKernels *kernels, ExternalKernels *parallel = nullptr) noexcept;
 
 private:
   explicit Session(bool secondary);
@@ -102,6 +110,8 @@ private:
   std::atomic<Parallel *> published_{nullptr}, inUse_{nullptr};
   std::unique_ptr<Engine> engine_;
   std::unique_ptr<Pipeline> pipeline_;
+  ExternalKernels *external_ = nullptr;
+  ExternalKernels *parallelExternal_ = nullptr;
   std::unique_ptr<ClockedFifo> feed_;
   FileFifo *file_ = nullptr;
   std::unique_ptr<IoPipeline> io_;

@@ -21,7 +21,7 @@
     "policy": "per-sample"
   },
   "referenceEngine": "production-native-promoted-v1",
-  "referenceHash": "sha256:67052fa3642675c5e8d23f0b7676ad9d06331039a4655f8af85a653daec0491b",
+  "referenceHash": "sha256:59029102c967d1319bdecacfe4e6d39a6eac5eef877f06dd2fb23ca6118a2634",
   "generationCommand": "node tools/dsp-parity/generate.mjs --type ClipRestorerPlugin --promote-production-native",
   "outputFloats": 8192,
   "byteLength": 32768,

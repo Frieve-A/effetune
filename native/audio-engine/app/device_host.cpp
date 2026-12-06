@@ -9,8 +9,24 @@
 #include <thread>
 
 namespace effetune::audio {
+DeviceBufferSettings deviceBufferSettings(const JsonValue &message) {
+  DeviceBufferSettings settings;
+  const auto read = [&](const char *key, unsigned &setting, unsigned minimum, unsigned maximum) {
+    const auto value = message.GetUInt32(key);
+    if (value && *value >= minimum && *value <= maximum)
+      setting = *value;
+  };
+  read("wasapiBufferMs", settings.wasapiBufferMs, 3, 80);
+  read("coreAudioBufferFrames", settings.coreAudioBufferFrames, 16, 4096);
+  read("pulseBufferMs", settings.pulseBufferMs, 5, 80);
+  read("alsaPeriodFrames", settings.alsaPeriodFrames, 32, 4096);
+  read("alsaPeriods", settings.alsaPeriods, 2, 8);
+  return settings;
+}
+
 DeviceHost::DeviceHost(std::string_view backend, bool muteOutput) : muteOutput_(muteOutput) {
   session.setFileInput(&file);
+  session.setExternalKernels(&pluginHost, &pluginHostParallel);
   [[maybe_unused]] DeviceCallbacks callbacks{this, render, capture, reset};
   if (backend == "null") {
 #if defined(_MSC_VER)
@@ -51,7 +67,8 @@ DeviceList DeviceHost::list() {
 DeviceError DeviceHost::openMeasurement(unsigned rate, const std::string &outputId,
                                         unsigned channels, const std::string &inputId,
                                         std::vector<unsigned> indices, unsigned deviceRate,
-                                        unsigned captureRate, bool synchronous) {
+                                        unsigned captureRate, bool synchronous,
+                                        DeviceBufferSettings buffer) {
   if (measuring() || session.isOpen())
     return DeviceError::Busy;
   if (rate < 8000 || rate > 384000 || !channels || channels > 16 || indices.empty() ||
@@ -62,12 +79,12 @@ DeviceError DeviceHost::openMeasurement(unsigned rate, const std::string &output
   measuring_.store(true);
   DeviceError status = DeviceError::None;
   if (device_) {
-    DeviceRequest outputRequest{{outputId, {}}, rate, DeviceLatency::Balanced, true};
+    DeviceRequest outputRequest{{outputId, {}}, rate, buffer, true};
     outputRequest.selection.channels.resize(channels);
     std::iota(outputRequest.selection.channels.begin(), outputRequest.selection.channels.end(), 0u);
     status = device_->openOutput(outputRequest, output_);
     if (status == DeviceError::None) {
-      const DeviceRequest inputRequest{{inputId, indices}, rate, DeviceLatency::Balanced, true};
+      const DeviceRequest inputRequest{{inputId, indices}, rate, buffer, true};
       status = device_->replaceInput(&inputRequest, input_);
     }
   } else {
@@ -106,7 +123,7 @@ void DeviceHost::closeMeasurement() noexcept {
 }
 
 DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
-                             const std::string &input, DeviceLatency latency,
+                             const std::string &input, DeviceBufferSettings buffer,
                              const std::string &loopbackEndpointId) {
   if (measuring() || (session.isOpen() && !reopening_))
     return DeviceError::Busy;
@@ -115,7 +132,7 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
     outputId_ = output;
     inputId_ = input;
     loopbackEndpointId_ = loopbackEndpointId;
-    latency_ = latency;
+    buffer_ = buffer;
   }
   inputError_ = DeviceError::None;
   if (!device_ && input == systemAudioId) {
@@ -127,13 +144,14 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
     auto status = device_->list(devices);
     if (status != DeviceError::None)
       return status;
+    backend_ = devices.backend;
     const auto selected =
         std::find_if(devices.outputs.begin(), devices.outputs.end(), [&](const DeviceInfo &item) {
           return output == "default" ? item.isDefault : item.id == output;
         });
     if (selected == devices.outputs.end())
       return DeviceError::Unavailable;
-    DeviceRequest request{{output, {}}, format.sampleRate, latency};
+    DeviceRequest request{{output, {}}, format.sampleRate, buffer};
     request.selection.channels.resize(std::min(format.outputChannels, selected->channels));
     std::iota(request.selection.channels.begin(), request.selection.channels.end(), 0u);
     status = device_->openOutput(request, output_);
@@ -143,7 +161,7 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
     }
     if (!input.empty() && input != "none") {
       const DeviceRequest captureRequest{
-          {input, {}}, format.sampleRate, latency, false, loopbackEndpointId};
+          {input, {}}, format.sampleRate, buffer, false, loopbackEndpointId};
       inputError_ = device_->replaceInput(&captureRequest, input_);
     }
     format.outputChannels = output_.selectedChannels;
@@ -152,8 +170,18 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
     format.deviceRate = output_.sampleRate;
     format.captureRate = input_.sampleRate;
   }
+  ++outputGeneration_;
+  physicalDelayRequest_.store(0);
+  physicalLocalGain_.store(-1);
+  tapReturnReady_.store(false);
+  lastTapReturnNs_.store(0);
+  lastRenderNs_.store(0);
+  if (output_.sampleRate)
+    outputTimeoutNs_.store(std::max<std::uint64_t>(
+        2000000000, 10000000000ULL * output_.periodFrames / output_.sampleRate));
   rebuilt_ = !session.isOpen() || session.format().width() != format.width();
   if (rebuilt_) {
+    mixedHistory_.store(format.inputChannels != 0);
     outputWaits_.clear();
     session.close();
     if (!session.open(format)) {
@@ -169,8 +197,14 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
   } else if (!session.reconfigureDevice(format)) {
     close();
     return DeviceError::UnsupportedFormat;
+  } else if (pendingRecovery_) {
+    // The graph is still held, but commands from before this reopen no longer own its release.
+    session.stopParallel();
+    pendingRecovery_ = ++lastRecovery_;
   }
   format = session.format();
+  session.io()->initialGainReported = false;
+  session.io()->appliedLocalGain.store(-1);
   if (input == systemAudioId)
     session.io()->inputEnabled = false;
   captureGeneration_.fetch_add(1, std::memory_order_relaxed);
@@ -210,6 +244,10 @@ void DeviceHost::stop() noexcept {
       std::this_thread::yield();
   }
   running_ = false;
+  clockSequence_.store(0); // A clock snapshot is valid only for the stream that produced it.
+  tapReturnReady_.store(false);
+  lastTapReturnNs_.store(0);
+  lastRenderNs_.store(0);
   owner_.store(Owner::Control, std::memory_order_release);
   applyCommands();
 }
@@ -230,6 +268,7 @@ void DeviceHost::close() noexcept {
 }
 
 void DeviceHost::poll() noexcept {
+  session.reclaimRetiredParallel();
   if (device_)
     device_->poll();
   if (assetDeadline_ && std::chrono::steady_clock::now() > *assetDeadline_ && !commandsSettled()) {
@@ -341,8 +380,7 @@ void DeviceHost::applyCommands() noexcept {
   }
 }
 
-DeviceError DeviceHost::replaceInput(const std::string &id, DeviceLatency latency,
-                                     const std::string &loopbackEndpointId) {
+DeviceError DeviceHost::replaceInput(const std::string &id, const std::string &loopbackEndpointId) {
   if (!session.isOpen())
     return DeviceError::Unavailable;
   inputId_ = id;
@@ -354,31 +392,43 @@ DeviceError DeviceHost::replaceInput(const std::string &id, DeviceLatency latenc
     return inputError_;
   }
   const DeviceRequest request{
-      {id, {}}, session.format().sampleRate, latency, false, loopbackEndpointId};
+      {id, {}}, session.format().sampleRate, buffer_, false, loopbackEndpointId};
   const bool releaseInput = id.empty() || id == "none";
   input_ = {};
   inputError_ = device_->replaceInput(releaseInput ? nullptr : &request, input_);
   const unsigned channels = inputError_ == DeviceError::None ? input_.selectedChannels : 0;
   if (channels <= session.format().width()) {
     const auto rate = input_.sampleRate ? input_.sampleRate : session.format().sampleRate;
-    auto next = std::make_shared<IoPipeline::Capture>(
-        IoPipeline::prepareInput(session.format(), channels, rate));
-    const auto generation = captureGeneration_.fetch_add(1, std::memory_order_acq_rel) + 1;
-    if (!submit(
-            [next, channels, loopback = id == systemAudioId](Session &s) {
-              if (loopback)
-                s.io()->inputEnabled = false;
-              s.io()->exchangeInput(*next, channels);
-            },
-            [this, generation, channels] {
-              if (captureGeneration_.load(std::memory_order_acquire) == generation)
-                captureReady_.store(channels != 0, std::memory_order_release);
-            }))
+    if (!exchangeCapture(channels, rate, id == systemAudioId, false))
       return DeviceError::Busy;
   } else {
     return recover(false);
   }
   return inputError_;
+}
+
+// Prepare and retire storage on the control thread. The audio thread only exchanges
+// the FIFO at a callback boundary, without changing the other inputs or output clock.
+bool DeviceHost::exchangeCapture(unsigned channels, unsigned rate, bool muteInput, bool fromTap) {
+  auto next = std::make_shared<IoPipeline::Capture>(
+      IoPipeline::prepareInput(session.format(), channels, rate));
+  const auto generation = captureGeneration_.fetch_add(1, std::memory_order_acq_rel) + 1;
+  if (fromTap)
+    tapSwitchPending_ = true;
+  else if (channels)
+    preserveMixedHistory();
+  return submit(
+      [next, channels, muteInput](Session &s) {
+        if (muteInput)
+          s.io()->inputEnabled = false;
+        s.io()->exchangeInput(*next, channels);
+      },
+      [this, generation, channels, fromTap] {
+        if (captureGeneration_.load(std::memory_order_acquire) == generation)
+          captureReady_.store(channels != 0, std::memory_order_release);
+        if (fromTap)
+          tapSwitchPending_ = false;
+      });
 }
 
 DeviceError DeviceHost::recoverReset(int reasons) {
@@ -397,7 +447,7 @@ DeviceError DeviceHost::recover(bool inputOnly) {
   if (!session.isOpen())
     return DeviceError::Unavailable;
   if (inputOnly)
-    return replaceInput(inputId_, latency_, loopbackEndpointId_);
+    return replaceInput(inputId_, loopbackEndpointId_);
   const bool resume = running_ || resumeAfterStall_;
   resumeAfterStall_ = false;
   stop();
@@ -408,7 +458,7 @@ DeviceError DeviceHost::recover(bool inputOnly) {
   output_ = {};
   reopening_ = true;
   auto format = requested_;
-  const auto result = open(format, outputId_, inputId_, latency_, loopbackEndpointId_);
+  const auto result = open(format, outputId_, inputId_, buffer_, loopbackEndpointId_);
   reopening_ = false;
   if (result != DeviceError::None) {
     close();
@@ -452,6 +502,18 @@ void DeviceHost::render(void *context, std::span<float> out, std::span<const flo
 
 void DeviceHost::renderOutput(std::span<float> out, std::span<const float> in, unsigned frames,
                               DeviceClock clock) noexcept {
+  // Once another source has fed this DSP, even its quiet intervals can contain
+  // a pending echo. The histories remain shared for the lifetime of this pipeline.
+  if (tapCapable_ && !mixedHistory_.load(std::memory_order_relaxed) &&
+      (session.feed().queued() || file.hasPendingCommands()))
+    preserveMixedHistory();
+  const auto park = tapPark_.load(std::memory_order_acquire);
+  if (park == TapPark::Parked || (park == TapPark::Requested && !mixedHistory_.load())) {
+    std::fill(out.begin(), out.end(), 0.f);
+    auto requested = TapPark::Requested;
+    tapPark_.compare_exchange_strong(requested, TapPark::Parked);
+    return;
+  }
   auto state = owner_.load(std::memory_order_acquire);
   if (state == Owner::Returned) {
     session.output().settleTopology();
@@ -478,6 +540,7 @@ void DeviceHost::renderOutput(std::span<float> out, std::span<const float> in, u
   clockSequence_.fetch_add(1);
   if (clock.discontinuity)
     discontinuities_.fetch_add(1, std::memory_order_relaxed);
+  session.io()->tapInputMuted = tapCapable_ && tapInputMuted_.load();
   if (!session.renderDevice(out, frames, in, state == Owner::Control)) {
     std::fill(out.begin(), out.end(), 0.0f);
     reset(this, DeviceDirection::Output, DeviceResetReason::StreamError);
@@ -485,6 +548,39 @@ void DeviceHost::renderOutput(std::span<float> out, std::span<const float> in, u
   }
   if (state == Owner::Requested && session.output().topologyClosed())
     owner_.store(Owner::Control, std::memory_order_release);
+  const auto renderNs = tapCapable_ ? ClockedFifo::nowNs() : 0;
+  if (tapCapable_ && state == Owner::Audio) {
+    if (!mixedHistory_.load(std::memory_order_relaxed) &&
+        (session.feed().state() != FifoState::idle || file.activeThisBlock() ||
+         session.previewAudible() || session.io()->receiving ||
+         (!capturing &&
+          std::any_of(out.begin(), out.end(), [](float sample) { return sample != 0.f; }))))
+      preserveMixedHistory();
+    tapInputRendered_.store(capturing && session.capture().state() == FifoState::running);
+    tapSourceConflict_.store(session.io()->receiving);
+    const auto &power = session.power().state();
+    const auto outputGain = session.output().completedGain();
+    const auto localGain = session.io()->appliedLocalGain.load();
+    const bool unavailable = muteOutput_ || power.monitoring ||
+                             power.directive == Directive::zero || outputGain == 0.f ||
+                             localGain == 0;
+    const bool ready =
+        !unavailable && outputGain > 0.f && localGain == 1 && session.output().ready();
+    if (ready)
+      lastTapReturnNs_.store(renderNs);
+    else if (unavailable)
+      lastTapReturnNs_.store(0);
+    // While the same route settles, keep its last confirmed return until the watchdog expires.
+    // Starting a capture still requires a fully settled output in the current callback.
+    tapReturnReady_.store(ready);
+    renderedCommands_.store(consumed_.load());
+    physicalLocalGain_.store(session.io()->appliedLocalGain.load());
+    physicalDelayRequest_.store(session.io()->appliedDelayRequest.load());
+  } else if (tapCapable_) {
+    tapReturnReady_.store(false);
+  }
+  if (tapCapable_)
+    lastRenderNs_.store(renderNs);
   if (muteOutput_ || state == Owner::Control)
     std::fill(out.begin(), out.end(), 0.0f);
 }
@@ -512,6 +608,52 @@ void DeviceHost::capture(void *context, std::span<const float> samples, unsigned
     host.session.capture().silence(generation);
   host.captureBusy_.store(false, std::memory_order_release);
 }
+bool DeviceHost::tapReturnAlive() const noexcept {
+  const auto last = lastTapReturnNs_.load();
+  return last && ClockedFifo::nowNs() - last <= outputTimeoutNs_.load() && !reset_.load();
+}
+
+// Both HAL capture producers are stopped during this handover. Shared DSP and
+// delay state can only be cleared when its samples belonged exclusively to the tap.
+bool DeviceHost::switchTapInput(const DeviceStreamFormat &format) {
+  if (tapSwitchPending_) {
+    const auto last = lastRenderNs_.load();
+    if (running_ && last && ClockedFifo::nowNs() - last > outputTimeoutNs_.load())
+      stall();
+    return false;
+  }
+  if (input_.selectedChannels == format.selectedChannels)
+    return true;
+  const bool attaching = format.selectedChannels != 0;
+  if (!attaching && !mixedHistory_.load() && running_) {
+    auto idle = TapPark::Idle;
+    tapPark_.compare_exchange_strong(idle, TapPark::Requested);
+    if (tapPark_.load() != TapPark::Parked) {
+      const auto last = lastRenderNs_.load();
+      if (last && ClockedFifo::nowNs() - last > outputTimeoutNs_.load())
+        stall();
+      else
+        return false;
+    }
+  }
+  captureReady_.store(false);
+  if (session.isOpen()) {
+    if (!attaching && !mixedHistory_.load()) {
+      session.io()->restartDeviceClock();
+      session.io()->delay.resetHistory();
+      if (!session.resetProcessing())
+        throw std::runtime_error("cannot discard isolated tap history");
+    }
+    tapPark_.store(TapPark::Idle, std::memory_order_release);
+    if (!exchangeCapture(format.selectedChannels, format.sampleRate, false, true))
+      return false;
+  }
+  input_ = format;
+  inputId_ = "none";
+  tapInputRendered_.store(false);
+  return !tapSwitchPending_;
+}
+
 void DeviceHost::reset(void *context, DeviceDirection direction,
                        DeviceResetReason reason) noexcept {
   auto &host = *static_cast<DeviceHost *>(context);
@@ -520,6 +662,7 @@ void DeviceHost::reset(void *context, DeviceDirection direction,
     return;
   }
   const int bit = static_cast<int>(reason) + (direction == DeviceDirection::Output ? 0 : 8);
+  host.resetGeneration_.fetch_add(1);
   host.reset_.fetch_or(1 << bit, std::memory_order_release);
 }
 } // namespace effetune::audio

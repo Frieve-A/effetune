@@ -324,19 +324,43 @@ test('Audio Configuration switches drivers, renders the player feed and carries 
     await page.evaluate(() => {
       const m = window.audioManager;
       window.fixtureFormatReady = 0;
-      m.engineEvents.addEventListener('dspReady',() => ++window.fixtureFormatReady);
+      const endpointEpochs = new Set();
+      m.engineEvents.addEventListener('dspReady',({detail}) => {
+        if (detail.branch) return;
+        endpointEpochs.add(detail.endpointEpoch);
+        window.fixtureFormatReady = endpointEpochs.size;
+      });
+      window.fixtureRecoveryEvents = [];
+      for (const type of ['deviceReset','sessionState','dspReady','recoveryReleased']) {
+        m.engineEvents.addEventListener(type,({detail}) => {
+          const {state,direction,reasons,outputGeneration,recoveryId,endpointEpoch,accepted} = detail;
+          window.fixtureRecoveryEvents.push({type,state,direction,reasons,outputGeneration,recoveryId,endpointEpoch,accepted});
+          if (window.fixtureRecoveryEvents.length > 12) window.fixtureRecoveryEvents.shift();
+        });
+      }
       window.fixtureFeedContext = m.audioContext;
     });
-    const resetDevice = settings => page.evaluate(async settings => {
-        const m = window.audioManager;
-        const opened = m.waitFor('sessionState',event => event.state === 'open',10000);
-        m.send({type:'testDeviceReset',...settings});
-        const {detail} = await opened;
-        if (detail.recoveryId) {
-          const {detail:release} = await m.waitFor('recoveryReleased',event => event.recoveryId === detail.recoveryId);
-          if (!release.accepted) throw new Error('Recovery failed to release the output');
-        }
-      },settings);
+    const resetDevice = (settings, hold = false) => page.evaluate(async ({settings,hold}) => {
+      const m = window.audioManager;
+      const opened = m.waitFor('sessionState',event => event.state === 'open',10000);
+      m.send({type:'testDeviceReset',...settings});
+      const {detail} = await opened.catch(cause => { throw new Error(`Device reopen failed: ${cause.message}`); });
+      if (!detail.recoveryId) {
+        if (hold) throw new Error('The held reset did not start a graph recovery');
+        return;
+      }
+      // The test owns the preparation gate. Start the release deadline only once it is ready to open it.
+      if (hold) await new Promise(resolve => { window.fixtureFinishRecoveryHold = resolve; });
+      const released = m.waitFor('recoveryReleased',event => event.recoveryId === m.session.recoveryId);
+      if (hold) {
+        window.fixtureContinuePreparation();
+        delete window.fixtureContinuePreparation;
+      }
+      const {detail:release} = await released.catch(cause => {
+        throw new Error(`Output recovery ${m.session.recoveryId} failed: ${cause.message}`);
+      });
+      if (!release.accepted) throw new Error('Recovery failed to release the output');
+    },{settings,hold});
     const readOutput = () => page.evaluate(() => window.audioManager.request({type:'testReadOutput'},'testOutput'));
     const readPlaybackOutput = () => page.evaluate(async () => {
       const output = await window.audioManager.request({type:'testReadOutput'},'testOutput');
@@ -350,19 +374,57 @@ test('Audio Configuration switches drivers, renders the player feed and carries 
       }
       assert.fail('The replacement engine must supply audible PCM and receive credits on the new port');
     };
+    const overlapRecoveryReopens = beforePreparation => page.evaluate(beforePreparation => {
+        const m = window.audioManager;
+        const request = m.request;
+        window.fixtureRetiredReleaseId = null;
+        const reopen = async () => {
+          const {outputGeneration,recoveryId,deviceRate} = m.session;
+          const opened = m.waitFor('sessionState',state => state.state === 'open' &&
+            state.outputGeneration > outputGeneration);
+          m.send({type:'testDeviceReset',deviceRate});
+          const {detail} = await opened;
+          if (detail.recoveryId <= recoveryId) throw new Error('The newer output did not acquire its own recovery ID');
+        };
+        m.request = async function (message, ...reply) {
+          if (beforePreparation && message.type === 'startStream' &&
+              this.outputRecoveryProgress?.phase === 'start-stream') {
+            beforePreparation = false;
+            const started = await request.call(this,message,...reply);
+            // Reopen before the first recovery can act on its start acknowledgement.
+            await reopen();
+            return started;
+          }
+          if (message.type === 'releaseRecovery') {
+            delete this.request;
+            // Deliver this release after its output was superseded. The new graph must own its gate.
+            window.fixtureRetiredReleaseId = message.recoveryId;
+            await reopen();
+          }
+          return request.call(this,message,...reply);
+        };
+    },beforePreparation);
+    const assertRetiredReleaseRejected = async () => {
+      assert.ok(await page.evaluate(() => window.fixtureRecoveryEvents.some(event =>
+        event.type === 'recoveryReleased' && event.recoveryId === window.fixtureRetiredReleaseId &&
+        event.accepted === false)), 'Only the active output generation may release the recovery gate');
+    };
     const recover = async (settings,width,rate,hold = false) => {
       const previous = await application.evaluate(() => globalThis.fixtureAudioNetwork.registration);
-      if (hold) await page.evaluate(() => {
-        const m = window.audioManager, prepare = m.preparePrimary;
-        m.preparePrimary = async function (endpoint) {
-          delete this.preparePrimary;
-          await new Promise(resolve => { window.fixtureContinuePreparation = resolve; });
-          return prepare.call(this,endpoint);
-        };
-      });
-      const reset = resetDevice(settings);
       if (hold) {
-        await page.waitForFunction(() => !!window.fixtureContinuePreparation);
+        await overlapRecoveryReopens(true);
+        await page.evaluate(() => {
+          const m = window.audioManager, prepare = m.preparePrimary;
+          m.preparePrimary = async function (endpoint) {
+            delete this.preparePrimary;
+            await new Promise(resolve => { window.fixtureContinuePreparation = resolve; });
+            return prepare.call(this,endpoint);
+          };
+        });
+      }
+      const checkHeldOutput = async () => {
+        await page.waitForFunction(() => !!window.fixtureContinuePreparation && !!window.fixtureFinishRecoveryHold)
+          .catch(cause => { throw new Error('Waiting for held graph preparation failed', {cause}); });
         const sent = await application.evaluate(() => globalThis.fixtureAudioNetwork.nonSilent);
         await readOutput();
         await new Promise(resolve => setTimeout(resolve,150));
@@ -371,9 +433,29 @@ test('Audio Configuration switches drivers, renders the player feed and carries 
         assert.equal(held.peak,0,'The physical sink must be silent while the new graph is unprepared');
         assert.equal(await application.evaluate(() => globalThis.fixtureAudioNetwork.nonSilent),sent,
           'An unprepared primary must not send audio to the network');
-        await page.evaluate(() => { window.fixtureContinuePreparation(); delete window.fixtureContinuePreparation; });
-      }
-      await reset;
+        await page.evaluate(() => { window.fixtureFinishRecoveryHold(); delete window.fixtureFinishRecoveryHold; });
+      };
+      await Promise.all([resetDevice(settings,hold),hold ? checkHeldOutput() : undefined]).catch(async cause => {
+        const state = await page.evaluate(() => {
+          const m = window.audioManager;
+          return {
+            sessionState:m.diagnosticNotification?.state,
+            outputGeneration:m.session?.outputGeneration,
+            recoveryId:m.session?.recoveryId,
+            dspReadyRecoveryId:m.ready?.[0]?.recoveryId,
+            recoveryProgress:m.outputRecoveryProgress,
+            waitingForReopen:m.expectRecovery === true,
+            preparationHeld:!!window.fixtureContinuePreparation,
+            releaseWaitDeferred:!!window.fixtureFinishRecoveryHold,
+            engineFailed:m.failed === true,
+            events:window.fixtureRecoveryEvents
+          };
+        }).catch(() => null);
+        const details = `Native output recovery failed: ${cause.message}\n${JSON.stringify(state)}\n${errors.join('\n')}`;
+        console.warn(details);
+        throw new Error(details,{cause});
+      });
+      if (hold) await assertRetiredReleaseRejected();
       if (!settings.deviceRate) await requireNetwork(previous);
       await waitForPlayerFeed({width,rate,timeout:10000});
       await waitForNativeObservation(
@@ -580,7 +662,9 @@ test('Audio Configuration switches drivers, renders the player feed and carries 
       window.fixtureOldBranch = old[1];
       return true;
     }));
+    await overlapRecoveryReopens(false);
     await resetDevice({outputChannels:2});
+    await assertRetiredReleaseRejected();
     await page.evaluate(async () => {
       const m = window.audioManager;
       await window.fixtureRetired;

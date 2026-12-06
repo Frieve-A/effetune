@@ -102,6 +102,7 @@ private:
   std::array<LiveEvent, 4096> liveEvents_;
   std::array<et_midi_event, 4096> batch_;
   std::size_t liveCount_ = 0;
+  std::uint64_t lastLiveFrame_ = 0;
   Transport transport_;
   bool live_ = false, pending_ = false, preparedNotified_ = false;
   std::uint64_t batchSerial_ = 0, blockDelivered_ = 0, pauseFrame_ = 0, nextReport_ = 0;

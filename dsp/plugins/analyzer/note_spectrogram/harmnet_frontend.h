@@ -32,7 +32,7 @@ enum class NoteSpectrogramStage : std::uint8_t {
   ChordDecode
 };
 
-class HarmNetFrontend final {
+template <bool RetuneOnly> class BasicHarmNetFrontend final {
   struct SetupDeleter {
     void operator()(PFFFT_Setup *p) const noexcept {
       if (p)
@@ -137,6 +137,25 @@ public:
       for (auto j = first; j < last; ++j)
         weights_.push_back(static_cast<float>(column[j]));
     }
+    if constexpr (RetuneOnly) {
+      spectrum_limit_ = 0u;
+      for (const auto &row : rows_)
+        if (row.length != 0u)
+          spectrum_limit_ = std::max(spectrum_limit_, row.first + row.length);
+      if (long_window) {
+        const auto fundamental = midiHz(108.0);
+        for (auto harmonic = 1u; harmonic <= 4u; ++harmonic) {
+          const auto center = fundamental * harmonic;
+          if (center >= rate_ * .45)
+            break;
+          const auto width = std::max(center * (std::exp2(60.0 / 1200.0) - 1.0), df);
+          const auto upper =
+              static_cast<std::uint32_t>(std::floor((center + width) / df + .5)) + 2u;
+          spectrum_limit_ = std::max(spectrum_limit_, upper);
+        }
+      }
+      spectrum_limit_ = std::min(spectrum_limit_, bins);
+    }
     reset();
     return true;
   }
@@ -153,6 +172,10 @@ public:
     accumulate(static_cast<double>(mono) - old, sum_, sum_correction_);
     accumulate(static_cast<double>(mono) * mono - static_cast<double>(old) * old, squares_,
                square_correction_);
+    ring_.get()[write_position_] = mono;
+    write_position_ = (write_position_ + 1u) & (ring_size_ - 1u);
+  }
+  void pushRing(float mono) noexcept {
     ring_.get()[write_position_] = mono;
     write_position_ = (write_position_ + 1u) & (ring_size_ - 1u);
   }
@@ -201,6 +224,8 @@ public:
     case Stage::Transform:
       return transform_->step() >= 0;
     case Stage::Spectrum:
+      if constexpr (RetuneOnly)
+        end = std::min(end, spectrum_limit_);
       for (auto i = begin; i < end; ++i) {
         const auto re = output_.get()[i == fft_size_ / 2u ? 1u : 2u * i];
         const auto im = i > 0u && i < fft_size_ / 2u ? output_.get()[2u * i + 1u] : 0.0F;
@@ -293,6 +318,7 @@ private:
     correction = (next - sum) - adjusted;
     sum = next;
   }
+  std::uint32_t spectrum_limit_ = 0u;
   std::unique_ptr<PFFFT_Setup, SetupDeleter> setup_;
   Buffer ring_, input_, output_, work_;
   std::unique_ptr<Transform> transform_;
@@ -306,5 +332,6 @@ private:
          square_correction_ = 0.0;
   bool below_floor_ = true;
 };
+using HarmNetFrontend = BasicHarmNetFrontend<false>;
 } // namespace effetune::plugins::analyzer
 #endif

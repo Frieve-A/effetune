@@ -32,13 +32,14 @@ body.layout-mobile .speaker-distortion-correction-ui .room-eq-tabs { --et-effect
     position: relative;
     overflow: hidden;
     width: 100%;
-    max-width: 1024px;
+    max-width: 2048px;
+    max-height: 480px;
     aspect-ratio: 1024 / 480;
     /* The effect graphs' 10px margin (Room EQ, Tone Control, Tilt EQ). */
     margin: 10px auto;
     background: var(--sdc-bg);
 }
-body.layout-mobile .speaker-distortion-correction-ui .sdc-graph { aspect-ratio: 4 / 3; }
+body.layout-mobile .speaker-distortion-correction-ui .sdc-graph { aspect-ratio: 4 / 3; max-height: none; }
 .speaker-distortion-correction-ui .sdc-graph > svg {
     position: absolute;
     inset: 0;

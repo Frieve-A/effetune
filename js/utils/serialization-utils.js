@@ -1,3 +1,4 @@
+import { isPluginHostName } from '../native/plugin-host-formats.js';
 /**
  * Utility functions for serializing and deserializing plugin state
  * This centralized module handles all plugin state serialization/deserialization
@@ -104,6 +105,19 @@ export function getSerializablePluginStateLong(plugin, useDeepCopy = false) {
         result.channel = plugin.channel;
     }
     return result;
+}
+
+/**
+ * Drop the opaque hosted plug-in state body from a short-format state (H-19).
+ * The URL bar, the Web autosave, and Undo copies keep only the body hash `sh`;
+ * every other path carries the body.
+ * @param {Object} state - Short-format plugin state
+ * @returns {Object} The same state, or a copy without `st` for hosted plug-ins
+ */
+export function omitStateBody(state) {
+    if (!isPluginHostName(state?.nm) || state.st === undefined) return state;
+    const { st, ...rest } = state;
+    return rest;
 }
 
 // Reserved host UI keys stay outside effect/DSP parameters. Defaults cost no space.

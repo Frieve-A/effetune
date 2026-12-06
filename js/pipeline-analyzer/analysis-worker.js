@@ -156,6 +156,61 @@ export class PluginProcessorHost {
             () => new Float32Array(ANALYSIS_QUANTUM_SIZE)
         ));
     }
+
+    async latency() {
+        const requestId = 2;
+        this.send({ type: 'requestDspLatency', requestId });
+        const response = await this.waitFor(message =>
+            message?.type === 'dspLatencyResponse' && message.requestId === requestId
+        );
+        return Number.isSafeInteger(response.samples) && response.samples > 0 ? response.samples : 0;
+    }
+}
+
+// Processes blocks in the offline audio engine through the renderer that owns it (H-22).
+// The engine is prepared and reset before the request arrives.
+class EngineRelayHost {
+    constructor(port) {
+        this.port = port;
+        this.nextId = 0;
+        this.pending = new Map();
+        port.onmessage = ({ data }) => {
+            const settle = this.pending.get(data?.id);
+            if (!settle) return;
+            this.pending.delete(data.id);
+            settle(data);
+        };
+    }
+
+    call(message, transfer = []) {
+        const id = ++this.nextId;
+        return new Promise((resolve, reject) => {
+            this.pending.set(id, data => data.type === 'failed'
+                ? reject(new AnalysisWorkerError('plugin-host-failed', 'A hosted plug-in stopped the analysis'))
+                : resolve(data));
+            this.port.postMessage({ ...message, id }, transfer);
+        });
+    }
+
+    async processBlock(inputChannels) {
+        const frames = inputChannels[0].length;
+        const planar = new Float32Array(frames * inputChannels.length);
+        inputChannels.forEach((channel, index) => planar.set(channel, index * frames));
+        const { attachment } = await this.call({ type: 'render', frames, attachment: planar.buffer }, [planar.buffer]);
+        const output = new Float32Array(attachment);
+        return inputChannels.map((_, index) => output.subarray(index * frames, (index + 1) * frames));
+    }
+
+    processZeroBlock(channelCount) {
+        return this.processBlock(Array.from(
+            { length: channelCount },
+            () => new Float32Array(ANALYSIS_QUANTUM_SIZE)
+        ));
+    }
+
+    async latency() {
+        return (await this.call({ type: 'latency' })).samples;
+    }
 }
 
 export async function createPluginProcessorHost(sampleRate, channelCount) {
@@ -396,15 +451,6 @@ async function preparePipelineHost(snapshot) {
     return { host, warnings };
 }
 
-async function queryReportedLatency(host) {
-    const requestId = 2;
-    host.send({ type: 'requestDspLatency', requestId });
-    const response = await host.waitFor(message =>
-        message?.type === 'dspLatencyResponse' && message.requestId === requestId
-    );
-    return Number.isSafeInteger(response.samples) && response.samples > 0 ? response.samples : 0;
-}
-
 function postProgress(post, token, phase, processedSamples = 0, totalSamples = 0) {
     post({
         type: 'progress',
@@ -474,7 +520,7 @@ function buildMeasurementMetadata(settings, sampleRate, diagnostics = {}) {
     });
 }
 
-function measureImpulse(host, snapshot, settings, post, token) {
+async function measureImpulse(host, snapshot, settings, post, token) {
     const amplitude = levelDbToAmplitude(settings.levelDb);
     const captureLength = alignToQuantum(settings.sequenceLength);
     const captured = snapshot.outputChannels.map(() => new Float32Array(captureLength));
@@ -487,7 +533,7 @@ function measureImpulse(host, snapshot, settings, post, token) {
             () => new Float32Array(ANALYSIS_QUANTUM_SIZE)
         );
         if (capturedLength === 0) input.at(snapshot.inputChannel).fill(amplitude, 0, 1);
-        const output = host.processBlock(input);
+        const output = await host.processBlock(input);
         assertFiniteSelectedOutput(output, snapshot.outputChannels);
         for (let route = 0; route < snapshot.outputChannels.length; route += 1) {
             const routeOutput = output[snapshot.outputChannels[route]];
@@ -512,7 +558,7 @@ function measureImpulse(host, snapshot, settings, post, token) {
     };
 }
 
-function measurePeriodic(host, snapshot, settings, reportedLatency, post, token) {
+async function measurePeriodic(host, snapshot, settings, reportedLatency, post, token) {
     const amplitude = levelDbToAmplitude(settings.levelDb);
     const tsp = settings.signalType === 'tsp'
         ? generateTspSequence(settings.sequenceLength, amplitude)
@@ -535,7 +581,7 @@ function measurePeriodic(host, snapshot, settings, reportedLatency, post, token)
     for (let processed = 0; processed < totalSamples; processed += ANALYSIS_QUANTUM_SIZE) {
         const selectedInput = input.at(snapshot.inputChannel);
         fillPeriodicInput(selectedInput, excitation, processed);
-        const output = host.processBlock(input);
+        const output = await host.processBlock(input);
         const validFrames = totalSamples - processed < ANALYSIS_QUANTUM_SIZE
             ? totalSamples - processed
             : ANALYSIS_QUANTUM_SIZE;
@@ -662,7 +708,7 @@ function measurePeriodic(host, snapshot, settings, reportedLatency, post, token)
     };
 }
 
-function measureEss(host, snapshot, settings, speakerResponses, reportedLatency, post, token) {
+async function measureEss(host, snapshot, settings, speakerResponses, reportedLatency, post, token) {
     const { sampleRate } = snapshot;
     const amplitude = levelDbToAmplitude(settings.levelDb);
     const sweep = createEssSignal({ length: settings.sequenceLength, sampleRate,
@@ -684,7 +730,7 @@ function measureEss(host, snapshot, settings, speakerResponses, reportedLatency,
             const position = (processed + frame) % plan.intervalSamples;
             selected[frame] = position < sweep.length ? sweep.signal[position] * amplitude : 0;
         }
-        const output = host.processBlock(input);
+        const output = await host.processBlock(input);
         const validFrames = Math.min(ANALYSIS_QUANTUM_SIZE, plan.playbackSamples - processed);
         assertFiniteSelectedOutput(output, snapshot.outputChannels, validFrames);
         for (let frame = 0; frame < validFrames; frame++) {
@@ -787,23 +833,25 @@ export async function runAnalysisRequest(request, post = () => {}) {
         runGeneration: request.runGeneration
     };
     postProgress(post, token, 'preparing');
-    const { host, warnings: preparationWarnings } = await preparePipelineHost(snapshot);
+    const { host, warnings: preparationWarnings } = request.enginePort
+        ? { host: new EngineRelayHost(request.enginePort), warnings: [] }
+        : await preparePipelineHost(snapshot);
 
     for (let processed = 0; processed < (snapshot.warmupSamples || 0);
         processed += ANALYSIS_QUANTUM_SIZE) {
-        host.processZeroBlock(snapshot.channelCount);
+        await host.processZeroBlock(snapshot.channelCount);
     }
 
-    const reportedLatency = await queryReportedLatency(host);
+    const reportedLatency = await host.latency();
     const settings = normalizeMeasurementSettings(snapshot.measurementSettings);
     if (settings.signalType === 'ess') {
-        const result = measureEss(host, snapshot, settings, request.speakerResponses, reportedLatency, post, token);
+        const result = await measureEss(host, snapshot, settings, request.speakerResponses, reportedLatency, post, token);
         result.warnings.unshift(...preparationWarnings);
         return addWaterfallAnalysis(result);
     }
     const measured = settings.signalType === 'impulse'
-        ? measureImpulse(host, snapshot, settings, post, token)
-        : measurePeriodic(host, snapshot, settings, reportedLatency, post, token);
+        ? await measureImpulse(host, snapshot, settings, post, token)
+        : await measurePeriodic(host, snapshot, settings, reportedLatency, post, token);
 
     return addWaterfallAnalysis(buildAnalysisResult({
         pipelineResponses: measured.pipelineResponses,
@@ -831,7 +879,7 @@ export async function runRenderRequest(request) {
         throw new TypeError('Render input must hold one equal-length buffer per pipeline channel');
     }
     const { host, warnings } = await preparePipelineHost(snapshot);
-    const reportedLatency = await queryReportedLatency(host);
+    const reportedLatency = await host.latency();
     const totalFrames = frameCount + reportedLatency;
     const channels = Array.from({ length: channelCount }, (_, channel) => channel);
     const output = channels.map(() => new Float32Array(frameCount));

@@ -570,7 +570,8 @@ class TonalBalanceEQPlugin extends PluginBase {
         container.appendChild(parameters);
 
         const graph = this.createResponsiveGraph({
-            maxWidth: 1024,
+            maxWidth: 2048,
+            maxHeight: 410,
             aspectRatio: '2.5 / 1',
             mobileAspectRatio: '4 / 3',
             className: 'tonal-balance-eq-graph',

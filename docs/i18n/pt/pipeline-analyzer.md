@@ -37,7 +37,7 @@ Abra **Measurement settings** para ajustar como o pipeline é medido:
 
 Use o seletor **Graph** acima do gráfico para alternar entre as vistas sem medir novamente:
 
-- **Frequency:** Resposta de magnitude (dB) por frequência, referenciada a 0 dB.
+- **Frequency:** Resposta de magnitude (dB) em função da frequência. Cada curva (**Before** e **After**) usa sua própria potência média na faixa de frequências como referência de 0 dB, por isso uma variação de ganho igual em todas as frequências mantém as curvas inalteradas. Use o **Level Meter** para conferir o nível do sinal digital e suas variações.
 - **Phase:** Resposta de fase (graus) por frequência.
 - **Min Group Delay:** Atraso de grupo implícito na resposta de magnitude de fase mínima.
 - **Excess Group Delay:** Atraso de grupo restante após remover a parte de fase mínima (o gráfico é limitado a ±100 ms, enquanto as leituras do cursor mostram o valor real), facilitando identificar atraso puro e tempos de fase linear ou all-pass.

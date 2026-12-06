@@ -8,6 +8,7 @@ import {
 } from './audio-engine-session.mjs';
 
 const notice = 'THIRD_PARTY_NOTICES.txt';
+const scanTimeoutMs = 15_000;
 const expectedNotice = new URL(`../native/audio-engine/${notice}`, import.meta.url);
 
 async function verifyNullSession(executable, allowUnsupportedCpu) {
@@ -34,37 +35,63 @@ async function verifyNullSession(executable, allowUnsupportedCpu) {
   });
 }
 
+// Starts the VST 3 host in scan mode on a module that does not exist, so no real plug-in is loaded.
+function verifyHostScan(host, directory) {
+  const result = spawnSync(host, ['--scan', join(directory, 'missing.vst3')], {
+    encoding: 'utf8', timeout: scanTimeoutMs, windowsHide: true,
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.signal, null, result.stderr);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { ok: false, reason: 'load' });
+  if (process.platform === 'darwin') {
+    const scan = spawnSync(host, ['--scan-au'], { encoding: 'utf8', timeout: scanTimeoutMs });
+    if (scan.error) throw scan.error;
+    assert.equal(scan.signal, null, scan.stderr);
+    assert.equal(scan.status, 0, scan.stderr);
+    const registry = JSON.parse(scan.stdout);
+    assert.equal(registry.ok, true);
+    assert.equal(registry.source, 'registry');
+    assert.ok(Array.isArray(registry.classes));
+  }
+}
+
 export async function verifyAudioEngineResources(resources, platform, architecture, verifySignature = false) {
   const directory = join(resources, 'audio-engine');
   assert.ok(lstatSync(directory).isDirectory(), `${directory} must be a resource directory`);
   const { baseline, v3 } = executableNames(platform, architecture);
-  const names = v3 ? [baseline, v3] : [baseline];
+  const host = `effetune-plugin-host${platform === 'win32' ? '.exe' : ''}`;
+  const names = [baseline, ...(v3 ? [v3] : []), host];
   assert.deepEqual(readdirSync(directory).sort(), [...names, notice].sort(),
-    `${directory} must contain only the engine executable(s) and third-party notices`);
+    `${directory} must contain only the engine executable(s), the plug-in host and third-party notices`);
   for (const name of [...names, notice]) {
     const entry = lstatSync(join(directory, name));
     assert.ok(entry.isFile() && entry.size > 0, `Missing or empty audio engine resource: ${name}`);
   }
   assert.deepEqual(readFileSync(join(directory, notice)), readFileSync(expectedNotice));
 
-  if (platform !== process.platform || architecture !== process.arch) return;
-  if (platform === 'darwin') {
-    const plist = spawnSync('plutil', ['-extract', 'NSMicrophoneUsageDescription', 'raw', '-o', '-',
-      join(resources, '..', 'Info.plist')], { encoding: 'utf8', timeout: 15_000 });
-    if (plist.error) throw plist.error;
-    assert.equal(plist.status, 0, plist.stderr);
-    assert.ok(plist.stdout.trim(), 'The packaged app must describe its microphone access.');
-  }
-  if (verifySignature && platform === 'darwin') {
-    for (const name of names) {
-      const result = spawnSync('codesign', ['--verify', '--strict', join(directory, name)], {
-        encoding: 'utf8', timeout: 15_000,
-      });
-      if (result.error) throw result.error;
-      assert.equal(result.status, 0, result.stderr);
+  if (platform === 'darwin' && process.platform === 'darwin') {
+    const contents = resolve(resources, '..');
+    for (const key of ['NSAudioCaptureUsageDescription', 'NSMicrophoneUsageDescription']) {
+      const plist = spawnSync('plutil', ['-extract', key, 'raw', '-expect', 'string', '-o', '-',
+        join(contents, 'Info.plist')], { encoding: 'utf8', timeout: 15_000 });
+      if (plist.error) throw plist.error;
+      assert.equal(plist.status, 0, plist.stderr);
+      assert.ok(plist.stdout.trim(), `The packaged app must describe its use of ${key}.`);
+    }
+    if (verifySignature) {
+      for (const target of [resolve(contents, '..'), ...names.map(name => join(directory, name))]) {
+        const result = spawnSync('codesign', ['--verify', '--strict', target], {
+          encoding: 'utf8', timeout: 15_000,
+        });
+        if (result.error) throw result.error;
+        assert.equal(result.status, 0, result.stderr);
+      }
     }
   }
+  if (platform !== process.platform || architecture !== process.arch) return;
   await verifyNullSession(join(directory, baseline), false);
+  verifyHostScan(join(directory, host), directory);
   if (v3) {
     const optimized = join(directory, v3);
     await verifyNullSession(optimized, true);

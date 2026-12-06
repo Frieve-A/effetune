@@ -48,13 +48,11 @@ public:
   int sampleRate() const { return sampleRate_; }
   std::vector<std::uint64_t> benchmark(const std::vector<float> &planarLoop,
                                        std::uint32_t channels, std::uint32_t warmupBlocks,
-                                       std::uint64_t durationNs);
+                                       std::uint64_t durationNs, bool profileQuanta);
   int outputDeviceId() const;
-  // Latency mode: 0 interactive, 1 balanced, 2 playback. Applies both settings
-  // with one reopen of a running output.
-  int setOutput(int deviceId, int mode);
-  int setOutputDevice(int deviceId) { return setOutput(deviceId, latency_); }
-  int setLatency(int mode) { return setOutput(preferredOutput_, mode); }
+  // Zero selects adaptive buffering, -1 the system mixer, and 2–12 a fixed burst count.
+  int setOutput(int deviceId, int bufferBursts);
+  int setOutputDevice(int deviceId) { return setOutput(deviceId, bufferBursts_); }
   int setInputDevice(int deviceId);
   int setNetworkOutput(bool attached, bool paused);
   int setNetworkLocalDelay(unsigned request, bool active, double ms, bool local);
@@ -250,7 +248,7 @@ private:
   std::unique_ptr<oboe::LatencyTuner> tuner_;
   std::shared_ptr<OutputError> outputError_;
   int lastOutputError_ = 0;
-  int latency_ = 1;
+  int bufferBursts_ = 0;
   std::atomic<Owner> owner_{Owner::Audio};
   std::atomic<bool> renderFailed_{false};
   std::atomic<int> renderFailures_{0}, sourceUnderruns_{0}, inputUnderruns_{0};

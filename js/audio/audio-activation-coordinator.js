@@ -111,6 +111,14 @@ function sameGraphBinding(left, right) {
         sameNodeSet(left.nodes, right.nodes);
 }
 
+function hasNewerPlayerTopology(stage, previous, current) {
+    return stage.descriptor.intentKind === 'player' && !!current &&
+        current.topologyRevision > previous.topologyRevision &&
+        current.audioGraphGeneration === previous.audioGraphGeneration &&
+        current.workletGraphGeneration === previous.workletGraphGeneration &&
+        sameNodeSet(current.nodes, previous.nodes);
+}
+
 /**
  * Session-local coordinator for audio mutations that must not become public
  * until the candidate is bound to the current graph and has rendered once.
@@ -200,10 +208,9 @@ export class AudioActivationCoordinator {
                 );
             }
 
-            const binding = this._captureGraphBinding();
-            stage.binding = binding;
+            stage.binding = this._captureGraphBinding();
             stage.state = 'awaiting-fresh-render';
-            const rendered = await this._waitForFreshFullRender(stage, binding);
+            const rendered = await this._waitForFreshFullRender(stage);
             if (!rendered) {
                 throw createActivationError(
                     this.currentStage === stage
@@ -214,6 +221,7 @@ export class AudioActivationCoordinator {
             }
 
             this._assertCurrentStage(stage);
+            const binding = stage.binding;
             this._assertCurrentBinding(binding);
             if (callbacks.isCandidateCurrent?.(candidate, stage) === false) {
                 throw createActivationError(
@@ -247,6 +255,17 @@ export class AudioActivationCoordinator {
         } catch (error) {
             stage.state = this.currentStage === stage ? 'failed' : 'stale';
             stage.errorCode = error?.code || 'activation-failed';
+            if (stage.state === 'failed' && stage.descriptor.intentKind === 'player') {
+                const currentBinding = this._captureGraphBinding({ allowUnavailable: true });
+                console.warn('[AudioActivation] Playback start failed', JSON.stringify({
+                    code: stage.errorCode,
+                    backend: stage.descriptor.backend,
+                    firstRequest: stage.firstRenderRequest ?? null,
+                    lastRequest: stage.lastRenderRequest ?? null,
+                    lastObservation: stage.lastRenderObservation ?? null,
+                    currentTopologyRevision: currentBinding?.topologyRevision ?? null
+                }));
+            }
             if (typeof callbacks.cleanup === 'function') {
                 try {
                     await callbacks.cleanup(candidate, stage, error);
@@ -259,10 +278,11 @@ export class AudioActivationCoordinator {
     }
 
     recordWorkletEvent(data, workletNode) {
-        if (!data || !workletNode ||
-            (data.type !== 'powerObservation' && data.type !== 'powerFirstRender')) {
-            return false;
+        if (!data || !workletNode) return false;
+        if (data.type === 'powerStateAck' && data.configured === true) {
+            return this._refreshRenderRequest(data, workletNode);
         }
+        if (data.type !== 'powerObservation' && data.type !== 'powerFirstRender') return false;
         if (isNonNegativeSafeInteger(data.renderSequence)) {
             this.latestObservations.set(workletNode, {
                 workletGraphGeneration: data.workletGraphGeneration,
@@ -275,10 +295,23 @@ export class AudioActivationCoordinator {
         const waiter = this.renderWaiters.get(data.observationRequestId);
         if (!waiter) return true;
         if (!waiter.expectedNodes.has(workletNode)) return true;
+        const { stage } = waiter;
+        const { binding } = stage;
+        stage.lastRenderObservation = {
+            observationRequestId: data.observationRequestId,
+            workletGraphGeneration: data.workletGraphGeneration,
+            topologyRevision: data.topologyRevision,
+            renderSequence: data.renderSequence,
+            state: data.state,
+            processingDirective: data.processingDirective
+        };
+
+        // The acknowledgement for a newer topology may still be in transit.
+        if (hasNewerPlayerTopology(stage, binding, this._captureGraphBinding({ allowUnavailable: true }))) return true;
 
         const baseline = waiter.baselines.get(workletNode) ?? -1;
-        const matches = data.workletGraphGeneration === waiter.binding.workletGraphGeneration &&
-            data.topologyRevision === waiter.binding.topologyRevision &&
+        const matches = data.workletGraphGeneration === binding.workletGraphGeneration &&
+            data.topologyRevision === binding.topologyRevision &&
             data.state === 'active' &&
             data.processingDirective === 'full-process' &&
             isNonNegativeSafeInteger(data.renderSequence) &&
@@ -337,50 +370,75 @@ export class AudioActivationCoordinator {
         }
     }
 
-    _waitForFreshFullRender(stage, binding) {
-        const requestId = `activation-${stage.generation}-${++this.observationSequence}`;
-        const expectedNodes = new Set(binding.nodes);
-        const baselines = new Map();
-        for (const node of expectedNodes) {
-            const observation = this.latestObservations.get(node);
-            const matchesBinding = observation?.workletGraphGeneration === binding.workletGraphGeneration &&
-                observation?.topologyRevision === binding.topologyRevision;
-            baselines.set(node, matchesBinding ? observation.renderSequence : -1);
-        }
-        return new Promise(resolve => {
+    _waitForFreshFullRender(stage) {
+        return new Promise((resolve, reject) => {
             const waiter = {
-                requestId,
-                stageGeneration: stage.generation,
-                binding,
-                expectedNodes,
-                baselines,
-                seenNodes: new Set(),
+                stage,
+                expectedNodes: new Set(stage.binding.nodes),
                 resolve,
-                timer: null
+                reject
             };
             waiter.timer = this.setTimeoutFn?.(() => {
                 this._settleRenderWaiter(waiter, false);
             }, this.freshRenderTimeoutMs);
-            this.renderWaiters.set(requestId, waiter);
-            this.broadcast({
-                type: 'requestPowerObservation',
-                observationRequestId: requestId,
-                workletGraphGeneration: binding.workletGraphGeneration,
-                topologyRevision: binding.topologyRevision
-            });
+            this._requestFreshFullRender(waiter, stage.binding);
         });
     }
 
-    _settleRenderWaiter(waiter, result) {
+    _refreshRenderRequest(data, workletNode) {
+        // Activations are serialized; only the active activation can be waiting for a proof.
+        const waiter = this.renderWaiters.values().next().value;
+        if (!waiter?.expectedNodes.has(workletNode)) return false;
+        const binding = this._captureGraphBinding({ allowUnavailable: true });
+        if (!hasNewerPlayerTopology(waiter.stage, waiter.stage.binding, binding) ||
+            data.workletGraphGeneration !== binding.workletGraphGeneration ||
+            data.topologyRevision !== binding.topologyRevision) return false;
+        this._requestFreshFullRender(waiter, binding);
+        return true;
+    }
+
+    _requestFreshFullRender(waiter, binding) {
+        this.renderWaiters.delete(waiter.requestId);
+        const requestId = `activation-${waiter.stage.generation}-${++this.observationSequence}`;
+        waiter.requestId = requestId;
+        waiter.stage.binding = binding;
+        const request = {
+            observationRequestId: requestId,
+            workletGraphGeneration: binding.workletGraphGeneration,
+            topologyRevision: binding.topologyRevision
+        };
+        waiter.stage.firstRenderRequest ??= request;
+        waiter.stage.lastRenderRequest = request;
+        waiter.seenNodes = new Set();
+        waiter.baselines = new Map();
+        for (const node of waiter.expectedNodes) {
+            const observation = this.latestObservations.get(node);
+            const matchesBinding = observation?.workletGraphGeneration === binding.workletGraphGeneration &&
+                observation?.topologyRevision === binding.topologyRevision;
+            waiter.baselines.set(node, matchesBinding ? observation.renderSequence : -1);
+        }
+        this.renderWaiters.set(requestId, waiter);
+        try {
+            this.broadcast({
+                type: 'requestPowerObservation',
+                ...request
+            });
+        } catch (error) {
+            this._settleRenderWaiter(waiter, false, error);
+        }
+    }
+
+    _settleRenderWaiter(waiter, result, error) {
         if (this.renderWaiters.get(waiter.requestId) !== waiter) return;
         this.renderWaiters.delete(waiter.requestId);
         this.clearTimeoutFn?.(waiter.timer);
-        waiter.resolve(result);
+        if (error) waiter.reject(error);
+        else waiter.resolve(result);
     }
 
     _cancelSupersededRenderWaiters(currentGeneration) {
         for (const waiter of this.renderWaiters.values()) {
-            if (waiter.stageGeneration !== currentGeneration) {
+            if (waiter.stage.generation !== currentGeneration) {
                 this._settleRenderWaiter(waiter, false);
             }
         }

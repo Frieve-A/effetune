@@ -36,14 +36,25 @@ export class NativeFilePlayback {
       this.track = 0;
     }
     const {sampleRate,channelCount} = transport.metadata;
-    const entry = {transport,generation:this.generation,track:++this.track,sampleRate,channelCount,frame};
+    const entry = {transport,generation:this.generation,track:++this.track,sampleRate,channelCount,frame,gain};
     if (nextAfter) this.next = entry;
     else this.current = entry;
-    this.send(nextAfter ? 'fileNext' : 'fileStart',entry,{sampleRate,channelCount,gain,startFrame:frame,fadeIn});
+    const begin = () => this.send(nextAfter ? 'fileNext' : 'fileStart',entry,{sampleRate,channelCount,gain:entry.gain,startFrame:frame,fadeIn});
+    this.manager.appAudio?.syncMix();
+    if (this.manager.appAudio?.busy && !this.manager.appAudio.shouldMix()) {
+      entry.waitingForInput = true;
+      void this.manager.appAudio.stop('conflict').then(released => {
+        if (entry !== this.current && entry !== this.next || !released || !this.available) return;
+        entry.waitingForInput = false;
+        begin();
+        transport.scheduleAvailable();
+      });
+    } else begin();
     return entry;
   }
 
   sendPcm(entry, record, offset) {
+    if (entry.waitingForInput) return 0;
     if (entry !== this.current && (entry !== this.next || !entry.accepted || !this.current?.endSent)) return 0;
     const {sampleRate,channelCount} = entry;
     const frameBytes = channelCount * Float32Array.BYTES_PER_ELEMENT;
@@ -65,6 +76,7 @@ export class NativeFilePlayback {
   }
 
   end(entry, totalFrames) {
+    if (entry.waitingForInput) return;
     if ((entry !== this.current && (entry !== this.next || !entry.accepted)) || entry.endSent) return;
     entry.endSent = true;
     this.send('fileEnd',entry,{totalFrames});
@@ -72,6 +84,7 @@ export class NativeFilePlayback {
   }
 
   setGain(entry, gain) {
+    if (entry?.waitingForInput) { entry.gain = gain; return; }
     if (entry && (entry === this.current || entry === this.next)) this.send('fileGain',entry,{gain});
   }
 
@@ -79,15 +92,20 @@ export class NativeFilePlayback {
     if (entry !== this.current) return;
     entry.frame = this.position(entry);
     entry.flushed = true;
-    if (this.available) this.send('fileFlush',entry);
+    if (this.available && !entry.waitingForInput) this.send('fileFlush',entry);
     this.current = null;
     this.next = null;
+    this.manager.appAudio?.syncMix();
   }
 
   cancel(entry) {
     if (!entry || entry.generation !== this.generation || !this.available) return Promise.resolve('cancelled');
     if (entry === this.current) return Promise.resolve('already-playing');
     if (entry !== this.next) return Promise.resolve('cancelled');
+    if (entry.waitingForInput) {
+      this.next = null;
+      return Promise.resolve('cancelled');
+    }
     if (!entry.cancellation) {
       entry.cancellation = this.manager.waitFor('fileCancelNextResult',data =>
         data.generation === entry.generation && data.track === entry.track).then(({detail}) => {
@@ -154,6 +172,7 @@ export class NativeFilePlayback {
       const previous = this.current;
       this.current = this.next;
       this.next = null;
+      this.manager.appAudio?.syncMix();
       previous.transport.publishEnded();
     }
     this.current?.transport.scheduleAvailable();

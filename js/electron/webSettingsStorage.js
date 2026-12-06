@@ -1,5 +1,4 @@
 import { getSettingsStorage } from '../settings-storage.js';
-import { isAndroidHost } from '../android/bridge.js';
 import {
   mergePowerSavingSettings,
   normalizePowerSettings
@@ -31,12 +30,17 @@ export const WEB_AUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   replayGainAutoCoverage: 95,
   replayGainPreventClipping: true,
   replayGainPeakCeilingDb: 0,
+  replayGainSource: 'library',
+  replayGainAnalyzeBeforePlay: false,
+  replayGainTagTargetLufs: -18,
   outputChannels: 2,
   latencyHint: 'interactive'
 });
 
 const REPLAY_GAIN_MODES = Object.freeze(['off', 'track', 'album']);
 const REPLAY_GAIN_PREAMP_LIMIT_DB = 15;
+const REPLAY_GAIN_TAG_TARGET_MIN = -60;
+const REPLAY_GAIN_TAG_TARGET_MAX = 0;
 
 let defaultRuntime = null;
 let runtimeOverride = undefined;
@@ -535,8 +539,6 @@ export function normalizeWebAudioPreferences(preferences) {
   for (const [key, fallback] of Object.entries(WEB_AUDIO_PREFERENCE_DEFAULTS)) {
     normalized[key] = normalized[key] ?? fallback;
   }
-  // Android favors stable playback unless the user chose a latency.
-  if (isAndroidHost() && preferences.latencyHint == null) normalized.latencyHint = 'balanced';
   normalizeReplayGainPreferences(normalized);
   return normalized;
 }
@@ -562,6 +564,15 @@ function normalizeReplayGainPreferences(preferences) {
   if (typeof preferences.replayGainPreventClipping !== 'boolean') {
     preferences.replayGainPreventClipping = WEB_AUDIO_PREFERENCE_DEFAULTS.replayGainPreventClipping;
   }
+  preferences.replayGainSource = preferences.replayGainSource === 'tags' ? 'tags' : 'library';
+  if (typeof preferences.replayGainAnalyzeBeforePlay !== 'boolean') {
+    preferences.replayGainAnalyzeBeforePlay = WEB_AUDIO_PREFERENCE_DEFAULTS.replayGainAnalyzeBeforePlay;
+  }
+  const tagTarget = Math.round(Number(preferences.replayGainTagTargetLufs) * 10) / 10 + 0;
+  preferences.replayGainTagTargetLufs = Number.isFinite(tagTarget)
+    ? (tagTarget > REPLAY_GAIN_TAG_TARGET_MAX ? REPLAY_GAIN_TAG_TARGET_MAX
+      : tagTarget < REPLAY_GAIN_TAG_TARGET_MIN ? REPLAY_GAIN_TAG_TARGET_MIN : tagTarget)
+    : WEB_AUDIO_PREFERENCE_DEFAULTS.replayGainTagTargetLufs;
 }
 
 export function mergeWebAudioPreferences(previousPreferences, nextPreferences) {

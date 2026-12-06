@@ -309,8 +309,13 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       assert.deepEqual(await localMain.locator('.library-status').boundingBox(), originalStatus);
       await page.evaluate(() => { fixture.view.localPlaybackNotice.hidden = true; });
       assert.deepEqual(await localMain.locator('.library-content').boundingBox(), originalContent);
-      if (!mobile) {
-        const librarySelect = await page.locator('.library-source select').boundingBox();
+      const librarySelect = await page.locator('.library-source select').boundingBox();
+      if (mobile) {
+        const tracksTab = await page.locator('.library-local-nav [data-view="tracks"]').boundingBox();
+        const albumsTab = await page.locator('.library-local-nav [data-view="albums"]').boundingBox();
+        assert.ok(tracksTab.x >= librarySelect.x + librarySelect.width);
+        assert.ok(albumsTab.x + albumsTab.width <= width, 'Tracks and Albums must be visible beside the source before scrolling');
+      } else {
         const librarySearch = await page.locator('.library-main:not(.network-library-main) .library-search').boundingBox();
         assert.equal(librarySelect.y, librarySearch.y);
         assert.equal(librarySelect.height, librarySearch.height);
@@ -707,7 +712,7 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       await page.locator('.network-library-main .library-paged-entity-open').click();
       await page.waitForFunction(() => fixture.view.libraryRows?.length === 3);
       assert.equal(await page.locator('.network-library-main .library-paged-play').innerText(), japanese['library.action.play']);
-      assert.match(await page.locator('.network-library-main .library-paged-detail-head').innerText(), new RegExp(japanese['library.status.tracks']));
+      assert.match(await page.locator('.network-library-main .library-paged-detail-head').innerText(), new RegExp(japanese['library.count.tracks.other'].replace('{count}', '\\d+')));
       await page.locator('.network-library-main .library-back').click();
       await page.evaluate(() => { window.uiManager.t = key => key; fixture.view.updateUITexts(); });
       // The real local renderer remains the presentation reference after extraction.

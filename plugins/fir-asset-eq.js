@@ -87,8 +87,14 @@ class FirAssetEqPlugin extends PluginBase {
     }
     this._setDesignParameters(params);
     this.updateParameters();
-    if (previousDesign !== this._designSignature()) this._scheduleDesign(150);
-    else if (previousLatency !== this.lt && this._lastDesign) this._stageDesign(this._lastDesign);
+    const currentDesign = this._designSignature();
+    if (previousDesign !== currentDesign) this._scheduleDesign(150);
+    else if (previousLatency !== this.lt && this._lastDesign &&
+      (!this._designPending || this._candidateAssetRevision !== null)) {
+      // A pending design reads the latest latency when it submits its asset.
+      if (this._lastDesignSignature === currentDesign) this._stageDesign(this._lastDesign);
+      else this._scheduleDesign(0);
+    }
     this._syncParameterUI(syncUi);
     this._renderStatus();
   }
@@ -385,7 +391,7 @@ class FirAssetEqPlugin extends PluginBase {
     const status = state & 0xff;
     const isCandidate = operationRevision === this._candidateAssetRevision;
     const isEffective = operationRevision === this._effectiveAssetRevision;
-    if ((!isCandidate && status !== 4) || (!isCandidate && !isEffective)) return;
+    if (!isCandidate && !(isEffective && status === 4)) return;
     this._assetState = status;
     if (status === 3) {
       this._designPending = false;
@@ -396,7 +402,8 @@ class FirAssetEqPlugin extends PluginBase {
       this._setStatus(...this._readyStatus());
     } else if (status === 4) {
       this._effectiveAssetRevision = null;
-      this._failDesign(this.constructor.FIR_MESSAGES.prepareFailed);
+      // A failure of the previous asset must not cancel its replacement's design.
+      if (isCandidate || this._designStaged) this._failDesign(this.constructor.FIR_MESSAGES.prepareFailed);
     }
     this._renderStatus();
   }

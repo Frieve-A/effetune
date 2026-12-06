@@ -1,13 +1,14 @@
 import { AudioContextManager } from '../ui/audio-player/audio-context-manager.js';
 import { scoreName, readAndroidScore, packAndroidScore } from './score.js';
 import { AndroidDocuments } from './documents.js';
-import { ANDROID_ORIGIN } from './bridge.js';
+import { ANDROID_ORIGIN, withAndroidScreenOn } from './bridge.js';
 import { isVideoPlaybackSource } from '../ui/audio-player/playback-source-policy.js';
 import { AndroidDocumentFile } from './library-io.js';
 import { computeReplayGainFactor } from '../ui/audio-player/replay-gain.js';
 import { createTrackFromMetadata, getReplayGain } from '../library/metadata/metadata-mapper.js';
 import { readRiffInfoTagsFromBlob } from '../library/metadata/riff-info.js';
 import { AndroidPlaybackQueue, nativeQueueTrack } from './playback-queue.js';
+import { moveQueueEntries } from '../ui/audio-player/playback-sequence.js';
 import { ensureAndroidNetworkAccess } from './network.js';
 import { getPlaybackRegion, getRegionStartTime, getRegionEndTime } from '../ui/audio-player/playback-region.js';
 import { getLyricsFiles, attachLyricsFiles } from '../ui/audio-player/lyrics-file-links.js';
@@ -20,6 +21,9 @@ const LOCAL_WRITE_FIELDS = {
     speed: ['playbackSpeed', 'preservePitch'],
     position: ['currentTrackPosition']
 };
+// Until the native player reaches a newly shown selection, its snapshots keep announcing the one it
+// replaces, so they must not bring that selection back; a real native move still applies.
+const REPLACED_SELECTION_FIELDS = ['currentTrack', 'currentTrackIndex', 'currentTrackName', 'playlistLength'];
 
 export class AndroidPlayerContext extends AudioContextManager {
     constructor(player, manager) {
@@ -52,13 +56,11 @@ export class AndroidPlayerContext extends AudioContextManager {
         const playback = snapshot?.playback;
         if (!playback) return;
         const sourceKey = JSON.stringify([playback.source?.uri, playback.source?.region, playback.source?.title,
-            playback.source?.libraryTrackId, playback.source?.scoreUri, playback.index]);
+            playback.source?.libraryTrackId, playback.source?.scoreUri, playback.source?.queueEntryId ?? playback.index]);
         // OpenHome owns its ephemeral playlist, including the interval between URI selection and Play.
         if (this.liveTrackSelected && (playback.liveId || (!playback.playing &&
             (this.nativeSelectionKey == null || sourceKey === this.nativeSelectionKey)))) {
-            this.presentedSourceKey = null;
-            this.trackPresentationRequest = null;
-            this.activeMetadataRequest = null;
+            this.releaseTrackPresentation();
             if (!this.pendingWrites.volume) {
                 this.playerVolume = Math.round((playback.volume ?? 1) * 100);
                 this.playerMute = playback.muted === true;
@@ -73,12 +75,15 @@ export class AndroidPlayerContext extends AudioContextManager {
         const manager = this.audioPlayer.playbackManager;
         const localTrack = this.nativeTracks?.[playback.index];
         const cachedSource = localTrack && this.sourceCache.get(localTrack);
-        const selectionChanged = (playback.source ? sourceKey : null) !== (this.presentedSourceKey ?? null);
+        const replacedSelection = sourceKey === this.replacedSelection?.key;
+        // The first real native move ends the replacement, so a later return to the replaced track shows again.
+        if (!replacedSelection) this.replacedSelection = null;
+        const selectionChanged = !replacedSelection && (playback.source ? sourceKey : null) !== (this.presentedSourceKey ?? null);
         const track = playback.source && ((!selectionChanged && this.presentedTrack)
             || (cachedSource?.uri === playback.source?.uri && cachedSource?.title === playback.source?.title ? localTrack : null)
             || nativeQueueTrack(playback.source, playback.index, ordinal));
         manager.unloadedSessionTrack = playback.restoredUnloaded ? track : null;
-        if (!this.queueWriting && (this.nativeQueue.itemCount || restoreQueue) && manager.catalogSequence !== this.nativeQueue) {
+        if (!this.queueWriting && !replacedSelection && (this.nativeQueue.itemCount || restoreQueue) && manager.catalogSequence !== this.nativeQueue) {
             manager.installCatalogSequence(this.nativeQueue, {
                 currentOrdinal: ordinal, currentTrack: track, preservePlaybackGeneration: true
             });
@@ -122,6 +127,7 @@ export class AndroidPlayerContext extends AudioContextManager {
         for (const [write, fields] of Object.entries(LOCAL_WRITE_FIELDS)) {
             if (this.pendingWrites[write]) for (const field of fields) delete state[field];
         }
+        if (replacedSelection) for (const field of REPLACED_SELECTION_FIELDS) delete state[field];
         if (!this.pendingWrites.volume) {
             this.playerVolume = state.playerVolume;
             this.playerMute = state.playerMute;
@@ -144,6 +150,26 @@ export class AndroidPlayerContext extends AudioContextManager {
             const request = this.trackPresentationRequest = Symbol();
             void this.presentNativeTrack(track, playback.source.uri, request).catch(error => console.debug('Android track presentation unavailable:', error));
         }
+    }
+
+    // Pending title and artwork work for the shown track can no longer update the player.
+    releaseTrackPresentation() {
+        this.presentedSourceKey = null;
+        this.trackPresentationRequest = null;
+        this.activeMetadataRequest = null;
+    }
+
+    // The player already shows a new selection, so the native track it replaces must not present itself
+    // again until the native player really moves or the replacement settles.
+    replaceShownSelection() {
+        this.releaseTrackPresentation();
+        return this.replacedSelection = { key: this.nativeSelectionKey };
+    }
+
+    // Shows the settled native state again unless a newer replacement has taken over.
+    settleShownSelection(replaced) {
+        if (this.replacedSelection === replaced) this.replacedSelection = null;
+        this.acceptPlayback(this.audioManager.snapshot);
     }
 
     async presentNativeTrack(track, uri, request) {
@@ -172,9 +198,12 @@ export class AndroidPlayerContext extends AudioContextManager {
                 readRiffInfoTagsFromBlob(track.file).catch(() => [])
             ]);
             // Map tags as the library scan does so legacy-encoded text is repaired the same way.
-            const { title, artist, album } = createTrackFromMetadata({ fileName: track.file.name, size: track.file.size },
+            const { title, artist, album, sampleRate, bitsPerSample, codec } = createTrackFromMetadata(
+                { fileName: track.file.name, size: track.file.size },
                 metadata, Date.now(), { languageHints: this.getMetadataRepairHints(), riffInfoTags });
             track.meta = { ...track.meta, title, artist, album, picture: metadata.common?.picture?.[0] };
+            // Diagnostics describe the source format from this read instead of parsing the document again.
+            track.sourceFormat = { sampleRate, bitsPerSample, codec };
         }
         } catch (error) { console.debug('Android track metadata unavailable:', error); }
         if (this.trackPresentationRequest !== request || this.liveTrackSelected) return;
@@ -216,19 +245,14 @@ export class AndroidPlayerContext extends AudioContextManager {
         if (!settings || settings.mode === 'off') return 1;
         const input = source.libraryTrackId && source.libraryTrackId !== track.libraryTrackId
             ? { ...track, libraryTrackId: source.libraryTrackId } : track;
-        const reading = this.readPlaybackReplayGain(input);
-        if (!reading) return 1;
-        let values = await reading;
-        if (!values && source.uri.startsWith('content:')) {
-            try {
-                const file = track.file?.androidUri ? track.file : new AndroidDocumentFile({
-                    ...await this.bridge.request('documents.stat', { uri: source.uri }), uri: source.uri
-                });
-                const { parseBlob } = await import('../vendor/music-metadata-browser.mjs');
-                values = getReplayGain(await parseBlob(file, { duration: false, skipCovers: true }));
-            } catch (error) { console.debug('Android ReplayGain tags unavailable:', error); }
-        }
-        return computeReplayGainFactor(values, settings);
+        const reading = this.readPlaybackReplayGain(input, source.uri.startsWith('content:') ? async () => {
+            const file = track.file?.androidUri ? track.file : new AndroidDocumentFile({
+                ...await this.bridge.request('documents.stat', { uri: source.uri }), uri: source.uri
+            });
+            const { parseBlob } = await import('../vendor/music-metadata-browser.mjs');
+            return getReplayGain(await parseBlob(file, { duration: false, skipCovers: true }));
+        } : undefined);
+        return reading ? computeReplayGainFactor(await reading, settings) : 1;
     }
 
     async applyReplayGainPreference(queueChanged = false) {
@@ -237,9 +261,9 @@ export class AndroidPlayerContext extends AudioContextManager {
         this.queueGainsOff = false;
         const refresh = this.gainRefresh = Symbol();
         const isCurrent = () => this.gainRefresh === refresh;
-        await this.nativeQueue.updateReplayGainFactors(source => this.nativeReplayGain({
+        await withAndroidScreenOn(() => this.nativeQueue.updateReplayGainFactors(source => this.nativeReplayGain({
             ...source, name: source.title, fileName: source.scoreName || source.title
-        }, source), isCurrent);
+        }, source), isCurrent));
         if (isCurrent()) this.queueGainsOff = off;
     }
 
@@ -312,18 +336,31 @@ export class AndroidPlayerContext extends AudioContextManager {
         return source;
     }
 
-    async loadTrack(track, targetIndex = null, _preparedRequest = null, options = null) {
+    loadTrack(track, targetIndex = null, _preparedRequest = null, options = null) {
+        return withAndroidScreenOn(() => this.loadNativeTrack(track, targetIndex, options));
+    }
+
+    async loadNativeTrack(track, targetIndex, options) {
         const { signal, bulkPlayId } = options ?? {};
         signal?.throwIfAborted();
         this.audioPlayer.openHomePlaybackAdapter?.networkLive?.stop();
-        if (Number.isInteger(track.nativeQueueIndex)) return this.command('select', { index: track.nativeQueueIndex });
-        const playable = await this.resolveTrackProvider(track);
-        const { uri } = await this.resolveNativeSource(track);
+        if (Number.isInteger(track.nativeQueueIndex)) return this.command('select',
+            track.queueEntryId == null ? { index: track.nativeQueueIndex } : { entryId: track.queueEntryId });
+        // The player has already published this track, while preparing it (a MIDI score, for example) can take a while.
+        const replaced = this.replaceShownSelection();
+        let playable, uri;
+        try {
+            playable = await this.resolveTrackProvider(track);
+            ({ uri } = await this.resolveNativeSource(track));
+            signal?.throwIfAborted();
+        } catch (error) {
+            this.settleShownSelection(replaced);
+            throw error;
+        }
         const playlist = this.audioPlayer.playbackManager.playlist;
         const sequence = this.audioPlayer.playbackManager.sequence;
         const tracks = Array.isArray(playlist) && playlist.length ? playlist : null;
         const index = targetIndex ?? (tracks ? Math.max(0, tracks.indexOf(track)) : this.getCurrentState().currentTrackIndex);
-        signal?.throwIfAborted();
         await this.replaceNativeQueue({ tracks: tracks || (!sequence?.itemCount ? [track] : null), sequence, index, signal, bulkPlayId });
         this.setVideoPresentationSource(isVideoPlaybackSource(playable)
             ? uri.startsWith('content:') ? `${ANDROID_ORIGIN}/media?uri=${encodeURIComponent(uri)}` : uri
@@ -360,7 +397,11 @@ export class AndroidPlayerContext extends AudioContextManager {
         }
     }
 
-    async replaceNativeQueue({ tracks = null, sequence = null, index = 0, preservePlayback = false, play = false, signal, bulkPlayId }) {
+    replaceNativeQueue(options) {
+        return withAndroidScreenOn(() => this.writeNativeQueue(options));
+    }
+
+    async writeNativeQueue({ tracks = null, sequence = null, index = 0, preservePlayback = false, play = false, signal, bulkPlayId }) {
         this.nativeLoadAbort?.abort();
         const abort = new AbortController();
         this.nativeLoadAbort = abort;
@@ -380,6 +421,8 @@ export class AndroidPlayerContext extends AudioContextManager {
         this.nativeTracks = tracks;
         const gainRefresh = this.gainRefresh;
         this.queueWriting = true;
+        // A new selection is already shown, so only the track the write settles on may present itself.
+        const replaced = preservePlayback ? null : this.replaceShownSelection();
         try {
             signal.throwIfAborted();
             await this.command('queue.begin', { transactionId, index: Math.max(0, index), startOrdinal,
@@ -424,7 +467,7 @@ export class AndroidPlayerContext extends AudioContextManager {
         } finally {
             if (this.nativeLoadAbort === abort) {
                 this.queueWriting = false;
-                this.acceptPlayback(this.audioManager.snapshot);
+                this.settleShownSelection(replaced);
             }
         }
         await this.reconcileGainsAfterQueueWrite(gainRefresh);
@@ -435,12 +478,37 @@ export class AndroidPlayerContext extends AudioContextManager {
         this.nativeLoadAbort?.abort();
         this.nativeTracks = null;
         this.queueWriting = false;
+        this.replacedSelection = null;
         await this.command('queue.restore', { operationId });
         this.acceptPlayback(this.audioManager.snapshot, true);
         return true;
     }
 
-    async insertNativeQueue({ tracks = null, sequence = null, index = this.audioManager.snapshot.playback.queueLength }) {
+    insertNativeQueue(options) {
+        return withAndroidScreenOn(() => this.appendNativeQueueItems(options));
+    }
+
+    async moveNativeQueueEntry(from, to, track) {
+        const current = this.getCurrentState();
+        const movingCurrent = from === current.currentTrackIndex && track === current.currentTrack;
+        if (!movingCurrent && this.nativeQueue.peekEntry(from) !== track) return false;
+        const entryId = movingCurrent ? this.audioManager.snapshot.playback.source?.queueEntryId : track.queueEntryId;
+        if (entryId == null || this.queueWriting) return false;
+        const revision = this.nativeQueue.revision;
+        const localTracks = this.nativeTracks;
+        let reorderedTracks = null;
+        if (localTracks?.length === this.nativeQueue.itemCount) {
+            const first = Math.min(from, to);
+            const ordinals = await this.nativeQueue.getCanonicalOrdinals(first, Math.max(from, to));
+            if (!ordinals || revision !== this.nativeQueue.revision) return false;
+            reorderedTracks = moveQueueEntries(localTracks, from, to, ordinal => ordinals[ordinal - first]);
+        }
+        await this.command('queue.move', { from, to, entryId, revision });
+        if (this.nativeTracks === localTracks) this.nativeTracks = reorderedTracks;
+        return true;
+    }
+
+    async appendNativeQueueItems({ tracks = null, sequence = null, index = this.audioManager.snapshot.playback.queueLength }) {
         const count = tracks?.length || sequence?.itemCount || 0;
         const gainRefresh = this.gainRefresh;
         let written = 0;

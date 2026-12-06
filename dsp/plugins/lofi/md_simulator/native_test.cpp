@@ -764,11 +764,13 @@ std::uint32_t measureWetLatency(std::uint32_t rate, float mode, std::uint32_t &p
 // but leaves the group delay of a broadband signal intact.
 std::uint32_t measureWetAlignment(std::uint32_t rate, float mode, std::uint32_t &declared) {
   KernelHarness harness(static_cast<float>(rate), 2u);
-  declared = harness.ready() ? harness.latency() : 0u;
+  declared = 0u;
   if (!harness.ready()) {
     return 0u;
   }
   Params params = modeParams(mode);
+  harness.stage(params);
+  declared = harness.latency();
   constexpr std::uint32_t kSearch = 64u;
   const std::uint32_t total = declared + rate / 4u;
   constexpr std::uint32_t kBlock = 512u;
@@ -1048,7 +1050,7 @@ void testWetLatencyMatchesDeclaration() {
       // The group delay measurement is tight: the declared value has to be the
       // best alignment of the wet output against the input, to within the half
       // sample ambiguity that the 48 kHz family rational stages introduce.  All
-      // three modes share one declaration, so all three have to land on it.
+      // three modes have to land on their own declaration.
       std::uint32_t declaredAgain = 0u;
       const std::uint32_t aligned = measureWetAlignment(rate, mode, declaredAgain);
       const std::uint32_t drift =
@@ -1072,7 +1074,11 @@ void testDryLatencyAlignment() {
       }
       Params params = modeParams(mode);
       params.mix = 0.0F;
+      const auto spLatency = harness.latency();
+      harness.stage(params);
       const std::uint32_t latency = harness.latency();
+      check(latency == spLatency + (mode > 0.5F ? (rate + 187u) / 375u : 0u),
+            "LP must add 128 samples at 48 kHz, rounded at the host rate");
       const std::uint32_t total = latency + 4096u;
       constexpr std::uint32_t kBlock = 512u;
       std::vector<float> audio(2u * kBlock, 0.0F);
@@ -1099,8 +1105,7 @@ void testDryLatencyAlignment() {
         worst = std::max(worst, std::fabs(static_cast<double>(captured[index]) - expected));
       }
       // The mix control is smoothed over 20 ms, but it starts at its target, so
-      // the dry path is exact from the first sample.  The declared latency is
-      // shared by all three modes, so the dry alignment holds for all three.
+      // the dry path is exact from the first sample for every mode.
       check(worst < 2.0e-6, "mix = 0 output is not the input delayed by latencySamples()");
     }
   }
@@ -1120,7 +1125,7 @@ void testVariableBlockSizesForMode(float mode) {
   constexpr std::uint32_t kTotal = 24000u;
   std::vector<std::vector<float>> results;
   for (const std::uint32_t size : sizes) {
-    // Salt 15 puts LP work at the latest phase, immediately before the drain deadline.
+    // Salt 15 puts LP work at the latest phase.
     // The 128-frame reference retains phase zero; the others vary block size and phase.
     KernelHarness harness(96000.0F, 2u, kMaximumFrames, size == 128u ? 0u : 15u);
     check(harness.ready(), "variable block size kernel prepares");
@@ -1170,12 +1175,14 @@ void testVariableBlockSizes() {
 void captureMode(std::uint32_t rate, float mode, const std::vector<double> &stimulus,
                  std::vector<double> &captured, std::uint32_t &latency) {
   KernelHarness harness(static_cast<float>(rate), 2u);
-  latency = harness.ready() ? harness.latency() : 0u;
+  latency = 0u;
   captured.assign(stimulus.size(), 0.0);
   if (!harness.ready()) {
     return;
   }
   Params params = modeParams(mode);
+  harness.stage(params);
+  latency = harness.latency();
   constexpr std::uint32_t kBlock = 512u;
   std::vector<float> audio(2u * kBlock, 0.0F);
   std::uint32_t absolute = 0u;
@@ -1257,7 +1264,7 @@ void testModesAreDistinct() {
   std::array<std::uint32_t, 3u> latency{};
   for (std::size_t index = 0u; index < kModes.size(); ++index) {
     captureMode(kRate, kModes[index], stimulus, captured[index], latency[index]);
-    check(latency[index] == latency[0], "the declared latency is not shared by all modes");
+    check(latency[index] == latency[0] + (index == 0u ? 0u : 118u), "unexpected MD mode latency");
     const ModeQuality quality = gradeMode(stimulus, captured[index], latency[index], 8192u);
     if (quality.correlation < 0.9 || quality.outputRms < 0.1) {
       std::fprintf(stderr, "MD Simulator %s: correlation %.4f, output rms %.4f\n",
@@ -1266,6 +1273,11 @@ void testModesAreDistinct() {
     check(quality.correlation > 0.9, "a mode does not reproduce its input");
     check(quality.outputRms > 0.1, "a mode produced a nearly silent output");
   }
+  // Compare the codecs at the same signal time.
+  for (std::size_t i = 1u; i < captured.size(); ++i)
+    captured[i].erase(captured[i].begin(), captured[i].begin() + (latency[i] - latency[0]));
+  for (auto &mode : captured)
+    mode.resize(captured.back().size());
   const std::uint32_t from = latency[0] + 8192u;
   const double spToLp2 = modeDistance(captured[0], captured[1], from);
   const double spToLp4 = modeDistance(captured[0], captured[2], from);

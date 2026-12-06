@@ -51,7 +51,7 @@ bool handleMeasurement(DeviceHost &host, Frame &frame) {
         m.GetUInt32("outputChannels").value_or(2),
         std::string(m.GetString("inputDeviceId").value_or("default")), std::move(indices),
         m.GetUInt32("deviceRate").value_or(rate), m.GetUInt32("captureRate").value_or(rate),
-        m.GetBool("synchronousInput").value_or(false));
+        m.GetBool("synchronousInput").value_or(false), deviceBufferSettings(m));
     if (error == DeviceError::Busy)
       reject(type, "busy");
     else if (error != DeviceError::None)

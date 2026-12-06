@@ -555,6 +555,9 @@ test('Electron constructor defers preferences and config while callbacks dispatc
       replayGainAutoCoverage: 95,
       replayGainPreventClipping: true,
       replayGainPeakCeilingDb: 0,
+      replayGainSource: 'library',
+      replayGainAnalyzeBeforePlay: false,
+      replayGainTagTargetLufs: -18,
       midiInputDeviceKey: '',
       midiOutputDeviceKey: '',
       outputChannels: 2,
@@ -814,8 +817,12 @@ test('About dialog opens update links, falls back safely, and shows the app vers
     assert.ok(versionFailureCalls.some(call => call[0] === 'console.error'));
   });
 
-  await withIntegrationGlobals({}, async ({ instance, documentRef }) => {
-    await instance.showAboutDialog({ version: '0.0.0' });
+  await withIntegrationGlobals({}, async ({ instance, documentRef, windowRef }) => {
+    windowRef.app = { appVersion: '4.3.2' };
+    await instance.showAboutDialog();
+    assert.match(documentRef.body.children[0].innerHTML, /Version 4\.3\.2</);
+    assert.equal(documentRef.getElementById('about-update-link'), null);
+    documentRef.getElementById('close-button').dispatchEvent('click');
     assert.equal(documentRef.body.children.length, 0);
   });
 

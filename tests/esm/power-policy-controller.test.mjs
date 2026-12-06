@@ -3150,6 +3150,111 @@ test('a superseded first render cannot reuse an accepted power command epoch', (
   assert.equal(controller.skipEpoch,7);
 });
 
+test('a rejected power command settles its first-render wait at once', async () => {
+  const {controller,audioManager} = createHarness();
+  let rendered = null;
+  controller._waitForFirstRender(51,'active','allow-automatic').then(value => { rendered = value; });
+  const ack = {type:'powerStateAck',commandId:51,skipEpoch:null,workletGraphGeneration:0,topologyRevision:0};
+  controller.handleWorkletPowerEvent(ack,audioManager.workletNode);
+  await Promise.resolve();
+  assert.equal(rendered,null,'an ACK without a verdict keeps waiting for the render');
+  controller.handleWorkletPowerEvent({...ack,commandAccepted:false},audioManager.workletNode);
+  await Promise.resolve();
+  assert.equal(rendered,false);
+  assert.equal(controller.firstRenderWaiters.has(51),false);
+});
+
+test('a rejected ACK older than the latest sampler observation still settles its first-render wait', async () => {
+  const {controller,audioManager} = createHarness();
+  let rendered = null;
+  controller._waitForFirstRender(52,'active','allow-automatic').then(value => { rendered = value; });
+  const base = {workletGraphGeneration:0,topologyRevision:0};
+  controller.handleWorkletPowerEvent({...base,type:'powerObservation',sfzRuntimeRevision:5},audioManager.workletNode);
+  const stale = {...base,type:'powerStateAck',commandId:52,commandAccepted:false,sfzRuntimeRevision:4};
+  assert.equal(controller.handleWorkletPowerEvent(stale,audioManager.workletNode),false);
+  await Promise.resolve();
+  assert.equal(rendered,false);
+  assert.equal(controller.firstRenderWaiters.has(52),false);
+});
+
+test('an automatic arm whose first render precedes its ACK leaves no full-process command for a queued MIDI lease', async () => {
+  const harness = createHarness({inputDeviceId:NO_AUDIO_INPUT_DEVICE_ID,silentInputConnected:true});
+  const {controller,audioManager,posted} = harness;
+  const port = audioManager.workletNode.port;
+  const originalPost = port.postMessage;
+  port.postMessage = message => {
+    if (message.type !== 'setPowerProcessingState' || message.processingDirective !== 'allow-automatic') {
+      originalPost(message);
+      return;
+    }
+    posted.push(message);
+    const base = {
+      commandId:message.commandId,skipEpoch:message.skipEpoch,state:message.state,
+      processingDirective:message.processingDirective,
+      workletGraphGeneration:message.workletGraphGeneration,topologyRevision:message.topologyRevision
+    };
+    const automaticMonitoringArm = {
+      state:'armed',commandId:message.commandId,skipEpoch:message.skipEpoch,
+      armAfterRenderSequence:message.armAfterRenderSequence
+    };
+    // The ACK stays pending: the render arrives first and carries the arm.
+    pendingAck = {...base,type:'powerStateAck',renderSequence:1,automaticMonitoringArm};
+    queueMicrotask(() => controller.handleWorkletPowerEvent({...base,type:'powerFirstRender',
+      inputActive:false,outputActive:false,renderSequence:1,skippedFrameCount:0,automaticMonitoringArm},
+    audioManager.workletNode));
+  };
+  let pendingAck = null;
+  await controller.start();
+  await harness.flush();
+  assert.ok(pendingAck,'the automatic arm command was sent');
+  assert.equal(controller.automaticMonitoringArm.state,'armed');
+  // The paired telemetry ACK reuses the arm's commandId and reports the pre-arm state, as native does.
+  const {automaticMonitoringArm:armedState,...telemetryBase} = pendingAck;
+  controller.handleWorkletPowerEvent({...telemetryBase,uiTelemetryEnabled:true,
+    processingDirective:'full-process',skipEpoch:null,
+    automaticMonitoringArm:{state:'disarmed',commandId:null,skipEpoch:null,armAfterRenderSequence:null}},
+  audioManager.workletNode);
+  assert.equal(controller.automaticMonitoringArm.state,'armed');
+  const release = controller.acquireLease('midi-input-event');
+  await controller.requestReconcile('midi-input-event');
+  await harness.flush();
+  controller.handleWorkletPowerEvent(pendingAck,audioManager.workletNode);
+  const commands = posted.filter(message => message.type === 'setPowerProcessingState');
+  assert.equal(commands.some(message => message.processingDirective === 'full-process'),false);
+  release();
+});
+
+test('a live MIDI lease sends no power command while automatic monitoring wakes on MIDI', async () => {
+  const harness = createHarness({inputDeviceId:NO_AUDIO_INPUT_DEVICE_ID,silentInputConnected:true});
+  const {controller,posted} = harness;
+  const commands = () => posted.filter(message => message.type === 'setPowerProcessingState');
+  await controller.start();
+  await harness.flush();
+  assert.equal(controller.processingDirective,'allow-automatic');
+  assert.equal(controller.midiInputWakesProcessor(),true);
+  const before = commands().length;
+  const release = controller.acquireLease('midi-input-event');
+  await controller.requestReconcile('midi-input-event');
+  release();
+  await controller.requestReconcile('midi-input-released');
+  assert.equal(commands().length,before);
+  assert.equal(controller.processingDirective,'allow-automatic');
+
+  // A pending arm or a suspended context makes the flush wait (MIDI does not wake the processor),
+  // while an ordinary activity lease makes reconciliation demand full-process.
+  controller.pendingCommand = {directive:'allow-automatic'};
+  assert.equal(controller.midiInputWakesProcessor(),false);
+  controller.pendingCommand = null;
+  harness.context.state = 'suspended';
+  assert.equal(controller.midiInputWakesProcessor(),false);
+  harness.context.state = 'running';
+  const releaseOther = controller.acquireLease('other-activity');
+  await controller.requestReconcile('other-activity');
+  assert.equal(commands().at(-1).processingDirective,'full-process');
+  releaseOther();
+  await controller.requestReconcile('other-activity-released');
+});
+
 test('worklet configuration during MIDI preparation retains eligibility for later silence', () => {
   const {controller} = createHarness();
   let preparing = true;

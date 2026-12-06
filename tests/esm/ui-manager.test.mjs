@@ -8,7 +8,7 @@ import { UIManager } from '../../js/ui-manager.js';
 import { AudioPlayer } from '../../js/ui/audio-player.js';
 import { VisualizerView } from '../../js/visualizer/visualizer-view.js';
 import { getAnalyzerAudioFormat } from '../../js/pipeline-analyzer/pipeline-snapshot.js';
-import { encodePipelineState, decodePipelineState } from '../../js/utils/pipeline-state-codec.js';
+import { encodePipelineState, decodePipelineState, readPipelineParam } from '../../js/utils/pipeline-state-codec.js';
 import { flushMicrotasks, withGlobals } from '../helpers/global-test-utils.mjs';
 
 class FakeClassList {
@@ -1217,6 +1217,51 @@ test('URL reflection snapshots state per call and shares one deferred encode bet
   });
 });
 
+test('sharing and reflection move the same complete pipeline between query and fragment', async () => {
+  let copied;
+  await withUIHarness({ clipboardWrite: async text => { copied = new URL(text); } }, async ({ manager, timers, window }) => {
+    const base = 'https://effetune.frieve.com/effetune.html';
+    window.location = new URL(base);
+    window.history.replaceState = (state, title, url) => { window.history.state = state; window.location = new URL(url); };
+    manager.urlReflectionEnabled = true;
+    const headphone = createPlugin('Headphone EQ');
+    let label = '';
+    headphone.getSerializableParameters = () => ({ label, selectedMeasurements: headphone.selectedMeasurements });
+    manager.audioManager.pipeline = [createPlugin('Gain'), headphone];
+    for (const [count, size, hash] of [[1, 0, false], [2, 0, true], [1, 5000, true], [1, 0, false]]) {
+      headphone.selectedMeasurements = Array.from({ length: count }, (_, k) => ({ key: String(k) }));
+      label = 'a'.repeat(size);
+      await manager.shareButton.click();
+      manager.updateURL();
+      timers.splice(0).forEach(timer => timer.fn());
+      assert.equal(copied.href, window.location.href);
+      assert.equal(copied.hash.startsWith('#p='), hash);
+      assert.equal(copied.searchParams.has('p'), !hash);
+      const state = readPipelineParam(copied);
+      assert.equal(window.history.state.effetuneReflectedPipeline, state);
+      assert.equal(manager.parsePipelineState()[1].parameters.label, label);
+    }
+    const before = window.location.href;
+    manager.updateURL();
+    window.location.hash = 'p=' + encodeURIComponent(encodePipelineState([{ nm: 'New' }]));
+    const incoming = window.location.href;
+    timers.splice(0).forEach(timer => timer.fn());
+    assert.notEqual(before, incoming);
+    assert.equal(window.location.href, incoming, 'a pending timer must leave a new incoming link alone');
+
+    label = 'x'.repeat(2 * 1024 * 1024);
+    window.location.searchParams.set('view', 'keep');
+    window.location.hash += '&section';
+    manager.updateURL();
+    timers.splice(0).forEach(timer => timer.fn());
+    assert.equal(readPipelineParam(window.location), null);
+    assert.equal(window.location.hash, '#section');
+    assert.equal(window.location.searchParams.get('view'), 'keep');
+    assert.equal(window.history.state.effetuneReflectedPipeline, undefined);
+    assert.equal(manager.stateManager.errorDisplay.textContent, 'error.pipelineUrlTooLarge');
+  });
+});
+
 test('URL reflection preserves local reload provenance and existing history without claiming external shares', async () => {
   for (const [search, historyState, expectedLocal] of [
     ['', { effetuneVisualizer: 1 }, true],
@@ -1959,6 +2004,36 @@ test('share success only shows copy confirmation for external Measurement and IR
       assert.equal(manager.stateManager.errorDisplay.textContent, 'Copied URL');
     });
   }
+});
+
+test('VST 3 state bodies stay out of the address bar but travel in a share URL that fits', async () => {
+  const copied = [];
+  await withUIHarness({
+    clipboardWrite(text) {
+      copied.push(text);
+      return Promise.resolve();
+    }
+  }, async ({ calls, manager, timers }) => {
+    const vst3 = state => ({ ...createPlugin('VST 3'), getSerializableParameters: () => ({ cid: 'C', sh: 'h', st: state }) });
+    manager.audioManager.pipeline = [vst3('Qk9EWQ==')];
+    manager.urlReflectionEnabled = true;
+    manager.updateURL();
+    timers.splice(0).forEach(timer => timer.fn());
+    const reflected = calls.find(call => call[0] === 'history.replaceState')[3];
+    const [barState] = decodePipelineState(reflected.searchParams.get('p'));
+    assert.equal(barState.st, undefined);
+    assert.equal(barState.sh, 'h');
+    assert.equal(barState.cid, 'C');
+
+    await manager.shareButton.click();
+    assert.equal(decodePipelineState(new URL(copied[0]).searchParams.get('p'))[0].st, 'Qk9EWQ==');
+
+    manager.audioManager.pipeline = [vst3('A'.repeat(2 * 1024 * 1024))];
+    await manager.shareButton.click();
+    assert.equal(copied.length, 1, 'a URL too long to open is not shared');
+    // The harness shows keys it has no translation for.
+    assert.equal(manager.stateManager.errorDisplay.textContent, 'error.pipelineUrlTooLarge');
+  });
 });
 
 test('only the latest pipeline share attempt can publish completion feedback', async () => {

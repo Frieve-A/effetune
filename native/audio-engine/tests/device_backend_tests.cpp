@@ -107,7 +107,18 @@ void wasapiRenderPriority() {
 
 void negotiation() {
   using namespace miniaudio;
-  const auto config = deviceConfig(ma_device_type_playback, DeviceLatency::Low);
+  DeviceBufferSettings buffer;
+  buffer.coreAudioBufferFrames = 16;
+  buffer.pulseBufferMs = 25;
+  buffer.alsaPeriodFrames = 256;
+  buffer.alsaPeriods = 4;
+  const auto config = deviceConfig(ma_device_type_playback, ma_backend_coreaudio, buffer);
+  const auto pulse = deviceConfig(ma_device_type_playback, ma_backend_pulseaudio, buffer);
+  const auto alsa = deviceConfig(ma_device_type_capture, ma_backend_alsa, buffer);
+  check(config.periodSizeInFrames == 16 && config.periodSizeInMilliseconds == 0 &&
+            config.periods == 1 && pulse.periodSizeInMilliseconds == 25 &&
+            pulse.periodSizeInFrames == 0 && alsa.periodSizeInFrames == 256 && alsa.periods == 4,
+        "buffer requests must use each backend's units");
   check(config.playback.format == ma_format_f32 && config.capture.format == ma_format_f32 &&
             config.noFixedSizedCallback && config.noClip && config.noPreSilencedOutputBuffer &&
             config.alsa.noAutoResample && config.alsa.noAutoChannels && !config.alsa.noAutoFormat &&
@@ -180,11 +191,14 @@ void miniaudioNull() {
   check(device->list(listing) == DeviceError::None && !listing.outputs.empty() &&
             !listing.inputs.empty(),
         "miniaudio null device listing failed");
-  const DeviceRequest output{{listing.outputs.front().id, {1}}, 48000, DeviceLatency::Low};
-  const DeviceRequest input{{listing.inputs.front().id, {0}}, 44100, DeviceLatency::Low};
+  DeviceBufferSettings buffer;
+  buffer.coreAudioBufferFrames = 32;
+  const DeviceRequest output{{listing.outputs.front().id, {1}}, 48000, buffer};
+  const DeviceRequest input{{listing.inputs.front().id, {0}}, 44100, buffer};
   DeviceStreamFormat playback, capture;
   check(device->openOutput(output, playback) == DeviceError::None && playback.sampleRate == 48000 &&
-            playback.channels == 2 && playback.selectedChannels == 1 && playback.periodFrames > 0,
+            playback.channels == 2 && playback.selectedChannels == 1 &&
+            playback.periodFrames == 32 && playback.bufferFrames == 32,
         "miniaudio null playback negotiated the wrong format");
   check(device->start() == DeviceError::None && waitFor(progress.output, 3),
         "playback did not start");
@@ -208,7 +222,7 @@ void miniaudioNull() {
         "a stopped device delivered callbacks, bad data or an unexpected reset");
   check(device->start() == DeviceError::None && waitFor(progress.output, stopped + 3),
         "playback could not restart");
-  const DeviceRequest loopback{{systemAudioId, {}}, 44100, DeviceLatency::Balanced};
+  const DeviceRequest loopback{{systemAudioId, {}}, 44100};
   check(device->replaceInput(&loopback, capture) == DeviceError::Unavailable,
         "miniaudio must reject the Windows loopback endpoint");
   device->close();

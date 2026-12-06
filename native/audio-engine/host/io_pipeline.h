@@ -37,9 +37,12 @@ public:
   void requestLocalDelay(unsigned request, bool active, unsigned samples, bool local) noexcept;
   unsigned pendingDelayRequest = 0, requestedLocalDelay = 0, reportedOutputDelay = 0;
   std::atomic<unsigned> appliedDelayRequest{0};
+  std::atomic<int> appliedLocalGain{-1};
+  bool initialGainReported = false;
 
   NetworkSender sender;
   NetworkLocalDelay delay;
+  bool tapInputMuted = false;
   bool inputEnabled = true, paused = false, receiving = false, localEnabled = true,
        visualSync = false;
   unsigned sendInstance = 0, sendLatency = 0;

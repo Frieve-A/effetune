@@ -102,6 +102,24 @@ test('live MIDI acknowledgements and pause completion are published after proces
   assert.equal(h.messages.filter(message => message.type === 'midiPauseReady').length, 1);
 });
 
+test('live MIDI delivers both events in arrival order when frames move backward within a quantum', () => {
+  const scheduler = new MidiFrameScheduler(48000), delivery = [];
+  const binding = { instanceSetMidiEvents(_id, events, _generation, _flags, count) {
+    delivery.push(...events.slice(0, count).map(event => [event.status, event.offsetFrames]));
+    return 0;
+  }, instanceSetMidiGain: () => 0 };
+  scheduler.configureInput({ generation: 1, enabled: true });
+  scheduler.register('main', 1);
+  scheduler.hydrateInput('main', 0, []);
+  const targets = [{ id: 'main', token: 0 }];
+  scheduler.enqueueInput([
+    { frame: 192, status: 0x90, data1: 60, data2: 100, targets },
+    { frame: 128, status: 0x80, data1: 60, data2: 0, targets }
+  ]);
+  scheduler.stageInstance(binding, 'main', 128, 128);
+  assert.deepEqual(delivery, [[0x90, 64], [0x80, 64]]);
+});
+
 test('UI position holds the last generation-matched completed receipt without context extrapolation', () => {
   let listener;
   const node = { port: { addEventListener(_type, value) { listener = value; }, start() {}, postMessage() {} } };

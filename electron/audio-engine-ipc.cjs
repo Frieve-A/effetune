@@ -3,12 +3,16 @@
 function registerAudioEngineIpc({ipcMain, MessageChannelMain, host, getMainWindow, loadDriver}) {
   let owner = null;
   let generation = 0;
+  let connectionToken;
+  let appAudioOwner;
   const listeners = [];
   const clearOwner = () => {
     ++generation;
     for (const [name, listener] of listeners) owner?.removeListener(name, listener);
     listeners.length = 0;
     owner = null;
+    connectionToken = null;
+    appAudioOwner = null;
     return host.stop();
   };
   const trusted = event => {
@@ -17,11 +21,14 @@ function registerAudioEngineIpc({ipcMain, MessageChannelMain, host, getMainWindo
   };
   const stop = () => { void clearOwner(); };
   const methods = {
-    async start(event, driver, token) {
+    async start(event, driver, token, previousToken) {
       if (typeof token !== 'string' || !/^[\da-f-]{36}$/i.test(token)) return {ok:false};
+      if (previousToken !== undefined && (previousToken !== connectionToken || event.sender !== owner ||
+          !appAudioOwner?.releaseResult?.restartRequired || host.active)) return {ok:false};
       const closed = clearOwner();
       const serial = generation;
       owner = event.sender;
+      connectionToken = token;
       const frame = event.senderFrame;
       const navigate = (_event, _url, same, main) => { if (main && !same) stop(); };
       listeners.push(['destroyed', stop], ['render-process-gone', stop], ['did-start-navigation', navigate]);
@@ -36,7 +43,8 @@ function registerAudioEngineIpc({ipcMain, MessageChannelMain, host, getMainWindo
         attempt = host.active;
         const variant = await started;
         if (serial !== generation || frame !== owner?.mainFrame) throw new Error('Audio engine owner changed');
-        owner.postMessage('audio-engine:ports', {token,variant}, [control.port2, feed.port2, file.port2]);
+        appAudioOwner = attempt?.appAudio;
+        owner.postMessage('audio-engine:ports', {token,variant,...(attempt?.appAudio && {processTap:true})}, [control.port2, feed.port2, file.port2]);
         return {ok:true};
       } catch (error) {
         control.port2.close();
@@ -48,7 +56,18 @@ function registerAudioEngineIpc({ipcMain, MessageChannelMain, host, getMainWindo
         return {ok:false,reason:'unavailable', ...(variant && {variant})};
       }
     },
-    stop: clearOwner,
+    stop: (event, token) => {
+      if (token === undefined || (event.sender === owner && token === connectionToken)) return clearOwner();
+    },
+    'restore-app': (event, token) => event.sender === owner && token === connectionToken && host.active?.appAudio
+      ? host.active.appAudio.restore() : {ok:false},
+    'list-apps': (event, token) => event.sender === owner && token === connectionToken && host.active?.appAudio
+      ? host.active.appAudio.list() : [],
+    'select-app': (event, token, app) => event.sender === owner && token === connectionToken && host.active?.appAudio
+      ? host.active.appAudio.select(app) : {ok:false, reason:'reselect'},
+    'stop-app': (event, token, reason) => event.sender === owner && token === connectionToken && appAudioOwner
+      ? appAudioOwner.stop(['conflict','outputChanged','localDisabled','suspended'].includes(reason) ? reason : undefined)
+      : {ok:false},
     available: () => host.available(),
     async list(_event, driver) {
       try { return {ok:true,...await host.list(driver)}; }

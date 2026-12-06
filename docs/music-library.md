@@ -98,6 +98,8 @@ On PC, double-click a track row to play from that track, or right-click / open *
 
 Use **Rescan** after adding, removing, renaming, or retagging files in your music folders. Rescanning updates modified tracks, removes deleted files from the catalog, and relinks playlist entries when matching files are found.
 
+On Android, EffeTune keeps the screen on while a scan runs with the app in the foreground. The scan status shows how many entries have been checked and updates as track information is read.
+
 Folder status in **Folders**:
 - **OK:** Ready to browse and play.
 - **Not scanned:** Added, but not yet indexed.
@@ -114,7 +116,7 @@ Choose **Analyze Loudness** at the top of Music Library to measure new and chang
 
 EffeTune can measure MP3, AAC, FLAC, WAV, Vorbis and Opus, including supported video soundtracks and individual CUE tracks. Support depends on the decoder. The macOS app also measures ALAC. Analysis supports mono, stereo and 5.1 audio. DSD, MIDI, MusicXML and network tracks are excluded. If files are unavailable, reconnect their folder and run the analysis again.
 
-In the desktop and Android apps, **Write ReplayGain Tags** saves the measurements to eligible FLAC, MP3 and M4A files for use in other players. In the Android app, the files must be in a folder where EffeTune can rename and delete files. Confirming changes the original files and replaces existing ReplayGain tags. The tags use the standard −18 LUFS reference regardless of the playback target. CUE tracks are skipped. Measurements stay in the library until you choose to write tags.
+In the desktop and Android apps, **Write ReplayGain Tags** saves the measurements to eligible FLAC, MP3 and M4A files for use in other players. In the Android app, the files must be in a folder where EffeTune can rename and delete files. Confirming changes the original files and replaces existing ReplayGain tags. The tags reach **Tag Target (LUFS)** in **Audio Configuration** (default −18 LUFS, the ReplayGain standard), regardless of the playback target. With another target and **Prevent Clipping** on, the written gains keep the true peak within **Peak Ceiling (dB)**. CUE tracks are skipped. Measurements stay in the library until you choose to write tags.
 
 ## Playlists
 
@@ -161,7 +163,7 @@ Other music servers show the categories and folder hierarchy they publish; searc
 
 ### Subsonic / OpenSubsonic servers
 
-In the desktop or Android app, open **Settings > Config... > Network > Subsonic / OpenSubsonic**. Enter **Name**, **Server URL**, **Username**, and **Password**, then choose **Add**. Select the server under **Library** to browse albums, tracks, and server playlists, search, and play or queue music on the selected playback device. Playlist order and repeated tracks are preserved; edit server playlists on the server itself. **Test connection** checks a saved connection, and **Remove** disconnects it.
+In the desktop or Android app, open **Settings > Config... > Network > Subsonic / OpenSubsonic**. Enter **Name**, **Server URL**, **Username**, and **Password**, then choose **Add**. In the Android app, the server URL must start with `https://`. Select the server under **Library** to browse albums, tracks, and server playlists, search, and play or queue music on the selected playback device. Playlist order and repeated tracks are preserved; edit server playlists on the server itself. **Test connection** checks a saved connection, and **Remove** disconnects it.
 
 In the PWA, choose **Library > Add music server…** for a direct HTTPS connection. The server must allow browser access (CORS); the connection and sign-in last for the current session. For playback on another device, or when direct browser access fails, add the server on a registered EffeTune desktop or Android app and allow browsing other music servers there. Select the library offered through that device; see [PWA setup](openhome.md#pwa).
 

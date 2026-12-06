@@ -164,6 +164,9 @@ test('bounded scan commits first-of capped batches without knownFiles or all-pat
   assert.ok(commits.every(commit => commit.maxTracks === 500 && commit.maxBytes === 4 * 1024 * 1024));
   assert.equal(repository.calls.filter(([name]) => name === 'preflight').length, commits.length + 1);
   assert.deepEqual(filesystem.enumerated, ['']);
+  assert.equal(progress[0].counts.enumerated, 0);
+  assert.ok(progress.some(event => event.counts.enumerated > 0 && event.counts.enumerated < 1201));
+  assert.equal(progress.at(-1).counts.enumerated, 1201);
   assert.equal(repository.calls.filter(([name]) => name === 'enqueue-sweep').length, 1);
   assert.ok(progress.length <= Math.ceil(result.durationMs / 250) + 2);
   assert.equal(DEFAULT_SCAN_SERVICE_CONFIG.maxQueuedDirectories, 10000);
@@ -366,12 +369,14 @@ test('metadata claim precedes dispatch, failure preserves LKG, and stale complet
 });
 
 test('metadata pages batch claims and completions around bounded concurrent parsing', async () => {
+  let parsed = 0;
   const repository = createRepository();
   repository.claimMetadataParseBatch = async input => {
     repository.calls.push(['metadata-claim-batch', input]);
     return { results: input.requests.map(request => ({ claim: { ...request } })) };
   };
   repository.completeMetadataParseBatch = async input => {
+    assert.equal(parsed, 6);
     repository.calls.push(['metadata-completion-batch', input]);
     return { results: input.completions.map(() => ({ committed: true })) };
   };
@@ -397,7 +402,7 @@ test('metadata pages batch claims and completions around bounded concurrent pars
     metadataStatus: 'retryable-error', attemptsForSignature: 0, attemptedGeneration: null
   }));
 
-  const results = await service.processBatch(candidates, { concurrency: 2 });
+  const results = await service.processBatch(candidates, { concurrency: 2, onParsed: () => { parsed += 1; } });
 
   assert.deepEqual(results.map(result => result.status), Array(6).fill('committed'));
   assert.equal(highWaterParsers, 2);

@@ -2,12 +2,18 @@
 
 <div class="doc-primary-actions" aria-label="मुख्य कार्रवाइयां">
   <a class="button button-primary" href="https://effetune.frieve.com/effetune.html">वेब ऐप खोलें</a>
-  <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">PWA संस्करण इंस्टॉल करें</a></install>
-  <a class="button button-secondary" href="/dsp/">DSP Library</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">डेस्कटॉप ऐप डाउनलोड करें</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST संस्करण डाउनलोड करें</a>
-  <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Chrome एक्सटेंशन इंस्टॉल करें</a>
-  <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Edge एक्सटेंशन इंस्टॉल करें</a>
+  <details class="distribution-more">
+    <summary>अन्य विकल्प</summary>
+    <div class="distribution-links">
+      <a class="button button-secondary" data-distribution="android" href="https://play.google.com/store/apps/details?id=com.frieve.effetune">Google Play से Android ऐप डाउनलोड करें</a>
+      <a class="button button-secondary" data-distribution="desktop" href="https://github.com/Frieve-A/effetune/releases/">डेस्कटॉप ऐप डाउनलोड करें</a>
+      <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">PWA संस्करण इंस्टॉल करें</a></install>
+      <a class="button button-secondary" data-distribution="chrome" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Chrome एक्सटेंशन इंस्टॉल करें</a>
+      <a class="button button-secondary" data-distribution="edge" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Edge एक्सटेंशन इंस्टॉल करें</a>
+      <a class="button button-secondary" data-distribution="vst" href="https://github.com/Frieve-A/effetune-mixwright/releases">VST® संस्करण डाउनलोड करें</a>
+      <a class="button button-secondary" data-distribution="dsp" href="/dsp/">DSP Library</a>
+    </div>
+  </details>
 </div>
 
 EffeTune रियल-टाइम ऑडियो इफेक्ट प्रोसेसर है, जिसे संगीत सुनने के अनुभव को अपनी पसंद के अनुसार बेहतर बनाने वाले ऑडियो उत्साही लोगों के लिए बनाया गया है। यह किसी भी ऑडियो स्रोत को कई उच्च-गुणवत्ता वाले इफेक्ट्स से प्रोसेस कर सकता है, ताकि आप सुनते समय ही ध्वनि को अपने स्वाद के अनुसार ढाल सकें।
@@ -44,6 +50,8 @@ EffeTune उन ऑडियो उत्साही लोगों के ल
 ### Android ऐप
 
 Android 10 या उसके बाद का संस्करण और अपडेट किया हुआ Android System WebView इस्तेमाल करें। संगीत फ़ाइलें खोलें या संगीत लाइब्रेरी में कोई फ़ोल्डर चुनें; Android की स्क्रीन पर आप तय कर सकते हैं कि EffeTune को किन फ़ाइलों और फ़ोल्डरों की अनुमति मिले। किसी फ़ोल्डर तक पहुँच बंद हो जाए तो उसे लाइब्रेरी में फिर से चुनें। स्क्रीन बंद होने पर भी संगीत चलता रहता है और सूचनाओं तथा लॉक स्क्रीन से उसी प्लेयर को नियंत्रित किया जा सकता है। हाल के ऐप्स वाली स्क्रीन से EffeTune को स्वाइप करके हटाने पर ऐप बंद हो जाता है, और संगीत चलना, लाइब्रेरी साझा करना और रिमोट नियंत्रण भी रुक जाते हैं।
+
+ऑडियो सेटिंग्स में आउटपुट बफ़र लगभग 40 ms से शुरू होता है और आवाज़ कटने पर अपने आप समायोजित होता है। आकार तय रखने के लिए 2 से 12 बर्स्ट चुनें। एक बर्स्ट में उतने फ़्रेम होते हैं जितने डिवाइस एक बार में भेजता है। छोटा मान देरी घटाता है। अगर आवाज़ कटे, तो मान बढ़ाएँ या सिस्टम मिक्सर का बफ़र चुनें। स्वचालित समायोजन पर लौटने के लिए **बफ़र का डिफ़ॉल्ट मान बहाल करें** चुनें और बदलाव लागू करें।
 
 निर्यात की गई फ़ाइलें Android की फ़ाइल और शेयर स्क्रीन से सहेजें या साझा करें। कई ऑडियो फ़ाइलें एक साथ निर्यात करने के लिए आउटपुट फ़ोल्डर चुनें और ऐप खुला रखें। Android ऐप और वेब ऐप का डेटा अलग-अलग रहता है। बैकअप / पुनर्स्थापना से प्रीसेट, इम्पल्स रिस्पॉन्स, माप और विज़ुअलाइज़र डेटा का आदान-प्रदान कर सकते हैं (अधिकतम 256 MB); संगीत फ़ाइलें, संगीत कैटलॉग, कनेक्शन के लॉगिन विवरण और सेटिंग्स इसमें शामिल नहीं हैं। इफ़ेक्ट केवल EffeTune में चलाए गए या प्राप्त ऑडियो पर लागू होते हैं; वे अन्य Android ऐप की आवाज़ को नहीं बदलते।
 
@@ -106,7 +114,7 @@ Web MIDI का उपयोग करने वाली वेबसाइट�
 
 स्ट्रीमिंग सेवाओं (Spotify, YouTube Music आदि) से ऑडियो प्रोसेस करने के लिए:
 
-डेस्कटॉप ऐप में पहले [अंतर्निहित ब्राउज़र](#डेस्कटॉप-ऐप-का-अंतर्निहित-ब्राउज़र) आज़माएँ। अलग स्ट्रीमिंग ऐप या ऐसा स्रोत इस्तेमाल करने के लिए जिसे अंतर्निहित ब्राउज़र नहीं चला सकता, Windows डेस्कटॉप ऐप दूसरे ऐप्स की आवाज़ सीधे कैप्चर कर सकता है: **ऑडियो विन्यास** में **आउटपुट डिवाइस** को Windows के डिफ़ॉल्ट आउटपुट के अलावा किसी दूसरे डिवाइस (जैसे USB DAC) पर और **इनपुट डिवाइस** को **System Audio (दूसरे ऐप्स की आवाज़)** पर सेट करें। वेब ऐप में, macOS पर, या केवल एक आउटपुट डिवाइस होने पर नीचे दिया गया वर्चुअल ऑडियो डिवाइस सेटअप अपनाएँ।
+डेस्कटॉप ऐप में पहले [अंतर्निहित ब्राउज़र](#डेस्कटॉप-ऐप-का-अंतर्निहित-ब्राउज़र) आज़माएँ। अलग स्ट्रीमिंग ऐप या ऐसा स्रोत इस्तेमाल करने के लिए जिसे अंतर्निहित ब्राउज़र नहीं चला सकता, Windows डेस्कटॉप ऐप दूसरे ऐप्स की आवाज़ सीधे कैप्चर कर सकता है: **ऑडियो विन्यास** में **आउटपुट डिवाइस** को Windows के डिफ़ॉल्ट आउटपुट के अलावा किसी दूसरे डिवाइस (जैसे USB DAC) पर और **इनपुट डिवाइस** को **System Audio (दूसरे ऐप्स की आवाज़)** पर सेट करें। अगर Mac के ऑडियो विन्यास में **ऐप का ऑडियो** दिखता है, तो आप ऐसा एक ऐप चुन सकते हैं जिसमें आवाज़ चल रही हो। बाकी स्थितियों में नीचे दिया गया वर्चुअल ऑडियो डिवाइस सेटअप अपनाएँ।
 
 1. पूर्व आवश्यकताएं:
    - कोई वर्चुअल ऑडियो डिवाइस इंस्टॉल करें (जैसे VB Cable, Voice Meeter, या ASIO Link Tool)
@@ -141,9 +149,25 @@ CD प्लेयर, नेटवर्क प्लेयर या अन्
 
 इफ़ेक्ट के लिए **नमूना दर** सामान्य तरीके से चुनें। अगर आउटपुट डिवाइस किसी दूसरी दर पर चलता है, तो EffeTune प्रोसेस किया हुआ ऑडियो उस दर पर बदलता है। राउंडिंग के छोटे अंतर से **मानक** ड्राइवर की तुलना में ऑडियो नमूनों के मान थोड़े अलग हो सकते हैं।
 
+लाइव इनपुट की आवाज़ जल्दी सुनने के लिए बफ़र छोटा करें। अगर चटखने की आवाज़ आए या ध्वनि बीच में कटे, तो इसे एक स्तर बढ़ाएँ। Core Audio में 16–4096 फ़्रेम (डिफ़ॉल्ट 512), WASAPI में 3–80 ms (डिफ़ॉल्ट 50 ms) और PulseAudio में 5–80 ms (डिफ़ॉल्ट 40 ms) चुन सकते हैं। ALSA में प्रति अवधि 32–4096 फ़्रेम और प्रति बफ़र 2–8 अवधियाँ चुनें। डिफ़ॉल्ट मान 512 फ़्रेम की 3 अवधियाँ है। डिवाइस चुने हुए आकार को समायोजित कर सकता है। सेटिंग्स में वर्तमान आउटपुट बफ़र फ़्रेम और मिलीसेकंड में दिखता है। चुने हुए ड्राइवर के मूल मान वापस पाने के लिए **बफ़र का डिफ़ॉल्ट मान बहाल करें** चुनें और बदलाव लागू करें।
+
 EffeTune चुने गए इनपुट डिवाइस के वे चैनल इस्तेमाल करता है जिन्हें ऑपरेटिंग सिस्टम पहचानता है। एक साथ 16 चैनलों तक कैप्चर करने के लिए ऐसा इंटरफ़ेस चुनें जो सिस्टम में एक मल्टीचैनल डिवाइस के रूप में दिखता हो। इनपुट को प्लेयर की आवाज़ के साथ मिलाने के लिए **प्लेयर का उपयोग करते समय भी ऑडियो इनपुट** चालू करें। Windows में **System Audio (दूसरे ऐप्स की आवाज़)** के लिए Windows के डिफ़ॉल्ट आउटपुट से अलग डिवाइस चुनें।
 
-अगर ऑडियो शुरू न हो, तो **ऑडियो रीसेट करें** चुनें या **मानक** ड्राइवर पर लौटें। macOS पर इनपुट डिवाइस इस्तेमाल करने के लिए जब पूछा जाए, तब EffeTune को माइक्रोफ़ोन की अनुमति दें।
+macOS 15 या इसके बाद के संस्करण में, अगर **Core Audio** चुनने पर **इनपुट डिवाइस** में **ऐप का ऑडियो** दिखता है, तो आप किसी एक ऐप की आवाज़ EffeTune से सुन सकते हैं। उस ऐप में ऑडियो चलाएँ और EffeTune में भी वही स्टीरियो आउटपुट चुनें। ड्राइवर या आउटपुट बदलते समय पहले **लागू करें** दबाएँ और **ऑडियो विन्यास** फिर से खोलें। **ऐप का ऑडियो** चुनें, **स्रोत ऐप** तय करें और **लागू करें** दबाएँ। macOS अनुमति माँगे तो सिस्टम ऑडियो रिकॉर्ड करने की अनुमति दें। बाकी ऐप्स की आवाज़ पहले की तरह चलती रहेगी।
+
+EffeTune को फिर से लोड या रीस्टार्ट करने पर भी चुना हुआ ऐप याद रहता है। ऐप बंद होने या उसकी आवाज़ उपलब्ध न होने पर EffeTune इंतज़ार करता है। जब ऐप फिर से EffeTune वाले स्टीरियो आउटपुट पर आवाज़ चलाता है, तो प्रोसेसिंग अपने आप शुरू हो जाती है। बिल्ट-इन ब्राउज़र खोलने या बंद करने पर भी ऐप का चयन बना रहता है।
+
+कनेक्शन बनते समय इरादा बदल जाए, तो **कनेक्शन रद्द करें** दबाएँ। मूल आवाज़ फिर से सुनने और ऐप का चयन हटाने के लिए **कैप्चर रोकें** दबाएँ या दूसरा **इनपुट डिवाइस** चुनें।
+
+अगर ऑडियो शुरू न हो, तो **ऑडियो रीसेट करें** चुनें या **मानक** ड्राइवर पर लौटें। macOS पर हार्डवेयर ऑडियो इनपुट इस्तेमाल करने के लिए जब पूछा जाए, तब EffeTune को माइक्रोफ़ोन की अनुमति दें।
+
+### VST 3 और Audio Unit प्लग-इन
+
+नेटिव ऑडियो ड्राइवर के साथ, डेस्कटॉप ऐप आपके कंप्यूटर पर इंस्टॉल किए गए VST 3 इफ़ेक्ट और VST 3 इंस्ट्रूमेंट को इफ़ेक्ट चेन में चला सकता है। मिले हुए प्लग-इन इफ़ेक्ट सूची में हर प्लग-इन की घोषित श्रेणी के अनुसार दिखते हैं: इफ़ेक्ट **VST 3: EQ** जैसी श्रेणियों में और इंस्ट्रूमेंट **VST 3 Instruments: Synth** जैसी श्रेणियों में। प्लग-इन की अपनी विंडो खोलने के लिए नोड पर **एडिटर** चुनें। **सेटिंग्स > VST 3 प्लग-इन...** (macOS पर **सेटिंग्स > VST 3 / Audio Unit प्लग-इन...**) में प्लग-इन फ़ोल्डर जोड़ें, **फिर से स्कैन करें** चुनें, और लोड न हो सके प्लग-इन के लिए **फिर कोशिश करें** चुनें। विवरण के लिए [VST 3 प्लग-इन](vst3.md) देखें।
+
+macOS पर **Core Audio** के साथ Audio Unit इफ़ेक्ट और इंस्ट्रूमेंट भी जोड़ सकते हैं। ये निर्माता के हिसाब से दिखते हैं। दोबारा खोजने या लोड करने के लिए **सेटिंग्स > VST 3 / Audio Unit प्लग-इन...** खोलें। देखें [Audio Unit प्लग-इन](au.md)।
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## उपयोग
 
@@ -433,6 +457,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer  | Spectrogram | समय के साथ frequency spectrum में बदलाव दिखाता है | [विवरण](plugins/analyzer.md#spectrogram) |
 | Analyzer  | Spectrum Analyzer | bass, mids और treble की strength real time में दिखाता है | [विवरण](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer  | Stereo Meter | stereo balance और channel correlation को visualize करता है | [विवरण](plugins/analyzer.md#stereo-meter) |
+| Audio Unit / Audio Unit Instruments | (इंस्टॉल किए गए प्लग-इन) | Mac पर इंस्टॉल किए गए Audio Unit इफ़ेक्ट और इंस्ट्रूमेंट को Core Audio के साथ चलाता है। | [विवरण](au.md) |
 | Basics    | Bass Management | कम आवृत्तियों को एक या अधिक सबवूफ़र पर भेजता है और LFE को मुख्य चैनलों के बास के साथ जोड़ता है | [विवरण](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider | stereo signal को frequency bands में बांटकर हर band को अलग stereo output pairs पर भेजता है | [विवरण](plugins/basics.md#channel-divider) |
 | Basics    | DC Offset | DC offset को समायोजित करता है | [विवरण](plugins/basics.md#dc-offset) |
@@ -499,6 +524,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Chorus | moving delays से chorus, ensemble, flanger या vibrato जोड़ता है | [विवरण](plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | subtle speaker cone movements से होने वाले natural, dynamic sound changes simulate करता है | [विवरण](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | frequencies को shift करता है, ring modulation या barber-pole shift लगाता है | [विवरण](plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | अभ्यास की रिकॉर्डिंग और MIDI संगत के स्वरों को शुद्ध स्वरानुपात के करीब लाता है | [विवरण](plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | classic या barber-pole sweep से moving peaks और notches बनाता है | [विवरण](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | tempo बदले बिना music pitch ऊपर या नीचे करता है | [विवरण](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | ध्यान से सुनने के लिए कम phase artifacts के साथ pitch ऊपर या नीचे करता है | [विवरण](plugins/modulation.md#pitch-shifter-hq) |
@@ -534,6 +560,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Phase Select EQ | L/R phase difference और Balance से चुने गए frequency components को boost या cut करता है | [विवरण](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Direct, Diffuse और Residual ध्वनि को अलग करके flexible multichannel routing करता है | [विवरण](plugins/spatial.md#spatial-mapper) |
 | Spatial   | Stereo Blend | polarity-swapped stereo से mono होते हुए enhanced stereo तक stereo width control करता है | [विवरण](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | (इंस्टॉल किए गए प्लग-इन) | डेस्कटॉप ऐप में नेटिव ऑडियो ड्राइवर के साथ इंस्टॉल किए गए VST 3 इफ़ेक्ट और VST 3 इंस्ट्रूमेंट चलाता है। VST is a registered trademark of Steinberg Media Technologies GmbH. | [विवरण](vst3.md) |
 | Others    | Distortion Correction | EffeTune में किए गए माप से आपके अपने स्पीकरों की विकृति घटाता है | [विवरण](plugins/others.md#distortion-correction) |
 | Others    | Oscillator | speakers/headphones जांचने के लिए test tone और noise generator | [विवरण](plugins/others.md#oscillator) |
 | Others    | SoundFont Note Player | पहचाने गए नोटों को SF2/SF3 SoundFont और SFZ वाद्य से बजाता है | [विवरण](plugins/others.md#sfz-note-player) |

@@ -7,10 +7,10 @@
 
 namespace effetune::audio {
 IoPipeline::IoPipeline(const SessionFormat &format, ClockedFifo *feedRing)
-    : sender(format.sampleRate, format.periodFrames), delay(format.sampleRate, format.width()),
+    : sender(format.sampleRate, format.blockFrames()), delay(format.sampleRate, format.width()),
       feed_(feedRing), output_(format.outputChannels, format.sampleRate, format.deviceRate),
-      pipelineBuffer_(std::size_t(format.width()) * format.periodFrames),
-      inputBuffer_(pipelineBuffer_.size()), marker_(std::size_t{2} * format.periodFrames) {
+      pipelineBuffer_(std::size_t(format.width()) * format.blockFrames()),
+      inputBuffer_(pipelineBuffer_.size()), marker_(std::size_t{2} * format.blockFrames()) {
   if (!feed_)
     return;
   // Feed traverses renderer/main IPC. Capture needs headroom for two device
@@ -38,7 +38,7 @@ void IoPipeline::reconfigureDevice(const SessionFormat &format) {
   // delay/gain and user-selected input routes belong to the running pipeline.
   output_ = Resampler(format.outputChannels, format.sampleRate, format.deviceRate);
   buffered_ = consumed_ = 0;
-  pipelineBuffer_.resize(std::size_t(format.width()) * format.periodFrames);
+  pipelineBuffer_.resize(std::size_t(format.width()) * format.blockFrames());
   inputBuffer_.resize(pipelineBuffer_.size());
   if (feed_) {
     feed_->open(format.width(), format.sampleRate, format.sampleRate,
@@ -65,7 +65,7 @@ bool IoPipeline::renderDevice(Session &session, float *output, unsigned frames,
   unsigned produced = 0;
   while (produced < frames) {
     const auto needed = output_.inputNeeded(frames - produced);
-    const auto block = static_cast<unsigned>(std::min<std::size_t>(format.periodFrames, needed));
+    const auto block = static_cast<unsigned>(std::min<std::size_t>(format.blockFrames(), needed));
     float *bus = pipelineBuffer_.data();
     if (consumed_ == buffered_ && block) {
       bool fileActive = false;
@@ -80,7 +80,7 @@ bool IoPipeline::renderDevice(Session &session, float *output, unsigned frames,
       }
       if (captureChannels_ && !synchronousInput)
         capture_->read(inputBuffer_.data(), block, block, ClockedFifo::nowNs());
-      if (!discard && inputEnabled) {
+      if (!discard && inputEnabled && !tapInputMuted) {
         for (unsigned ch = 0; ch < captureChannels_; ++ch) {
           const auto *input = synchronousInput ? synchronousInput + ch * frames + produced
                                                : inputBuffer_.data() + ch * block;
@@ -140,6 +140,7 @@ void IoPipeline::requestLocalDelay(unsigned request, bool active, unsigned sampl
 void IoPipeline::checkLocalDelay() noexcept {
   if (renderDelayRequest_ && delay.active() == requestedDelayActive_ &&
       delay.samples() == requestedLocalDelay && (!feed_ || localGain_.settled(localEnabled))) {
+    appliedLocalGain.store(int(localEnabled), std::memory_order_release);
     appliedDelayRequest.store(renderDelayRequest_, std::memory_order_release);
     renderDelayRequest_ = 0;
   }
@@ -147,6 +148,8 @@ void IoPipeline::checkLocalDelay() noexcept {
 
 void IoPipeline::applyLocalGain(float *bus, unsigned channels, unsigned frames) noexcept {
   localGain_.process(bus, channels, frames, localEnabled);
+  appliedLocalGain.store(localGain_.settled(localEnabled) ? int(localEnabled) : -1,
+                         std::memory_order_release);
   checkLocalDelay();
 }
 

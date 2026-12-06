@@ -4,6 +4,9 @@
 #include "effetune/dsp/stage_scheduler.h"
 
 #include <pffft.h>
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -33,9 +36,12 @@ constexpr std::uint32_t kFrequencyMedian = 17u;
 constexpr std::uint32_t kMedianLanes = 4u;
 template <std::size_t N> using MedianWindows = std::array<std::array<double, kMedianLanes>, N>;
 
-// Sorts every lane with Batcher's odd-even merge network, truncated to N elements. The sorted
-// values, and so the medians, match any other exact sort.
-template <std::size_t N> void sortLanes(MedianWindows<N> &values) noexcept {
+// Build Batcher's odd-even merge network once, keeping only comparisons that feed the median.
+template <std::size_t N> consteval auto medianNetwork() {
+  struct Network {
+    std::array<std::pair<std::size_t, std::size_t>, N * N> pairs{};
+    std::size_t count = 0u;
+  } full, result;
   for (std::size_t p = 1u; p < N; p <<= 1u) {
     for (std::size_t k = p; k >= 1u; k >>= 1u) {
       for (std::size_t j = k % p; j + k < N; j += 2u * k) {
@@ -43,17 +49,48 @@ template <std::size_t N> void sortLanes(MedianWindows<N> &values) noexcept {
           if ((i + j) / (2u * p) != (i + j + k) / (2u * p)) {
             continue;
           }
-          std::array<double, kMedianLanes> &low = values[i + j];
-          std::array<double, kMedianLanes> &high = values[i + j + k];
-          for (std::uint32_t lane = 0u; lane < kMedianLanes; ++lane) {
-            const double a = low[lane];
-            const double b = high[lane];
-            low[lane] = a < b ? a : b;
-            high[lane] = a < b ? b : a;
-          }
+          full.pairs[full.count++] = {i + j, i + j + k};
         }
       }
     }
+  }
+  std::array<bool, N> needed{};
+  needed[N / 2u] = true;
+  while (full.count > 0u) {
+    const auto [low, high] = full.pairs[--full.count];
+    if (needed[low] || needed[high]) {
+      needed[low] = needed[high] = true;
+      result.pairs[result.count++] = {low, high};
+    }
+  }
+  std::reverse(result.pairs.begin(), result.pairs.begin() + result.count);
+  return result;
+}
+
+template <std::size_t N> void selectMedianLanes(MedianWindows<N> &values) noexcept {
+  static constexpr auto network = medianNetwork<N>();
+#if defined(__wasm_simd128__)
+  // Constant wire indices keep the live comparison results in SIMD registers.
+#pragma clang loop unroll(full)
+#endif
+  for (std::size_t index = 0u; index < network.count; ++index) {
+    const auto [low, high] = network.pairs[index];
+#if defined(__wasm_simd128__)
+    for (std::uint32_t lane = 0u; lane < kMedianLanes; lane += 2u) {
+      const auto a = wasm_v128_load(values[low].data() + lane);
+      const auto b = wasm_v128_load(values[high].data() + lane);
+      // pmin chooses its first operand on ties or unordered inputs, as does pmax.
+      wasm_v128_store(values[low].data() + lane, wasm_f64x2_pmin(b, a));
+      wasm_v128_store(values[high].data() + lane, wasm_f64x2_pmax(a, b));
+    }
+#else
+    for (std::uint32_t lane = 0u; lane < kMedianLanes; ++lane) {
+      const double a = values[low][lane];
+      const double b = values[high][lane];
+      values[low][lane] = a < b ? a : b;
+      values[high][lane] = a < b ? b : a;
+    }
+#endif
   }
 }
 
@@ -521,8 +558,8 @@ private:
           frequency[i][lane] = magnitude_[clamped];
         }
       }
-      sortLanes(temporal);
-      sortLanes(frequency);
+      selectMedianLanes(temporal);
+      selectMedianLanes(frequency);
       const std::uint32_t lane_count =
           end - first_bin < kMedianLanes ? end - first_bin : kMedianLanes;
       for (std::uint32_t lane = 0u; lane < lane_count; ++lane) {

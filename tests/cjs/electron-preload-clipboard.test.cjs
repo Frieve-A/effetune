@@ -223,6 +223,7 @@ test('preload forwards Browser commands and results through their dedicated IPC 
     ['openExternal', [], 'browser:open-external'],
     ['setPresentation', [presentation], 'browser:set-presentation'],
     ['setCaptureState', [capture], 'browser:set-capture-state'],
+    ['controlMedia', [{ action: 'pause', sourceId: 3 }], 'browser:control-media'],
     ['saveSettings', [settings], 'browser:save-settings'],
     ['clearSiteData', [], 'browser:clear-site-data']
   ];
@@ -276,7 +277,7 @@ test('Browser subscriptions hide IPC events and unsubscribe independently', () =
   harness.listeners.get('browser:focus-address')(event);
   assert.equal(focusRequests.length, 2);
   unsubscribeFocus();
-  const residentPortChannels = ['sfz-library-v1:range-port', 'airplay-v1:port', 'network-output-v1:port', 'audio-engine:ports'];
+  const residentPortChannels = ['sfz-library-v1:range-port', 'airplay-v1:port', 'network-output-v1:port', 'audio-engine:ports', 'plugin-host-v1:offline-ports'];
   assert.deepEqual([...harness.listeners.keys()], residentPortChannels);
 
   assert.throws(() => browser.onState(null), TypeError);

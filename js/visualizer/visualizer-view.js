@@ -20,6 +20,7 @@ const isTextEntry = target => !!target && (target.isContentEditable || target.ta
     (target.tagName === 'INPUT' && !NON_TEXT_INPUT_TYPES.has(target.type)));
 const PLAYBACK_METHODS = { 'play-pause': 'togglePlayPause', stop: 'stop', previous: 'playPrevious', next: 'playNext',
     shuffle: 'toggleShuffleMode', repeat: 'toggleRepeatMode' };
+const playbackCapability = (action, playing) => action === 'play-pause' ? (playing ? 'pause' : 'play') : action;
 
 export class VisualizerView {
     constructor(uiManager) {
@@ -438,38 +439,48 @@ export class VisualizerView {
         };
     }
     playback(target = this.playbackTarget(), owner = this) {
-        const snapshot = target?.ui?.container ? target.stateManager?.getStateSnapshot?.() : null;
-        // Browser media is shown read-only, like AirPlay without transport control.
-        const browser = this.browserMedia(snapshot);
-        const state = browser ? { isPlaying: browser.playing, isStopped: !browser.playing,
-            currentTrackDuration: browser.duration, currentTrackPosition: browser.position } : snapshot;
-        const present = !!state;
-        const available = !browser && !!state && state.controlsEnabled !== false &&
+        const playerOpen = !!target?.ui?.container;
+        const state = playerOpen ? target.stateManager?.getStateSnapshot?.() : null;
+        const browser = this.browserMedia(state);
+        const browserTarget = playerOpen ? null : browser;
+        const playing = !!(browserTarget ? browserTarget.playing : state?.isPlaying);
+        const playerAvailable = !!state && state.controlsEnabled !== false &&
             (target.isRemote || state.liveInputActive || !!state.currentTrack || state.playlistLength > 0);
         const enabled = Object.fromEntries(Object.entries(PLAYBACK_METHODS).map(([action, method]) => {
+            const capability = playbackCapability(action, playing);
+            if (browserTarget) return [action, browserTarget.actions?.includes(capability) === true];
             const receiver = action === 'shuffle' || action === 'repeat' ? target?.playbackManager : target;
-            const capability = action === 'play-pause' ? (state?.isPlaying ? 'pause' : 'play') : action;
-            return [action, !!available && typeof receiver?.[method] === 'function' &&
+            return [action, !!playerAvailable && typeof receiver?.[method] === 'function' &&
                 (!state.transportCapabilities || state.transportCapabilities[capability] === true) &&
                 !(action === 'shuffle' && state.repeatMode === 'ONE')];
         }));
-        const duration = Number.isFinite(state?.currentTrackDuration) && state.currentTrackDuration > 0 ? state.currentTrackDuration : 0;
-        const currentTime = !browser && state?.isPlaying ? target.contextManager?.getCurrentPlaybackTime?.() : state?.currentTrackPosition;
+        // The seek bar follows the displayed song, even when the open Player owns the buttons.
+        const trackDuration = browser ? browser.duration : state?.currentTrackDuration;
+        const duration = Number.isFinite(trackDuration) && trackDuration > 0 ? trackDuration : 0;
+        const currentTime = browser ? browser.position
+            : state?.isPlaying ? target.contextManager?.getCurrentPlaybackTime?.() : state?.currentTrackPosition;
         const position = Math.max(0, Math.min(duration, Number.isFinite(currentTime) ? currentTime : 0));
         const seek = this.seekGesture || owner.seekGesture || this.feed?.seekGesture;
-        return { available: present, playing: !!state?.isPlaying, stopped: !state || !!state.isStopped,
+        return { available: !!(state || browser), playing, stopped: browserTarget ? !playing : !state || !!state.isStopped,
             shuffle: !!state?.shuffleMode, repeat: state?.repeatMode || 'OFF', enabled,
-            position, duration, seekEnabled: !!available && duration > 0 && state.seekBarEnabled === true &&
+            position, duration, seekEnabled: !browser && !!playerAvailable && duration > 0 && state.seekBarEnabled === true &&
                 typeof target.contextManager?.seek === 'function' && (!state.transportCapabilities || state.transportCapabilities.seek === true),
             seekingId: seek?.id, seekPosition: seek ? seek.value * duration : undefined,
-            labels: this.playbackLabels(!!state?.isPlaying, state?.repeatMode || 'OFF'),
+            labels: this.playbackLabels(playing, state?.repeatMode || 'OFF'),
             focusedId: this.playbackFocusedId || owner.playbackFocusedId || this.feed?.playbackFocusedId,
             hoveredId: this.playbackHoveredId || owner.playbackHoveredId || this.feed?.playbackHoveredId,
             pressedId: this.playbackPressedId || owner.playbackPressedId || this.feed?.playbackPressedId };
     }
-    runPlaybackAction(action) {
+    async runPlaybackAction(action) {
+        if (this.editor.open) return false;
         const target = this.playbackTarget();
-        if (this.editor.open || !this.playback(target).enabled[action]) return Promise.resolve(false);
+        const playback = this.playback(target);
+        if (playback.enabled[action] !== true) return false;
+        if (!target?.ui?.container) {
+            const sent = await this.uiManager.browserView.media.control(playbackCapability(action, playback.playing));
+            if (!sent) this.uiManager.setError?.('browser.actionError', true);
+            return sent;
+        }
         const receiver = action === 'shuffle' || action === 'repeat' ? target.playbackManager : target;
         const command = () => receiver[PLAYBACK_METHODS[action]]();
         // The shared executor invokes local commands on the click stack, preserving the audio gesture.
@@ -725,7 +736,7 @@ export class VisualizerView {
         const playback = this.playback();
         this.syncPlaybackControls(this, playback, state === 'ready');
         // Edit has its own previews; only presentation can share the clean feed composition.
-        const feed = !this.editor.open && state === 'ready' && this.feed?.visible ? this.feed.canvas : null;
+        const feed = !this.editor.open && state === 'ready' && this.feed?.visible && this.feed.hasFrame ? this.feed.canvas : null;
         const dpr = Math.min(window.devicePixelRatio || 1, this.renderer.quality >= 3 ? 1 : 2);
         // Edit zoom enlarges the CSS artboard independently of raster size. Cap its longest
         // raster edge so portrait artboards at 400% cannot allocate enormous effect layers.

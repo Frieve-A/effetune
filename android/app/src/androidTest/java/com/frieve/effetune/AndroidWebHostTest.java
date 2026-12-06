@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 import org.junit.Test;
@@ -21,6 +22,19 @@ import org.junit.runner.RunWith;
 public final class AndroidWebHostTest {
     private static final AtomicInteger NEXT_REQUEST = new AtomicInteger();
     private static final ThreadLocal<Integer> PENDING_REQUEST = new ThreadLocal<>();
+
+    @Test public void screenStayOnCommandSetsAndClearsTheWebViewFlag() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                WebView view = (WebView) ((android.view.ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
+                for (boolean enabled : new boolean[]{true, false}) {
+                    activity.dispatch(AudioService.object("command", "window.keepScreenOn",
+                            "payload", AudioService.object("enabled", enabled)), (result, error) -> assertNull(error));
+                    assertEquals(enabled, view.getKeepScreenOn());
+                }
+            });
+        }
+    }
 
     @Test public void destroyedActivityRejectsQueuedBridgeAndDocumentRequests() throws Exception {
         MainActivity[] activity = new MainActivity[1];
@@ -53,6 +67,52 @@ public final class AndroidWebHostTest {
                 });
             } catch (Exception error) { throw new AssertionError(error); }
         });
+    }
+
+    @Test public void unavailableHostedPluginsKeepStateDuringNativeRepack() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            awaitReady(scenario);
+            execute(scenario, """
+                (async () => {
+                    const { getAndroidBridge } = await import('https://appassets.androidplatform.net/assets/web/js/android/bridge.js');
+                    const { prepareAndroidPipeline } = await import('https://appassets.androidplatform.net/assets/web/js/android/pipeline.js');
+                    const bridge = getAndroidBridge(), manager = window.audioManager;
+                    const prepare = pipeline => ({ ...prepareAndroidPipeline(pipeline, {
+                        sampleRate: manager.snapshot.sampleRate, masterBypass: manager.masterBypass }), slot: manager.currentPipeline });
+                    const saved = prepare(manager.pipeline);
+                    const vst = window.pluginManager.createPlugin('VST 3', { audioHostActive: false });
+                    const au = window.pluginManager.createPlugin('Audio Unit', { audioHostActive: false });
+                    vst.setParameters({ cid: 'EFFE7E01000000000000000000000001', st: 'dnN0' });
+                    au.setParameters({ cid: '415546587465737445666672', st: 'YXU=' });
+                    try {
+                        await bridge.request('pipeline.set', prepare([vst, au]));
+                        await bridge.request('pipeline.bypass', { bypass: true });
+                        await bridge.request('pipeline.bypass', { bypass: false });
+                        const snapshot = await bridge.request('snapshot.get');
+                        return { plugins: snapshot.pipelines[snapshot.slot] };
+                    } finally {
+                        await bridge.request('pipeline.set', saved);
+                    }
+                })()
+                """);
+            JSONArray restored = result(scenario).getJSONArray("plugins");
+            assertEquals(2, restored.length());
+            NativeParameterPacker packer = new NativeParameterPacker(
+                    InstrumentationRegistry.getInstrumentation().getTargetContext());
+            String[] types = {"Vst3Plugin", "AuPlugin"};
+            String[] states = {"dnN0", "YXU="};
+            for (int i = 0; i < restored.length(); i++) {
+                JSONObject record = restored.getJSONObject(i);
+                assertEquals(types[i], record.getString("type"));
+                assertTrue(record.getBoolean("skip"));
+                assertFalse(packer.mustProcess(record));
+                record.remove("skip");
+                packer.packRecord(record);
+                assertTrue(record.getBoolean("skip"));
+                assertEquals(0, record.getJSONArray("parameterValues").length());
+                assertEquals(states[i], record.getJSONObject("parameters").getString("st"));
+            }
+        }
     }
 
     @Test public void webMessagePipelineAudioAndRecreationUseServiceState() throws Exception {

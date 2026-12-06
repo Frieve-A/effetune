@@ -1,17 +1,23 @@
 import { execFile } from 'node:child_process';
-import { createPrivateKey, sign } from 'node:crypto';
+import { createHash, createPrivateKey, sign } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { retryAcquisition } from './retry-acquisition.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const execute = promisify(execFile);
 const tokenUrl = 'https://oauth2.googleapis.com/token';
 const chromeApi = 'https://chromewebstore.googleapis.com';
 const edgeApi = 'https://api.addons.microsoftedge.microsoft.com';
+const repository = 'Frieve-A/effetune';
+const workflow = '.github/workflows/extension-release.yml';
+const recoveryJob = 'Recover an Edge submission';
+const edgeJob = 'Upload to Microsoft Edge Add-ons';
+const edgeListing = 'kjpcfdidpphaclfkfdahchhibgjcngdk';
 
 function required(env, name) {
   if (!env[name]?.trim()) throw new Error(`Missing ${name}. See extension/RELEASING.md.`);
@@ -30,8 +36,102 @@ export function checkRelease(version, env = process.env) {
   const releaseTag = env.GITHUB_REF_TYPE === 'tag' && env.GITHUB_REF_NAME === `v${version}`;
   const mainDraft = env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.EXTENSION_SUBMIT === 'false' &&
     env.GITHUB_REF_TYPE === 'branch' && env.GITHUB_REF_NAME === 'main';
-  if (env.GITHUB_REPOSITORY !== 'Frieve-A/effetune' || (!releaseTag && !mainDraft)) {
+  if (env.GITHUB_REPOSITORY !== repository || (!releaseTag && !mainDraft)) {
     throw new Error(`Extension releases require Frieve-A/effetune at the exact tag v${version}; main permits manual drafts only.`);
+  }
+}
+
+export function checkEdgeRecovery(version, env = process.env) {
+  checkVersion(version);
+  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY !== repository ||
+      env.GITHUB_WORKFLOW_REF !== `${repository}/${workflow}@refs/heads/main` ||
+      env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || env.GITHUB_REF !== 'refs/heads/main' ||
+      env.GITHUB_REF_PROTECTED !== 'true' || env.GITHUB_RUN_ATTEMPT !== '1' ||
+      env.EXTENSION_STORE !== 'edge' || env.EXTENSION_SUBMIT !== 'true') {
+    throw new Error('Edge recovery requires a new Edge-only submit dispatch from protected main.');
+  }
+  const sourceRun = env.EDGE_RECOVERY_SOURCE_RUN;
+  const digest = env.EDGE_RECOVERY_ZIP_SHA256?.toLowerCase();
+  if (!/^[1-9]\d{0,15}$/.test(sourceRun ?? '') || !/^[0-9a-f]{64}$/.test(digest ?? '')) {
+    throw new Error('Edge recovery requires the original run ID and the verified ZIP SHA-256.');
+  }
+  return { tag: `v${version}`, sourceRun, digest, recoveryRun: env.GITHUB_RUN_ID };
+}
+
+export async function edgeRecoveryArtifact({ tag, sourceRun, recoveryRun }, token, fetcher = fetch) {
+  const read = async endpoint => {
+    const response = await request(fetcher, 'GitHub Edge recovery check', `https://api.github.com/repos/${repository}/${endpoint}`,
+      { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } });
+    return response.json();
+  };
+  const readJobs = async id => {
+    const { total_count: count, jobs } = await read(`actions/runs/${id}/jobs?filter=all&per_page=100`);
+    if (count !== jobs.length) throw new Error('Incomplete GitHub recovery job history.');
+    return jobs;
+  };
+  const run = await read(`actions/runs/${sourceRun}`);
+  const { sha } = await read(`commits/${encodeURIComponent(`refs/tags/${tag}`)}`);
+  if (!/^[0-9a-f]{40}$/.test(sha) || run.head_sha !== sha || run.head_branch !== tag || run.path !== workflow ||
+      run.head_repository?.full_name !== repository || run.event !== 'push' || run.status !== 'completed' ||
+      run.conclusion !== 'failure' || run.run_attempt !== 1 || String(run.id) !== sourceRun) {
+    throw new Error('Edge recovery source must be the failed first run for the canonical release tag.');
+  }
+  const jobs = await readJobs(sourceRun);
+  if (!jobs.some(job => job.name === 'Verify and package extension' && job.conclusion === 'success') ||
+      !jobs.some(job => job.name === edgeJob && job.conclusion === 'failure' &&
+        job.steps?.some(step => step.name === 'Upload ZIP and optionally submit for review' && step.conclusion === 'failure'))) {
+    throw new Error('Edge recovery requires a verified source package and a failed original Edge upload or submission step.');
+  }
+  const runs = 'actions/workflows/extension-release.yml/runs?per_page=100&';
+  const sourceHistory = await read(`${runs}head_sha=${sha}`);
+  const recoveryHistory = await read(`${runs}event=workflow_dispatch&branch=main&created=${encodeURIComponent(`>=${run.created_at}`)}`);
+  const candidates = [
+    ...sourceHistory.workflow_runs.filter(item => item.head_branch === tag && String(item.id) !== sourceRun),
+    ...recoveryHistory.workflow_runs.filter(item => item.display_title === `Edge recovery from run ${sourceRun}` &&
+      String(item.id) !== recoveryRun)
+  ];
+  if ([sourceHistory, recoveryHistory].some(history => history.total_count !== history.workflow_runs.length)) {
+    throw new Error('Incomplete GitHub Edge release history.');
+  }
+  for (const candidate of candidates) {
+    const previous = await readJobs(candidate.id);
+    if (previous.some(job => [edgeJob, recoveryJob].includes(job.name) &&
+        (job.conclusion === 'success' || job.steps?.some(step => step.conclusion === 'success' &&
+          ['Upload ZIP and optionally submit for review', 'Upload verified ZIP and submit the Edge update'].includes(step.name))))) {
+      throw new Error('A previous Edge job for this release has already succeeded.');
+    }
+  }
+  const { artifacts } = await read(`actions/runs/${sourceRun}/artifacts?name=extension-package`);
+  const [artifact] = artifacts;
+  if (artifacts.length !== 1 || artifact.name !== 'extension-package' || artifact.expired !== false ||
+      !Number.isSafeInteger(artifact.id) || artifact.id < 1 || artifact.workflow_run?.id !== run.id ||
+      artifact.workflow_run.head_sha !== sha || artifact.workflow_run.head_branch !== tag ||
+      artifact.workflow_run.repository_id !== run.head_repository.id) {
+    throw new Error('Original verified extension artifact is missing, expired, or mismatched.');
+  }
+  return artifact.id;
+}
+
+export async function checkEdgePublicVersion(version, fetcher = fetch) {
+  const feed = new URL('https://edge.microsoft.com/extensionwebstorebase/v1/crx');
+  feed.search = new URLSearchParams({
+    response: 'updatecheck', prodversion: '131.0.2903.70', x: `id=${edgeListing}&v=0.0.0.0&uc`
+  });
+  const response = await request(fetcher, 'Edge public version check', feed, { headers: {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0'
+  } });
+  const app = (await response.text()).match(new RegExp(`<app\\b[^>]*\\bappid="${edgeListing}"[^>]*>([\\s\\S]*?)</app>`));
+  const update = app?.[1].match(/<updatecheck\b[^>]*>/)?.[0];
+  const current = update?.match(/\bversion="(\d{1,5}(?:\.\d{1,5}){2,3})"/)?.[1];
+  if (!current || !/\bstatus="ok"/.test(update)) throw new Error('Could not verify the current public Edge version.');
+  const [published, target] = [current, version].map(value => value.split('.').map(Number));
+  const difference = [0, 1, 2, 3].map(index => (published[index] ?? 0) - (target[index] ?? 0)).find(Boolean) ?? 0;
+  if (difference >= 0) throw new Error(`Edge already distributes version ${current}.`);
+}
+
+export function verifyEdgeRecoveryDigest(bytes, expected) {
+  if (createHash('sha256').update(bytes).digest('hex') !== expected) {
+    throw new Error('The Edge recovery ZIP differs from the verified release artifact.');
   }
 }
 
@@ -71,14 +171,16 @@ async function request(fetcher, label, url, options = {}) {
   });
   if (!response.ok) {
     // Never print authentication responses, request headers, or credential bodies.
-    throw new Error(`${label} failed (HTTP ${response.status}). Check the store dashboard and API credentials.`);
+    await response.body?.cancel();
+    throw Object.assign(new Error(`${label} failed (HTTP ${response.status}). Check the store dashboard and API credentials.`),
+      { status: response.status });
   }
   return response;
 }
 
 async function poll(readState, pending, success, label, wait) {
   for (let attempt = 0; attempt < 60; attempt++) {
-    const state = await readState();
+    const state = await retryAcquisition(readState, { wait });
     if (state === success) return;
     if (state !== pending) throw new Error(`${label} failed. Check the store dashboard for validation errors.`);
     if (attempt < 59) await wait(10_000);
@@ -160,6 +262,11 @@ export function edgeOperationUrl(location, operationBase) {
   return candidate;
 }
 
+const edgeErrorCodes = new Set([
+  'BadRequest', 'CreateNotAllowed', 'InProgressSubmission', 'InvalidPackage', 'ModuleStateUnPublishable',
+  'NoModulesUpdated', 'SubmissionValidationError', 'UnpublishInProgress'
+]);
+
 export async function uploadEdge({
   bytes, productId, clientId, apiKey, submit = false, fetcher = fetch, wait = delay
 }) {
@@ -171,10 +278,22 @@ export async function uploadEdge({
     });
     if (response.status !== 202) throw new Error(`${label} did not return an accepted operation.`);
     const statusUrl = edgeOperationUrl(response.headers.get('location'), url);
-    await poll(async () => {
-      const status = await request(fetcher, `${label} status`, statusUrl, { headers });
-      return (await status.json()).status;
-    }, 'InProgress', 'Succeeded', label, wait);
+    const operationId = new URL(statusUrl).pathname.split('/').at(-1);
+    const correlation = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(operationId)
+      ? `, operation=${operationId}` : '';
+    let state = 'Unknown';
+    let code = '';
+    try {
+      await poll(async () => {
+        const status = await request(fetcher, `${label} status`, statusUrl, { headers });
+        const result = await status.json().catch(() => null);
+        state = ['InProgress', 'Succeeded', 'Failed'].includes(result?.status) ? result.status : 'Unknown';
+        code = edgeErrorCodes.has(result?.errorCode) ? `, code=${result.errorCode}` : '';
+        return state;
+      }, 'InProgress', 'Succeeded', label, wait);
+    } catch (error) {
+      throw new Error(`${error.message} (status=${state}${code}${correlation})`, { cause: error });
+    }
   }
   await operation(`${base}/draft/package`, {
     headers: { 'Content-Type': 'application/zip' }, body: bytes
@@ -189,13 +308,19 @@ export async function uploadEdge({
 
 async function main() {
   const [command, ...extra] = process.argv.slice(2);
-  if (extra.length || !['check', 'sign', 'chrome', 'edge'].includes(command)) {
-    throw new Error('Usage: node scripts/release-extension.mjs check|sign|chrome|edge');
+  if (extra.length || !['check', 'sign', 'chrome', 'edge', 'edge-recovery-check', 'edge-recovery'].includes(command)) {
+    throw new Error('Usage: node scripts/release-extension.mjs check|sign|chrome|edge|edge-recovery-check|edge-recovery');
   }
   const { version } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   checkVersion(version);
-  if (process.env.GITHUB_ACTIONS === 'true' || command === 'check') checkRelease(version);
+  const recovery = command.startsWith('edge-recovery') ? checkEdgeRecovery(version) : null;
+  if (!recovery && (process.env.GITHUB_ACTIONS === 'true' || command === 'check')) checkRelease(version);
   if (command === 'check') return;
+  if (command === 'edge-recovery-check') {
+    const artifactId = await edgeRecoveryArtifact(recovery, required(process.env, 'GITHUB_TOKEN'));
+    await fs.appendFile(required(process.env, 'GITHUB_OUTPUT'), `artifact-id=${artifactId}\n`);
+    return;
+  }
   const stem = path.join(root, 'out', `effetune-extension-${version}`);
   let result;
   if (command === 'sign') {
@@ -223,7 +348,9 @@ async function main() {
       const productId = required(process.env, 'EDGE_ADDONS_PRODUCT_ID');
       const clientId = required(process.env, 'EDGE_ADDONS_CLIENT_ID');
       const apiKey = required(process.env, 'EDGE_ADDONS_API_KEY');
+      if (recovery) await checkEdgePublicVersion(version);
       const bytes = await fs.readFile(`${stem}.zip`);
+      if (recovery) verifyEdgeRecoveryDigest(bytes, recovery.digest);
       result = await uploadEdge({ bytes, productId, clientId, apiKey, submit });
     }
   }

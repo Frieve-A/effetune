@@ -85,7 +85,7 @@ test('Android audio preferences send player input ownership with the selected de
     const requests = [], saved = [];
     const manager = {
         snapshot: { inputDeviceId: -1, preferredOutputDeviceId: 0, channelCount: 2,
-            sampleRate: 48000, latencyHint: 'balanced', gaplessPlayback: true },
+            sampleRate: 48000, androidBufferBursts: 4, gaplessPlayback: true },
         bridge: { async request(command, payload) {
             requests.push({ command, payload });
             return { ...manager.snapshot, ...(command === 'audio.input' ? { inputDeviceId: payload.deviceId } : payload) };
@@ -114,7 +114,7 @@ test('Android saves the confirmed settings and repacks a partially applied forma
     const error = Object.assign(new Error('output failed'), { code: 'output-unavailable' });
     const saved = [], calls = [];
     const actual = { sampleRate: 96000, channelCount: 2, inputDeviceId: -1, preferredOutputDeviceId: 5,
-        useInputWithPlayer: true, gaplessPlayback: false, latencyHint: 'balanced' };
+        useInputWithPlayer: true, gaplessPlayback: false, androidBufferBursts: 4 };
     const manager = {
         snapshot: { ...actual, sampleRate: 48000 },
         bridge: { async request(command) {
@@ -130,12 +130,12 @@ test('Android saves the confirmed settings and repacks a partially applied forma
     await withGlobals({ window: { audioPreferences: { outputDeviceId: '5', outputDeviceLabel: 'Speaker' },
         electronIntegration: { saveAudioPreferences: prefs => saved.push(prefs) } } }, async () => {
         await assert.rejects(AndroidAudioManager.prototype.reset.call(manager, {
-            sampleRate: 96000, inputDeviceId: '9', outputDeviceId: '7', outputDeviceLabel: 'USB', latencyHint: 'interactive'
+            sampleRate: 96000, inputDeviceId: '9', outputDeviceId: '7', outputDeviceLabel: 'USB', androidBufferBursts: 2
         }), error);
     });
     assert.deepEqual(calls, ['audio.configure', 'snapshot.get', 'repack']);
     assert.deepEqual(saved, [{ sampleRate: 96000, inputDeviceId: NO_AUDIO_INPUT_DEVICE_ID,
-        outputDeviceId: '5', useInputWithPlayer: true, gaplessPlayback: false, latencyHint: 'balanced',
+        outputDeviceId: '5', useInputWithPlayer: true, gaplessPlayback: false, androidBufferBursts: 4,
         inputDeviceLabel: '', outputDeviceLabel: 'Speaker' }]);
 });
 
@@ -529,6 +529,32 @@ test('Closing the Android picker while permission is pending keeps discovery clo
     grant();
     await pending;
     assert.deepEqual(toggles, [false]);
+});
+
+test('Android keeps VST 3 nodes as routed bypasses without publishing them in the native effect catalog', async () => {
+    class VolumePlugin {}
+    class Vst3Plugin {
+        id = 7;
+        name = 'VST 3';
+        enabled = true;
+        inputBus = 1;
+        outputBus = 2;
+        getParameters() { return { cid: 'EFFE7E01000000000000000000000001' }; }
+        getSerializableParameters() { return { ...this.getParameters(), st: 'c3RhdGU=' }; }
+    }
+    const pluginClasses = { Volume: VolumePlugin, 'VST 3': Vst3Plugin };
+    const calls = [];
+    const manager = { bridge: { request: async (command, payload) => { calls.push([command, payload]); } } };
+    await AndroidAudioManager.prototype.hydratePipeline.call(manager, { pluginClasses });
+    assert.deepEqual(calls[0], ['pipeline.catalog', {
+        effects: [{ name: 'Volume', type: 'VolumePlugin' }], offered: ['Volume'], applyStartupConfig: false
+    }]);
+
+    const chain = prepareAndroidPipeline([new Vst3Plugin()], { sampleRate: 48000 });
+    assert.equal(chain.plugins[0].skip, true);
+    assert.equal(chain.plugins[0].parameters.st, 'c3RhdGU=');
+    const { nodes } = decodeDspPipelineDescriptor(base64ToBytes(chain.descriptor));
+    assert.deepEqual(nodes.map(({ instanceId, inputBus, outputBus }) => [instanceId, inputBus, outputBus]), [[7, 1, 2]]);
 });
 
 test('Android offers both live audio markers and packs them in their original routing order', async () => {
@@ -2088,6 +2114,30 @@ test('Android queue reads the service ordinals after a shuffled insertion', asyn
     const window = await queue.getWindow({ startOrdinal: 0 });
     assert.deepEqual(window.rows.map(row => row.nativeQueueIndex), order);
     assert.equal((await queue.getCanonicalEntry(3)).transportOrdinal, 1);
+});
+
+test('Android sends queue moves by occurrence and keeps local files in their new slots', async () => {
+    const order = Array.from({ length: 200 }, (_, i) => (i * 17 + 1) % 200);
+    const queue = new AndroidPlaybackQueue({ async request(_command, { offset, limit }) {
+        assert.ok(limit <= 64);
+        return { total: order.length, revision: 7, items: order.slice(offset, offset + limit).map(index => ({
+            canonicalOrdinal: index, queueEntryId: 10 + index, title: 'Same title'
+        })) };
+    } });
+    queue.accept({ queueLength: order.length, queueRevision: 7, shuffle: true, shuffleSeed: 0,
+        explicitOrder: true, index: 1, ordinal: 0 });
+    const { rows } = await queue.getWindow({ startOrdinal: 0 });
+    const context = Object.create(AndroidPlayerContext.prototype);
+    const commands = [];
+    const localTracks = order.map((_, index) => ({ name: String(index) }));
+    Object.assign(context, { nativeQueue: queue, nativeTracks: localTracks,
+        getCurrentState: () => ({ currentTrackIndex: 0 }), command: (...args) => commands.push(args) });
+    const last = order.length - 1;
+    assert.equal(await context.moveNativeQueueEntry(0, last, rows[0]), true);
+    assert.deepEqual(commands, [['queue.move', { from: 0, to: last, entryId: 11, revision: 7 }]]);
+    assert.deepEqual(order.map(index => context.nativeTracks[index]), [...order.slice(1), order[0]].map(index => localTracks[index]));
+    assert.equal(await context.moveNativeQueueEntry(1, 2, rows[0]), false);
+    assert.equal(commands.length, 1);
 });
 
 test('native finite capture preserves pre-roll, channel selection and cleanup', async () => {

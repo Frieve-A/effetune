@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -347,6 +348,22 @@ private:
     active_points_ = points;
     stage_schedule_ = stage_schedules_[points - kMinimumPoints].get();
     fft_size_ = 1u << active_points_;
+    const double nyquist = static_cast<double>(sample_rate_) * 0.5;
+    const std::uint32_t bin_count = fft_size_ >> 1u;
+    display_bins_.reset();
+    for (std::uint32_t y = 0u; y < kCellCount; ++y) {
+      const double frequency = display_frequencies_[y];
+      const double position =
+          frequency * static_cast<double>(fft_size_) / static_cast<double>(sample_rate_);
+      display_positions_[y] = -1.0;
+      if (frequency >= kMinimumDisplayFrequency && frequency <= nyquist && position < bin_count) {
+        display_positions_[y] = position;
+        const auto bin = static_cast<std::uint32_t>(position);
+        display_bins_[bin] = true;
+        if (bin + 1u < bin_count)
+          display_bins_[bin + 1u] = true;
+      }
+    }
     ring_size_ = fft_size_ * 2u;
     ring_mask_ = ring_size_ - 1u;
     active_transform_ = incremental_transforms_[active_points_ - kMinimumPoints].get();
@@ -467,6 +484,8 @@ private:
 
   void calculateBinLevels(std::uint32_t begin, std::uint32_t end) noexcept {
     for (std::uint32_t bin = begin; bin < end; ++bin) {
+      if (!display_bins_[bin])
+        continue;
       const std::uint32_t real_index = bin == 0u ? 0u : bin * 2u;
       const double real = static_cast<double>(fft_output_[real_index]);
       const double imaginary = bin == 0u ? 0.0 : static_cast<double>(fft_output_[bin * 2u + 1u]);
@@ -481,23 +500,18 @@ private:
   }
 
   void buildColumn(std::uint32_t begin, std::uint32_t end) noexcept {
-    const double nyquist = static_cast<double>(sample_rate_) * 0.5;
     const double range = -static_cast<double>(job_db_range_);
     const std::uint32_t bin_count = job_fft_size_ >> 1u;
     for (std::uint32_t y = begin; y < end; ++y) {
       double level = kMinimumLevelDb;
-      const double frequency = display_frequencies_[y];
-      if (frequency >= kMinimumDisplayFrequency && frequency <= nyquist) {
-        const double bin_position =
-            frequency * static_cast<double>(job_fft_size_) / static_cast<double>(sample_rate_);
-        const std::uint32_t bin1 = static_cast<std::uint32_t>(std::floor(bin_position));
-        if (bin1 < bin_count) {
-          const std::uint32_t bin2 = bin1 + 1u < bin_count ? bin1 + 1u : bin1;
-          const double fraction = bin_position - static_cast<double>(bin1);
-          level = static_cast<double>(spectrum_[bin1]) +
-                  (static_cast<double>(spectrum_[bin2]) - static_cast<double>(spectrum_[bin1])) *
-                      fraction;
-        }
+      const double bin_position = display_positions_[y];
+      if (bin_position >= 0.0) {
+        const auto bin1 = static_cast<std::uint32_t>(bin_position);
+        const std::uint32_t bin2 = bin1 + 1u < bin_count ? bin1 + 1u : bin1;
+        const double fraction = bin_position - static_cast<double>(bin1);
+        level = static_cast<double>(spectrum_[bin1]) +
+                (static_cast<double>(spectrum_[bin2]) - static_cast<double>(spectrum_[bin1])) *
+                    fraction;
       }
 
       double normalized = (level - static_cast<double>(job_db_range_)) / range;
@@ -617,6 +631,8 @@ private:
   float *job_window_ = nullptr;
   float *spectrum_ = nullptr;
   std::array<double, kCellCount> display_frequencies_{};
+  std::array<double, kCellCount> display_positions_{};
+  std::bitset<kMaximumBinCount> display_bins_;
   std::vector<std::vector<std::uint8_t>> published_columns_;
   std::vector<std::uint8_t> staging_column_;
   float sample_rate_ = 48000.0F;

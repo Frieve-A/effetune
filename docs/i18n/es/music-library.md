@@ -98,6 +98,8 @@ En PC, haz doble clic en la fila de una pista para reproducir desde esa pista, o
 
 Usa **Volver a escanear** después de añadir, eliminar, cambiar de nombre o volver a etiquetar archivos en tus carpetas de música. Al volver a escanear se actualizan las pistas modificadas, se eliminan del catálogo los archivos borrados y se vuelven a enlazar las entradas de listas de reproducción cuando se encuentran archivos coincidentes.
 
+En Android, EffeTune mantiene la pantalla encendida durante el escaneo mientras la aplicación esté en primer plano. El estado muestra cuántos elementos se han revisado y se actualiza a medida que se lee la información de las pistas.
+
 Estado de las carpetas en **Carpetas**:
 - **OK:** Lista para explorar y reproducir.
 - **Sin escanear:** Añadida, pero aún no indexada.
@@ -114,7 +116,7 @@ Pulsa **Analizar sonoridad** en la parte superior de la biblioteca para medir la
 
 EffeTune puede medir MP3, AAC, FLAC, WAV, Vorbis y Opus, así como el audio de vídeos compatibles y las pistas individuales de una hoja CUE. La compatibilidad depende del decodificador. La aplicación para macOS también mide ALAC. Se admite audio mono, estéreo y 5.1. Se excluyen DSD, MIDI, MusicXML y la música en red. Si faltan archivos, vuelve a conectar su carpeta y repite el análisis.
 
-En las aplicaciones de escritorio y de Android, **Escribir etiquetas ReplayGain** guarda las mediciones en archivos FLAC, MP3 y M4A compatibles para que otros reproductores puedan usarlas. En la aplicación de Android, los archivos deben estar en una carpeta en la que EffeTune pueda cambiar el nombre de los archivos y eliminarlos. Al confirmar, se modifican los archivos originales y se sustituyen sus etiquetas ReplayGain. Las etiquetas usan la referencia estándar de −18 LUFS con cualquier nivel objetivo. Las pistas CUE se omiten. Mientras no escribas las etiquetas, las mediciones se guardan en la biblioteca.
+En las aplicaciones de escritorio y de Android, **Escribir etiquetas ReplayGain** guarda las mediciones en archivos FLAC, MP3 y M4A compatibles para que otros reproductores puedan usarlas. En la aplicación de Android, los archivos deben estar en una carpeta en la que EffeTune pueda cambiar el nombre de los archivos y eliminarlos. Al confirmar, se modifican los archivos originales y se sustituyen sus etiquetas ReplayGain. Las etiquetas se escriben para alcanzar el **Objetivo de las etiquetas (LUFS)** de **Configuración de audio** (por defecto −18 LUFS, el estándar de ReplayGain), sea cual sea el nivel objetivo de reproducción. Con otro objetivo y **Evitar la saturación digital** activado, las ganancias escritas mantienen el pico verdadero dentro del **Límite de pico (dB)**. Las pistas CUE se omiten. Mientras no escribas las etiquetas, las mediciones se guardan en la biblioteca.
 
 ## Listas de reproducción
 
@@ -157,7 +159,7 @@ Los demás servidores de música muestran las categorías y la estructura de car
 
 ### Servidores Subsonic / OpenSubsonic
 
-En la aplicación de escritorio o de Android, abre **Configuración > Configuración... > Red > Subsonic / OpenSubsonic**. Introduce **Nombre**, **URL del servidor**, **Usuario** y **Contraseña**, y pulsa **Añadir**. Selecciona el servidor en **Library** para explorar álbumes, pistas y listas del servidor, buscar y reproducir o añadir música a la cola del destino elegido. Se conservan el orden y las pistas repetidas; edita las listas en el servidor. **Probar conexión** comprueba la conexión guardada y **Quitar** la desconecta.
+En la aplicación de escritorio o de Android, abre **Configuración > Configuración... > Red > Subsonic / OpenSubsonic**. Introduce **Nombre**, **URL del servidor**, **Usuario** y **Contraseña**, y pulsa **Añadir**. En Android, la URL del servidor debe empezar por `https://`. Selecciona el servidor en **Library** para explorar álbumes, pistas y listas del servidor, buscar y reproducir o añadir música a la cola del destino elegido. Se conservan el orden y las pistas repetidas; edita las listas en el servidor. **Probar conexión** comprueba la conexión guardada y **Quitar** la desconecta.
 
 En la PWA, elige **Library > Añadir servidor de música…** para conectar directamente por HTTPS. El servidor debe permitir el acceso del navegador (CORS); la conexión y el inicio de sesión solo se mantienen durante la sesión actual. Para reproducir en otro dispositivo, o si el navegador no puede conectar directamente, añade el servidor en una aplicación EffeTune de escritorio o de Android registrada y permite allí explorar otros servidores. Elige la biblioteca ofrecida a través de ese dispositivo; consulta la [configuración de la PWA](openhome.md#pwa).
 

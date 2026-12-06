@@ -228,6 +228,7 @@ export class PresetManager {
         }
         const attemptRevision = ++this.presetMutationAttemptRevision;
         const pipeline = [...this.audioManager.pipeline];
+        await window.HostedPlugin?.refreshStateBodies(pipeline);
         // Create preset data with original format (plugins array)
         const pluginsData = pipeline.map(plugin =>
             getSerializablePluginStateShort(plugin)

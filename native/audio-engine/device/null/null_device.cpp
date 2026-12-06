@@ -31,7 +31,7 @@ std::vector<std::uint8_t> NullDevice::render(Session &session, std::span<const s
 }
 NullDevice::BenchmarkTiming
 NullDevice::benchmark(Session &session, std::span<const float> blockLoop, std::uint32_t blockSize,
-                      std::uint32_t warmupBlocks, std::uint64_t durationNs) {
+                      std::uint32_t warmupBlocks, std::uint64_t durationNs, bool profileQuanta) {
   constexpr std::uint32_t batchBlocks = 1024;
   const auto channels = session.format().width();
   const auto blockSamples = std::size_t(blockSize) * channels;
@@ -60,6 +60,12 @@ NullDevice::benchmark(Session &session, std::span<const float> blockLoop, std::u
   if (warmupBlocks)
     render(warmupBlocks);
   BenchmarkTiming timing;
+  if (profileQuanta) {
+    timing.quantumNanoseconds.resize(512);
+    for (auto &ns : timing.quantumNanoseconds)
+      ns = render(1);
+    return timing;
+  }
   while (timing.elapsedNs < durationNs) {
     const auto processingNs = render(batchBlocks);
     if (!processingNs)

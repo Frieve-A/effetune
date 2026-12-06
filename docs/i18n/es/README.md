@@ -2,12 +2,18 @@
 
 <div class="doc-primary-actions" aria-label="Acciones principales">
   <a class="button button-primary" href="https://effetune.frieve.com/effetune.html">Abrir aplicación web</a>
-  <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">Instalar versión PWA</a></install>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">Descargar aplicación de escritorio</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Descargar versión VST</a>
-  <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Instalar extensión para Chrome</a>
-  <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Instalar extensión para Edge</a>
-  <a class="button button-secondary" href="/dsp/">DSP Library</a>
+  <details class="distribution-more">
+    <summary>Más opciones</summary>
+    <div class="distribution-links">
+      <a class="button button-secondary" data-distribution="android" href="https://play.google.com/store/apps/details?id=com.frieve.effetune">Obtener la aplicación para Android en Google Play</a>
+      <a class="button button-secondary" data-distribution="desktop" href="https://github.com/Frieve-A/effetune/releases/">Descargar aplicación de escritorio</a>
+      <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">Instalar versión PWA</a></install>
+      <a class="button button-secondary" data-distribution="chrome" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Instalar extensión para Chrome</a>
+      <a class="button button-secondary" data-distribution="edge" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Instalar extensión para Edge</a>
+      <a class="button button-secondary" data-distribution="vst" href="https://github.com/Frieve-A/effetune-mixwright/releases">Descargar versión VST®</a>
+      <a class="button button-secondary" data-distribution="dsp" href="/dsp/">DSP Library</a>
+    </div>
+  </details>
 </div>
 
 Un procesador de efectos de audio en tiempo real, diseñado para entusiastas del audio que desean mejorar su experiencia musical. EffeTune te permite procesar cualquier fuente de audio a través de diversos efectos de alta calidad, lo que te posibilita personalizar y perfeccionar tu experiencia auditiva en tiempo real.
@@ -22,7 +28,7 @@ Un procesador de efectos de audio en tiempo real, diseñado para entusiastas del
 
 EffeTune ha sido creado para los entusiastas del audio que quieren elevar su experiencia musical. Ya sea que escuches música en streaming o desde un medio físico, EffeTune te permite añadir efectos de alta calidad para ajustar el sonido a tu gusto. Transforma tu computadora en un potente procesador de efectos de audio que se sitúa entre tu fuente de audio y tus altavoces o amplificador.
 
-Sin mitos audiophiles, solo pura ciencia.
+Sin mitos audiófilos, solo pura ciencia.
 
 ## Características
 
@@ -44,6 +50,8 @@ Sin mitos audiophiles, solo pura ciencia.
 ### Aplicación para Android
 
 Utiliza Android 10 o posterior y mantén Android System WebView actualizado. Abre archivos de música o elige una carpeta en la biblioteca musical; Android te permite seleccionar los archivos y carpetas a los que EffeTune puede acceder. Si una carpeta deja de estar disponible, selecciónala de nuevo en la biblioteca. La reproducción continúa con la pantalla apagada y puedes controlar el mismo reproductor desde las notificaciones y la pantalla de bloqueo. Si deslizas EffeTune para quitarlo de la pantalla de aplicaciones recientes, la aplicación se cierra y se detienen la reproducción, el uso compartido de la biblioteca y el control remoto.
+
+En la configuración de audio, el búfer de salida empieza en unos 40 ms y se ajusta si hay interrupciones. Para fijar su tamaño, elige de 2 a 12 ráfagas. Una ráfaga es la cantidad de fotogramas que el dispositivo transfiere de una vez. Un valor menor reduce el retardo. Si hay cortes, aumenta el valor o selecciona el búfer del mezclador del sistema. Pulsa **Restablecer el búfer predeterminado** y aplica el cambio para volver al ajuste adaptativo.
 
 Guarda o comparte los archivos exportados mediante las pantallas de archivos y de compartir de Android. Para exportar audio por lotes, elige una carpeta de destino y mantén la aplicación abierta. La aplicación Android y la web guardan sus datos por separado. Copia de seguridad / Restauración permite intercambiar presets, respuestas al impulso, mediciones y datos del visualizador (hasta 256 MB); no incluye archivos de música, el catálogo musical, credenciales de conexión ni ajustes. Los efectos procesan el audio reproducido o recibido por EffeTune, sin sustituir el sonido de otras aplicaciones Android.
 
@@ -106,7 +114,7 @@ Procesa hasta cuatro pestañas de Chrome o Edge con cadenas independientes, prea
 
 Para procesar audio de servicios de streaming (Spotify, YouTube Music, etc.):
 
-En la aplicación de escritorio, prueba primero el [navegador integrado](#navegador-integrado-de-la-aplicación-de-escritorio). Si usas una aplicación de streaming independiente o una fuente que el navegador integrado no puede reproducir, la aplicación de escritorio para Windows puede capturar directamente el sonido de otras aplicaciones: en **Configuración de audio**, elige en **Dispositivo de salida** un dispositivo distinto de la salida predeterminada de Windows (por ejemplo, un DAC USB) y en **Dispositivo de entrada**, **System Audio (sonido de otras aplicaciones)**. En la aplicación web, en macOS o si solo tienes un dispositivo de salida, sigue la configuración con un dispositivo de audio virtual que se indica a continuación.
+En la aplicación de escritorio, prueba primero el [navegador integrado](#navegador-integrado-de-la-aplicación-de-escritorio). Si usas una aplicación de streaming independiente o una fuente que el navegador integrado no puede reproducir, la aplicación de escritorio para Windows puede capturar directamente el sonido de otras aplicaciones: en **Configuración de audio**, elige en **Dispositivo de salida** un dispositivo distinto de la salida predeterminada de Windows (por ejemplo, un DAC USB) y en **Dispositivo de entrada**, **System Audio (sonido de otras aplicaciones)**. Si tu Mac muestra **Audio de una aplicación** en Configuración de audio, puedes elegir una aplicación que esté reproduciendo sonido. Para otras configuraciones, sigue las instrucciones sobre dispositivos de audio virtuales que aparecen a continuación.
 
 1. Requisitos:
    - Instala un dispositivo de audio virtual (por ejemplo, VB Cable, Voice Meeter o ASIO Link Tool)
@@ -141,9 +149,25 @@ Abre **Configuración > Configuración de audio** y elige un **Controlador**. Lo
 
 Ajusta la **Tasa de muestreo** de los efectos como siempre. Si el dispositivo de salida utiliza otra tasa, EffeTune convierte el audio después de procesarlo. Las diferencias de redondeo pueden cambiar ligeramente los valores de las muestras respecto al controlador **Estándar**.
 
+Para escuchar antes la entrada en directo, reduce el búfer. Si oyes chasquidos o cortes, súbelo un paso. Core Audio ofrece de 16 a 4096 fotogramas de audio (512 de forma predeterminada), WASAPI de 3 a 80 ms (50 ms) y PulseAudio de 5 a 80 ms (40 ms). En ALSA puedes elegir entre 32 y 4096 fotogramas por período y entre 2 y 8 períodos por búfer. El valor inicial es 512 × 3. El dispositivo puede ajustar el tamaño solicitado. El diálogo muestra el búfer de salida actual en fotogramas y milisegundos. Pulsa **Restablecer el búfer predeterminado** y aplica el cambio para recuperar los valores del controlador seleccionado.
+
 EffeTune utiliza los canales que el sistema operativo detecta en el dispositivo de entrada seleccionado. Para capturar hasta 16 canales a la vez, elige una interfaz que el sistema muestre como un único dispositivo multicanal. Activa **Entrada de audio incluso cuando se usa el reproductor** para mezclar la entrada con el reproductor. En Windows, **System Audio (sonido de otras aplicaciones)** requiere un dispositivo de salida distinto al predeterminado de Windows.
 
-Si el audio no se inicia, elige **Reiniciar audio** o vuelve al controlador **Estándar**. En macOS, si quieres usar un dispositivo de entrada, permite que EffeTune acceda al micrófono cuando se te solicite.
+En macOS 15 o posterior, si al usar **Core Audio** aparece **Audio de una aplicación** en **Dispositivo de entrada**, puedes escuchar una sola aplicación a través de EffeTune. Inicia la reproducción en esa aplicación y elige la misma salida estéreo en EffeTune. Si cambias de controlador o de salida, pulsa primero **Aplicar** y vuelve a abrir **Configuración de audio**. Selecciona **Audio de una aplicación**, elige la **Aplicación de origen** y pulsa **Aplicar**. Si macOS te lo pide, permite la grabación del audio del sistema. Las demás aplicaciones siguen sonando como antes.
+
+EffeTune recuerda la aplicación elegida aunque lo recargues o reinicies. Si la aplicación se cierra o su audio deja de estar disponible, EffeTune espera y reanuda el procesamiento automáticamente cuando la aplicación vuelve a sonar por la misma salida estéreo que EffeTune. La selección se conserva al abrir o cerrar el navegador integrado.
+
+Si cambias de idea mientras se establece la conexión, pulsa **Cancelar conexión**. Para volver a escuchar el sonido original y borrar la selección, pulsa **Detener captura** o cambia el **Dispositivo de entrada**.
+
+Si el audio no se inicia, elige **Reiniciar audio** o vuelve al controlador **Estándar**. En macOS, si quieres usar una entrada física, permite que EffeTune acceda al micrófono cuando se te solicite.
+
+### Plugins VST 3 y Audio Unit
+
+Con un controlador de audio nativo, la aplicación de escritorio puede usar en la cadena de efectos los efectos VST 3 y los instrumentos VST 3 instalados en tu equipo. Los plugins encontrados aparecen en la lista de efectos según la clasificación que declara cada plugin: los efectos en categorías como **VST 3: EQ** y los instrumentos en categorías como **VST 3 Instruments: Synth**. Elige **Editor** en un nodo para abrir la ventana propia del plugin. En **Configuración > Plugins VST 3...** (macOS: **Configuración > Plugins VST 3 / Audio Unit...**) puedes añadir carpetas de plugins, usar **Volver a escanear** y **Reintentar** los plugins que no se pudieron cargar. Consulta [Plugins VST 3](vst3.md) para más detalles.
+
+En macOS con **Core Audio** también se pueden añadir efectos e instrumentos Audio Unit por fabricante. Para buscarlos de nuevo o reintentar la carga, abre **Configuración > Plugins VST 3 / Audio Unit...**. Consulta [Plugins Audio Unit](au.md).
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Uso
 
@@ -433,6 +457,7 @@ Si está disponible, adjunta el archivo de diagnóstico siguiendo los pasos de l
 | Analyzer  | Spectrogram        | Muestra los cambios del espectro de frecuencias a lo largo del tiempo     | [Detalles](plugins/analyzer.md#spectrogram)             |
 | Analyzer  | Spectrum Analyzer  | Muestra en tiempo real la intensidad de graves, medios y agudos           | [Detalles](plugins/analyzer.md#spectrum-analyzer)       |
 | Analyzer  | Stereo Meter       | Visualiza el equilibrio estéreo y la correlación entre canales            | [Detalles](plugins/analyzer.md#stereo-meter)            |
+| Audio Unit / Audio Unit Instruments | (tus plugins instalados) | Ejecuta los efectos e instrumentos Audio Unit instalados en el Mac con Core Audio. | [Detalles](au.md) |
 | Basics    | Bass Management    | Redirige las frecuencias bajas a uno o más subwoofers y suma el canal LFE con los graves de los canales principales | [Detalles](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider    | Divide la señal estéreo en bandas de frecuencia y enruta cada banda a pares de salida estéreo separados | [Detalles](plugins/basics.md#channel-divider)      |
 | Basics    | DC Offset          | Ajuste de desplazamiento de corriente continua                             | [Detalles](plugins/basics.md#dc-offset)                 |
@@ -499,6 +524,7 @@ Si está disponible, adjunta el archivo de diagnóstico siguiendo los pasos de l
 | Modulation | Chorus | Añade chorus, ensemble, flanging o vibrato mediante retardos móviles | [Detalles](plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | Simula cambios dinámicos y naturales en el sonido causados por movimientos sutiles del cono del altavoz | [Detalles](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | Traslada frecuencias, aplica modulación en anillo o un desplazamiento barber-pole | [Detalles](plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | Acerca a la afinación justa las grabaciones de práctica y los acompañamientos MIDI | [Detalles](plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | Crea picos y muescas móviles con barridos clásicos o barber-pole | [Detalles](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | Sube o baja el tono de la música sin cambiar el tempo | [Detalles](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | Sube o baja el tono con menos artefactos de fase para una escucha atenta | [Detalles](plugins/modulation.md#pitch-shifter-hq) |
@@ -534,6 +560,7 @@ Si está disponible, adjunta el archivo de diagnóstico siguiendo los pasos de l
 | Spatial   | Phase Select EQ | Realza o atenúa componentes de frecuencia según la diferencia de fase L/R y Balance | [Detalles](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Separa sonido Direct, Diffuse y Residual para un enrutamiento multicanal flexible | [Detalles](plugins/spatial.md#spatial-mapper) |
 | Spatial   | Stereo Blend | Controla la anchura estéreo desde polaridad lateral invertida, pasando por mono, hasta estéreo ampliado | [Detalles](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | (plugins instalados) | Usa los efectos VST 3 y los instrumentos VST 3 instalados con un controlador de audio nativo en la aplicación de escritorio. VST is a registered trademark of Steinberg Media Technologies GmbH. | [Detalles](vst3.md) |
 | Others    | Distortion Correction | Reduce la distorsión de tus propios altavoces a partir de una medición hecha en EffeTune | [Detalles](plugins/others.md#distortion-correction) |
 | Others    | Oscillator | Generador de tonos de prueba y ruido para comprobar altavoces/auriculares | [Detalles](plugins/others.md#oscillator) |
 | Others    | SoundFont Note Player | Reproduce las notas detectadas con SoundFonts SF2/SF3 e instrumentos SFZ | [Detalles](plugins/others.md#sfz-note-player) |

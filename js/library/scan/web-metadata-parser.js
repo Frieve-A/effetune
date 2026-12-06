@@ -30,9 +30,9 @@ export class WebMetadataParser {
     this.languageHints = languageHints;
   }
 
-  async parse({ relativePath, archiveEntryPath, skipCovers, signal } = {}) {
+  async parse({ relativePath, archiveEntryPath, skipCovers, signal, fileIdentity } = {}) {
     assertRepositoryContract(skipCovers === true, 'metadataArtworkForbidden', 'Scan metadata parsing must skip covers');
-    const file = await this.filesystem.getFile(relativePath, signal);
+    const file = await this.filesystem.getFile(relativePath, signal, fileIdentity);
     const candidate = {
       relativePath,
       fileName: relativePath.split('/').at(-1) || file.name,

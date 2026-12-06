@@ -520,6 +520,9 @@ private:
         const auto &band = bandLayouts_[short_block][factor];
         for (std::uint32_t line = band.begin; line < band.end; ++line) {
           lineFactors_[short_block][line] = static_cast<std::uint8_t>(factor);
+          if (short_block != 0u)
+            shortWindowLines_[line] =
+                static_cast<std::uint16_t>(band.frequencyBegin / 3u + line - band.begin);
         }
       }
     }
@@ -866,31 +869,42 @@ private:
   }
 
   [[nodiscard]] bool codedLine(BlockType block, std::uint32_t line) const noexcept {
-    return mp3::codedLine(activeProfile_, block, line, policy_.cutoffLine);
+    return block == BlockType::Short ? shortWindowLines_[line] <= policy_.cutoffLine / 3u
+                                     : line <= policy_.cutoffLine;
   }
 
   [[nodiscard]] std::uint32_t scaleFactorBits(const GranuleChannel &logical) const noexcept {
     return mp3::scaleFactorBits(activeProfile_, logical.blockType, logical.scalefactorCount);
   }
 
-  bool quantizeCandidateValues(const float *input, GranuleChannel &logical,
-                               std::uint8_t global_gain) const noexcept {
-    bool rangeExceeded = false;
-    std::array<double, kMaximumScaleFactorBands> steps{};
-    for (std::uint32_t factor = 0u; factor < steps.size(); ++factor) {
-      steps[factor] = std::exp2((static_cast<double>(global_gain) - 210.0) * 0.25 -
-                                static_cast<double>(logical.scalefactors[factor]) * 0.5);
+  void quantizeCandidateChunk(const float *input, GranuleChannel &logical, std::uint8_t global_gain,
+                              std::uint32_t chunk) noexcept {
+    if (chunk == 0u) {
+      quantRangeExceeded_ = false;
+      for (std::uint32_t factor = 0u; factor < quantSteps_.size(); ++factor)
+        quantSteps_[factor] = std::exp2((static_cast<double>(global_gain) - 210.0) * 0.25 -
+                                        static_cast<double>(logical.scalefactors[factor]) * 0.5);
     }
-    for (std::uint32_t line = 0u; line < kGranuleSamples; ++line) {
+    constexpr auto lines = kGranuleSamples / 4u;
+    for (auto line = chunk * lines; line < (chunk + 1u) * lines; ++line) {
       std::int32_t code = 0;
       if (codedLine(logical.blockType, line)) {
         const std::uint32_t factor = scaleFactorIndex(logical.blockType, line);
-        const double step = steps[factor];
+        const double step = quantSteps_[factor];
         const double value = input[line];
         const double magnitude = value < 0.0 ? -value : value;
-        double mapped = std::pow(magnitude / step, 0.75);
+        const double scaled = magnitude / step;
+        double mapped = std::sqrt(scaled * std::sqrt(scaled));
+        // Use the original libm result at rounding and saturation boundaries.
+        // Away from them, two correctly rounded roots give the same integer.
+        if (mapped < 8192.0) {
+          const double rounded = mapped + 0.4054;
+          const double distance = rounded - static_cast<std::int32_t>(rounded);
+          if (distance < 1.0e-10 || distance > 1.0 - 1.0e-10 || std::abs(mapped - 8191.0) < 1.0e-10)
+            mapped = std::pow(scaled, 0.75);
+        }
         if (mapped > 8191.0) {
-          rangeExceeded = true;
+          quantRangeExceeded_ = true;
           mapped = 8191.0;
         }
         code = static_cast<std::int32_t>(mapped + 0.4054);
@@ -900,7 +914,6 @@ private:
       }
       logical.quantized[line] = code;
     }
-    return rangeExceeded;
   }
 
   std::uint32_t finishQuantizeCandidate(GranuleChannel &logical,
@@ -1165,6 +1178,13 @@ private:
 
   [[nodiscard]] std::uint32_t frameWorkCost() const noexcept {
     switch (frameWorkStage_) {
+    // Spread the 18 filterbank slots across the unused part of the codec frame.
+    // Synthesis has the larger cost; analysis alternates one and two samples
+    // so a full four-pass stereo quantization still finishes before promotion.
+    case FrameWorkStage::AnalysisSlot:
+      return 1u + (workIndex_ & 1u);
+    case FrameWorkStage::SynthesisSlot:
+      return 2u;
     case FrameWorkStage::Psychoacoustics:
     case FrameWorkStage::MidSideApply:
       return 4u;
@@ -1395,6 +1415,27 @@ private:
     }
     ++frameWorkCodecSamples_;
     ++frameWorkCredit_;
+    if (frameWorkStage_ == FrameWorkStage::QuantizeBinaryMap ||
+        frameWorkStage_ == FrameWorkStage::QuantizeFinalMap) {
+      const bool binary = frameWorkStage_ == FrameWorkStage::QuantizeBinaryMap;
+      const auto gain =
+          static_cast<std::uint8_t>(binary ? (quantLow_ + quantHigh_) / 2u : quantHigh_);
+      const auto *input =
+          spectrum_.data() + (workGranule_ * kChannels + workChannel_) * kGranuleSamples;
+      auto &logical = workFrame_->data[workGranule_][workChannel_];
+      quantizeCandidateChunk(input, logical, gain, frameWorkCredit_ - 1u);
+      if (frameWorkCredit_ == 4u) {
+        frameWorkCredit_ = 0u;
+        if (binary) {
+          quantCandidateGain_ = gain;
+          frameWorkStage_ = FrameWorkStage::QuantizeBinaryHuffman;
+        } else {
+          logical.globalGain = gain;
+          frameWorkStage_ = FrameWorkStage::QuantizeFinalHuffman;
+        }
+      }
+      return;
+    }
     if (frameWorkCredit_ < frameWorkCost()) {
       return;
     }
@@ -1530,15 +1571,6 @@ private:
       frameWorkStage_ = FrameWorkStage::QuantizeBinaryMap;
       break;
     }
-    case FrameWorkStage::QuantizeBinaryMap: {
-      const float *input =
-          spectrum_.data() + (workGranule_ * kChannels + workChannel_) * kGranuleSamples;
-      GranuleChannel &logical = frame.data[workGranule_][workChannel_];
-      quantCandidateGain_ = static_cast<std::uint8_t>((quantLow_ + quantHigh_) / 2u);
-      quantRangeExceeded_ = quantizeCandidateValues(input, logical, quantCandidateGain_);
-      frameWorkStage_ = FrameWorkStage::QuantizeBinaryHuffman;
-      break;
-    }
     case FrameWorkStage::QuantizeBinaryHuffman: {
       GranuleChannel &logical = frame.data[workGranule_][workChannel_];
       const auto bits = finishQuantizeCandidate(logical, quantRangeExceeded_);
@@ -1550,15 +1582,6 @@ private:
       ++quantIteration_;
       frameWorkStage_ = quantIteration_ < quantSearchIterations_ ? FrameWorkStage::QuantizeBinaryMap
                                                                  : FrameWorkStage::QuantizeFinalMap;
-      break;
-    }
-    case FrameWorkStage::QuantizeFinalMap: {
-      const float *input =
-          spectrum_.data() + (workGranule_ * kChannels + workChannel_) * kGranuleSamples;
-      GranuleChannel &logical = frame.data[workGranule_][workChannel_];
-      logical.globalGain = static_cast<std::uint8_t>(quantHigh_);
-      quantRangeExceeded_ = quantizeCandidateValues(input, logical, logical.globalGain);
-      frameWorkStage_ = FrameWorkStage::QuantizeFinalHuffman;
       break;
     }
     case FrameWorkStage::QuantizeFinalHuffman: {
@@ -1663,6 +1686,8 @@ private:
       }
       break;
     }
+    case FrameWorkStage::QuantizeBinaryMap:
+    case FrameWorkStage::QuantizeFinalMap:
     case FrameWorkStage::Idle:
     case FrameWorkStage::Ready:
       break;
@@ -1771,8 +1796,10 @@ private:
   std::unique_ptr<GranuleChannel> bestQuantized_;
   std::array<mp3::PsychoBands, 2> bandLayouts_{};
   std::array<std::array<std::uint8_t, kGranuleSamples>, 2> lineFactors_{};
+  std::array<std::uint16_t, kGranuleSamples> shortWindowLines_{};
   std::array<std::array<std::array<double, 13>, kChannels>, 2> previousShortEnergy_{};
   std::array<double, kMaximumScaleFactorBands> quantNoiseRatios_{};
+  std::array<double, kMaximumScaleFactorBands> quantSteps_{};
   NoiseScore quantBestScore_{};
   std::array<std::uint32_t, 4> quantOrder_{};
   std::array<double, 4> quantDemand_{};

@@ -35,8 +35,9 @@ const libraryCatalogV1 = Object.freeze({
   resolvePlaybackSource: (trackUid) => ipcRenderer.invoke('library-catalog-v1:resolve-playback-source', { trackUid }),
   prepareLoudnessTagWrite: () => ipcRenderer.invoke('library-catalog-v1:prepare-loudness-tag-write'),
   discardLoudnessTagSnapshot: snapshotId => ipcRenderer.invoke('library-catalog-v1:discard-loudness-tag-snapshot', { snapshotId }),
-  writeLoudnessTags: ({ snapshotId, scanOptions }) => ipcRenderer.invoke('library-catalog-v1:write-loudness-tags',
-    scanOptions ? { snapshotId, scanOptions } : { snapshotId }),
+  writeLoudnessTags: ({ snapshotId, scanOptions, tagTarget }) => ipcRenderer.invoke('library-catalog-v1:write-loudness-tags', {
+    snapshotId, ...(scanOptions ? { scanOptions } : {}), ...(tagTarget ? { tagTarget } : {})
+  }),
   showTrackInFolder: (trackUid) => ipcRenderer.invoke('library-catalog-v1:show-track-in-folder', { trackUid }),
   createPlaylist: (request) => ipcRenderer.invoke('library-catalog-v1:create-playlist', request),
   createPlaylistWithItems: (request) => ipcRenderer.invoke('library-catalog-v1:create-playlist-with-items', request),
@@ -252,6 +253,22 @@ const networkOutputV1 = Object.freeze({
   onStatus: callback => addSingleArgIpcListener('network-output-v1:status', callback)
 });
 
+// Plug-in host. The catalog and module paths stay in main; the renderer sees class
+// descriptions, folder labels and failure summaries only.
+const pluginHostV1 = Object.freeze({
+  apiVersion: 1,
+  catalog: () => ipcRenderer.invoke('plugin-host-v1:catalog'),
+  rescan: () => ipcRenderer.invoke('plugin-host-v1:rescan'),
+  addFolder: () => ipcRenderer.invoke('plugin-host-v1:add-folder'),
+  removeFolder: id => ipcRenderer.invoke('plugin-host-v1:remove-folder', { id }),
+  retry: fid => ipcRenderer.invoke('plugin-host-v1:retry', { fid }),
+  importPreset: (id, format) => ipcRenderer.invoke('plugin-host-v1:import-preset', { id, format }),
+  exportPreset: (id, format) => ipcRenderer.invoke('plugin-host-v1:export-preset', { id, format }),
+  offlineStart: slot => ipcRenderer.invoke('plugin-host-v1:offline-start', { slot }),
+  offlineStop: slot => ipcRenderer.invoke('plugin-host-v1:offline-stop', { slot }),
+  onCatalogChanged: callback => addSingleArgIpcListener('plugin-host-v1:catalog-changed', callback)
+});
+
 ipcRenderer.on('sfz-library-v1:range-port', (event, token) => {
   if (event.ports?.length === 1) window.postMessage({ type: 'effetune-sfz-range-port', token }, '*', [event.ports[0]]);
 });
@@ -268,8 +285,13 @@ ipcRenderer.on('network-output-v1:port', event => {
   }
 });
 
-ipcRenderer.on('audio-engine:ports', (event, {token,variant}) => {
-  if (event.ports?.length === 3) window.postMessage({ type: 'effetune-audio-engine-ports', token, variant }, '*', event.ports);
+ipcRenderer.on('audio-engine:ports', (event, {token,variant,processTap}) => {
+  if (event.ports?.length === 3) window.postMessage({ type: 'effetune-audio-engine-ports', token, variant,
+    ...(processTap === true && {processTap:true}) }, '*', event.ports);
+});
+
+ipcRenderer.on('plugin-host-v1:offline-ports', (event, { slot, variant }) => {
+  if (event.ports?.length === 3) window.postMessage({ type: 'effetune-plugin-host-offline-ports', slot, variant }, '*', event.ports);
 });
 
 // LAN remote control (remote-v1). The WebSocket server lives in main; the
@@ -344,6 +366,7 @@ const ALLOWED_IPC_LISTENER_CHANNELS = new Set([
   'open-frequency-response-measurement',
   'open-library-view',
   'open-visualizer-view',
+  'open-plugin-host-settings',
   'reload-with-pipeline-state',
   'request-tray-menu-update',
   'rescan-library',
@@ -404,6 +427,7 @@ contextBridge.exposeInMainWorld(
       openExternal: () => ipcRenderer.invoke('browser:open-external'),
       setPresentation: value => ipcRenderer.invoke('browser:set-presentation', value),
       setCaptureState: value => ipcRenderer.invoke('browser:set-capture-state', value),
+      controlMedia: request => ipcRenderer.invoke('browser:control-media', request),
       saveSettings: value => ipcRenderer.invoke('browser:save-settings', value),
       clearSiteData: () => ipcRenderer.invoke('browser:clear-site-data'),
       onState: callback => addSingleArgIpcListener('browser:state', callback),
@@ -487,11 +511,16 @@ contextBridge.exposeInMainWorld(
     openHomeV1,
     airPlayV1,
     networkOutputV1,
+    pluginHostV1,
     audioEngine: Object.freeze({
       startupDriver: () => ipcRenderer.sendSync('audio-engine:startup-driver'),
       available: () => ipcRenderer.invoke('audio-engine:available'),
-      start: (driver, token) => ipcRenderer.invoke('audio-engine:start', driver, token),
-      stop: () => ipcRenderer.invoke('audio-engine:stop'),
+      start: (driver, token, previousToken) => ipcRenderer.invoke('audio-engine:start', driver, token, previousToken),
+      stop: token => ipcRenderer.invoke('audio-engine:stop', token),
+      restoreApp: token => ipcRenderer.invoke('audio-engine:restore-app', token),
+      listApps: token => ipcRenderer.invoke('audio-engine:list-apps', token),
+      selectApp: (token, app) => ipcRenderer.invoke('audio-engine:select-app', token, app),
+      stopApp: (token, reason) => ipcRenderer.invoke('audio-engine:stop-app', token, reason),
       list: driver => ipcRenderer.invoke('audio-engine:list', driver)
     }),
 

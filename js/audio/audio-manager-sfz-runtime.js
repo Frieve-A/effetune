@@ -1,3 +1,5 @@
+import { sampleStreamSupply } from '../sfz/sample-stream-supply.js';
+
 const SFZ_TYPES = new Set(['SoundFontPlayerPlugin', 'SFZNotePlayerPlugin']);
 const SFZ_CHECKPOINT_TIMEOUT_MS = 5000;
 
@@ -442,18 +444,13 @@ export const audioManagerSfzRuntimeMethods = {
             stream.requests.add(id);
             try { return await pending; } finally { stream.requests.delete(id); }
         };
+        const supply = sampleStreamSupply(data, request, current);
         try {
             await descriptor.sampleProviderFactory({ generation: data.generation,
                 onProvider: provider => { stream.provider = provider; if (!current()) provider.close(); },
                 onProgress: progress,
                 publishWindow: node.port.samplePublishWindow,
-                publish: async page => {
-                    if (!current()) return false;
-                    const answer = await request('sfzPublishPage', 'sfzStreamPagesPublished',
-                        { pluginId: data.pluginId, operationRevision: data.operationRevision, replayEpoch: data.replayEpoch,
-                            generation: data.generation, page }, [page.pcm.buffer]);
-                    return current() && answer?.ok === true;
-                } });
+                publish: supply.publish });
             if (!current()) { this._stopSfzSampleStream(node, data.pluginId, data.generation); return; }
             if (node.port.directSampleSupply !== false && stream.provider?.startSupply && typeof MessageChannel === 'function') {
                 const { port1, port2 } = new MessageChannel();
@@ -484,11 +481,10 @@ export const audioManagerSfzRuntimeMethods = {
                     // while decoding, retaining one follow-up after publication.
                     while (current() && stream.pollRequested) {
                         stream.pollRequested = false;
-                        const answer = await request('sfzPollPages', 'sfzStreamRequests',
-                            { pluginId: data.pluginId, generation: data.generation });
-                        if (!current()) { this._stopSfzSampleStream(node, data.pluginId, data.generation); return; }
-                        if (!answer?.ok) throw new Error('The sample request channel was closed');
-                        await stream.provider.requestPages(answer.requests);
+                        if (await supply.poll(stream.provider) === null) {
+                            this._stopSfzSampleStream(node, data.pluginId, data.generation);
+                            return;
+                        }
                     }
                 } catch (error) { fail(error); }
                 finally { stream.polling = false; }

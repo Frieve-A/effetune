@@ -23,7 +23,7 @@ function dismissTransientUi(win) {
     }
     // Use the same close controls as a tap, including their cleanup and focus restoration.
     const controls = doc.querySelectorAll([
-        '.config-dialog #close-btn', '.audio-config-dialog #cancel-button', '#remote-control-close',
+        '.about-dialog #close-button', '.config-dialog #close-btn', '.audio-config-dialog #cancel-button', '#remote-control-close',
         '.backup-restore-close', '.diagnostic-dialog .backup-restore-actions button:last-child',
         '.ir-library-header button', '.library-dialog-backdrop :is(.library-dialog-close, .library-prompt-cancel)',
         '.midi-mapping-close', '.routing-dialog-close', '.double-blind-test .dbt-close-button',

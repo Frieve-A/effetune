@@ -7,6 +7,11 @@ const { getMainWindow } = require('../../electron/constants.js');
 const { installTestWindowPolicy } = require('./electron-test-display.cjs');
 
 if (process.env.EFFETUNE_AUDIO_ENGINE_NULL === '1') {
+  // Native fixtures supply their own VST folders. Scanning installed plug-ins can launch external services.
+  const catalog = require('../../electron/plugin-host-catalog.cjs');
+  catalog.PluginHostCatalog = class extends catalog.PluginHostCatalog {
+    constructor(options) { super({...options,folders:[]}); }
+  };
   const { AudioEngineHost } = require('../../electron/audio-engine-host.cjs');
   if (process.platform === 'darwin') {
     // The deterministic input is generated in the null backend and has no microphone.

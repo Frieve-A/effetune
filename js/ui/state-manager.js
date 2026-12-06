@@ -2,6 +2,11 @@ import { createUserDataBackupAdapter } from '../user-data-backup/adapters.js';
 import { openUserDataBackupDialog } from '../user-data-backup/dialog.js';
 import { UserDataBackupService } from '../user-data-backup/service.js';
 import { openDiagnosticDialog } from '../diagnostics/diagnostic-dialog.js';
+import { openPluginHostSettingsDialog } from './plugin-host-settings-dialog.js';
+import { isAndroidHost } from '../android/bridge.js';
+import { pluginHostFormatsLabel } from '../native/plugin-host-formats.js';
+
+const ANDROID_PRIVACY_POLICY_URL = 'https://effetune.frieve.com/docs/android-privacy.html';
 
 export class StateManager {
     constructor(audioManager, showNotification = null) {
@@ -18,12 +23,14 @@ export class StateManager {
         this.configSettingsButton = document.getElementById('configSettingsButton');
         this.tourSettingsButton = document.getElementById('tourSettingsButton');
         this.audioConfigSettingsButton = document.getElementById('audioConfigSettingsButton');
+        this.pluginHostSettingsButton = document.getElementById('pluginHostSettingsButton');
         this.benchmarkSettingsButton = document.getElementById('benchmarkSettingsButton');
         this.measurementSettingsButton = document.getElementById('measurementSettingsButton');
         this.backupRestoreSettingsButton = document.getElementById('backupRestoreSettingsButton');
         this.resetAudioSettingsButton = document.getElementById('resetAudioSettingsButton');
         this.diagnosticsSettingsButton = document.getElementById('diagnosticsSettingsButton');
         this.webUpdateSettingsButton = document.getElementById('webUpdateSettingsButton');
+        this.privacyPolicySettingsButton = document.getElementById('privacyPolicySettingsButton');
         this.shareButton = document.getElementById('shareButton');
         this.installCompleted = this.isInstalledDisplayMode();
         this.nativeInstallUnavailable = false;
@@ -43,6 +50,7 @@ export class StateManager {
             }
         });
         this.audioConfigSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.openAudioConfig()));
+        this.pluginHostSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.openPluginHostSettings()));
         this.configSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.openConfig()));
         this.tourSettingsButton?.addEventListener('click', () => this.runMenuAction(() => window.uiManager.startOnboardingTour()));
         this.benchmarkSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.openFeaturePage('features/effetune_bench.html')));
@@ -54,6 +62,7 @@ export class StateManager {
             const manager = window.webUpdateManager;
             return manager?.waitingBuild ? manager.apply() : manager?.check(true);
         }));
+        this.privacyPolicySettingsButton?.addEventListener('click', () => this.runMenuAction(() => window.open(ANDROID_PRIVACY_POLICY_URL, '_blank')));
 
         this.settingsMenuButton?.addEventListener('click', event => {
             event?.stopPropagation?.();
@@ -89,8 +98,8 @@ export class StateManager {
         this.updateInstallAvailability();
     }
 
-    translate(key, fallback) {
-        const translated = window.uiManager?.t ? window.uiManager.t(key) : '';
+    translate(key, fallback, values) {
+        const translated = window.uiManager?.t ? window.uiManager.t(key, values) : '';
         return translated && translated !== key ? translated : fallback;
     }
 
@@ -136,6 +145,11 @@ export class StateManager {
         if (this.audioConfigSettingsButton) {
             this.audioConfigSettingsButton.textContent = this.translate('dialog.audioConfig.title', 'Audio Configuration');
         }
+        if (this.pluginHostSettingsButton) {
+            const format = pluginHostFormatsLabel(window);
+            this.pluginHostSettingsButton.textContent = this.translate('pluginHost.settings.title', `${format} Plug-ins`, { format });
+            this.pluginHostSettingsButton.hidden = !window.electronAPI?.pluginHostV1;
+        }
         if (this.benchmarkSettingsButton) {
             this.benchmarkSettingsButton.textContent = this.translate('menu.settings.performanceBenchmark', 'Performance Benchmark');
             this.benchmarkSettingsButton.hidden = isElectron;
@@ -153,6 +167,11 @@ export class StateManager {
         if (this.diagnosticsSettingsButton) {
             this.diagnosticsSettingsButton.textContent = this.translate('menu.help.diagnostics', 'Diagnostic Information…');
             this.diagnosticsSettingsButton.hidden = isElectron;
+        }
+        if (this.privacyPolicySettingsButton) {
+            this.privacyPolicySettingsButton.textContent = this.translate('menu.settings.privacyPolicy', 'Privacy Policy');
+            // The published policy covers the Android app only.
+            this.privacyPolicySettingsButton.hidden = !isAndroidHost();
         }
         this.updateWebUpdateAvailability();
     }
@@ -239,6 +258,10 @@ export class StateManager {
         }
         window.uiManager?.flushPipelineStateToLocalStorage?.();
         window.location.href = path;
+    }
+
+    openPluginHostSettings() {
+        return openPluginHostSettingsDialog();
     }
 
     openDiagnostics() {

@@ -5,8 +5,11 @@ import { midiBeatAt } from '../../midi/smf-timeline.js';
 import { MidiFileOutput } from '../../midi/midi-file-output.js';
 import { audibleContextTime } from '../../audio/visual-sync.js';
 import { readMidiWrdBytes } from './midi-wrd-source.js';
+import { isMidiTarget, isHostedInstrument } from '../../audio/audio-manager-live-midi.js';
+import { isLocalFilePath } from './audio-context-manager-metadata.js';
 
-const MIDI_INSTRUMENT_TYPE = 'SoundFontPlayerPlugin';
+// The MIDI target whose state is checkpointed with the song (H-17).
+const MIDI_CHECKPOINT_TYPE = 'SoundFontPlayerPlugin';
 const MIDI_BANK_READINESS_POLL_MS = 25;
 // Renderers report the MIDI position this often; extrapolation never runs further ahead.
 const MIDI_POSITION_REPORT_SECONDS = 1 / 30;
@@ -15,15 +18,18 @@ const MIDI_POSITION_REPORT_SECONDS = 1 / 30;
 const selectedMidiOutput = () => globalThis.window?.midiControllerManager?.getSelectedOutput?.() ?? null;
 
 function scoreFileName(track) {
-  if (typeof track === 'string') return track;
-  return track?.file?.name ?? track?.fileName ?? track?.path ?? track?.name ?? '';
+  const name = track?.file?.name ?? track?.fileName;
+  if (name != null) return name;
+  const path = typeof track === 'string' ? track : track?.path;
+  if (isLocalFilePath(path)) return path.split(path.startsWith('/') ? '/' : /[\\/]/).at(-1);
+  return path ?? track?.name ?? '';
 }
 
 function* enabledMidiInstruments(pipeline) {
   let sectionEnabled = true;
   for (const plugin of pipeline) {
     if (plugin.constructor.name === 'SectionPlugin') { sectionEnabled = plugin.enabled !== false; continue; }
-    if (plugin.constructor.name === MIDI_INSTRUMENT_TYPE && plugin.enabled && sectionEnabled) yield plugin;
+    if (isMidiTarget(plugin) && plugin.enabled && sectionEnabled) yield plugin;
   }
 }
 
@@ -121,7 +127,7 @@ export const midiPlaybackMethods = {
     if (mode === 'reset' || mode === 'live') {
       if (this.audioManager.visualSyncEnabled) this.audioManager.telemetryHub?.clearVisualSyncQueue?.();
       this.midiCheckpointRequest?.finish(false);
-      this.audioManager.clearSfzRuntimeCheckpoints?.({ types: [MIDI_INSTRUMENT_TYPE] });
+      this.audioManager.clearSfzRuntimeCheckpoints?.({ types: [MIDI_CHECKPOINT_TYPE] });
       this.midiRebindCheckpoint = null;
       this.midiCheckpointAvailable = false;
       this.midiCheckpointTimeline = null;
@@ -222,12 +228,16 @@ export const midiPlaybackMethods = {
       .filter(target => target.node === node && !isRuntimeRetiredMidiTarget(this.audioManager, target.plugin, node))
       .map(target => target.plugin.id));
     return (this.audioManager.getSfzRuntimeCheckpoints?.(node) ?? [])
-      .filter(record => record.type === MIDI_INSTRUMENT_TYPE && eligible.has(record.pluginId));
+      .filter(record => record.type === MIDI_CHECKPOINT_TYPE && eligible.has(record.pluginId));
   },
 
   hasHealthyMidiInstruments() {
     const manager = this.audioManager;
     for (const { node, plugin } of this.getMidiInstrumentTargets()) {
+      if (isHostedInstrument(plugin)) {
+        if (plugin._running) return true;
+        continue;
+      }
       if (!plugin.sf || isRuntimeRetiredMidiTarget(manager, plugin, node) ||
           manager.getSfzSamplePreparation?.(plugin, node)) continue;
       const snapshot = manager.getEffectiveActiveWasmAssetSnapshot?.(plugin, [0], { primaryWorklet: node });
@@ -438,18 +448,21 @@ export const midiPlaybackMethods = {
     this.midiPosition = position;
     this.midiSpeed = this.getCurrentState()?.playbackSpeed ?? 1;
     this.midiPlaying = true;
-    this.midiAnchorTime = context.currentTime + .02;
+    const delay = .02;
+    const contextTime = context.currentTime;
+    this.midiAnchorTime = contextTime + delay;
+    const outputAnchor = (this.audioManager.getPresentationRenderSeconds?.() ?? contextTime) + delay;
     for (const node of this.getMidiWorklets()) node.port.postMessage({ type: 'midiStart',
       generation: this.midiGeneration, anchorFrame: Math.round(this.midiAnchorTime * context.sampleRate),
-      delayFrames: Math.round(.02 * context.sampleRate) });
+      delayFrames: Math.round(delay * context.sampleRate) });
     if (this.midiTimeline) {
       this.midiOutput ??= new MidiFileOutput({ getOutput: selectedMidiOutput,
         getClockOffset: now => this.getMidiOutputClockOffset(now) });
-      this.midiOutput.start(this.midiTimeline, { position, anchorTime: this.midiAnchorTime,
+      this.midiOutput.start(this.midiTimeline, { position, anchorTime: outputAnchor,
         speed: this.midiSpeed, generation: this.midiGeneration });
       this.midiStartedTimeline = this.midiTimeline;
     }
-    this.audioManager.clearSfzRuntimeCheckpoints?.({ types: [MIDI_INSTRUMENT_TYPE] });
+    this.audioManager.clearSfzRuntimeCheckpoints?.({ types: [MIDI_CHECKPOINT_TYPE] });
     this.midiCheckpointAvailable = false;
     this.midiCheckpointTimeline = null;
   },
@@ -457,7 +470,7 @@ export const midiPlaybackMethods = {
   // performance.now() milliseconds at which render context time zero is heard.
   getMidiOutputClockOffset(now) {
     const context = this.audioPlayer.audioContext;
-    const heard = this.audioManager.getAudibleContextMs?.() ?? audibleContextTime({ outputTimestamp: context.getOutputTimestamp?.(),
+    const heard = this.audioManager.getAudibleContextMs?.(now) ?? audibleContextTime({ outputTimestamp: context.getOutputTimestamp?.(),
       currentTime: context.currentTime, outputLatency: context.outputLatency,
       baseLatency: context.baseLatency, performanceTime: now });
     return now - heard + (this.audioManager.getTotalPipelineLatencySamples?.() ?? 0) / context.sampleRate * 1000;
@@ -469,7 +482,7 @@ export const midiPlaybackMethods = {
     this.midiSpeed = this.getCurrentState()?.playbackSpeed ?? 1;
     this.midiPosition = position;
     this.midiAnchorTime = context.currentTime;
-    this.midiOutput?.retime(context.currentTime, this.midiSpeed);
+    this.midiOutput?.retime(this.audioManager.getPresentationRenderSeconds?.() ?? this.midiAnchorTime, this.midiSpeed);
     for (const node of this.getMidiWorklets()) node.port.postMessage({ type: 'midiSpeed',
       position, speed: this.midiSpeed, anchorFrame: Math.round(context.currentTime * context.sampleRate) });
   },
@@ -538,6 +551,11 @@ export const midiPlaybackMethods = {
       let unavailable = false;
       let selectedBankLoading = false;
       for (const { node, plugin } of this.getMidiInstrumentTargets()) {
+        if (isHostedInstrument(plugin)) {
+          if (plugin._running) readyTargets++;
+          else unavailable = true;
+          continue;
+        }
         if (isRuntimeRetiredMidiTarget(manager, plugin, node)) { runtimeFailed = true; continue; }
         const snapshot = manager.getEffectiveActiveWasmAssetSnapshot?.(plugin, [0], { primaryWorklet: node });
         const selected = plugin.sf && !plugin._missing && !plugin._error && !snapshot?.stale;

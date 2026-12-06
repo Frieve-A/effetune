@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace effetune {
@@ -60,7 +61,10 @@ using binary_io::writeU32;
 using Stage = NoteSpectrogramStage;
 } // namespace
 
-class SpectralAnalysis final {
+template <bool RetuneOnly> class BasicSpectralAnalysis final {
+  using Frontend = BasicHarmNetFrontend<RetuneOnly>;
+  using Network = BasicHarmNetInference<RetuneOnly>;
+
 public:
   bool ready() const noexcept { return ready_; }
   const NoteAnalysisView &view() const noexcept { return view_; }
@@ -79,7 +83,7 @@ public:
   const TimbreAnalysis *timbreAnalysis() const noexcept { return timbre_.get(); }
   std::uint32_t latencySamples() const noexcept {
     // Match the long-window peak, distributed computation, and shortest revised head.
-    return HarmNetFrontend::referenceDelaySamples(rate_, true) + slots_ * 16u +
+    return Frontend::referenceDelaySamples(rate_, true) + slots_ * 16u +
            kSynthesisRevisionAge * hop_;
   }
   void restartChordKey() noexcept { chord_restart_ = true; }
@@ -108,13 +112,13 @@ public:
     hop_ = std::clamp(static_cast<std::uint32_t>(std::round(rate_ * .02)), 16u, 8192u);
     slots_ = hop_ / 16u;
     for (auto resolution = 0u; resolution < 2u; ++resolution) {
-      frontends_[resolution] = std::make_unique<HarmNetFrontend>();
+      frontends_[resolution] = std::make_unique<Frontend>();
       if (!frontends_[resolution]->prepare(rate_, resolution == 1u))
         return;
     }
     timbre_enabled_ = timbre_requested_;
     event_enabled_ = timbre_requested_ || event_requested_;
-    network_ = std::make_unique<HarmNetInference>();
+    network_ = std::make_unique<Network>();
     network_->setEventEnabled(event_enabled_);
     timbre_ = std::make_unique<TimbreAnalysis>();
     schedule_ = std::make_unique<Schedule>();
@@ -176,8 +180,11 @@ public:
         const auto value = channels > 1u ? audio[frames + frame] : left;
         const auto right = std::isfinite(value) ? value : 0.0F;
         const auto mono = .5F * left + .5F * right;
-        for (auto &frontend : frontends_)
-          frontend->push(mono);
+        frontends_[0]->push(mono);
+        if constexpr (RetuneOnly)
+          frontends_[1]->pushRing(mono);
+        else
+          frontends_[1]->push(mono);
       }
       until_frame_ -= run;
       if (job_active_) {
@@ -197,6 +204,17 @@ public:
         until_frame_ = hop_;
       }
     }
+  }
+  // The borrowed bytes are consumed before the next process call.
+  std::span<const std::uint8_t> takeRetuneRecord() noexcept
+    requires RetuneOnly
+  {
+    if (pending_count_ == 0u)
+      return {};
+    const auto &record = published_[pending_read_];
+    pending_read_ = (pending_read_ + 1u) % kPendingFrames;
+    --pending_count_;
+    return record;
   }
   void writeTelemetry(TelemetryWriter &writer) noexcept {
     while (ready_ && pending_count_ != 0u) {
@@ -272,10 +290,9 @@ private:
     for (auto fine = 0u; fine < kFineDivisions; ++fine)
       if (fine_history_[pitch_frame][pitch * kFineDivisions + fine] > shape)
         shape = fine_history_[pitch_frame][pitch * kFineDivisions + fine];
-    const auto probability =
-        below_floor_[pitch_frame]
-            ? 0.0F
-            : shape * network_->probability(pitch, HarmNetInference::kHeads - 1u);
+    const auto probability = below_floor_[pitch_frame]
+                                 ? 0.0F
+                                 : shape * network_->probability(pitch, Network::kHeads - 1u);
     event_frame_.probabilities[pitch] = probability;
     event_frame_.levels[pitch] = level_history_[pitch_frame][pitch];
     event_frame_.onsets[pitch] = onset;
@@ -300,6 +317,14 @@ private:
       return static_cast<std::uint32_t>(std::max(1.0, std::round(value)));
     };
     const auto addPitch = [&](Stage kind, std::uint32_t pitch, double cost) {
+#if defined(__wasm__) && !defined(__wasm_simd128__)
+      // The original costs use vectorized matrix rows. Scalar WASM spends
+      // substantially more time per tap in the three pitch-network projections.
+      if (kind == Stage::Gather)
+        cost *= 6.8;
+      else if (kind == Stage::PitchConvolution || kind == Stage::Recurrent)
+        cost *= 3.0;
+#endif
       schedule_->addStage(static_cast<std::uint8_t>(kind), 0u, pitch, pitch + 1u, weight(cost));
     };
     if (event_enabled_) {
@@ -312,10 +337,19 @@ private:
       frontends_[resolution]->appendStages(*schedule_, resolution, slots_);
     constexpr std::array<double, 8> convolution = {135.041, 229.243, 236.24,  234.124,
                                                    236.24,  247.303, 255.763, 272.196};
-    for (auto layer = 0u; layer < HarmNetInference::kLayers; ++layer)
+    for (auto layer = 0u; layer < Network::kLayers; ++layer) {
+      auto cost = 10.0 * convolution[layer];
+#if defined(__wasm__) && !defined(__wasm_simd128__)
+      // The full scalar network spends more time in the eight convolution layers.
+      // Timbre notifications can be emitted within a slot, so keep their schedule.
+      if constexpr (!RetuneOnly)
+        if (!timbre_enabled_)
+          cost *= 1.35;
+#endif
       for (auto begin = 0u; begin < 300u; begin += 10u)
         schedule_->addStage(static_cast<std::uint8_t>(Stage::Convolution), layer, begin,
-                            begin + 10u, weight(10u * convolution[layer]));
+                            begin + 10u, weight(cost));
+    }
     const auto compute_min = chord_enabled_ ? 0u : minimum_pitch_;
     const auto compute_max = chord_enabled_ ? kPitches - 1u : maximum_pitch_;
     const auto gather_min = compute_min >= 24u ? compute_min - 24u : 0u;
@@ -439,15 +473,21 @@ private:
       timbre_time_ = static_cast<float>(time - static_cast<double>(kTimbreDelay * hop_) / rate_);
     }
     fine_history_[history_head_].fill(0.0F);
-    level_history_[history_head_].fill(-240.0F);
-    chord_level_.fill(-240.0F);
     below_floor_[history_head_] = frontends_[0]->belowFloor();
-    for (auto cell = 0u; cell < kFinePitches; ++cell)
-      writeF32(staging_.data() + kLevelOffset + cell * 4u, -240.0F);
+    if constexpr (!RetuneOnly) {
+      level_history_[history_head_].fill(-240.0F);
+      chord_level_.fill(-240.0F);
+      for (auto cell = 0u; cell < kFinePitches; ++cell)
+        writeF32(staging_.data() + kLevelOffset + cell * 4u, -240.0F);
+    }
     std::fill_n(staging_.begin() + kPitchCentsOffset, 4u * kPitches, std::uint8_t{0});
   }
   void runStage(const ::effetune::dsp::SchedulerStage &stage) noexcept {
     const auto kind = static_cast<Stage>(stage.kind);
+    // Keep the stage schedule so the age-two records keep their original timing.
+    if constexpr (RetuneOnly)
+      if (kind == Stage::Prefix)
+        return;
     if (kind <= Stage::Prefix) {
       if (!frontends_[stage.channel]->run(kind, stage.begin, stage.end,
                                           features_[stage.channel].data()))
@@ -519,17 +559,19 @@ private:
           continue;
         if (visible)
           writeF32(staging_.data() + kPitchCentsOffset + pitch * 4u, cents);
-        auto strongest = 0u;
-        for (auto division = 0u; division < kFineDivisions; ++division) {
-          const auto value = level(pitch, division);
-          if (visible)
-            writeF32(staging_.data() + kLevelOffset + (pitch * kFineDivisions + division) * 4u,
-                     value);
-          if (division == 0u || shape[division] > shape[strongest]) {
-            strongest = division;
-            chord_level_[pitch] = value;
+        if constexpr (!RetuneOnly) {
+          auto strongest = 0u;
+          for (auto division = 0u; division < kFineDivisions; ++division) {
+            const auto value = level(pitch, division);
             if (visible)
-              level_history_[history_head_][pitch] = value;
+              writeF32(staging_.data() + kLevelOffset + (pitch * kFineDivisions + division) * 4u,
+                       value);
+            if (division == 0u || shape[division] > shape[strongest]) {
+              strongest = division;
+              chord_level_[pitch] = value;
+              if (visible)
+                level_history_[history_head_][pitch] = value;
+            }
           }
         }
       }
@@ -556,15 +598,18 @@ private:
       break;
     }
     case Stage::Publish: {
-      const auto oldest = (history_head_ + kHistoryFrames - kRevisionFrames) % kHistoryFrames;
       const auto revised = history_frames_ >= kRevisionFrames;
-      writeU32(staging_.data() + kRevisionAgeOffset, revised ? kRevisionFrames : 0u);
-      publishConfidences(kConfidenceOffset, history_head_, 0u);
-      if (revised)
-        publishConfidences(kRevisedOffset, oldest, HarmNetInference::kHeads - 1u);
-      else
-        std::fill_n(staging_.begin() + kRevisedOffset, 4u * kFinePitches, std::uint8_t{0});
-      for (auto i = 0u; i < kIntermediateAges.size(); ++i) {
+      if constexpr (!RetuneOnly) {
+        const auto oldest = (history_head_ + kHistoryFrames - kRevisionFrames) % kHistoryFrames;
+        writeU32(staging_.data() + kRevisionAgeOffset, revised ? kRevisionFrames : 0u);
+        publishConfidences(kConfidenceOffset, history_head_, 0u);
+        if (revised)
+          publishConfidences(kRevisedOffset, oldest, Network::kHeads - 1u);
+        else
+          std::fill_n(staging_.begin() + kRevisedOffset, 4u * kFinePitches, std::uint8_t{0});
+      }
+      constexpr auto count = RetuneOnly ? 1u : kIntermediateAges.size();
+      for (auto i = 0u; i < count; ++i) {
         const auto age = kIntermediateAges[i], offset = kIntermediateOffset + i * kRevisionBytes;
         const auto available = history_frames_ >= age;
         writeU32(staging_.data() + offset, available ? age : 0u);
@@ -579,29 +624,31 @@ private:
       break;
     }
     case Stage::Commit:
-      if (view_.count < analysis_frames_.size()) {
-        event_frame_.sampleOffset = commit_offset_;
-        event_frames_[view_.count] = event_frame_;
-        auto &frame = analysis_frames_[view_.count++];
-        frame.sampleOffset = commit_offset_;
-        const auto level_frame =
-            (history_head_ + kHistoryFrames - 1u - kSynthesisRevisionAge) % kHistoryFrames;
-        const auto onset_frame = (history_head_ + kHistoryFrames - 2u) % kHistoryFrames;
-        for (auto pitch = 0u; pitch < kPitches; ++pitch) {
-          float probability = 0.0F;
-          for (auto fine = 0u; fine < kFineDivisions; ++fine) {
-            const auto cell = pitch * kFineDivisions + fine;
-            float value;
-            std::memcpy(&value, staging_.data() + kIntermediateOffset + 4u + cell * 4u, 4u);
-            if (value > probability)
-              probability = value;
+      if constexpr (!RetuneOnly) {
+        if (view_.count < analysis_frames_.size()) {
+          event_frame_.sampleOffset = commit_offset_;
+          event_frames_[view_.count] = event_frame_;
+          auto &frame = analysis_frames_[view_.count++];
+          frame.sampleOffset = commit_offset_;
+          const auto level_frame =
+              (history_head_ + kHistoryFrames - 1u - kSynthesisRevisionAge) % kHistoryFrames;
+          const auto onset_frame = (history_head_ + kHistoryFrames - 2u) % kHistoryFrames;
+          for (auto pitch = 0u; pitch < kPitches; ++pitch) {
+            float probability = 0.0F;
+            for (auto fine = 0u; fine < kFineDivisions; ++fine) {
+              const auto cell = pitch * kFineDivisions + fine;
+              float value;
+              std::memcpy(&value, staging_.data() + kIntermediateOffset + 4u + cell * 4u, 4u);
+              if (value > probability)
+                probability = value;
+            }
+            frame.probabilities[pitch] = probability;
+            frame.levels[pitch] = level_history_[level_frame][pitch];
+            frame.onsets[pitch] =
+                below_floor_[onset_frame] || pitch < minimum_pitch_ || pitch > maximum_pitch_
+                    ? 0.0F
+                    : network_->onset(pitch);
           }
-          frame.probabilities[pitch] = probability;
-          frame.levels[pitch] = level_history_[level_frame][pitch];
-          frame.onsets[pitch] =
-              below_floor_[onset_frame] || pitch < minimum_pitch_ || pitch > maximum_pitch_
-                  ? 0.0F
-                  : network_->onset(pitch);
         }
       }
       if (pending_count_ == kPendingFrames) {
@@ -661,8 +708,8 @@ private:
     return static_cast<float>(corrected > -240.0 ? corrected : -240.0);
   }
   using Schedule = ::effetune::dsp::StageSchedule<32768u, 512u>;
-  std::array<std::unique_ptr<HarmNetFrontend>, 2> frontends_;
-  std::unique_ptr<HarmNetInference> network_;
+  std::array<std::unique_ptr<Frontend>, 2> frontends_;
+  std::unique_ptr<Network> network_;
   ChordKeyHead chord_;
   bool chord_enabled_ = false, chord_restart_ = false, pending_note_written_ = false;
   std::array<float, 88> chord_level_{};
@@ -701,6 +748,9 @@ private:
   NoteAnalysisView view_{};
   std::uint32_t commit_offset_ = 0u;
 };
+
+using SpectralAnalysis = BasicSpectralAnalysis<false>;
+using RetuneSpectralAnalysis = BasicSpectralAnalysis<true>;
 
 } // namespace effetune::plugins::analyzer
 #endif

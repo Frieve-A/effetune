@@ -49,10 +49,10 @@ async function runTransaction(indexedDB, operate) {
 // `speakerDistortion` is the optional request of the Distortion Correction effect
 // for the measurement page ({view: 'speakerDistortionSetup'} or {view: 'checkAgain', ...}).
 export async function putPipelineHandoff(
-    { snapshot, pluginNames, speakerDistortion },
+    { snapshot, pluginNames, speakerDistortion, vst3Skipped = false },
     { indexedDB = globalThis.indexedDB } = {}
 ) {
-    const entry = { id: ENTRY_ID, snapshot, pluginNames };
+    const entry = { id: ENTRY_ID, snapshot, pluginNames, vst3Skipped };
     if (speakerDistortion !== undefined) entry.speakerDistortion = speakerDistortion;
     await runTransaction(indexedDB, store => store.put(entry));
 }
@@ -68,6 +68,7 @@ export async function takePipelineHandoffOnce({ indexedDB = globalThis.indexedDB
         ? {
             snapshot: entry.snapshot,
             pluginNames: entry.pluginNames,
+            vst3Skipped: entry.vst3Skipped === true,
             speakerDistortion: entry.speakerDistortion ?? null
         }
         : null;

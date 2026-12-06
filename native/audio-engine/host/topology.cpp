@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "pipeline.h"
+#include "plugin_roles.h"
 #include "registry.h"
 #include <algorithm>
 #include <cmath>
@@ -41,16 +42,10 @@ public:
         return false;
       if (params.skip)
         continue;
-      const auto *type = registry::find(params.type.c_str());
-      if (!type || type->paramsHash != params.layoutHash ||
-          type->paramsFloatCount != params.params.size() ||
-          type->paramsByteCapacity < params.bytes.size() ||
-          !std::all_of(
-              params.params.begin(), params.params.end(), [](float v) { return std::isfinite(v); }))
+      if (!pipeline_.validParameters(params))
         return false;
     }
-    auto create = [&](const char *type) {
-      const auto handle = pipeline_.engine_.createInstance(type);
+    auto track = [&](std::uint32_t handle) {
       if (handle)
         created_.push_back(handle);
       return handle;
@@ -65,13 +60,14 @@ public:
       const auto old = pipeline_.slots_.find(id);
       auto &slot = nextSlots_[id];
       const bool retained =
-          old != pipeline_.slots_.end() && old->second.settings.type == params.type;
+          old != pipeline_.slots_.end() && Pipeline::sameNode(old->second.settings, params);
       if (retained) {
         if (params.skip && old->second.kernel) {
           retired_.push_back(old->second.kernel);
           retiredRuntimeIds_.push_back(id);
         } else if (old->second.kernel) {
           slot.kernel = old->second.kernel;
+          slot.instrumentReady = old->second.instrumentReady;
           retained_.push_back(id);
         }
         if (params.skip || params.displayOnly)
@@ -90,10 +86,9 @@ public:
         if (pipeline_.assets_.lower_bound({id, 0}) !=
             pipeline_.assets_.upper_bound({id, UINT32_MAX}))
           return false;
-        slot.kernel = create(params.type.c_str());
+        slot.kernel = track(pipeline_.create(slot, params));
         if (!slot.kernel || !pipeline_.stage(slot, params, true) ||
-            (params.type == "SoundFontPlayerPlugin" &&
-             !pipeline_.midi.installMap(pipeline_.engine_, slot.kernel)) ||
+            (midiTarget(params) && !pipeline_.midi.installMap(pipeline_.engine_, slot.kernel)) ||
             pipeline_.engine_.setInstanceTap(slot.kernel, id) != ET_OK)
           return false;
         slot.holdAsset = true;
@@ -102,7 +97,7 @@ public:
                   old->second.settings.bytes != params.bytes || old->second.settings.skip))
         mutations_.push_back(id);
       if ((params.skip || params.displayOnly) && !slot.passthrough) {
-        slot.passthrough = create("VolumePlugin");
+        slot.passthrough = track(pipeline_.engine_.createInstance("VolumePlugin"));
         if (slot.passthrough)
           pipeline_.engine_.setInstanceTap(slot.passthrough, id);
         const float gain = 0;
@@ -128,7 +123,7 @@ public:
     }
     for (const auto &[id, slot] : pipeline_.slots_) {
       auto it = nextSlots_.find(id);
-      if (it != nextSlots_.end() && it->second.settings.type == slot.settings.type)
+      if (it != nextSlots_.end() && Pipeline::sameNode(it->second.settings, slot.settings))
         continue;
       removedIds_.push_back(id);
       retiredRuntimeIds_.push_back(id);
@@ -200,7 +195,7 @@ public:
       pipeline_.engine_.resetInstance(handle);
     for (auto id : retiredRuntimeIds_) {
       const auto &type = pipeline_.slots_.at(id).settings.type;
-      if (type == "SoundFontPlayerPlugin" || type == "SFZNotePlayerPlugin")
+      if (assetSampler(type))
         ++pipeline_.runtimeRevision_;
       for (auto it = pipeline_.assets_.lower_bound({id, 0});
            it != pipeline_.assets_.end() && it->first.first == id; ++it) {

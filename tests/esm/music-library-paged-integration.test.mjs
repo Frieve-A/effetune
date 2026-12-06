@@ -1601,26 +1601,27 @@ test('unchanged Search entity groups keep their existing DOM', async () => {
   });
 });
 
+function countLabels(labels) {
+  return (key, params = {}) => labels[key]?.replace('{count}', params.count) ?? key;
+}
+
 test('playlist captions localize itemCount and preserve an explicit zero', () => {
   const view = new LibraryView({
     manager: createPagedManager(),
-    uiManager: { t: key => key === 'library.status.tracks' ? 'songs' : key }
+    uiManager: { t: countLabels({ 'library.count.tracks.one': '{count} song', 'library.count.tracks.other': '{count} songs' }) }
   });
 
   assert.equal(view.getPagedEntityCaption({ itemCount: 0 }, 'playlist'), '0 songs');
+  assert.equal(view.getPagedEntityCaption({ itemCount: 1 }, 'playlist'), '1 song');
   assert.equal(view.getPagedEntityCaption({ itemCount: 42 }, 'playlist'), '42 songs');
 });
 
 test('playlist detail header and live status announce resolved and unresolved totals', async () => {
   const document = { createElement: tagName => new PagedDomElement(tagName) };
   await withGlobals({ document }, async () => {
-    const labels = {
-      'library.status.tracks': 'songs',
-      'library.status.unresolved': 'Missing'
-    };
     const view = new LibraryView({
       manager: createPagedManager(),
-      uiManager: { t: key => labels[key] ?? key }
+      uiManager: { t: countLabels({ 'library.count.tracks.other': '{count} songs', 'library.status.unresolved': 'Missing' }) }
     });
     view.currentView = 'playlists';
     view.detail = { type: 'playlist', key: 'playlist-1', name: 'Mix' };
@@ -5282,7 +5283,6 @@ test('paged media card Play starts playback without competing with an entity pag
     view.uiManager = {
       t(key) {
         if (key === 'library.playlist.system.favorites') return 'お気に入り';
-        if (key === 'library.status.tracks') return 'tracks';
         if (key === 'library.action.play') return 'Play';
         return key;
       }

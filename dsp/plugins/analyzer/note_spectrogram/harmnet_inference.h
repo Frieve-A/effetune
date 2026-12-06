@@ -6,6 +6,9 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#endif
 namespace effetune::plugins::analyzer {
 namespace harmnet_detail::stem {
 inline constexpr std::uint32_t kPitches = 88u, kBins = 300u, kChannels = 24u, kHidden = 64u,
@@ -35,7 +38,7 @@ static_assert(kHistoryFloats == 207900u);
 
 } // namespace harmnet_detail::stem
 // Fixed causal stem, interval mixer and recurrent heads; no processing-time allocation.
-class HarmNetInference final {
+template <bool RetuneOnly> class BasicHarmNetInference final {
 public:
   static constexpr std::uint32_t kPitches = 88u, kBins = 300u, kChannels = 24u, kHidden = 64u;
   static constexpr std::uint32_t kRank = 16u, kHeads = 4u, kLayers = 8u, kGates = 192u;
@@ -187,11 +190,13 @@ public:
       harmnet_detail::accumulateRows<kHidden, kHeads>(logit,
                                                       weight(harmnet_weights::kPresenceWeight), hp);
 
-      const auto *onset_weights = weight(harmnet_weights::kOnsetWeight) + p * kHidden;
-      auto onset = weight(harmnet_weights::kOnsetBias)[p];
-      for (auto j = 0u; j < kHidden; ++j)
-        onset += onset_weights[j] * hp[j];
-      onset_logits_[p] = onset;
+      if constexpr (!RetuneOnly) {
+        const auto *onset_weights = weight(harmnet_weights::kOnsetWeight) + p * kHidden;
+        auto onset = weight(harmnet_weights::kOnsetBias)[p];
+        for (auto j = 0u; j < kHidden; ++j)
+          onset += onset_weights[j] * hp[j];
+        onset_logits_[p] = onset;
+      }
     }
   }
   void copyTimbreFeatures(std::uint32_t pitch, float *a, float *z) const noexcept {
@@ -259,7 +264,26 @@ private:
       const float *rows[3];
       for (auto tap = 0u; tap < 3u; ++tap)
         rows[tap] = slot(layer, 2u - tap) + c * in_stride + in_padding;
-      for (auto f = begin; f < end; ++f) {
+      auto f = begin;
+#if defined(__wasm_simd128__)
+      if constexpr (RetuneOnly) {
+        v128_t weights[21];
+        for (auto i = 0u; i < 21u; ++i)
+          weights[i] = wasm_f32x4_splat(w[i]);
+        for (; f + 4u <= end; f += 4u) {
+          auto value = wasm_f32x4_splat(bias);
+          for (auto tap = 0u; tap < 3u; ++tap) {
+            const auto *source = rows[tap] + static_cast<int>(f);
+            for (auto k = 0u; k < 7u; ++k) {
+              const auto samples = wasm_v128_load(source + step * (static_cast<int>(k) - 3));
+              value = wasm_f32x4_add(value, wasm_f32x4_mul(weights[tap * 7u + k], samples));
+            }
+          }
+          wasm_v128_store(dest + f, value);
+        }
+      }
+#endif
+      for (; f < end; ++f) {
         auto value = bias;
         for (auto tap = 0u; tap < 3u; ++tap) {
           const auto *source = rows[tap] + static_cast<int>(f);
@@ -315,7 +339,25 @@ private:
   template <std::uint32_t Kernel>
   static void convolveRow(float *dest, const float *source, const float *w, std::uint32_t dilation,
                           std::uint32_t begin, std::uint32_t end) noexcept {
-    for (auto f = begin; f < end; ++f) {
+    auto f = begin;
+#if defined(__wasm_simd128__)
+    if constexpr (RetuneOnly) {
+      v128_t weights[Kernel];
+      for (auto k = 0u; k < Kernel; ++k)
+        weights[k] = wasm_f32x4_splat(w[k]);
+      for (; f + 4u <= end; f += 4u) {
+        auto value = wasm_v128_load(dest + f);
+        for (auto k = 0u; k < Kernel; ++k) {
+          const auto offset =
+              static_cast<int>(dilation) * (static_cast<int>(k) - static_cast<int>(Kernel / 2u));
+          const auto samples = wasm_v128_load(source + static_cast<int>(f) + offset);
+          value = wasm_f32x4_add(value, wasm_f32x4_mul(weights[k], samples));
+        }
+        wasm_v128_store(dest + f, value);
+      }
+    }
+#endif
+    for (; f < end; ++f) {
       auto value = dest[f];
       for (auto k = 0u; k < Kernel; ++k)
         value +=
@@ -338,5 +380,6 @@ private:
   std::array<float, kPitches> event_onsets_{};
   bool event_enabled_ = false;
 };
+using HarmNetInference = BasicHarmNetInference<false>;
 } // namespace effetune::plugins::analyzer
 #endif

@@ -376,7 +376,8 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
       const collect = () => {
         for (const payload of readFrames(binding, packet)) {
           assert.equal(payload.getUint32(1496, true), 1);
-          assert.ok(Math.abs(payload.getFloat32(1504, true) - 0.07) < 1e-7);
+          // The first instance adds two inference stages at 300 Hz to the decoder delay.
+          assert.ok(Math.abs(payload.getFloat32(1504, true) - (0.07 + 2 / 300)) < 1e-7);
           for (let i = 0; i < payload.getUint32(1500, true); i++) {
             const slot = 1512 + 32 * i;
             const lane = payload.getUint8(slot + 28);

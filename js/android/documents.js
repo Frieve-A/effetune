@@ -1,4 +1,4 @@
-import { base64ToBytes, bytesToBase64, getAndroidBridge } from './bridge.js';
+import { base64ToBytes, bytesToBase64, getAndroidBridge, withAndroidScreenOn } from './bridge.js';
 
 export const ANDROID_FILE_CHUNK_BYTES = 256 * 1024;
 
@@ -8,7 +8,11 @@ export class AndroidDocuments {
     pick(options) { return this.bridge.request('documents.pick', options); }
     list(uri, offset = 0) { return this.bridge.request('documents.list', { uri, offset, limit: 256 }); }
 
-    async read(uri, { maximumBytes, signal } = {}) {
+    read(uri, options) {
+        return withAndroidScreenOn(() => this.readChunks(uri, options));
+    }
+
+    async readChunks(uri, { maximumBytes, signal } = {}) {
         if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) {
             throw new RangeError('A document read requires a size limit');
         }
@@ -33,7 +37,11 @@ export class AndroidDocuments {
         return bytes;
     }
 
-    async write(uri, blob, { signal, onProgress } = {}) {
+    write(uri, blob, options) {
+        return withAndroidScreenOn(() => this.writeChunks(uri, blob, options));
+    }
+
+    async writeChunks(uri, blob, { signal, onProgress } = {}) {
         const source = blob instanceof Blob ? blob : new Blob([blob]);
         onProgress?.({ written: 0, total: source.size });
         for (let offset = 0; offset < source.size || offset === 0; offset += ANDROID_FILE_CHUNK_BYTES) {

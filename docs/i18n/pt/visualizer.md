@@ -104,7 +104,7 @@ Adicione **Counter** para mostrar a posição atual do player integrado, acompan
 
 Durante o AirPlay, **Counter** e **Seek Bar** mostram a posição da faixa quando informada pelo dispositivo de origem e acompanham suas atualizações. A busca na faixa e os comandos de reprodução não compatíveis ficam indisponíveis. **Parar** encerra a recepção atual. Consulte o [guia de música em rede](openhome.md) para saber como configurar e entender os formatos de áudio.
 
-Em uma página em reprodução no navegador integrado, **Counter** e **Seek Bar** apenas exibem a posição e a duração. Como no AirPlay, a busca na faixa e as ações de **Playback Control** ficam indisponíveis.
+Enquanto o reprodutor estiver aberto, os botões de **Playback Control** controlam o reprodutor. Feche-o para controlar a música no navegador integrado. Conforme os recursos da página, você pode iniciar, pausar ou parar a reprodução e passar para a faixa anterior ou seguinte. Os botões indisponíveis ficam esmaecidos. **Counter** e **Seek Bar** mostram a posição e a duração da faixa. Use os controles do site para mudar de posição, ativar a reprodução aleatória ou repetir.
 
 - **Número na lista**, **Horas**, **Minutos**, **Segundos** e **Frações de segundo** mostram ou ocultam cada campo separadamente. O padrão é `hh:mm:ss.mmm`, sem o número. A numeração da lista do player começa em 1; com entrada externa, aparece 00. A maior unidade inteira visível acumula o tempo: sem horas, aparecem minutos totais; sem horas nem minutos, segundos totais.
 - **Casas decimais** (1–4, padrão 3) define a quantidade de casas; 3 corresponde a milissegundos. **Separadores** › **Tempo** (`:`), **Frações de segundo** (`.`) e **Número** (um espaço) aceitam até oito caracteres cada ou podem ficar vazios.

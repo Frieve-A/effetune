@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
-import { ANDROID_ORIGIN, bytesToBase64, getAndroidBridge } from '../../js/android/bridge.js';
+import { ANDROID_ORIGIN, bytesToBase64, getAndroidBridge, holdAndroidScreenOn,
+    withAndroidScreenOn } from '../../js/android/bridge.js';
 import { AndroidDocumentFile, requestAndroidDocument, receiveAndroidDocumentReply,
     forwardAndroidDocumentRequest } from '../../js/android/library-io.js';
 import { AndroidLibraryFilesystem } from '../../js/android/library-filesystem.js';
@@ -33,6 +34,51 @@ async function withDocuments(handler, callback) {
     });
 }
 after(() => bridge?.close());
+
+test('Android screen stays on until the last overlapping operation exits, including failure', async () => {
+    const requests = [];
+    await withDocuments(({ command, payload }) => {
+        assert.equal(command, 'window.keepScreenOn');
+        requests.push(payload.enabled);
+        return {};
+    }, async () => {
+        const release = holdAndroidScreenOn();
+        await assert.rejects(withAndroidScreenOn(() => { throw new Error('work failed'); }), /work failed/);
+        assert.deepEqual(requests, [true]);
+        release();
+        release();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(requests, [true, false]);
+    });
+});
+
+test('Android scan reuses listing metadata and playback stats only the saved document URI', async () => {
+    const tree = 'content://test/tree/music';
+    const existing = { uri: tree + '/document/existing', name: 'track.flac', size: 42, lastModified: 123 };
+    const requests = [];
+    await withDocuments(({ command, payload }) => {
+        requests.push([command, payload.uri ?? payload.relativePath]);
+        if (command === 'documents.list') return { entries: [existing] };
+        if (command === 'documents.stat') return payload.uri === existing.uri ? existing : {};
+        if (command === 'documents.resolve') return existing;
+        if (command === 'documents.read') return { data: bytesToBase64(Uint8Array.of(11, 22)) };
+        assert.fail(command);
+    }, async () => {
+        const adapter = new AndroidLibraryFilesystem({ rootHandle: { androidUri: tree } });
+        const [entry] = await Array.fromAsync(adapter.enumerateDirectory());
+        assert.deepEqual(await adapter.statFile({ entry }), { fileIdentity: existing.uri, size: 42, mtimeMs: 123 });
+        assert.deepEqual(requests, [['documents.list', tree]]);
+        assert.equal((await adapter.getFile(entry.relativePath, undefined, existing.uri)).androidUri, existing.uri);
+        assert.deepEqual(requests.splice(1), [['documents.stat', existing.uri]]);
+        const stale = tree + '/document/missing';
+        assert.equal((await adapter.getFile(entry.relativePath, undefined, stale)).androidUri, existing.uri);
+        assert.deepEqual(requests.slice(1), [['documents.stat', stale], ['documents.resolve', entry.relativePath]]);
+        const source = await adapter.openFileSource({ relativePath: entry.relativePath, fileIdentity: existing.uri });
+        assert.equal(source.size, 42);
+        assert.deepEqual(await source.read(4, 2), Uint8Array.of(11, 22));
+        assert.deepEqual(requests.at(-1), ['documents.read', existing.uri]);
+    });
+});
 
 test('SAF worker replies correlate concurrent reads and release rejected operations', async () => {
     const requests = [];
@@ -274,11 +320,13 @@ test('Android downloads retain revoked Blob data and distinguish cancel from exp
             complete = () => { clearTimeout(guard); resolve(); };
             download();
         });
-        assert.deepEqual(requests.map(request => request.command), ['documents.pick', 'documents.write', 'documents.share']);
-        assert.equal(atob(requests[1].payload.data), 'exported');
+        assert.deepEqual(requests.map(request => request.command),
+            ['documents.pick', 'window.keepScreenOn', 'documents.write', 'window.keepScreenOn', 'documents.share']);
+        assert.deepEqual([requests[1].payload.enabled, requests[3].payload.enabled], [true, false]);
+        assert.equal(atob(requests[2].payload.data), 'exported');
         // The native Save/Share chooser is labelled in the app's language.
         assert.equal(requests[0].payload.saveLabel, 't:fileExport.android.save');
-        assert.equal(requests[2].payload.title, 't:fileExport.android.share');
+        assert.equal(requests[4].payload.title, 't:fileExport.android.share');
         mode = 'cancel';
         await new Promise((resolve, reject) => {
             const guard = setTimeout(() => reject(new Error('Export picker did not open')), 2000);
@@ -303,6 +351,7 @@ test('Android export interception leaves ordinary and external links alone and s
     const requests = [], fetched = [];
     let click, complete;
     await withDocuments(({ command, payload }) => {
+        if (command === 'window.keepScreenOn') return {};
         requests.push({ command, payload });
         if (command === 'documents.pick') return { uri: 'content://export' };
         assert.equal(command, 'documents.write');

@@ -38,7 +38,7 @@
   },
   "performanceBudgetMs": 2500,
   "referenceEngine": "native-headphone-eq-direct-double-v1",
-  "referenceHash": "bb0f9caf029c816dcfa539b4b7cbf6b9d0d72ae2b433a25dfb7dad9064331ef0",
+  "referenceHash": "b6d1f95a5a35b6f51c66a22cc37c8624920b74ef863aa5551a61ba524157bb8c",
   "outputFloats": 6144,
   "byteLength": 24576,
   "binary": "case-002.f32"

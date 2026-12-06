@@ -160,7 +160,9 @@ void Measurement::capture(std::span<const float> input, unsigned frames,
     return;
   const bool running = state() == State::Running;
   const bool record = running && !loop_;
-  if (running && (clock.discontinuity || (expectedInput_ && *expectedInput_ != clock.position))) {
+  // A reliable position can disambiguate a discontinuity flag; an estimated one cannot.
+  if (running && expectedInput_ &&
+      (*expectedInput_ != clock.position || (clock.discontinuity && !clock.deviceTimeNs))) {
     interrupt();
     return;
   }

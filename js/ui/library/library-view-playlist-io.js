@@ -1,4 +1,5 @@
 import { escapeHtml } from '../../utils/escape-html.js';
+import { holdAndroidScreenOn } from '../../android/bridge.js';
 import {
   ICONS,
   PLAYLIST_PICKER_FOCUS_TIMEOUT_MS,
@@ -167,6 +168,7 @@ export const playlistIoMethods = {
   },
 
   async handleExportPlaylist(playlist, format) {
+    const releaseScreen = holdAndroidScreenOn();
     try {
       const isXspf = format === 'xspf';
       const dialogTitle = this.t(isXspf ? 'library.action.exportXSPF' : 'library.action.exportM3U8');
@@ -194,6 +196,8 @@ export const playlistIoMethods = {
         : this.t('library.error.actionFailed');
       console.error('Music Library playlist export failed:', error);
       this.uiManager?.setError?.(message, true);
+    } finally {
+      releaseScreen();
     }
   },
 

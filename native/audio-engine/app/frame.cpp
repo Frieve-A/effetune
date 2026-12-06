@@ -23,7 +23,9 @@ bool instrumentMessage(const JsonValue &message) {
   const auto type = message.GetString("type");
   return type == "sfzCheckpoints" || type == "midiCheckpoints" || type == "sfzRuntimeStarted" ||
          type == "soundFontMixerActionApplied" || type == "midiTransport" ||
-         type == "sfzStartRuntime";
+         type == "sfzStartRuntime" || type == "pluginHostSetState" ||
+         type == "pluginHostStateBody" || type == "pluginHostPresetImport" ||
+         type == "pluginHostPresetData";
 }
 bool readWire(std::istream &input, Frame &frame) {
   std::array<std::uint8_t, 9> header{};
@@ -76,8 +78,7 @@ bool isFileControl(const JsonValue &message) {
          type == "fileFlush" || type == "fileCancelNext";
 }
 
-bool readFrame(std::istream &input, Frame &frame,
-               const std::function<void(const Frame &)> &onFeed) {
+bool readFrame(std::istream &input, Frame &frame, const std::function<void(Frame &)> &onFeed) {
   if (!readWire(input, frame))
     return false;
   if (frame.message.GetString("type") != "attachmentPart")

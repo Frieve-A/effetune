@@ -104,7 +104,8 @@ export async function runNativeCase({
   runnerPath = defaultNativeRunnerPath(),
   repoRoot = DEFAULT_REPO_ROOT,
   allocations = false,
-  referenceDirect = false
+  referenceDirect = false,
+  onProcess = null
 }) {
   const resolvedRunner = path.resolve(repoRoot, runnerPath);
   await requireFile(resolvedRunner, 'Native DSP parity runner');
@@ -125,7 +126,20 @@ export async function runNativeCase({
     args.push('--seed-low', String(seed.low), '--seed-high', String(seed.high));
     if (allocations) args.push('--allocations');
     if (referenceDirect) args.push('--reference-direct');
-    await spawnAndCollect(resolvedRunner, args, { cwd: repoRoot, env: process.env });
+    const timingsPath = path.join(tempDir, 'block-ms.f32');
+    if (onProcess) args.push('--timings', timingsPath);
+    const { stdout } = await spawnAndCollect(resolvedRunner, args, { cwd: repoRoot, env: process.env });
+    if (onProcess) {
+      const { frames, blockSize, sampleRate } = testCase;
+      const times = await readFloat32File(timingsPath, Math.ceil(frames / blockSize));
+      const buildType = stdout.trim();
+      for (let block = 0; block < times.length; block++) {
+        const startFrame = block * blockSize;
+        onProcess({ elapsedMilliseconds: times[block], startFrame,
+          blockFrames: Math.min(blockSize, frames - startFrame), sampleRate, buildType,
+          clock: 'high-resolution-wall' });
+      }
+    }
     return await readFloat32File(outputPath, input.length);
   } finally {
     await fs.rm(tempDir, {
@@ -935,6 +949,7 @@ export async function runWasmCase({
       if (onProcess) {
         onProcess({
           elapsedMilliseconds: performance.now() - processStarted,
+          startFrame,
           blockFrames,
           sampleRate: testCase.sampleRate,
           clock: 'high-resolution-wall'
@@ -982,7 +997,8 @@ export async function runWasmPipelineCase({
   variant = 'baseline',
   wasmPath = defaultWasmPath(variant),
   repoRoot = DEFAULT_REPO_ROOT,
-  onCall = null
+  onCall = null,
+  onProcess = null
 }) {
   const activePlugins = activePipelinePlugins(pipeline);
   if (activePlugins.length === 0) {
@@ -1152,13 +1168,17 @@ export async function runWasmPipelineCase({
       const audio = new Float32Array(memory.buffer, audioPtr, testCase.channels * blockFrames);
       copyInputBlock(input, testCase.frames, testCase.channels, startFrame, blockFrames, audio);
       onCall?.('et_pipeline_process', { startFrame, blockFrames });
-      checkStatus('et_pipeline_process', pipelineProcess(
+      const started = onProcess ? performance.now() : 0;
+      const processStatus = pipelineProcess(
         engine,
         testCase.channels,
         blockFrames,
         startFrame / testCase.sampleRate,
         0
-      ));
+      );
+      if (onProcess) onProcess({ elapsedMilliseconds: performance.now() - started,
+        startFrame, blockFrames, sampleRate: testCase.sampleRate, clock: 'high-resolution-wall' });
+      checkStatus('et_pipeline_process', processStatus);
       copyOutputBlock(audio, output, testCase.frames, testCase.channels, startFrame, blockFrames);
       startFrame += blockFrames;
       splitRemaining -= blockFrames;

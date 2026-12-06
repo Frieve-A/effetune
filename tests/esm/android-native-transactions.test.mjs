@@ -6,6 +6,7 @@ import { HistoryManager } from '../../js/ui/pipeline/history-manager.js';
 import { AndroidPlayerContext } from '../../js/android/player-context.js';
 import { bytesToBase64, base64ToBytes } from '../../js/android/bridge.js';
 import { StateManager } from '../../js/ui/audio-player/state-manager.js';
+import { PlaybackManager } from '../../js/ui/audio-player/playback-manager.js';
 import { attachLyricsFiles } from '../../js/ui/audio-player/lyrics-file-links.js';
 import { createAndroidRemoteApi } from '../../js/android/remote.js';
 import { AndroidAssets } from '../../js/android/assets.js';
@@ -841,6 +842,192 @@ test('superseded queue resolution cannot release a newer queue writer or publish
                 context.disconnect();
             }
         }
+    });
+});
+
+// Shows the old track natively, then the new selection in the player, recording what is shown afterwards.
+async function queueWriteFixture(handle) {
+    let revision = 1;
+    const nativeSnapshot = (name, playback) => ({ revision: ++revision, playback: { index: 0, queueLength: 1, playing: true,
+        source: { uri: `content://music/${name}`, title: name, libraryTrackId: name, metadata: { title: name } }, ...playback } });
+    const fixture = playerFixture((command, payload) => handle(command, payload, nativeSnapshot));
+    const { context, manager, listeners, player } = fixture;
+    Object.assign(player.playbackManager, { async refreshCatalogQueueWindow() {}, async refreshCatalogQueuePage() {} });
+    const shown = [], presented = [];
+    context.loadMetadata = track => presented.push(track.libraryTrackId);
+    const notify = value => { manager.acceptSnapshot(value); listeners.get('snapshot')(value); };
+    notify(nativeSnapshot('old'));
+    await new Promise(resolve => setImmediate(resolve));
+    const next = { uri: 'content://music/new', name: 'new', libraryTrackId: 'new' };
+    player.stateManager.updateState({ currentTrack: next });
+    player.stateManager.addListener('currentTrack', track => shown.push(track?.libraryTrackId ?? null));
+    return { ...fixture, next, notify, nativeSnapshot, shown, presented };
+}
+
+test('snapshots answering a native queue write do not bring back the previous track', async () => {
+    await withGlobals({ window: {} }, async () => {
+        const { context, next, shown } = await queueWriteFixture((command, _payload, nativeSnapshot) => {
+            if (command === 'documents.stat') return { name: 'Track.wav', size: 3 };
+            // The native queue stays on the old track until the staged queue commits.
+            if (command === 'playback.queue.commit') return nativeSnapshot('new');
+            if (command.startsWith('playback.queue.')) return nativeSnapshot('old');
+        });
+        try {
+            await context.replaceNativeQueue({ tracks: [next] });
+            await new Promise(resolve => setImmediate(resolve));
+            assert.ok(shown.length > 0);
+            assert.deepEqual(shown.filter(id => id !== 'new'), []);
+        } finally { context.disconnect(); }
+    });
+});
+
+test('a queue write cancels the pending presentation of the track it replaces', async () => {
+    await withGlobals({ window: {} }, async () => {
+        const oldStat = deferred();
+        let initial = true;
+        const { context, next, shown, presented } = await queueWriteFixture(async (command, _payload, nativeSnapshot) => {
+            if (command === 'documents.stat') {
+                if (!initial) return { name: 'New.wav', size: 3 };
+                initial = false;
+                return oldStat.promise;
+            }
+            if (command === 'playback.queue.commit') return nativeSnapshot('new');
+            if (command === 'playback.queue.append') {
+                // The old track finishes loading while the new queue is still being written.
+                oldStat.resolve({ name: 'Old.wav', size: 3 });
+                await new Promise(resolve => setImmediate(resolve));
+            }
+            if (command.startsWith('playback.queue.')) return nativeSnapshot('old');
+        });
+        try {
+            await context.replaceNativeQueue({ tracks: [next] });
+            await new Promise(resolve => setImmediate(resolve));
+            assert.deepEqual(shown.filter(id => id !== 'new'), []);
+            assert.deepEqual(presented, ['new']);
+        } finally { context.disconnect(); }
+    });
+});
+
+test('a native track change during a queue write is shown with its position', async () => {
+    await withGlobals({ window: {} }, async () => {
+        const append = deferred(), appending = deferred();
+        const moved = { index: 1, queueLength: 2, position: 5 };
+        const { context, next, notify, nativeSnapshot, player } = await queueWriteFixture(async (command, _payload, snapshot) => {
+            if (command === 'documents.stat') return { name: 'Track.wav', size: 3 };
+            if (command === 'playback.queue.commit') return snapshot('new');
+            if (command === 'playback.queue.append') {
+                appending.resolve();
+                await append.promise;
+                return snapshot('other', moved);
+            }
+            if (command.startsWith('playback.queue.')) return snapshot('old');
+        });
+        try {
+            const writing = context.replaceNativeQueue({ tracks: [next] });
+            await appending.promise;
+            // The old queue moves on by itself before the staged queue commits.
+            notify(nativeSnapshot('other', moved));
+            const state = player.stateManager.getStateSnapshot();
+            assert.equal(state.currentTrack?.libraryTrackId, 'other');
+            assert.equal(state.currentTrackName, 'other');
+            assert.equal(state.currentTrackPosition, 5);
+            assert.equal(state.playlistLength, 2);
+            append.resolve();
+            await writing;
+            assert.equal(player.stateManager.getStateSnapshot().currentTrack?.libraryTrackId, 'new');
+        } finally { context.disconnect(); }
+    });
+});
+
+test('the previous track stays replaced while a published selection is still being prepared', async () => {
+    await withGlobals({ window: {} }, async () => {
+        const oldStat = deferred();
+        let initial = true;
+        const { context, next, notify, nativeSnapshot, shown, presented } = await queueWriteFixture((command, _payload, snapshot) => {
+            if (command === 'documents.stat') {
+                if (!initial) return { name: 'New.wav', size: 3 };
+                initial = false;
+                return oldStat.promise;
+            }
+            if (command === 'playback.queue.commit') return snapshot('new');
+            if (command.startsWith('playback.queue.')) return snapshot('old');
+        });
+        const resolveNativeSource = context.resolveNativeSource.bind(context);
+        let preparing = true;
+        context.resolveNativeSource = async track => {
+            if (preparing) {
+                preparing = false;
+                // The old track finishes loading and reports progress before the queue write starts.
+                oldStat.resolve({ name: 'Old.wav', size: 3 });
+                notify(nativeSnapshot('old', { position: 3 }));
+                await new Promise(resolve => setImmediate(resolve));
+            }
+            return resolveNativeSource(track);
+        };
+        try {
+            await context.loadTrack(next, 0, null, {});
+            await new Promise(resolve => setImmediate(resolve));
+            assert.deepEqual(shown.filter(id => id !== 'new'), []);
+            assert.deepEqual(presented, ['new']);
+        } finally { context.disconnect(); }
+    });
+});
+
+test('a published library selection replaces the previous track while earlier media work is pending', async () => {
+    await withGlobals({ window: {}, document: { addEventListener() {} } }, async () => {
+        const { context, notify, nativeSnapshot, shown, player } = await queueWriteFixture((command, _payload, snapshot) => {
+            if (command === 'documents.stat') return { name: 'Track.wav', size: 3 };
+            if (command === 'playback.queue.commit') return snapshot('new');
+            if (command.startsWith('playback.queue.')) return snapshot('old');
+        });
+        const playback = new PlaybackManager(player);
+        Object.assign(player, { playbackManager: playback, contextManager: context });
+        // An earlier operation, such as a queue selection awaiting its native reply, still holds the media chain.
+        const earlier = deferred();
+        playback.transportMediaChain = earlier.promise;
+        try {
+            const installing = playback.installBulkPlayProvisional({
+                receipt: { operationId: 'library-play', provisionalEntry: { entryInstanceId: 'new-entry', trackUid: 'new' } },
+                resolveSource: async () => ({ uri: 'content://music/new', name: 'new', libraryTrackId: 'new' })
+            });
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(player.stateManager.getStateSnapshot().currentTrack?.libraryTrackId, 'new');
+            notify(nativeSnapshot('old', { position: 3 }));
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(player.stateManager.getStateSnapshot().currentTrack?.libraryTrackId, 'new');
+            earlier.resolve();
+            assert.equal((await installing).accepted, true);
+            await new Promise(resolve => setImmediate(resolve));
+            assert.deepEqual(shown.filter(id => id !== 'new'), []);
+            assert.equal(context.replacedSelection, null);
+        } finally { context.disconnect(); }
+    });
+});
+
+test('a native return to the replaced track during a queue write is shown again', async () => {
+    await withGlobals({ window: {} }, async () => {
+        const append = deferred(), appending = deferred();
+        const { context, next, notify, nativeSnapshot, player } = await queueWriteFixture(async (command, _payload, snapshot) => {
+            if (command === 'documents.stat') return { name: 'Track.wav', size: 3 };
+            if (command === 'playback.queue.commit') return snapshot('new');
+            if (command === 'playback.queue.append') {
+                appending.resolve();
+                await append.promise;
+            }
+            if (command.startsWith('playback.queue.')) return snapshot('old');
+        });
+        try {
+            const writing = context.replaceNativeQueue({ tracks: [next] });
+            await appending.promise;
+            notify(nativeSnapshot('other', { index: 1, queueLength: 2 }));
+            notify(nativeSnapshot('old', { position: 7 }));
+            const state = player.stateManager.getStateSnapshot();
+            assert.equal(state.currentTrack?.libraryTrackId, 'old');
+            assert.equal(state.currentTrackIndex, 0);
+            assert.equal(state.currentTrackPosition, 7);
+            append.resolve();
+            await writing;
+        } finally { context.disconnect(); }
     });
 });
 

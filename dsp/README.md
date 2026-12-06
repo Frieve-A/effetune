@@ -565,18 +565,15 @@ the prepared sample rate, maximum channel count, and maximum frame count. Each
 channel receives:
 
 - One input window
-- One windowed-frame scratch area
 - One output ring with space for three windows
 
-All three use Float32 storage. A separate Float32 final-output scratch area is
-sized as `maxChannels * maxFrames`.
+Both rings use Float32 storage. Each channel tracks its pending window and ring
+positions. A shared array holds one double-precision pitch factor per frame.
 
 **Maximum supported shape**
 
-At 192 kHz and sixteen channels, the per-channel allocations contain 7,680,000
-floats, or 30,720,000 bytes (30.72 MB, about 29.30 MiB). Including the small
-final block and index arrays, one maximal instance is budgeted at roughly
-30.8 MiB of kernel heap.
+At 192 kHz and sixteen channels, the rings contain 6,144,000 floats, or
+24,576,000 bytes (about 23.44 MiB), plus the pitch factors and per-channel state.
 
 Kernel heap is additional to the engine arena and shares the WebAssembly
 module's 256 MiB limit. The combined allocation of all effect instances must

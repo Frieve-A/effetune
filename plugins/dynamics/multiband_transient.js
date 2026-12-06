@@ -1096,7 +1096,8 @@ class MultibandTransientPlugin extends PluginBase {
             graphDiv.className = `mbt-band-graph ${i === 0 ? 'active' : ''}`;
             graphDiv.setAttribute('data-instance-id', this.instanceId);
             const { container: graphContainer, canvas, dispose } = this.createResponsiveGraph({
-                maxWidth: 612,
+                maxWidth: 2048,
+                maxHeight: 300,
                 aspectRatio: '612 / 300',
                 mobileAspectRatio: '2.5 / 1',
                 className: 'mbt-transfer-graph',

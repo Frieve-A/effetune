@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { PlaybackManager } from '../../js/ui/audio-player/playback-manager.js';
+import { AudioPlayer } from '../../js/ui/audio-player.js';
 import { AudioContextManager } from '../../js/ui/audio-player/audio-context-manager.js';
+import { CatalogPlaybackBridge } from '../../js/ui/audio-player/catalog-playback-bridge.js';
 import { getPlaybackRegion } from '../../js/ui/audio-player/playback-region.js';
 import { normalizePlaybackSourceDescriptor } from '../../js/ui/audio-player/playback-source-policy.js';
 import {
@@ -10,6 +12,7 @@ import {
   claimFolderPermissionAttempt
 } from '../../js/ui/audio-player/playback-sequence.js';
 import { StateManager } from '../../js/ui/audio-player/state-manager.js';
+import { readReplayGain } from '../../js/ui/audio-player/replay-gain.js';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 
 function createHarness() {
@@ -90,6 +93,238 @@ async function withPlaybackHarness(callback) {
     File: class FakeFile {}
   }, () => callback(createHarness()));
 }
+
+test('moving a duplicate queue entry keeps playback, the saved position and the next track in sync', async () => {
+  await withPlaybackHarness(async ({ audioPlayer, manager }) => {
+    manager.loadFiles(['/a.flac', '/b.flac', '/a.flac', '/c.flac']);
+    const [first, second, playing, last] = manager.playlist;
+    const presentation = { ...playing, name: 'Playing A' };
+    audioPlayer.stateManager.updateState({
+      currentTrack: presentation, currentTrackIndex: 2, currentTrackPosition: 37,
+      currentTrackDuration: 60, isPlaying: true, isStopped: false
+    });
+    const requests = [];
+    audioPlayer.playbackSession = { request: (_player, options) => requests.push(options) };
+    manager.notePlaybackSessionMediaTrack(presentation);
+    const oldPlan = await manager.preparePlannedAutomaticMove();
+    assert.equal(oldPlan.nextTrack, last);
+    assert.equal(await manager.moveQueueEntry(2, 0, playing), true);
+    assert.deepEqual(manager.playlist, [playing, first, second, last]);
+    assert.deepEqual(manager.originalPlaylist.map(row => row.entryInstanceId), manager.playlist.map(row => row.entryInstanceId));
+    assert.equal(await manager.moveQueueEntry(2, 0, playing), false);
+    assert.equal(await manager.moveQueueEntry(0, 0, playing), false);
+    assert.equal(manager.isPlannedAutomaticMoveCurrent(oldPlan), false);
+    assert.equal((await manager.preparePlannedAutomaticMove()).nextTrack, first);
+    const state = audioPlayer.stateManager.getStateSnapshot();
+    assert.equal(state.currentTrack, presentation);
+    assert.equal(state.currentTrackIndex, 0);
+    assert.equal(state.isPlaying, true);
+    assert.deepEqual(requests, [{ full: true }]);
+    const saved = manager.capturePlaybackSession(true);
+    assert.equal(saved.state.position, 37);
+    assert.equal(saved.state.currentOrdinal, 0);
+    assert.deepEqual(saved.queue.map(row => row.track.path), ['/a.flac', '/a.flac', '/b.flac', '/c.flac']);
+  });
+});
+
+test('a move across a catalog page keeps its occurrence, page, shuffle and source resolution', async () => {
+  await withPlaybackHarness(async ({ audioPlayer, calls, manager }) => {
+    for (const shuffled of [false, true]) {
+      const sourceCalls = [];
+      const sequence = new CatalogSequence(catalogDescriptor({ itemCount: 1000, shuffleEnabled: shuffled, shuffleSeed: 19, sourceCalls }));
+      const current = await sequence.getEntry(160);
+      await manager.installCatalogSequence(sequence, { currentOrdinal: 160, currentTrack: current });
+      await manager.refreshCatalogQueuePage(81);
+      audioPlayer.stateManager.updateState({ currentTrackPosition: 12, isPaused: true, isStopped: false, shuffleMode: shuffled });
+      const moved = audioPlayer.stateManager.getStateSnapshot().queueWindow.rows[79];
+      const next = await sequence.getEntry(161);
+      assert.equal(await manager.moveQueueEntry(160, 161, moved), true);
+      const state = audioPlayer.stateManager.getStateSnapshot();
+      assert.equal(state.queueWindow.startOrdinal, 82);
+      assert.equal(state.currentTrackIndex, 161);
+      assert.equal(state.currentTrack, current);
+      assert.equal(state.isPaused, true);
+      assert.equal(state.currentTrackPosition, 12);
+      assert.equal(manager.catalogSequence.shuffleEnabled, shuffled);
+      assert.equal(state.queueWindow.rows[78].entryInstanceId, next.entryInstanceId);
+      assert.equal(state.queueWindow.rows[79].entryInstanceId, current.entryInstanceId);
+      assert.equal(await manager.moveQueueEntry(161, 158, state.queueWindow.rows[79]), true);
+      const reordered = manager.catalogSequence;
+      assert.ok(reordered.segments.every(segment => segment.sequence instanceof CatalogSequence));
+      const entry = await reordered.getEntry(158);
+      assert.equal(entry.entryInstanceId, current.entryInstanceId);
+      assert.equal((await reordered.resolveEntrySource(entry)).path, `/music/${current.trackUid}.flac`);
+      assert.equal(sourceCalls.at(-1).ordinal, current.canonicalOrdinal);
+      const last = sequence.itemCount - 1;
+      assert.equal(await manager.moveQueueEntry(158, last, entry), true);
+      const lastPage = audioPlayer.stateManager.getStateSnapshot().queueWindow;
+      assert.equal(lastPage.startOrdinal + lastPage.rows.length - 1, last);
+      assert.equal(lastPage.rows.at(-1).entryInstanceId, current.entryInstanceId);
+      assert.equal(await manager.moveQueueEntry(last, 0, lastPage.rows.at(-1)), true);
+      const firstPage = audioPlayer.stateManager.getStateSnapshot();
+      assert.equal(firstPage.queueWindow.startOrdinal, 0);
+      assert.equal(firstPage.queueWindow.rows[0].entryInstanceId, current.entryInstanceId);
+      assert.equal(firstPage.currentTrackIndex, 0);
+      assert.equal(firstPage.currentTrackPosition, 12);
+      assert.ok(calls.every(([action]) => action !== 'loadTrack' && action !== 'play'));
+    }
+  });
+});
+
+test('unshuffled Library Play saves the first track measurement before starting playback', { timeout: 10000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  await withPlaybackHarness(async ({ audioPlayer, calls, manager }) => {
+    const operationId = 'loudness-play';
+    const firstEntry = { entryInstanceId: 'first-track', trackUid: 'loudness-start', title: 'First track' };
+    const file = Object.assign(new Blob([new Uint8Array(8)]), { lastModified: 1 });
+    const pending = { trackUid: firstEntry.trackUid, relativePath: 'first.flac', size: file.size, mtimeMs: file.lastModified };
+    let measurement;
+    const client = {
+      async listPendingLoudness({ afterTrackUid }) {
+        return measurement || afterTrackUid ? { tracks: [], totalCount: 0 } : { tracks: [pending], totalCount: 1 };
+      },
+      async saveTrackLoudness({ measurements: [saved] }) {
+        measurement = saved;
+        calls.push(['saveMeasurement', saved.trackUid]);
+      },
+      async getTrackLoudness() { return measurement; },
+      async resolveSequenceEntrySource() { return { file }; },
+      async readSequencePage() { return { items: [firstEntry] }; }
+    };
+    const uiManager = {
+      audioPlayer,
+      libraryManager: { client, async refreshLoudness() {} }
+    };
+    Object.assign(window, { uiManager, audioManager: { dspModuleInfo: { bytes: new Uint8Array() } } });
+    audioPlayer.replayGain = { mode: 'track', analyzeBeforePlay: true };
+    Object.assign(audioPlayer.contextManager, { audioPlayer, isMidiTrack: () => false, readPlaybackReplayGain: readReplayGain });
+    const bridge = new CatalogPlaybackBridge({
+      uiManager,
+      sequenceClient: client,
+      service: {
+        async start() { return { kind: 'started', operationId, provisionalEntry: firstEntry }; },
+        async status() {
+          return { terminalKind: 'succeeded', result: { state: 'succeeded', result: {
+            operationKind: 'play', destination: 'replace', sequenceId: 'measured-sequence',
+            itemCount: 1, firstOrdinal: 0, firstEntry
+          } } };
+        },
+        subscribeOperation() { return () => {}; }
+      }
+    });
+    const { promise: analysisStarted, resolve: started } = Promise.withResolvers();
+    class AnalysisWorker {
+      postMessage() { started(this); }
+      terminate() {}
+    }
+    try {
+      await withGlobals({ Worker: AnalysisWorker }, async () => {
+        await bridge.start({ operationKind: 'play' });
+        const { promise: completed, resolve: complete } = Promise.withResolvers();
+        bridge.subscribeOperation(operationId, event => { if (event.kind === 'terminal') complete(event.result); });
+        const worker = await analysisStarted;
+        t.mock.timers.tick(60_000);
+        assert.equal((await bridge.status(operationId)).terminalKind, undefined);
+        assert.equal(calls.some(([action]) => action === 'seamlessTransition'), false);
+        worker.onmessage({ data: { status: 'measured', integrated: -21, truePeak: -2 } });
+        assert.equal((await completed).state, 'succeeded');
+        assert.deepEqual(calls.filter(([action]) => action === 'saveMeasurement' || action === 'seamlessTransition'), [
+          ['saveMeasurement', firstEntry.trackUid], ['seamlessTransition', firstEntry.entryInstanceId, 0]
+        ]);
+        assert.equal(manager.catalogSequence.sequenceId, 'measured-sequence');
+      });
+    } finally {
+      bridge.close();
+    }
+  });
+});
+
+test('Stop cancels loudness analysis during Library Play without showing a failure', { timeout: 10000 }, async () => {
+  await withPlaybackHarness(async ({ audioPlayer, calls, manager }) => {
+    const operationId = 'cancel-analysis';
+    const firstEntry = { entryInstanceId: 'first-track', trackUid: 'first-track' };
+    const file = Object.assign(new Blob([new Uint8Array(8)]), { lastModified: 1 });
+    const pending = { trackUid: firstEntry.trackUid, relativePath: 'first.flac', size: file.size, mtimeMs: file.lastModified };
+    const client = {
+      async listPendingLoudness() { return { tracks: [pending], totalCount: 1 }; },
+      async resolveSequenceEntrySource() { return { file }; },
+      async readSequencePage() { return { items: [firstEntry] }; }
+    };
+    const messages = [];
+    const uiManager = {
+      audioPlayer,
+      libraryManager: { client, async refreshLoudness() {} },
+      setError: key => messages.push(key)
+    };
+    Object.assign(window, { uiManager, audioManager: { dspModuleInfo: { bytes: new Uint8Array() } } });
+    audioPlayer.replayGain = { mode: 'track', analyzeBeforePlay: true };
+    Object.assign(audioPlayer.contextManager, { audioPlayer, isMidiTrack: () => false, readPlaybackReplayGain: readReplayGain });
+    const bridge = new CatalogPlaybackBridge({
+      uiManager,
+      sequenceClient: client,
+      service: {
+        async start() { return { kind: 'started', operationId, provisionalEntry: firstEntry }; },
+        async cancel(id) { calls.push(['cancel', id]); },
+        subscribeOperation() { return () => {}; }
+      }
+    });
+    const { promise: analysisStarted, resolve: started } = Promise.withResolvers();
+    class AnalysisWorker {
+      postMessage() { started(); }
+      terminate() { calls.push(['terminateAnalysis']); }
+    }
+    try {
+      await withGlobals({ Worker: AnalysisWorker }, async () => {
+        await bridge.start({ operationKind: 'play' });
+        const { promise: completed, resolve: complete } = Promise.withResolvers();
+        bridge.subscribeOperation(operationId, event => { if (event.kind === 'terminal') complete(event.result); });
+        await analysisStarted;
+        await manager.stop();
+        assert.deepEqual(await completed, { state: 'cancelled', code: 'playbackCancelled' });
+        assert.deepEqual(messages, []);
+        assert.deepEqual(calls.filter(([action]) => action !== 'resume'), [
+          ['terminateAnalysis'], ['cancel', operationId]
+        ]);
+      });
+    } finally {
+      bridge.close();
+    }
+  });
+});
+
+test('a failed loudness check leaves an explicit selection in place and automatic playback advances', async () => {
+  await withPlaybackHarness(async ({ audioPlayer, calls, manager }) => {
+    const messages = [];
+    const pending = { trackUid: 'track-1', relativePath: 'unavailable.flac' };
+    window.uiManager = {
+      libraryManager: {
+        client: {
+          async listPendingLoudness({ trackUid, afterTrackUid }) {
+            return trackUid === pending.trackUid && !afterTrackUid
+              ? { tracks: [pending], totalCount: 1 } : { tracks: [], totalCount: 0 };
+          },
+          async resolveSequenceEntrySource() { return null; }
+        },
+        async refreshLoudness() {}
+      },
+      setError: key => messages.push(key)
+    };
+    audioPlayer.replayGain = { mode: 'track', analyzeBeforePlay: true };
+    Object.assign(audioPlayer.contextManager, { audioPlayer, isMidiTrack: () => false, readPlaybackReplayGain: readReplayGain });
+    await manager.loadCatalogSequence(catalogDescriptor({ itemCount: 3 }), { currentOrdinal: 0, autoPlay: false });
+    audioPlayer.stateManager.updateState({ isPlaying: true, isStopped: false }, 'playing first track');
+    calls.length = 0;
+    assert.deepEqual(await manager.selectQueueOrdinal(1), { accepted: false, reason: 'loudness-failed' });
+    assert.equal(audioPlayer.stateManager.state.currentTrack.libraryTrackId, 'track-0');
+    assert.deepEqual(messages, ['player.loudness.failed']);
+    const next = await manager.transportNext(false);
+    assert.equal(next.accepted, true);
+    assert.equal(next.skippedCount, 1);
+    assert.equal(audioPlayer.stateManager.state.currentTrack.libraryTrackId, 'track-2');
+    assert.deepEqual(calls.filter(([action]) => action === 'loadTrack' || action === 'transitionToNextTrack')
+      .map(([, , ordinal]) => ordinal), [2]);
+  });
+});
 
 test('catalog score titles preserve MIDI decoding through provisional, playlist, and next-track playback', async () => {
   const midi = Uint8Array.from([
@@ -763,6 +998,56 @@ test('paused Web catalog buffer resumes at its position without source resolutio
     assert.deepEqual(calls, [['play', false, true]]);
     assert.equal(audioPlayer.stateManager.state.currentTrack, currentTrack);
     assert.equal(audioPlayer.stateManager.state.currentTrackPosition, 37);
+  });
+});
+
+test('first Play after seeking a loaded catalog track checks loudness at the selected position', async () => {
+  await withPlaybackHarness(async ({ audioPlayer, calls, manager }) => {
+    const descriptor = catalogDescriptor({ itemCount: 1 });
+    let unsupported = true;
+    window.uiManager = { libraryManager: { client: {
+      async listPendingLoudness() { return { totalCount: 0 }; },
+      async getTrackLoudness() { return { status: unsupported ? 'unsupported' : 'measured' }; }
+    } } };
+    audioPlayer.replayGain = { mode: 'track', analyzeBeforePlay: true };
+    Object.assign(audioPlayer.contextManager, {
+      audioPlayer, hasCurrentBuffer: () => true, isMidiTrack: () => false, readPlaybackReplayGain: () => null
+    });
+    await manager.loadCatalogSequence(descriptor, { autoPlay: false });
+    audioPlayer.contextManager.hasActiveGraphRebuildRequest = () => true;
+    assert.equal(await manager.play(), false, 'a graph rebuild must not queue Play for an unmeasured track');
+    audioPlayer.contextManager.hasActiveGraphRebuildRequest = () => false;
+    audioPlayer.stateManager.updateState({ playbackMode: 'bufferSource', isPaused: true,
+      isPlaying: false, isStopped: false, currentTrackPosition: 37 }, 'seek before first Play');
+    assert.equal(await manager.play(), false);
+    assert.equal(calls.some(([action]) => action === 'play'), false);
+    unsupported = false;
+    assert.equal(await manager.play(), true);
+    assert.equal(audioPlayer.stateManager.state.currentTrackPosition, 37);
+    assert.equal(descriptor.sourceCalls.length, 1);
+  });
+});
+
+test('enabling pre-play analysis invalidates and refreshes a prepared transition immediately', async () => {
+  await withPlaybackHarness(async ({ audioPlayer, manager }) => {
+    await manager.loadCatalogSequence(catalogDescriptor({ itemCount: 2 }), { autoPlay: false });
+    audioPlayer.stateManager.updateState({ isPlaying: true, isStopped: false }, 'playing catalog');
+    const plan = await manager.preparePlannedAutomaticMove();
+    assert.equal(manager.isPlannedAutomaticMoveCurrent(plan), true);
+    let refreshed = 0;
+    audioPlayer.contextManager.refreshActiveRegionTransportPlan = () => { refreshed++; };
+    audioPlayer.contextManager.applyReplayGainPreference = () => {};
+    const target = Promise.withResolvers();
+    audioPlayer.refreshReplayGainTarget = () => target.promise;
+    const applying = AudioPlayer.prototype.applyReplayGainPreference.call(audioPlayer, {
+      mode: 'track', source: 'library', analyzeBeforePlay: true
+    });
+    assert.equal(refreshed, 1);
+    assert.equal(manager.commitPlannedAutomaticMove(plan), false);
+    target.resolve();
+    await applying;
+    await AudioPlayer.prototype.applyReplayGainPreference.call(audioPlayer, { ...audioPlayer.replayGain, preampDb: 2 });
+    assert.equal(refreshed, 1);
   });
 });
 

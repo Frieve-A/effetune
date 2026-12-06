@@ -44,7 +44,14 @@ const nativePackageBuildContracts = [
     producer: 'scripts/build-audio-engine.mjs',
     inputs: ['native/audio-engine/CMakeLists.txt', 'native/audio-engine/app/entry.cpp',
       'native/audio-engine/THIRD_PARTY_NOTICES.txt', 'tools/verify-audio-engine-package.mjs']
-  }))
+  })),
+  {
+    name: 'External plug-in host', script: 'build:audio-engine',
+    output: path.posix.join('out/native/audio-engine/win32-x64', 'effetune-plugin-host.exe'),
+    producer: 'scripts/build-audio-engine.mjs',
+    inputs: ['native/audio-engine/plugin-host/CMakeLists.txt', 'native/audio-engine/plugin-host/main.cpp',
+      'native/audio-engine/THIRD_PARTY_NOTICES.txt', 'tools/verify-audio-engine-package.mjs']
+  }
 ];
 
 const assetBuildContracts = [{

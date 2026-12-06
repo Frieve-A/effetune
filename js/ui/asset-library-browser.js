@@ -2,7 +2,7 @@ import {
   collectExternalAssetInfo,
   collectUniquePipelinePlugins
 } from './pipeline/external-asset-info.js';
-import { isAndroidHost } from '../android/bridge.js';
+import { holdAndroidScreenOn, isAndroidHost, withAndroidScreenOn } from '../android/bridge.js';
 import { selectAndroidFolderFiles } from '../android/folder-import.js';
 
 function element(tag, className, text) {
@@ -216,7 +216,7 @@ export function openAssetLibraryBrowser({
       load.addEventListener('click', async () => {
         if (closed || closeRequested || activeImport || deleteInProgress) return;
         try {
-          const loading = onLoad?.(entry);
+          const loading = withAndroidScreenOn(() => onLoad?.(entry));
           if (closeOnLoadStart) finishClose();
           const loaded = await loading;
           if (closed) return;
@@ -380,10 +380,10 @@ export function openAssetLibraryBrowser({
     operation.promise = (async () => {
       let result = null;
       try {
-        result = await runner({
+        result = await withAndroidScreenOn(() => runner({
           isCurrent: () => !operation.cancelRequested && !closed,
           onProgress: progress => updateImportProgress(operation, progress)
-        });
+        }));
         if (operation.cancelRequested) {
           status.textContent = translate('status.importCancelled',
             'Import stopped. {imported} imported, {failed} failed.', {
@@ -448,8 +448,9 @@ export function openAssetLibraryBrowser({
     setDeleteUiActive(true);
     status.textContent = translate('status.deletingSelected',
       'Deleting {count} selected impulse responses…', { count: ids.length });
-    await render();
+    const releaseScreen = holdAndroidScreenOn();
     try {
+      await render();
       for (const id of ids) {
         try {
           const deletion = await service.delete(id, { isInUse: isAssetInUse });
@@ -462,6 +463,7 @@ export function openAssetLibraryBrowser({
         }
       }
     } finally {
+      releaseScreen();
       selectedIds.clear();
       setDeleteUiActive(false);
       status.textContent = summarize();

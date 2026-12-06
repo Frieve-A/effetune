@@ -306,7 +306,7 @@ export class PipelineItemBuilder {
         if (plugin.name === 'Section' && plugin.cm && plugin.cm !== '') {
             name.textContent = `${plugin.cm} Section`;
         } else {
-            name.textContent = plugin.name;
+            name.textContent = plugin.displayName ?? plugin.name;
         }
         
         // Update the plugin name display state based on section status
@@ -469,7 +469,11 @@ export class PipelineItemBuilder {
         const defaultParameters = JSON.parse(JSON.stringify(plugin.defaultParameters || {}));
         const historyManager = this.pipelineManager && this.pipelineManager.historyManager;
         const applyDefaults = () => {
-            plugin.setParameters(defaultParameters);
+            if (typeof plugin.resetToDefaults === 'function') {
+                plugin.resetToDefaults(defaultParameters);
+            } else {
+                plugin.setParameters(defaultParameters);
+            }
             this.pipelineCore.updateWorkletPlugin(plugin);
             this.pipelineCore.updatePipelineUI(true);
         };
@@ -622,13 +626,17 @@ export class PipelineItemBuilder {
         helpBtn.onclick = (e) => {
             const category = Object.entries(this.pluginManager.effectCategories)
                 .find(([_, {plugins}]) => plugins.includes(plugin.name))?.[0];
-            
-            if (category) {
+            // A plugin may name its own page; otherwise the category page anchors its section.
+            let path = plugin.helpPath;
+            if (!path && category) {
                 const anchor = plugin.name.toLowerCase()
                     .replace(/[^\w\s-]/g, '')
                     .replace(/\s+/g, '-');
                 // Use direct path without extension, let getLocalizedDocPath handle it
-                const path = `/plugins/${category.toLowerCase().replace(/-/g, '')}#${anchor}`;
+                path = `/plugins/${category.toLowerCase().replace(/-/g, '')}#${anchor}`;
+            }
+
+            if (path) {
                 // Get the full URL from getLocalizedDocPath (which will convert .md to .html)
                 const localizedPath = window.uiManager ? window.uiManager.getLocalizedDocPath(path) : path;
                 

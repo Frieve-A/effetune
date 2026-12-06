@@ -353,7 +353,7 @@ test('category rows and preset items wire collapse, drag, hover, and fallback to
     assert.equal(closedRow.querySelector('.category-effects-count').style.display, 'block');
 
     const openRow = manager.createCategoryRow('Open', 2, 'presets');
-    assert.equal(openRow.querySelector('.plugin-category-items').style.display, 'flex');
+    assert.equal(openRow.querySelector('.plugin-category-items').style.display, '');
     assert.equal(openRow.querySelector('.category-effects-count').textContent, '2 presets');
     await openRow.children[0].dispatchEvent('click');
     assert.ok(pluginListManager.calls.some(call => call[0] === 'toggleCategoryCollapse' && call[1] === 'Open'));

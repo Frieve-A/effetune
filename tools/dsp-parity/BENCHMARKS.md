@@ -4,6 +4,30 @@ Update this file at each migration phase boundary using `bench.mjs`. Record the 
 commit, Node version, CPU, operating system, build flags, and command with every result.
 Realtime factor is seconds of audio processed per second of CPU time; higher is better.
 
+For 128-frame quantum timing results, **underrun risk** estimates how often the
+measured effect's largest repeatable spike would exhaust the headroom in a
+pipeline that can handle its average load. The model assumes the available
+headroom is uniformly distributed. A risk of 20% means one in five such
+pipelines would miss at least one deadline over the measured passage. It does
+not mean one in five audio blocks dropped out. A mean load of 100% or more
+already exceeds the available budget and is reported separately.
+
+The calculation takes the median at each block position across repeated runs
+with the same input and starting state, then uses that profile's mean and peak.
+Measure Volume at the same settings to establish the timing noise floor. Larger
+device buffers can absorb an isolated spike that the 128-frame estimate counts.
+
+Use `--quantum-stats` with at least three repetitions (five for typical
+comparisons). In every mode, the full pipeline first renders one second of the
+same continuous input, rounded up to a block boundary. Runs containing Noise
+Reduction use 2.1 seconds so its noise-learning interval ends before measurement.
+The reported block statistics cover the following `--duration` seconds. The realtime factor uses
+the entire rendered passage, including the preroll. Staged presets sum all
+active effects' times for each block before calculating the histogram, deadline
+misses and spike risk. Only complete blocks enter the risk profile.
+The fixed G.726 v1 acceptance gate retains its own protocol: it warms and resets
+the instance, then measures all 30 seconds starting with the first block.
+
 ## Environment
 
 | Field | Value |

@@ -238,7 +238,8 @@ export async function createReferenceSession(typeOrName, {
       channels,
       blockSize = 128,
       channel = null,
-      events = []
+      events = [],
+      onProcess = null
     }) {
       assertAudioShape(input, frames, channels);
       if (loaded.sandbox.MultiresSpectrum) {
@@ -277,7 +278,10 @@ export async function createReferenceSession(typeOrName, {
         state.currentFrame = startFrame;
         const errorsBefore = loaded.sandbox.errors.length;
         state.multiresSpectrum?.release(state.multiresFrame);
+        const started = onProcess ? performance.now() : 0;
         const processed = plugin.executeProcessor(state, block, parameters, startFrame / sampleRate);
+        if (onProcess) onProcess({ elapsedMilliseconds: performance.now() - started,
+          startFrame, blockFrames, sampleRate, clock: 'high-resolution-wall' });
         if (loaded.sandbox.errors.length > errorsBefore) {
           throw new Error(`JS reference ${loaded.definition.type} reported: ${loaded.sandbox.errors.at(-1)}`);
         }

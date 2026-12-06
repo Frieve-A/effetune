@@ -1,3 +1,5 @@
+import { pluginHostFormatsLabel } from '../native/plugin-host-formats.js';
+
 const MENU_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" draggable="false"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 const PROCESS_AUDIO_LABEL = 'Process Audio Files with Effects...';
 
@@ -67,6 +69,11 @@ export class MobileMenu {
             this.effectsActions.forEach(button => this.panel.appendChild(button));
             this.panel.appendChild(this.createLocalizedAction('dialog.config.title', 'Config', () => this.uiManager.stateManager?.openConfig?.()));
             this.panel.appendChild(this.createLocalizedAction('dialog.audioConfig.title', 'Audio Configuration', () => this.uiManager.stateManager?.openAudioConfig?.()));
+            const format = pluginHostFormatsLabel();
+            const pluginHostSettings = this.createLocalizedAction('pluginHost.settings.title', `${format} Plug-ins`,
+                () => this.uiManager.stateManager?.openPluginHostSettings?.(), { format });
+            pluginHostSettings.hidden = !globalThis.window?.electronAPI?.pluginHostV1;
+            this.panel.appendChild(pluginHostSettings);
             this.panel.appendChild(this.createLocalizedAction('menu.settings.performanceBenchmark', 'Performance Benchmark', () => this.uiManager.stateManager?.openFeaturePage?.('features/effetune_bench.html')));
             this.panel.appendChild(this.createLocalizedAction('menu.settings.frequencyResponseMeasurement', 'Acoustic Measurement', () => this.uiManager.stateManager?.openFeaturePage?.('features/measurement/measurement.html')));
             this.panel.appendChild(this.createLocalizedAction('menu.settings.backupRestore', 'Backup / Restore', () => this.uiManager.stateManager?.openBackupRestore?.()));
@@ -76,6 +83,7 @@ export class MobileMenu {
             this.panel.appendChild(this.createLocalizedAction('ui.whatsThisApp', "What's this app?", () => document.getElementById('whatsThisLink')?.click()));
             this.panel.appendChild(this.createLocalizedAction('tour.menu', 'Take the tour', () => this.uiManager.startOnboardingTour()));
             this.moveSharedSettingsElementsToPanel();
+            this.panel.appendChild(this.createLocalizedAction('menu.help.about', 'About', () => window.electronIntegration.showAboutDialog()));
             document.body.appendChild(this.panel);
             this.uiManager.powerStateView?.refreshActions?.();
         }
@@ -83,7 +91,7 @@ export class MobileMenu {
     }
 
     moveSharedSettingsElementsToPanel() {
-        ['webUpdateSettingsButton', 'installAppElement', 'installAppButton'].forEach(id => {
+        ['webUpdateSettingsButton', 'installAppElement', 'installAppButton', 'privacyPolicySettingsButton'].forEach(id => {
             const element = document.getElementById(id);
             if (!element) return;
             const closeMenu = () => this.close();
@@ -116,14 +124,14 @@ export class MobileMenu {
         return button;
     }
 
-    createLocalizedAction(key, fallback, action) {
-        const button = this.createAction(this.translate(key, fallback), action);
-        this.localizedActions.push({ button, key, fallback });
+    createLocalizedAction(key, fallback, action, values) {
+        const button = this.createAction(this.translate(key, fallback, values), action);
+        this.localizedActions.push({ button, key, fallback, values });
         return button;
     }
 
-    translate(key, fallback) {
-        const translated = this.uiManager?.t ? this.uiManager.t(key) : '';
+    translate(key, fallback, values) {
+        const translated = this.uiManager?.t ? this.uiManager.t(key, values) : '';
         return translated && translated !== key ? translated : fallback;
     }
 
@@ -133,8 +141,8 @@ export class MobileMenu {
             this.button.title = menuLabel;
             this.button.setAttribute?.('aria-label', menuLabel);
         }
-        this.localizedActions.forEach(({ button, key, fallback }) => {
-            button.textContent = this.translate(key, fallback);
+        this.localizedActions.forEach(({ button, key, fallback, values }) => {
+            button.textContent = this.translate(key, fallback, values);
         });
     }
 

@@ -10,7 +10,7 @@ import GraphRenderer from './graph-renderer.js';
 import CorrectionHandler from './correction-handler.js';
 import DialogController from './dialog-controller.js';
 import i18n from '../i18n.js';
-import { isAndroidHost } from '../../../js/android/bridge.js';
+import { isAndroidHost, withAndroidScreenOn } from '../../../js/android/bridge.js';
 import { copyTextToClipboard } from '../../../js/utils/clipboard-utils.js';
 import { copyPerChannelPEQClipboardPayload } from './peq-clipboard.js';
 import { importImpulseResponseWav } from '../impulse-response-import.js';
@@ -172,7 +172,8 @@ export class UIManager {
         this.initializeResultNameInput();
         this.initializeSpeakerDistortionResultBar();
         document.getElementById('importBtn').addEventListener('click', () => document.getElementById('importInput').click());
-        document.getElementById('importInput').addEventListener('change', (e) => this.handleImport(e));
+        document.getElementById('importInput').addEventListener('change', event =>
+            withAndroidScreenOn(() => this.handleImport(event)));
         document.getElementById('effectPipeline')?.addEventListener('change', () => this.syncEffectPipelineControls());
 
         // Setup data storage event listeners
@@ -655,6 +656,16 @@ export class UIManager {
         const active = select.value === 'current';
         setTranslatedText(document.getElementById('effectPipelineHelp'), available ? 'help:effectPipeline'
             : 'help:effectPipelineUnavailable');
+        // Hosted nodes are passed through: all with the Standard driver (plan 1.3), or the
+        // ones the offline engine cannot use (H-23).
+        const pluginHostNotice = document.getElementById('effectPipelineVst3Notice');
+        const pluginHostNoticeKey = measurementController.pipelineHandoff?.vst3Skipped
+            ? 'help:effectPipelineVst3NotIncluded'
+            : snapshot?.pluginHostSomeSkipped ? 'help:effectPipelineVst3SomeSkipped' : null;
+        if (pluginHostNotice) {
+            pluginHostNotice.hidden = !(active && pluginHostNoticeKey);
+            if (pluginHostNoticeKey) setTranslatedText(pluginHostNotice, pluginHostNoticeKey);
+        }
         setTranslatedText(document.getElementById('outputChannelLabel'),
             active ? 'label:pipelineInputChannel' : 'label:outputChannel');
         setTranslatedText(document.getElementById('outputChannelHelp'),

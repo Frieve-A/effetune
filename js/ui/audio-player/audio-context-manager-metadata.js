@@ -234,6 +234,8 @@ export const audioContextManagerMetadataMethods = {
     } catch (error) {
       console.warn('Error reading track tags by path:', error);
     }
+    // Diagnostics describe the source format from this read instead of parsing the file again.
+    if (tags?.sourceFormat) track.sourceFormat = tags.sourceFormat;
     if (!this.isMetadataRequestCurrent(metadataRequest, currentIndex)) return;
     if (tags) {
       this.applyTagMetadata(tags, null, track.name, 'Path metadata loaded');
