@@ -48,7 +48,19 @@ function withEngine(action, { realtime = false, env: extra = {} } = {}) {
   const env = { ...process.env, EFFETUNE_TEST_FAULT_PIDS: directory, EFFETUNE_TEST_FAULT_EDITOR: editorLog, ...extra };
   if (realtime) env.EFFETUNE_AUDIO_ENGINE_NULL = '1';
   const hostIds = () => readdirSync(directory).map(Number);
-  const editorEvents = () => existsSync(editorLog) ? readFileSync(editorLog, 'utf8').trim().split(/\r?\n/) : [];
+  // A Windows host releases editor.log a beat after its editor closes, so a read
+  // that lands in that window fails with EBUSY. Wait briefly for the release.
+  const syncSleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const editorEvents = () => {
+    if (!existsSync(editorLog)) return [];
+    for (let attempt = 0; ; attempt++) {
+      try { return readFileSync(editorLog, 'utf8').trim().split(/\r?\n/); }
+      catch (error) {
+        if (error?.code !== 'EBUSY' || attempt >= 40) throw error;
+        syncSleep(50);
+      }
+    }
+  };
   return withAudioEngine(engine, ['--backend', 'null'],
     session => action(engineSession(session, hostIds, editorEvents)), { env })
     .finally(() => rmSync(root, { recursive: true, force: true }));
