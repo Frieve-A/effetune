@@ -14,6 +14,7 @@ class StandardSelectManager {
     this.window = documentRef.defaultView;
     this.activeSelect = null;
     this.activeIndex = -1;
+    this.activeValue = null;
     this.typeAhead = '';
     this.typeAheadTimer = null;
     this.pointerSelect = null;
@@ -24,6 +25,7 @@ class StandardSelectManager {
     this.list.hidden = true;
     this.list.setAttribute('role', 'listbox');
     documentRef.body.appendChild(this.list);
+    this.optionObserver = new this.window.MutationObserver(() => this.refreshOptions());
 
     this.handlePointerDown = this.handlePointerDown.bind(this);
     this.handleClick = this.handleClick.bind(this);
@@ -159,21 +161,42 @@ class StandardSelectManager {
     this.close();
     if (!select.isConnected || select.disabled || select.options.length === 0) return;
     this.activeSelect = select;
-    this.activeIndex = select.selectedIndex >= 0 ? select.selectedIndex : this.firstEnabledIndex();
     const dialogLayer = select.closest('.library-dialog-backdrop, .modal-overlay, .routing-dialog');
     (dialogLayer || this.document.body).appendChild(this.list);
     const listId = `standard-select-list-${this.nextListId++}`;
     this.list.id = listId;
     select.setAttribute('aria-controls', listId);
     select.setAttribute('aria-expanded', 'true');
-    this.render();
     this.list.style.font = this.window.getComputedStyle(select).font;
     this.list.hidden = false;
+    this.refreshOptions();
+    this.optionObserver.observe(select, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributeFilter: ['disabled', 'selected', 'style']
+    });
+  }
+
+  refreshOptions() {
+    const select = this.activeSelect;
+    if (!select?.isConnected || select.disabled || select.options.length === 0) {
+      this.close();
+      return;
+    }
+    // Keep the candidate the user moved to when the options are rebuilt while open.
+    const keptIndex = this.activeValue === null ? -1
+      : Array.from(select.options).findIndex(option => !option.disabled && option.value === this.activeValue);
+    this.activeIndex = keptIndex >= 0 ? keptIndex
+      : select.selectedIndex >= 0 ? select.selectedIndex : this.firstEnabledIndex();
+    if (this.activeIndex < 0) select.removeAttribute('aria-activedescendant');
+    this.render();
     this.position();
     this.updateActive();
   }
 
   close() {
+    this.optionObserver.disconnect();
     clearTimeout(this.typeAheadTimer);
     this.typeAhead = '';
     this.typeAheadTimer = null;
@@ -184,6 +207,7 @@ class StandardSelectManager {
     }
     this.activeSelect = null;
     this.activeIndex = -1;
+    this.activeValue = null;
     this.list.hidden = true;
     this.list.replaceChildren();
   }
@@ -211,7 +235,7 @@ class StandardSelectManager {
         if (!row.disabled) this.setActive(index);
       });
       row.addEventListener('pointerdown', event => event.preventDefault());
-      row.addEventListener('click', () => this.commit(index));
+      row.addEventListener('click', () => this.commit(option));
       this.list.appendChild(row);
     });
   }
@@ -246,6 +270,7 @@ class StandardSelectManager {
 
   setActive(index) {
     this.activeIndex = index;
+    this.activeValue = this.activeSelect?.options[index]?.value ?? null;
     this.updateActive();
   }
 
@@ -261,13 +286,13 @@ class StandardSelectManager {
   }
 
   commitActive() {
-    if (this.activeIndex >= 0) this.commit(this.activeIndex);
+    this.commit(this.activeSelect?.options[this.activeIndex]);
   }
 
-  commit(index) {
+  commit(option) {
     const select = this.activeSelect;
-    const option = select?.options[index];
-    if (!select || !option || option.disabled) return;
+    if (!select || !option || option.disabled || option.closest('select') !== select) return;
+    const index = option.index;
     const changed = select.selectedIndex !== index;
     select.selectedIndex = index;
     this.close();

@@ -352,9 +352,8 @@ private:
 
   // Two layer air interface model: a bursty erasure process that the decoder conceals, and a
   // residual bit error process on the unprotected class 2 bits of frames that do survive.
-  void applyRadioChannel() noexcept {
+  void applyRadioChannel(double severity) noexcept {
     codec_work_bad_frame_ = false;
-    const double severity = radioSeverity();
     if (severity <= 0.0) {
       // Clean reception ends any burst in flight so returning to a degraded C/I restarts the
       // erasure process instead of resuming a latched burst.
@@ -415,23 +414,29 @@ private:
       return;
     }
 
-    if (codec_work_phase_ < kCodecWorkStages) {
-      const std::uint32_t transcode_stage = codec_work_phase_ / 2u;
-      if (transcode_stage < codec_work_transcodes_) {
-        // Only the last hop leaves the network over the air; earlier transcodes are wireline.
-        const bool over_the_air = transcode_stage + 1u == codec_work_transcodes_;
-        if ((codec_work_phase_ & 1u) == 0u) {
-          codec_work_logical_frame_ = (*transcoders_)[transcode_stage].encode(codec_work_frame_);
-          if (over_the_air) {
-            applyRadioChannel();
-          }
-        } else {
-          codec_work_frame_ = (*transcoders_)[transcode_stage].decode(
-              codec_work_logical_frame_, over_the_air && codec_work_bad_frame_);
-        }
+    // All hops share the original six codec slots. The output schedule stays fixed.
+    constexpr std::uint32_t stepsPerHop = 2u + gsmfr::kSubframes;
+    const auto codecSteps = codec_work_transcodes_ * stepsPerHop;
+    if (codec_work_phase_ < codecSteps) {
+      // Latch radio quality at the original start time of the final encoder.
+      if (codec_work_phase_ == 2u * (codec_work_transcodes_ - 1u) * codecSteps / kCodecWorkStages)
+        codec_work_severity_ = radioSeverity();
+      const auto hop = codec_work_phase_ / stepsPerHop;
+      const auto step = codec_work_phase_ % stepsPerHop;
+      auto &transcoder = (*transcoders_)[hop];
+      if (step == 0u) {
+        transcoder.encoder().beginFrame(codec_work_frame_, codec_work_logical_frame_);
+      } else if (step <= gsmfr::kSubframes) {
+        transcoder.encoder().encodeFrameSubframe(codec_work_frame_, codec_work_logical_frame_,
+                                                 step - 1u);
+        if (step == gsmfr::kSubframes && hop + 1u == codec_work_transcodes_)
+          applyRadioChannel(codec_work_severity_);
+      } else {
+        codec_work_frame_ = transcoder.decode(
+            codec_work_logical_frame_, hop + 1u == codec_work_transcodes_ && codec_work_bad_frame_);
       }
     } else {
-      const std::size_t output_stage = codec_work_phase_ - kCodecWorkStages;
+      const std::size_t output_stage = codec_work_phase_ - codecSteps;
       if (output_stage == 0u) {
         applyOutputAlignmentForFrame(codec_work_transcodes_);
       }
@@ -441,8 +446,12 @@ private:
     }
 
     ++codec_work_phase_;
-    if (codec_work_phase_ == kCodecWorkStages + kOutputWorkStages) {
+    if (codec_work_phase_ == codecSteps + kOutputWorkStages) {
       codec_work_pending_ = false;
+    } else if (codec_work_phase_ <= codecSteps) {
+      const auto duration = kCodecWorkStages * codec_work_interval_samples_;
+      codec_work_countdown_ = codec_work_phase_ * duration / codecSteps -
+                              (codec_work_phase_ - 1u) * duration / codecSteps - 1u;
     } else {
       codec_work_countdown_ = codec_work_interval_samples_ - 1u;
     }
@@ -570,6 +579,7 @@ private:
   std::uint32_t selected_seed_high_ = 0u;
   bool channel_burst_active_ = false;
   bool codec_work_bad_frame_ = false;
+  double codec_work_severity_ = 0.0;
 };
 
 static_assert(sizeof(GSMFullRateSimulatorKernel) <= 8192u);

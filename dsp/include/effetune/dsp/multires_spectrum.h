@@ -115,14 +115,12 @@ public:
     // evaluated, and the convolution work is spread across all four inputs.
     const std::uint32_t phase = static_cast<std::uint32_t>(samples_) & 3u;
     const std::uint32_t first_tap = 3u - phase;
+    const auto sample_index = static_cast<std::uint32_t>(samples_);
+    // All four phases of the first published output have a full history.
+    // Earlier partial sums are discarded together at the end of their group.
     for (std::uint32_t tap = first_tap; tap < kFirTaps; tap += 4u) {
-      const std::uint32_t delay = tap - first_tap;
-      if (samples_ >= delay) {
-        fir_sum_ +=
-            fir_[tap] *
-            static_cast<double>(
-                short_ring_[static_cast<std::uint32_t>(samples_ - delay) & (short_size_ - 1u)]);
-      }
+      const auto read = (sample_index - (tap - first_tap)) & (short_size_ - 1u);
+      fir_sum_ += fir_[tap] * static_cast<double>(short_ring_[read]);
     }
     ++samples_;
     if (phase == 3u) {

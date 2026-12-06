@@ -39,6 +39,8 @@ Click Remover 用于修复唱片噼啪声、爆音、咔嗒声和极短断音等
 
 Clip Restorer 可重建因数字硬削波而变平的峰值。它适用于平顶失真明显的录音，但无法还原音频进入 EffeTune 前已经丢失的所有细节。
 
+在 48 kHz 下，启用 Clip Restorer 会使所有声道的播放延迟约 8.9 毫秒（426 个采样点）。
+
 ### 聆听指南
 
 1. 从 **Threshold** -0.10 dB 和 **Output Gain** -3 dB 开始。

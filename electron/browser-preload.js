@@ -233,13 +233,15 @@ function installMidiFileHook(post) {
 // Runs in the main world of every page frame and posts the page's now-playing
 // info to the app whenever it changes: Media Session metadata, plus the play
 // state and position from the page's position state or its last active media
-// element. Posts null once the info is gone. Serialized like installVirtualMidi.
+// element. Returns the control function for this frame. Serialized like installVirtualMidi.
 function installMediaWatcher(post) {
   if (!['http:', 'https:'].includes(location.protocol) || typeof navigator === 'undefined') return;
   const POLL_MS = 500;
   const MAX_ARTWORK = 16;
   const session = navigator.mediaSession;
   const MediaElement = typeof HTMLMediaElement === 'function' ? HTMLMediaElement : null;
+  const sessionActions = { play: 'play', pause: 'pause', stop: 'stop', previous: 'previoustrack', next: 'nexttrack' };
+  const handlers = new Map();
   let element = null;
   const watched = new WeakSet(); // Elements that have played outside the document.
   let positionState = null;
@@ -251,6 +253,14 @@ function installMediaWatcher(post) {
     const state = session?.playbackState;
     if (state === 'playing' || state === 'paused') return state === 'playing';
     return Boolean(element && !element.paused && !element.ended);
+  }
+
+  function supportsAction(action) {
+    if (handlers.has(sessionActions[action])) return true;
+    if (!element) return false;
+    if (action === 'play' || action === 'pause') return true;
+    // A plain media element can stop at the beginning of a seekable track.
+    return action === 'stop' && Number.isFinite(element.duration) && element.seekable.length > 0;
   }
 
   function snapshot(now) {
@@ -268,7 +278,8 @@ function installMediaWatcher(post) {
       artwork: Array.from(metadata?.artwork ?? [], item => ({
         src: String(item?.src ?? ''), sizes: String(item?.sizes ?? ''), type: String(item?.type ?? '')
       })).slice(0, MAX_ARTWORK),
-      playing: isPlaying, position: null, duration: null, rate: 1
+      playing: isPlaying, position: null, duration: null, rate: 1,
+      actions: Object.keys(sessionActions).filter(supportsAction)
     };
     if (positionState) {
       const { duration, rate } = positionState;
@@ -290,7 +301,7 @@ function installMediaWatcher(post) {
     const now = performance.now();
     let next;
     try { next = snapshot(now); } catch { return; }
-    const key = next && JSON.stringify([next.title, next.artist, next.album, next.artwork, next.playing, next.duration, next.rate]);
+    const key = next && JSON.stringify([next.title, next.artist, next.album, next.artwork, next.playing, next.duration, next.rate, next.actions]);
     if (next && last && key === lastKey) {
       if ((next.position === null) === (last.position === null) && (next.position === null ||
         Math.abs(next.position - last.position - (last.playing ? (now - lastTime) / 1000 * last.rate : 0)) < 1)) return;
@@ -330,6 +341,18 @@ function installMediaWatcher(post) {
   }
 
   const sessionPrototype = session ? Object.getPrototypeOf(session) : null;
+  const setActionHandler = sessionPrototype?.setActionHandler;
+  if (typeof setActionHandler === 'function') {
+    sessionPrototype.setActionHandler = function (action, handler) {
+      const result = setActionHandler.apply(this, arguments);
+      if (this === session && Object.values(sessionActions).includes(action)) {
+        if (typeof handler === 'function') handlers.set(action, handler);
+        else handlers.delete(action);
+        update();
+      }
+      return result;
+    };
+  }
   const setPositionState = sessionPrototype?.setPositionState;
   if (typeof setPositionState === 'function') {
     sessionPrototype.setPositionState = function (...args) {
@@ -347,6 +370,19 @@ function installMediaWatcher(post) {
   }
 
   setInterval(update, POLL_MS);
+  return async action => {
+    const info = snapshot(performance.now());
+    if (!info?.actions.includes(action)) return;
+    const sessionAction = sessionActions[action];
+    const handler = handlers.get(sessionAction);
+    if (handler) await handler({ action: sessionAction });
+    else if (action === 'play') await element.play();
+    else {
+      element.pause();
+      if (action === 'stop') element.currentTime = element.seekable.start(0);
+    }
+    update();
+  };
 }
 
 contextBridge.executeInMainWorld({
@@ -364,23 +400,38 @@ if (midiFilesEnabled) {
   });
 }
 
-contextBridge.executeInMainWorld({
+const controlMedia = contextBridge.executeInMainWorld({
   func: installMediaWatcher,
   args: [value => ipcRenderer.send('browser:media', value)]
+});
+ipcRenderer.on('browser:media-action', (_event, action) =>
+  controlMedia?.(action).catch(error => console.error('Browser media action failed:', error)));
+
+function exitPageFullscreen() {
+  document.exitFullscreen().catch(error => console.error('Browser fullscreen exit failed:', error));
+}
+
+let endingFullscreenElement = null;
+ipcRenderer.on('browser:finish-fullscreen-exit', (_event, stage) => {
+  if (stage === 'prepare') {
+    endingFullscreenElement = document.fullscreenElement;
+  } else if (stage === 'complete') {
+    if (endingFullscreenElement && endingFullscreenElement === document.fullscreenElement) {
+      exitPageFullscreen();
+    }
+    endingFullscreenElement = null;
+  }
 });
 
 // A hidden fullscreen player leaves the rest of the page inert in Chromium.
 // Observe only the fullscreen element, in the isolated world.
 const fullscreenResize = new ResizeObserver(() => {
   const element = document.fullscreenElement;
-  if (element && element.getClientRects().length === 0) {
-    document.exitFullscreen().catch(error => {
-      console.error('Browser hidden fullscreen exit failed:', error);
-    });
-  }
+  if (element && element.getClientRects().length === 0) exitPageFullscreen();
 });
 
 document.addEventListener('fullscreenchange', () => {
+  endingFullscreenElement = null;
   fullscreenResize.disconnect();
   if (document.fullscreenElement) fullscreenResize.observe(document.fullscreenElement);
 });

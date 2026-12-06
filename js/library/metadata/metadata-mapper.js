@@ -130,7 +130,7 @@ export function createTrackFromMetadata(candidate, metadata, now = Date.now(), {
     durationSec: numberOrNull(format.duration),
     sampleRate: numberOrNull(format.sampleRate),
     bitrate: numberOrNull(isDsf ? format.sampleRate * format.numberOfChannels : format.bitrate),
-    bitsPerSample: isDsf ? 1 : numberOrNull(format.bitsPerSample),
+    bitsPerSample: isDsf ? 1 : sourceBitDepth(format.bitsPerSample, format.codec, format.lossless),
     channels: numberOrNull(format.numberOfChannels),
     codec: stringOrEmpty(format.codec, textHints) || stringOrEmpty(format.dataformat, textHints).toUpperCase() || fallback.codec,
     artworkBytes: pictureBytes,
@@ -138,6 +138,12 @@ export function createTrackFromMetadata(candidate, metadata, now = Date.now(), {
     artworkSourceKind: pictureBytes ? 'embedded' : null,
     replayGain: getReplayGain(mappedMetadata)
   };
+}
+
+// Lossy codecs have no source bit depth; MP4 reports only the nominal sample size of its sample entry.
+// Catalog rows keep only the codec name, so it identifies lossy sources as well as the parser flag.
+export function sourceBitDepth(bitsPerSample, codec, lossless) {
+  return lossless === false || /aac|mp3|layer|opus|vorbis/i.test(codec ?? '') ? null : numberOrNull(bitsPerSample);
 }
 
 export function shouldRetryDuration(candidate = {}, metadata = {}) {

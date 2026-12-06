@@ -25,6 +25,7 @@ test('only native desktop drivers use the native measurement devices and input c
 test('native capture applies playback gain, interleaves selected channels, and reads timing and overload', async () => {
     const { port1: control, port2: sidecar } = new MessageChannel();
     const messages = [];
+    let inputPeak = .8;
     sidecar.on('message', message => {
         messages.push(message);
         const state = (value, format) => sidecar.postMessage({ type: 'measurementState', state: value, ...format });
@@ -34,7 +35,7 @@ test('native capture applies playback gain, interleaves selected channels, and r
             case 'measurementChunk': break;
             case 'measurementStart': state('running'); break;
             case 'measurementStatus':
-                sidecar.postMessage({ type: 'measurementStatus', status: 'complete', inputPeak: .8, overloadStopped: true });
+                sidecar.postMessage({ type: 'measurementStatus', status: 'complete', inputPeak, overloadStopped: true });
                 break;
             case 'measurementRead': {
                 const { offset, frames } = message;
@@ -55,8 +56,10 @@ test('native capture applies playback gain, interleaves selected channels, and r
     });
     const { signal } = new AbortController();
     try {
-        await native.open({ sampleRate: 48000, inputDeviceId: 'microphone', inputChannelIndices: [4],
-            outputDeviceId: 'speakers', outputChannels: 3 }, signal);
+        await withGlobals({ window: { electronAPI: { loadAudioPreferences: async () =>
+            ({ success: true, preferences: { wasapiBufferMs: 20 } }) } } }, () =>
+            native.open({ sampleRate: 48000, inputDeviceId: 'microphone', inputChannelIndices: [4],
+                outputDeviceId: 'speakers', outputChannels: 3 }, signal));
         const channels = [[1, 2], [0, 0], [3, 4]];
         const starts = [];
         const result = await native.record({ sampleRate: 48000, length: 2, numberOfChannels: 3,
@@ -70,6 +73,7 @@ test('native capture applies playback gain, interleaves selected channels, and r
         assert.equal(result.recording[0], .75);
         const [open, begin, chunk] = messages;
         assert.deepEqual(open.inputChannelIndices, [4]);
+        assert.equal(open.wasapiBufferMs, 20);
         assert.equal(begin.overloadTailFrames, 4800);
         assert.equal(begin.overloadPeak, .999);
         assert.deepEqual([...new Float32Array(chunk.attachment)], [.25, 0, .75, .5, 0, 1]);
@@ -84,8 +88,12 @@ test('native capture applies playback gain, interleaves selected channels, and r
         assert.equal(cancelLoop.type, 'measurementCancel');
         assert.equal(restartLoop.loop, true);
         assert.deepEqual([...new Float32Array(restartChunk.attachment)], [0, .125, 0, 0, .25, 0]);
+        await native.status();
         await native.close();
         assert.equal(messages.at(-1).type, 'closeMeasurement');
+        inputPeak = .1;
+        await native.open({ sampleRate: 48000, inputDeviceId: 'another-microphone' }, signal);
+        assert.equal(await native.takeInputPeak(), .1);
     } finally {
         native.client?.close();
         sidecar.close();
@@ -166,6 +174,33 @@ test('native ESS starts the input level graph and excites the selected outputs',
             }
         }
     });
+});
+
+test('native speaker distortion capture reports its actual recording span at playback start', async t => {
+    const sampleRate = 8000;
+    t.mock.property(audioUtils, 'audioContext', { sampleRate, createBuffer(count, length) {
+        const channels = Array.from({ length: count }, () => new Float32Array(length));
+        return { numberOfChannels: count, length, sampleRate, getChannelData: index => channels[index] };
+    } });
+    const starts = [];
+    const samples = Float32Array.of(.25, .5);
+    const previous = audioUtils.nativeMeasurement;
+    t.after(() => { audioUtils.nativeMeasurement = previous; });
+    audioUtils.nativeMeasurement = {
+        session: { outputChannels: 2 },
+        async record(buffer, _gain, _overload, _signal, onCaptureStart) {
+            assert.deepEqual(buffer.getChannelData(1), samples);
+            assert.deepEqual(starts, []);
+            onCaptureStart(1 + buffer.length / sampleRate);
+            return { recording: Float32Array.of(0, ...samples), sampleRate, playbackStartFrame: 1, captureStartFrame: 0 };
+        }
+    };
+    const controller = { ...AudioProcessing };
+    const result = await controller.playAndRecordBuffer(samples, 'right', undefined, {
+        onCaptureStart: duration => starts.push(duration)
+    });
+    assert.deepEqual(starts, [1 + samples.length / sampleRate]);
+    assert.deepEqual(result.recording, samples);
 });
 
 test('native recording uses the rendered playback buffer and forwards timing, even after an early overload stop', async () => {
@@ -378,6 +413,12 @@ test('native Redo, Redo Channel and test signal reopen interrupted sessions on e
                 await audioUtils.refreshNativeInputLevel();
                 assert.equal(audioUtils.getInputLevel(), 20 * Math.log10(peak));
             }
+            // A completion poll that consumes the engine peak must not blank the level meter.
+            inputPeak = 0.5;
+            await native.status();
+            inputPeak = 0;
+            await audioUtils.refreshNativeInputLevel();
+            assert.equal(audioUtils.getInputLevel(), 20 * Math.log10(0.5));
             assert.equal(showNotification.mock.callCount(), 5);
             assert.deepEqual(deviceCommands().map(command => command.type), [
                 'openMeasurement', 'closeMeasurement', 'openMeasurement', 'openMeasurement', 'closeMeasurement',

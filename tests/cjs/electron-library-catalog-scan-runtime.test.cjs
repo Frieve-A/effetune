@@ -81,13 +81,15 @@ test('writing ReplayGain to a measured audio file preserves its track, album and
     assert.equal(await invoke('discardLoudnessTagSnapshot', { snapshotId: canceled.snapshotId }), false);
     const terminal = [];
     runtime.on('scan-event', event => { if (event.terminal) terminal.push(event); });
-    const result = await invoke('writeLoudnessTags', { snapshotId });
+    assert.throws(() => invoke('writeLoudnessTags', { snapshotId, tagTarget: { targetLufs: '-23' } }), { code: 'invalidRequest' });
+    const tagTarget = { targetLufs: -23, peakCeilingDb: null };
+    const result = await invoke('writeLoudnessTags', { snapshotId, tagTarget });
     assert.equal(result.written, 1);
     assert.equal(result.rescanFailed, 0);
     assert.ok(terminal.some(event => event.status === 'completed' && event.folderIds.includes(added.folder.id)));
     const { parseFile } = await import('music-metadata');
     const { getReplayGain } = await import('../../js/library/metadata/metadata-mapper.js');
-    assert.ok(Math.abs(getReplayGain(await parseFile(filename)).trackGainDb - (-18 - before.integrated)) < 0.01);
+    assert.ok(Math.abs(getReplayGain(await parseFile(filename)).trackGainDb - (tagTarget.targetLufs - before.integrated)) < 0.01);
     assert.deepEqual(await read(), before);
     assert.equal((await host.request('listPendingLoudness', {})).totalCount, 0);
     assert.equal((await host.getCounts()).tracks, 1);

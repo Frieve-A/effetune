@@ -26,11 +26,8 @@ public:
     channels_ = request.selection.channels.empty()
                     ? 2u
                     : static_cast<unsigned>(request.selection.channels.size());
-    const unsigned latency = request.latency == DeviceLatency::Low    ? 5u
-                             : request.latency == DeviceLatency::High ? 40u
-                                                                      : 10u;
-    frames_ = std::max(1u, rate_ * latency / 1000);
-    format = {rate_, availableChannels_, channels_, frames_, frames_, false};
+    frames_ = request.buffer.coreAudioBufferFrames;
+    format = {rate_, availableChannels_, channels_, frames_, frames_, false, frames_};
     buffer_.resize(std::size_t(frames_) * channels_);
     captureBuffer_.resize(std::size_t(frames_) * 2);
     return DeviceError::None;
@@ -39,8 +36,8 @@ public:
     if (request && (inputUnavailable_ ||
                     (request->selection.id != "default" && request->selection.id != "null-in")))
       return DeviceError::Unavailable;
-    format =
-        request ? DeviceStreamFormat{rate_, 16, 2, frames_, frames_, false} : DeviceStreamFormat{};
+    format = request ? DeviceStreamFormat{rate_, 16, 2, frames_, frames_, false, frames_}
+                     : DeviceStreamFormat{};
     capture_.store(request != nullptr);
     return DeviceError::None;
   }

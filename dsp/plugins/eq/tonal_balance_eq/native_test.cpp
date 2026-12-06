@@ -1822,7 +1822,7 @@ int main(int argc, char **argv) {
       testC1T(c);
     }
   }
-  if constexpr (kRelease) {
+  if (kRelease) {
     if (selected(filter, "c2")) {
       testC2();
     }
@@ -1858,7 +1858,7 @@ int main(int argc, char **argv) {
     }
   }
   if (selected(filter, "c6")) {
-    if constexpr (kRelease) {
+    if (kRelease) {
       testC6Statistical();
     }
     for (const Config &c : judged) {

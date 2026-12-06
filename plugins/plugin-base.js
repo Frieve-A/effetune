@@ -1733,13 +1733,14 @@ class PluginBase {
         return { container, canvas };
     }
 
-    createResponsiveGraph({ maxWidth = 1024, aspectRatio = '2.5 / 1', mobileAspectRatio = null, className, onResize } = {}) {
+    createResponsiveGraph({ maxWidth = 1024, maxHeight = null, aspectRatio = '2.5 / 1', mobileAspectRatio = null, className, onResize } = {}) {
         const container = document.createElement('div');
         container.className = className
             ? `graph-container responsive-graph-container ${className}`
             : 'graph-container responsive-graph-container';
         container.style.width = '100%';
         container.style.maxWidth = `${maxWidth}px`;
+        if (maxHeight) container.style.maxHeight = `${maxHeight}px`;
         container.style.position = 'relative';
         container.style.aspectRatio = aspectRatio;
         if (mobileAspectRatio) {

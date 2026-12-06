@@ -1,4 +1,4 @@
-import { bytesToBase64 } from './bridge.js';
+import { bytesToBase64, withAndroidScreenOn } from './bridge.js';
 import { getPluginExecutionChannelMode } from '../audio/plugin-execution-capabilities.js';
 
 export class AndroidAssets {
@@ -114,7 +114,11 @@ export class AndroidAssets {
         return count !== this.resident.size || this.pendingClears.size > 0;
     }
 
-    async transfer(pipeline, options, clears = [], expectedRevision) {
+    transfer(pipeline, options, clears, expectedRevision) {
+        return withAndroidScreenOn(() => this.transferAssets(pipeline, options, clears, expectedRevision));
+    }
+
+    async transferAssets(pipeline, options, clears = [], expectedRevision) {
         const routing = options?.inactiveSlot ? { inactiveSlot: options.inactiveSlot } : this.branch ? { branch: this.branch } : {};
         const batch = expectedRevision === undefined ? {} : { _assetBatch: crypto.randomUUID() };
         const remote = options?.remoteRequestId ? { _remoteRequestId: options.remoteRequestId } : {};

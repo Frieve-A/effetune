@@ -766,7 +766,8 @@ class BassManagementPlugin extends PluginBase {
     const graphWrap = document.createElement('div');
     graphWrap.className = 'bass-management-graph-container';
     const graph = this.createResponsiveGraph({
-      maxWidth: 600,
+      maxWidth: 2048,
+      maxHeight: 240,
       aspectRatio: '5 / 2',
       mobileAspectRatio: '2 / 1',
       className: 'bass-management-graph',

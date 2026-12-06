@@ -3,6 +3,7 @@
  * (nothing is played). Refit, Check again, Save, and Rename share ownership of the result.
  */
 import * as speakerDistortion from '../../../js/utils/measurement-dsp/speaker-distortion/index.js';
+import { withAndroidScreenOn } from '../../../js/android/bridge.js';
 import dataStorage from '../dataStorage.js';
 
 // Channel fields a refit result replaces.
@@ -36,7 +37,8 @@ export function isSpeakerResultBusy() {
 export function startSpeakerResultOperation(kind, measurement, perform) {
     if (activeOperation) return null;
     const controller = new AbortController();
-    const completion = Promise.resolve().then(() => perform(controller.signal)).finally(() => { activeOperation = null; });
+    const completion = Promise.resolve().then(() => withAndroidScreenOn(() => perform(controller.signal)))
+        .finally(() => { activeOperation = null; });
     activeOperation = { kind, measurement, controller, completion };
     return activeOperation;
 }

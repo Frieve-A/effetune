@@ -1,3 +1,4 @@
+#include "convolver_pool.h"
 #include "device/null/null_device.h"
 #include "device_host.h"
 #include "effetune/abi.h"
@@ -9,7 +10,9 @@
 #include "midi_control.h"
 #include "network_reports.h"
 #include "output_control.h"
+#include "plugin_control.h"
 #include "power_control.h"
+#include "process_tap_control.h"
 #include "sampler_control.h"
 #include <algorithm>
 #include <chrono>
@@ -140,6 +143,9 @@ PluginSettings pluginSettings(const Frame &frame, const JsonValue &message) {
   settings.noteAnalysisSource = readNumber(message, "noteAnalysisSource", 0);
   settings.sf = message.GetString("sf").value_or("");
   settings.midiChannelMask = readNumber(message, "midiChannelMask", 0);
+  settings.cid = message.GetString("cid").value_or("");
+  settings.instrument = message.GetString("kind").value_or("") == "inst";
+  settings.channelCount = readNumber(message, "channelCount", 0);
   return settings;
 }
 
@@ -159,20 +165,23 @@ Configuration configuration(const Frame &frame) {
                                 readNumber(frame.message, "descriptorBytes", 0));
   return {std::move(plugins), {descriptor.begin(), descriptor.end()}};
 }
-void pipelineApplied(const Frame &frame, const char *path) {
+void pipelineApplied(DeviceHost &device, const Frame &frame, const char *path) {
+  const auto branch = readNumber(frame.message, "branch", 0);
+  auto &pluginHost = branch ? device.pluginHostParallel : device.pluginHost;
+  pluginHost.retainCopies(frame.message.Find("plugins")->AsArray());
   send({{"type", "pipelineApplied"},
-        {"branch", double(readNumber(frame.message, "branch", 0))},
+        {"branch", double(branch)},
         {"revision", double(readNumber(frame.message, "revision", 0))},
         {"path", path}});
 }
-void configurePipeline(Session &session, const Frame &frame) {
+void configurePipeline(DeviceHost &device, Session &session, const Frame &frame) {
   auto config = configuration(frame);
   if (!session.pipeline() ||
       !session.pipeline()->configure(std::move(config.plugins), std::move(config.descriptor)))
     throw std::runtime_error("pipeline configuration failed");
   session.setMasterBypass(frame.message.GetBool("masterBypass").value_or(false));
   session.io()->markTapChanged();
-  pipelineApplied(frame, "control");
+  pipelineApplied(device, frame, "control");
 }
 
 class PendingTopology {
@@ -596,15 +605,6 @@ bool handleAudioIo(DeviceHost &device, Session &session, Frame &frame, std::stri
   return true;
 }
 
-DeviceLatency deviceLatency(const JsonValue &message) {
-  const auto hint = message.GetString("latency");
-  if (hint == "interactive" || hint == "low")
-    return DeviceLatency::Low;
-  if (hint == "playback" || hint == "high")
-    return DeviceLatency::High;
-  return DeviceLatency::Balanced;
-}
-
 void sendInputState(DeviceHost &device, unsigned requestId = 0, bool reopened = false) {
   const auto &input = device.inputFormat();
   const auto error = device.inputError();
@@ -621,12 +621,20 @@ void sendInputState(DeviceHost &device, unsigned requestId = 0, bool reopened = 
   send(std::move(state));
 }
 
+void clearParallelControls(DeviceHost &device) {
+  clearSampleStreams(1);
+  device.pluginHostParallel.retainCopies({});
+  clearPowerRequests(1);
+  retireParallelMidiRequests(device);
+}
+
 void sendOpenState(DeviceHost &device, bool reportInput = false) {
   const auto &format = device.session.format();
   const auto inputFailed = device.inputError() != DeviceError::None;
   const auto inputChannels = inputFailed ? 0 : format.inputChannels;
   send({{"type", "sessionState"},
         {"state", "open"},
+        {"outputGeneration", double(device.outputGeneration())},
         {"recoveryId", double(device.recoveryId())},
         {"sampleRate", double(format.sampleRate)},
         {"deviceRate", double(format.deviceRate)},
@@ -635,6 +643,8 @@ void sendOpenState(DeviceHost &device, bool reportInput = false) {
         {"inputFailed", inputFailed},
         {"outputChannels", double(format.outputChannels)},
         {"periodFrames", double(format.periodFrames)},
+        {"backend", device.backend()},
+        {"outputBufferFrames", double(device.outputFormat().bufferFrames)},
         {"width", double(format.width())},
         {"outputLatencyFrames", double(device.outputFormat().latencyFrames)},
         {"inputLatencyFrames", double(inputChannels ? device.inputFormat().latencyFrames : 0)}});
@@ -646,6 +656,10 @@ void sendOpenState(DeviceHost &device, bool reportInput = false) {
       clearPowerRequests(branch);
       clearMidiRequests(branch);
     }
+  } else if (device.recoveryId()) {
+    clearParallelControls(device);
+  }
+  if (device.rebuilt() || device.recoveryId()) {
     sendDspReady(device, 0, device.recoveryId());
   }
 }
@@ -702,6 +716,11 @@ void handleControl(DeviceHost &device, Frame &frame) {
   if (handleMeasurement(device, frame))
     return;
   const auto type = frame.message.GetString("type");
+  if (type && isPluginHostControl(*type)) {
+    handlePluginHostControl(device, frame);
+    notifyPluginHost(device, readNumber(frame.message, "branch", 0));
+    return;
+  }
   const auto branchId = readNumber(frame.message, "branch", 0);
   Session *branch = device.session.branch(branchId);
   if (!branch)
@@ -720,7 +739,7 @@ void handleControl(DeviceHost &device, Frame &frame) {
     const auto error = device.open(
         format, std::string(frame.message.GetString("outputDeviceId").value_or("default")),
         std::string(frame.message.GetString("inputDeviceId").value_or("")),
-        deviceLatency(frame.message),
+        deviceBufferSettings(frame.message),
         std::string(frame.message.GetString("loopbackEndpointId").value_or("")));
     if (error != DeviceError::None) {
       send({{"type", "sessionState"},
@@ -756,12 +775,19 @@ void handleControl(DeviceHost &device, Frame &frame) {
     const bool wasOpen = device.session.isOpen();
     const auto result = device.replaceInput(
         std::string(frame.message.GetString("inputDeviceId").value_or("")),
-        deviceLatency(frame.message),
         std::string(frame.message.GetString("loopbackEndpointId").value_or("")));
     sendInputChange(device, wasOpen, result, readNumber(frame.message, "requestId", 0));
   } else if (type == "startStream" || type == "stopStream") {
-    if (type == "stopStream")
+    if (type == "stopStream") {
       device.stop();
+      // Deliver the stopped stream's final packets before its acknowledgement, which clears the
+      // renderer's Visual Sync queue.
+      for (unsigned i = 0; i < 2; ++i)
+        if (auto *s = device.session.branch(i)) {
+          sendTelemetry(device, *s, i);
+          sendSpectrum(device, *s, i);
+        }
+    }
     const auto result = type == "startStream" ? device.start() : DeviceError::None;
     send({{"type", "sessionState"},
           {"state", result == DeviceError::None ? (type == "startStream" ? "running" : "stopped")
@@ -782,10 +808,8 @@ void handleControl(DeviceHost &device, Frame &frame) {
       throw std::runtime_error("cannot start parallel pipeline");
     sendDspReady(device, 1, 0, readNumber(frame.message, "requestId", 0));
   } else if (type == "stopParallel") {
-    clearSampleStreams(1);
     device.session.stopParallel();
-    clearPowerRequests(1);
-    retireParallelMidiRequests(device);
+    clearParallelControls(device);
   } else if (type == "setBlindSelection") {
     device.session.selectParallel(frame.message.GetString("selection") == "B",
                                   frame.message.GetNumber("duration").value_or(.03));
@@ -799,9 +823,9 @@ void handleControl(DeviceHost &device, Frame &frame) {
       published = result == PendingTopology::Progress::Done;
     }
     if (published)
-      pipelineApplied(frame, "continuous");
+      pipelineApplied(device, frame, "continuous");
     else
-      configurePipeline(*branch, frame);
+      configurePipeline(device, *branch, frame);
     reportNetworkPaths(device, branchId);
   } else if (type == "resetProcessingState") {
     auto ok = std::make_shared<bool>(false);
@@ -854,6 +878,8 @@ void handleControl(DeviceHost &device, Frame &frame) {
       throw std::runtime_error("null render on physical backend");
     std::uint64_t processingNs = 0;
     auto result = NullDevice::render(device.session, frame.attachment, frames, &processingNs);
+    // Make a failed VST 3 block visible before the renderer can accept its samples.
+    notifyPluginHost(device, branchId);
     send({{"type", "nullOutput"},
           {"frames", double(frames)},
           {"channelCount", double(device.session.format().width())},
@@ -871,10 +897,18 @@ void handleControl(DeviceHost &device, Frame &frame) {
     std::memcpy(blockLoop.data(), frame.attachment.data(), frame.attachment.size());
     const auto timing =
         NullDevice::benchmark(device.session, blockLoop, readNumber(frame.message, "blockSize", 0),
-                              readNumber(frame.message, "warmupBlocks", 0), durationNs);
-    send({{"type", "benchmarkResult"},
-          {"elapsedNanoseconds", double(timing.elapsedNs)},
-          {"blocks", double(timing.blocks)}});
+                              readNumber(frame.message, "warmupBlocks", 0), durationNs,
+                              frame.message.GetBool("profileQuanta").value_or(false));
+    Object result{{"type", "benchmarkResult"},
+                  {"elapsedNanoseconds", double(timing.elapsedNs)},
+                  {"blocks", double(timing.blocks)}};
+    if (!timing.quantumNanoseconds.empty()) {
+      Array profile;
+      for (auto ns : timing.quantumNanoseconds)
+        profile.emplace_back(double(ns));
+      result.emplace("quantumNanoseconds", std::move(profile));
+    }
+    send(std::move(result));
   } else if (!type) {
     throw std::runtime_error("missing control message type");
   } else if (!handleSampleStream(device, *branch, frame) &&
@@ -891,6 +925,7 @@ void handleControl(DeviceHost &device, Frame &frame) {
   if (auto *active = device.session.branch(branchId); active && active->isOpen()) {
     notifySampleStreams(*active, branchId);
     notifyMidi(*active, branchId);
+    notifyPluginHost(device, branchId);
     notifyPower(device, *active, branchId);
   }
   for (unsigned i = 0; i < 2; ++i)
@@ -917,7 +952,12 @@ int run(int argc, char **argv) {
     else
       throw std::runtime_error("unknown command-line option");
   }
-  DeviceHost device(backend, muteOutput);
+  // Declared first so it outlives every convolver the device's sessions own. The
+  // null backend (benchmarks, also with its real-time timer) keeps every tail on
+  // the rendering thread, so its timings stay those of one thread.
+  ConvolverPool convolverPool(backend == "null" ? 0u : ConvolverPool::defaultThreadCount());
+  auto deviceOwner = std::make_shared<DeviceHost>(backend, muteOutput);
+  auto &device = *deviceOwner;
   if (list) {
     const auto devices = [](const std::vector<DeviceInfo> &items) {
       Array output;
@@ -939,7 +979,22 @@ int run(int argc, char **argv) {
   Array backends{"null"};
   if (backend != "null")
     backends.emplace_back(std::string(backend));
-  send({{"type", "hello"}, {"version", 1.0}, {"backends", std::move(backends)}});
+  const char *testTap = nullptr;
+#ifdef _MSC_VER
+  char testValue[2]{};
+  std::size_t length = 0;
+  if (getenv_s(&length, testValue, sizeof(testValue), "EFFETUNE_TEST_PROCESS_TAP") == 0)
+    testTap = testValue;
+#else
+  testTap = std::getenv("EFFETUNE_TEST_PROCESS_TAP");
+#endif
+  auto tapOwner = std::make_shared<ProcessTapControl>(
+      deviceOwner, backend == "null" && testTap && std::string_view(testTap) == "1");
+  auto &tap = *tapOwner;
+  send({{"type", "hello"},
+        {"version", 1.0},
+        {"processTap", tap.supported()},
+        {"backends", std::move(backends)}});
   Frame frame;
   if (!readFrame(std::cin, frame))
     return 0;
@@ -987,42 +1042,48 @@ int run(int argc, char **argv) {
   std::condition_variable changed;
   std::deque<Frame> queue;
   std::size_t queuedBytes = 0;
+  const auto sourceFrame = [](const Frame &item) {
+    const auto type = item.message.GetString("type");
+    return item.kind == FrameKind::Feed ||
+           (item.kind == FrameKind::Control &&
+            (isFileControl(item.message) || type == "flushFeed" || type == "feedSilence"));
+  };
+  const auto processSource = [&](const Frame &item) {
+    if (item.message.GetString("type") == "flushFeed")
+      device.session.feed().flush(frameIndex(item.message, "generation"));
+    else
+      acceptFeed(item);
+  };
   bool ended = false;
   std::exception_ptr readerError;
   std::thread reader([&] {
     try {
       AssetTransfers transfers;
       Frame incoming;
-      while (readFrame(std::cin, incoming, acceptFeed)) {
-        if (incoming.kind == FrameKind::Feed) {
-          acceptFeed(incoming);
+      auto enqueue = [&](Frame &item) {
+        tap.observe(item);
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [&] { return queue.size() < 64 && queuedBytes < 64 * 1024 * 1024; });
+        queuedBytes += item.attachment.size();
+        queue.emplace_back(std::move(item));
+        changed.notify_one();
+      };
+      while (readFrame(std::cin, incoming, processSource)) {
+        if (sourceFrame(incoming)) {
+          processSource(incoming);
           continue;
         }
         if (incoming.kind != FrameKind::Control)
           throw std::runtime_error("unexpected frame kind");
         if (!transfers.assemble(incoming))
           continue;
-        const auto type = incoming.message.GetString("type");
-        if (acceptFileControl(device.file, incoming.message))
-          continue;
-        if (type == "flushFeed" || type == "feedSilence") {
-          const auto gen = frameIndex(incoming.message, "generation");
-          if (type == "flushFeed")
-            device.session.feed().flush(gen);
-          else
-            acceptFeed(incoming);
-          continue;
-        }
-        std::unique_lock lock(mutex);
-        changed.wait(lock, [&] { return queue.size() < 64 && queuedBytes < 64 * 1024 * 1024; });
-        queuedBytes += incoming.attachment.size();
-        queue.emplace_back(std::move(incoming));
-        changed.notify_one();
+        enqueue(incoming);
       }
     } catch (...) {
       std::lock_guard lock(mutex);
       readerError = std::current_exception();
     }
+    tap.parentGone();
     std::lock_guard lock(mutex);
     ended = true;
     changed.notify_one();
@@ -1043,6 +1104,8 @@ int run(int argc, char **argv) {
                          [&] { return ended || (!pending && !queue.empty()); });
         if (readerError)
           std::rethrow_exception(readerError);
+        if (ended && tap.busy())
+          break;
         if (!pending && !queue.empty()) {
           queuedBytes -= queue.front().attachment.size();
           pending.emplace(std::move(queue.front()));
@@ -1053,6 +1116,7 @@ int run(int argc, char **argv) {
           break;
       }
       device.poll();
+      tap.poll();
       device.finishCommands();
       checkNetworkDelays(device);
       for (unsigned i = 0; i < 2; ++i)
@@ -1060,13 +1124,17 @@ int run(int argc, char **argv) {
           notifySampleStreams(*s, i);
           sendAssetNotices(device, *s, i);
           notifyMidi(*s, i);
+          notifyPluginHost(device, i);
           sendTelemetry(device, *s, i);
           notifyPower(device, *s, i);
           sendSpectrum(device, *s, i);
         }
       sendNetworkPackets(device.session);
       resetReasons |= device.takeReset();
-      if (resetReasons && !topology && !device.assetBusy() && device.session.isOpen()) {
+      if (resetReasons)
+        tap.invalidate("outputChanged");
+      if (resetReasons && !tap.busy() && !topology && !device.assetBusy() &&
+          device.session.isOpen()) {
         const bool inputOnly = (resetReasons & 0xff) == 0;
         {
           send({{"type", "deviceReset"},
@@ -1117,6 +1185,8 @@ int run(int argc, char **argv) {
         }
         nextClock = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
       }
+      if (pending && tap.defer(*pending))
+        continue;
       if (!topology && !device.assetBusy() && !serviceLatencyReservations(device))
         continue;
       if (!pending || device.assetBusy())
@@ -1126,12 +1196,21 @@ int run(int argc, char **argv) {
         continue;
       }
       const auto type = pending->message.GetString("type");
+      if (type == "prepareTap" &&
+          tap.current(pending->message.GetUInt32("generation").value_or(0)) && device.running() &&
+          device.tapReturnReady() && !device.renderedCommands())
+        continue;
+      if (tap.handle(*pending)) {
+        pending.reset();
+        continue;
+      }
       if (device.measuring() || (type && isMeasurementCommand(*type))) {
         handleMeasurement(device, *pending);
         pending.reset();
         continue;
       }
-      if (type == "stopParallel" && !device.commandsSettled())
+      // Completion handlers can still refer to the branch after the audio thread runs a command.
+      if (type == "stopParallel" && !device.commandsFinished())
         continue;
       if (type == "renderNull" || type == "benchmarkNull" || type == "renderNullDevice" ||
           type == "captureNull")
@@ -1144,7 +1223,7 @@ int run(int argc, char **argv) {
           continue;
         if (progress == PendingTopology::Progress::Done) {
           topology.reset();
-          pipelineApplied(*pending, "continuous");
+          pipelineApplied(device, *pending, "continuous");
           reportNetworkPaths(device, readNumber(pending->message, "branch", 0));
           pending.reset();
           continue;
@@ -1161,7 +1240,8 @@ int run(int argc, char **argv) {
            type != "releaseRecovery" && type != "setPluginAsset" && type != "clearPluginAsset" &&
            type != "resetPluginState" && type != "setVisualSync" &&
            type != "setNetworkOutputLocalDelay" &&
-           (!type || (!isOutputControl(*type) && !isPowerControl(*type) && !isMidiControl(*type))));
+           (!type || (!isOutputControl(*type) && !isPowerControl(*type) && !isMidiControl(*type) &&
+                      !isPluginHostControl(*type))));
       if (needsOwnership && !device.acquire())
         continue;
       topology.reset();
@@ -1178,6 +1258,7 @@ int run(int argc, char **argv) {
     std::_Exit(1);
   }
   reader.join();
+  tap.finishAfterEof();
   return 0;
 }
 } // namespace

@@ -2,7 +2,7 @@ buildscript {
     repositories { google(); mavenCentral() }
     dependencies {
         // AGP supports a newer KGP on its classpath; keep build-cache deserialization patched.
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
         constraints {
             // AGP's tooling graph otherwise selects versions with published security advisories.
             add("classpath", "com.google.guava:guava:33.8.0-jre")

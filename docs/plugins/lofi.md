@@ -599,7 +599,7 @@ If the plugin reports that the effect is unavailable, try another sample rate or
 
 ### Parameters
 
-- **Mode** — Selects `SP (292 kbps)`, `LP2 (132 kbps)`, or `LP4 (66 kbps)`. SP uses ATRAC1; LP2 and LP4 use ATRAC3, with LP4 adding joint stereo coding. Lower bitrates leave fewer bits for spectral quantization and make codec artifacts more pronounced.
+- **Mode** — Selects `SP (292 kbps)`, `LP2 (132 kbps)`, or `LP4 (66 kbps)`. SP uses ATRAC1; LP2 and LP4 use ATRAC3, with LP4 adding joint stereo coding. Lower bitrates leave fewer bits for spectral quantization and make codec artifacts more pronounced. LP2 and LP4 add 2.67 ms of delay compared with SP.
 - **Output** — Adjusts the decoded output level from -24.0 to +12.0 dB. Use it for level matching; it does not alter the codec state or bit allocation.
 - **Mix** — Blends the latency-aligned original with the decoded result from 0% to 100%.
 

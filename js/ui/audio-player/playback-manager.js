@@ -9,9 +9,13 @@ import {
   createPlaybackSourceResolutionScope,
   MaterializedSequence,
   MAX_MATERIALIZED_SEQUENCE_ITEMS,
+  moveCatalogQueueEntry,
+  moveQueueEntries,
+  ordinalAfterQueueMove,
   PendingTransportSlot,
   SequenceQueueProvider
 } from './playback-sequence.js';
+import { findPlaybackLoudnessWork, playbackLoudnessPolicy, preparePlaybackLoudness } from './playback-loudness.js';
 import { isValidPlaybackSpeed } from './playback-speed.js';
 import { snapshotPlaybackSessionQueue } from './playback-session.js';
 
@@ -514,6 +518,58 @@ export class PlaybackManager {
       this.audioPlayer.stateManager.updatePlaylist(this.playlist, currentIndex);
     }
   }
+
+  canMoveQueueEntry(state = this.audioPlayer.stateManager.getStateSnapshot()) {
+    return this.sequence.itemCount > 1 && !state.liveInputActive && !state.isTransitioning && !state.isPlaybackPending;
+  }
+
+  async moveQueueEntry(from, to, track) {
+    const { contextManager, stateManager } = this.audioPlayer;
+    const state = stateManager.getStateSnapshot();
+    const count = this.sequence.itemCount;
+    if (![from, to].every(index => Number.isSafeInteger(index) && index >= 0 && index < count) ||
+        from === to || !this.canMoveQueueEntry(state)) return false;
+    const { startOrdinal, rows } = state.queueWindow;
+    const pageStart = Math.min(to, Math.max(startOrdinal, to - rows.length + 1));
+    if (contextManager?.nativeQueueOwned) {
+      if (this.catalogSequence !== contextManager.nativeQueue ||
+          !await contextManager.moveNativeQueueEntry(from, to, track)) return false;
+      await this.refreshCatalogQueuePage(pageStart);
+      return true;
+    }
+    const visibleEntry = this.catalogSequence ? rows[from - startOrdinal] : this.playlist[from];
+    const movingCurrent = from === state.currentTrackIndex && track === state.currentTrack;
+    if (!movingCurrent && (!samePlaybackEntry(visibleEntry, track) ||
+        (this.catalogSequence && visibleEntry.canonicalOrdinal !== this.catalogSequence.toCanonicalOrdinal(from)))) return false;
+
+    const currentOrdinal = ordinalAfterQueueMove(state.currentTrackIndex, from, to);
+    this.pendingTransport.invalidate();
+    this.trackCommandGeneration++;
+    let page;
+    if (this.catalogSequence) {
+      const reordered = moveCatalogQueueEntry(this.catalogSequence, from, to, createCompositeSequenceId('move'));
+      page = this.installCatalogSequence(reordered, {
+        currentOrdinal, currentTrack: state.currentTrack,
+        resolvedEntries: new Map([[currentOrdinal, state.currentTrack]]),
+        preservePlaybackGeneration: true, queuePageStart: pageStart, saveSession: false
+      });
+    } else {
+      const original = this.originalPlaylist;
+      const canonical = new Map(original.map((entry, index) => [this.playbackEntryIds.get(entry), index]));
+      this.originalPlaylist = moveQueueEntries(original, from, to,
+        index => canonical.get(this.playbackEntryIds.get(this.playlist[index])));
+      this.playlist = [...this.playlist];
+      const [entry] = this.playlist.splice(from, 1);
+      this.playlist.splice(to, 0, entry);
+      this.reindexFailedTrackSkipState(this.failedTrackSkipState);
+      this.syncMaterializedSequence();
+      stateManager.updatePlaylist(this.playlist, currentOrdinal, { preserveCurrentTrack: true });
+    }
+    contextManager?.refreshActiveRegionTransportPlan?.();
+    this.savePlaybackSession(true, { committed: true });
+    await page;
+    return true;
+  }
   
   /**
    * Get track at specified index
@@ -583,6 +639,15 @@ export class PlaybackManager {
     };
     if (!this.isPlannedAutomaticMoveCurrent(plan)) return null;
     const contextManager = this.audioPlayer.contextManager;
+    // A track that needs analysis first is not prepared ahead; the ordinary move at
+    // the end of the current track analyzes it with progress and cancellation.
+    try {
+      if (await findPlaybackLoudnessWork(nextTrack, contextManager)) return null;
+    } catch (error) {
+      console.warn('Loudness check before the next track failed:', error);
+      return null;
+    }
+    if (!this.isPlannedAutomaticMoveCurrent(plan)) return null;
     try {
       let playableTrack = contextManager?.resolveTrackProvider?.(nextTrack) ?? nextTrack;
       if (playableTrack instanceof Promise) playableTrack = await playableTrack;
@@ -615,6 +680,7 @@ export class PlaybackManager {
       transportCommandGeneration: state.transportCommandGeneration ?? 0,
       currentOrdinal: state.currentTrackIndex,
       currentTrack: state.currentTrack ?? null,
+      loudnessPolicy: playbackLoudnessPolicy(this.audioPlayer.replayGain),
       repeatMode: state.repeatMode ?? 'OFF',
       shuffleMode: state.shuffleMode === true || this.catalogSequence?.shuffleEnabled === true,
       shuffleState: captureShuffleState(this.sequence)
@@ -633,6 +699,7 @@ export class PlaybackManager {
     if (plan.currentOrdinal !== context.currentOrdinal) return 'current-ordinal';
     if (plan.transportCommandGeneration !== context.transportCommandGeneration) return 'transport-command';
     if (plan.repeatMode !== context.repeatMode) return 'repeat-mode';
+    if (plan.loudnessPolicy !== context.loudnessPolicy) return 'loudness-policy';
     if (plan.shuffleMode !== context.shuffleMode ||
         !sameShuffleState(plan.shuffleState, context.shuffleState)) return 'shuffle';
     if (!samePlaybackEntry(context.currentTrack, plan.currentTrack)) return 'current-track';
@@ -750,6 +817,7 @@ export class PlaybackManager {
     currentOrdinal = 0,
     currentTrack = null,
     resolvedEntries = null,
+    queuePageStart,
     preservePlaybackGeneration = false,
     saveSession = true
   } = {}) {
@@ -769,9 +837,12 @@ export class PlaybackManager {
       currentTrack,
       playbackGeneration: this.playbackGeneration
     });
-    void this.refreshCatalogQueueWindow(currentOrdinal);
+    const page = queuePageStart === undefined
+      ? this.refreshCatalogQueueWindow(currentOrdinal)
+      : this.refreshCatalogQueuePage(queuePageStart);
     this.queueChangeListener?.();
     if (saveSession) this.savePlaybackSession(true, { committed: true });
+    return page;
   }
 
   async refreshCatalogQueueWindow(centerOrdinal = this.audioPlayer.stateManager?.getCurrentTrackIndex?.() ?? 0) {
@@ -953,10 +1024,10 @@ export class PlaybackManager {
         if (failures.length > 0) this.#reportSkippedTracks(failures, sequence);
         return failures.length > 0 ? { ...result, skippedCount: failures.length } : result;
       }
-      if (!['source-unavailable', 'media-load-failed'].includes(result.reason)) return result;
+      if (!['source-unavailable', 'media-load-failed', 'loudness-failed'].includes(result.reason)) return result;
       if (result.error?.code === 'alacRequiresMacDesktop') return result;
       if (!skipUnavailable) {
-        if (userInitiated) {
+        if (userInitiated && result.reason !== 'loudness-failed') {
           globalThis.window?.uiManager?.setError?.('error.playbackCommandFailed', true);
         }
         return result;
@@ -1007,14 +1078,21 @@ export class PlaybackManager {
       if (play && ready === false) return { committed: false, resumeFailed: true };
       const entry = await sequence.getEntry(ordinal);
       if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
+      let source;
       try {
-        const source = await sequence.resolveEntrySource(entry, resolutionScope, signal);
-        if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
-        return { committed: true, entry, source, play };
+        source = await sequence.resolveEntrySource(entry, resolutionScope, signal);
       } catch (error) {
         if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
         return { committed: false, unavailable: true, error };
       }
+      if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
+      if (play) {
+        const loudness = await preparePlaybackLoudness(createResolvedSequenceTrack(entry, source),
+          this.audioPlayer.contextManager, signal);
+        if (!isCurrent() || !isRequestCurrent() || sequence !== this.sequence) return { committed: false };
+        if (loudness !== 'ready') return { committed: false, loudnessFailed: loudness === 'failed' };
+      }
+      return { committed: true, entry, source, play };
     });
     if (!result.accepted) {
       this.audioPlayer.contextManager?.invalidatePendingTransitionRequests?.();
@@ -1025,6 +1103,7 @@ export class PlaybackManager {
       return { accepted: false, reason: 'source-unavailable', error: resolution.error };
     }
     if (resolution?.resumeFailed) return { accepted: false, reason: 'audio-resume-failed' };
+    if (resolution?.loudnessFailed) return { accepted: false, reason: 'loudness-failed' };
     if (!resolution?.committed) return { accepted: false, reason: 'stale' };
     const isCurrent = () => this.pendingTransport.isGenerationCurrent(result.generation) &&
       sequence === this.sequence && isRequestCurrent();
@@ -1293,6 +1372,7 @@ export class PlaybackManager {
     resolveSource,
     signal,
     onStage,
+    onAnalysisStateChange,
     provisionalUnavailable = false,
     resolutionScope = createPlaybackSourceResolutionScope()
   } = {}) {
@@ -1321,6 +1401,14 @@ export class PlaybackManager {
     };
     this.activeBulkPlay = operation;
     if (provisionalUnavailable) return { accepted: true, operationId: receipt.operationId, playbackGeneration };
+    const provisionalEntry = {
+      ...entry,
+      trackUid,
+      sequenceId: `provisional:${receipt.operationId}`,
+      canonicalOrdinal: 0,
+      transportOrdinal: 0
+    };
+    const contextManager = this.audioPlayer.contextManager;
     let resolution;
     try {
       onStage?.('sourceResolve');
@@ -1332,7 +1420,10 @@ export class PlaybackManager {
         priority: 3
       }, async ({ isCurrent, signal }) => {
         const source = await resolveSource(entry, resolutionScope, signal);
-        return isCurrent() ? source : null;
+        if (!isCurrent() || !source) return null;
+        const track = createResolvedSequenceTrack(provisionalEntry, source);
+        const loudness = await preparePlaybackLoudness(track, contextManager, signal, onAnalysisStateChange);
+        return { track, loudness };
       });
     } catch (error) {
       if (operation !== this.activeBulkPlay || playbackGeneration !== this.playbackGeneration) {
@@ -1340,22 +1431,19 @@ export class PlaybackManager {
       }
       throw error;
     }
-    if (!resolution.accepted || !resolution.value || playbackGeneration !== this.playbackGeneration) {
+    if (operation.phase === 'cancel-requested') return { accepted: false, reason: 'playbackCancelled' };
+    if (!resolution.accepted || !resolution.value || signal?.aborted || playbackGeneration !== this.playbackGeneration) {
       return { accepted: false, reason: resolution.reason ?? 'stale' };
     }
-    const provisionalEntry = {
-      ...entry,
-      trackUid,
-      sequenceId: `provisional:${receipt.operationId}`,
-      canonicalOrdinal: 0,
-      transportOrdinal: 0
-    };
-    const provisionalTrack = createResolvedSequenceTrack(provisionalEntry, resolution.value);
+    const { track: provisionalTrack, loudness } = resolution.value;
+    if (loudness !== 'ready') return { accepted: false, reason: loudness === 'failed' ? 'loudness-failed' : 'stale' };
     this.loadFiles([provisionalTrack], false, null, {
       deferInitialLoad: true,
       preserveSessionTransportUndo: true,
       saveSession: false
     });
+    // Earlier media work can delay this load, so a native player must stop showing the replaced track now.
+    const replacedSelection = contextManager?.replaceShownSelection?.();
     operation.provisionalInstalled = true;
     const loadedTrack = this.playlist[0];
     const mediaOperation = async () => {
@@ -1371,7 +1459,8 @@ export class PlaybackManager {
         ...(previousSessionState.kind === 'native' && { bulkPlayId: receipt.operationId })
       });
     };
-    const mediaPromise = this.transportMediaChain.then(mediaOperation, mediaOperation);
+    const mediaPromise = this.transportMediaChain.then(mediaOperation, mediaOperation)
+      .finally(() => replacedSelection && contextManager.settleShownSelection(replacedSelection));
     this.transportMediaChain = mediaPromise.catch(() => {});
     const played = await mediaPromise;
     if (played === false || playbackGeneration !== this.playbackGeneration) {
@@ -1926,25 +2015,33 @@ export class PlaybackManager {
 
   async performPlay(request, userInitiated = true) {
     const isCurrent = () => this.isActivePlayRequest(request) && request.isCurrent();
-    if (this.audioPlayer.contextManager?.hasActiveGraphRebuildRequest?.()) {
-      const started = await this.audioPlayer.contextManager.play(false, userInitiated, isCurrent);
-      return this.isActivePlayRequest(request) ? started : false;
-    }
-
     const contextManager = this.audioPlayer.contextManager;
     if (!contextManager) {
       console.warn('[PlaybackManager] ContextManager not available for play');
       return false;
     }
     const state = this.audioPlayer.stateManager?.getStateSnapshot?.();
-    if (state?.currentTrack?.meta?.openHomeQueueEntry?.liveSessionId) {
+    const rebuilding = contextManager.hasActiveGraphRebuildRequest?.();
+    if (!rebuilding && state?.currentTrack?.meta?.openHomeQueueEntry?.liveSessionId) {
       const started = await this.audioPlayer.openHomePlaybackAdapter?.playClassifiedLive?.(isCurrent);
       return this.isActivePlayRequest(request) && started === true;
     }
     const currentOrdinal = state?.currentTrackIndex ??
       this.audioPlayer.stateManager?.getCurrentTrackIndex?.() ?? 0;
-    if (this.canResumeCurrentTrack(state, currentOrdinal)) {
-      const started = await contextManager.play(false, userInitiated, isCurrent);
+    if (rebuilding || this.canResumeCurrentTrack(state, currentOrdinal)) {
+      let resumeIsCurrent = isCurrent;
+      const track = state?.currentTrack ?? contextManager.getCurrentGraphRebuildRequest?.()?.track;
+      // A loaded or rebuilding track can receive Play before its first loudness check.
+      if (track?.libraryTrackId && playbackLoudnessPolicy(this.audioPlayer.replayGain)) {
+        const ready = userInitiated ? this.audioPlayer.resumeAudioContextInGesture?.() : true;
+        const checked = await this.pendingTransport.run('play', async ({ signal }) => {
+          if (await ready === false || signal.aborted) return false;
+          return await preparePlaybackLoudness(track, contextManager, signal) === 'ready';
+        });
+        if (!checked.accepted || !checked.value || !isCurrent()) return false;
+        resumeIsCurrent = () => isCurrent() && this.pendingTransport.isGenerationCurrent(checked.generation);
+      }
+      const started = await contextManager.play(false, userInitiated, resumeIsCurrent);
       return this.isActivePlayRequest(request) ? started : false;
     }
     const result = await this.selectSequenceOrdinal(currentOrdinal, {
@@ -2004,6 +2101,12 @@ export class PlaybackManager {
   async stop({ saveSession = true } = {}) {
     this.invalidateActivePlayRequest();
     this.audioPlayer.openHomePlaybackAdapter?.networkLive?.stop();
+    const operation = this.activeBulkPlay;
+    const pending = this.pendingTransport.current;
+    if (operation?.phase === 'building' && pending?.kind === 'play-replace' &&
+        pending.playbackGeneration === operation.playbackGeneration) {
+      operation.phase = 'cancel-requested';
+    }
     this.pendingTransport.invalidate();
     this.cancelPlaybackPending();
     const graphRebuildActive = this.audioPlayer.contextManager?.hasActiveGraphRebuildRequest?.() === true;

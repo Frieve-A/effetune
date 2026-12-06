@@ -930,8 +930,7 @@ public:
         captureSfzEffectSources(frame);
         float left = 0.0F, right = 0.0F;
         if (bank() && bank()->state_ == ET_ASSET_STATE_ACTIVE)
-          for (auto v = 0u; v < voice_limit_; ++v)
-            renderVoice((*voices_)[v], left, right);
+          renderVoices(left, right);
         if (!sfz_quantum_started_) {
           wet_.data()[wet_position_] = left;
           wet_.data()[wet_length_ + wet_position_] = right;
@@ -4626,8 +4625,7 @@ private:
         captureSfzEffectSources(frame);
         float left = 0.0F, right = 0.0F;
         if (bank() && bank()->state_ == ET_ASSET_STATE_ACTIVE)
-          for (auto i = 0u; i < voice_limit_; ++i)
-            renderVoice((*voices_)[i], left, right);
+          renderVoices(left, right);
         if (!sfz_quantum_started_ && channels == 1u)
           audio[frame] += .5F * (left + right) * gain;
         else if (!sfz_quantum_started_) {
@@ -6841,6 +6839,11 @@ private:
     }
     left += l;
     right += r;
+  }
+  void renderVoices(float &left, float &right) noexcept {
+    trimVoiceExtent();
+    for (auto slot = 0u; slot < voice_extent_; ++slot)
+      renderVoice((*voices_)[slot], left, right);
   }
   void renderVoice(Voice &v, float &left, float &right) noexcept {
     const auto *effectRegion = v.region;

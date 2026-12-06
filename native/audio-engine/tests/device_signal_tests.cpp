@@ -1,4 +1,5 @@
 #include "effetune/telemetry.h"
+#include "engine.h"
 #include "host/io_pipeline.h"
 #include "host/network_paths.h"
 #include "host/pipeline.h"
@@ -318,6 +319,68 @@ static void testRecoveryOutput() {
   require(block.back() == .25f, "recovery honors the restored gain");
 }
 
+// Counts the session passes that reach a plug-in; each is one plug-in host exchange.
+struct PassCounter final : effetune::PluginKernel {
+  static inline unsigned passes = 0, preparedFrames = 0, largestBlock = 0;
+  void prepare(const effetune::PrepareInfo &info) override { preparedFrames = info.maxFrames; }
+  void reset() noexcept override {}
+  void process(float *, std::uint32_t, std::uint32_t frames,
+               const effetune::ProcessInfo &) noexcept override {
+    ++passes;
+    if (frames > largestBlock)
+      largestBlock = frames;
+  }
+  std::uint32_t parameterHash() const noexcept override { return 1; }
+  std::uint32_t parameterFloatCount() const noexcept override { return 0; }
+  et_status stageParameters(const float *, std::uint32_t, std::uint32_t) noexcept override {
+    return ET_OK;
+  }
+  void applyPendingParameters() noexcept override {}
+};
+
+struct PassCounterKernels final : ExternalKernels {
+  const effetune::KernelDescriptor type{"PassCounter",
+                                        1,
+                                        0,
+                                        0,
+                                        &effetune::kernelAssetCapacity<PassCounter>,
+                                        sizeof(PassCounter),
+                                        alignof(PassCounter),
+                                        &effetune::constructKernel<PassCounter>,
+                                        &effetune::destroyKernel<PassCounter>};
+  const effetune::KernelDescriptor *find(const std::string &name) const noexcept override {
+    return name == type.typeName ? &type : nullptr;
+  }
+  std::uint32_t create(effetune::Engine &engine, const PluginSettings &) override {
+    return engine.createInstance(type);
+  }
+};
+
+// One device period is one session pass, also when the session rate is above the device rate.
+static void testOnePassPerDevicePeriod() {
+  for (const auto [sessionRate, deviceRate] :
+       {std::array{96000u, 48000u}, std::array{48000u, 44100u}, std::array{192000u, 44100u},
+        std::array{44100u, 48000u}}) {
+    PassCounterKernels kernels;
+    Session session;
+    session.setExternalKernels(&kernels);
+    require(session.open({sessionRate, 0, 2, 64, deviceRate}), "open the session");
+    require(session.pipeline()->configure({{1, "PassCounter", 1, {}, {}}}, route({1})),
+            "configure the pass counter");
+    // Without a larger converted demand the opened block size stays.
+    if (sessionRate <= deviceRate)
+      require(session.maxBlock() == 64 && PassCounter::preparedFrames == 64,
+              "the opened block size is kept");
+    PassCounter::passes = PassCounter::largestBlock = 0;
+    std::array<float, 2 * 64> output;
+    for (unsigned period = 1; period <= 2000; ++period)
+      require(session.renderDevice(output, 64) && PassCounter::passes == period,
+              "one device period must be one session pass");
+    require(PassCounter::preparedFrames >= PassCounter::largestBlock,
+            "the plug-in is prepared for the largest block it processes");
+  }
+}
+
 int main() {
   try {
     testMix();
@@ -328,6 +391,7 @@ int main() {
     testParallelAndRoute();
     testReopenedPeriods();
     testRecoveryOutput();
+    testOnePassPerDevicePeriod();
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

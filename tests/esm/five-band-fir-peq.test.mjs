@@ -295,6 +295,73 @@ test('5Band FIR PEQ stages a mono FIR through the shared asset contract', async 
   plugin.cleanup();
 });
 
+test('shared FIR latency changes stage only the current design and retry a failed redesign', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { Plugin, calls } = loadPlugin();
+  const plugin = new Plugin();
+  t.after(() => plugin.cleanup());
+  const first = { payload: new ArrayBuffer(32) };
+  const replacement = { payload: new ArrayBuffer(32) };
+  const pending = Promise.withResolvers();
+  const design = t.mock.fn(() => replacement);
+  design.mock.mockImplementationOnce(() => first, 0);
+  design.mock.mockImplementationOnce(() => pending.promise, 1);
+  plugin._runtimePromise = Promise.resolve({
+    IR_ASSET_TOPOLOGY: { mono: 1 },
+    selectedIrChannelCount: () => 2,
+    estimateIrKernelCommitFootprint: () => 1024
+  });
+  plugin._designer = { design, close() {} };
+  const stages = () => calls.filter(([name]) => name === 'setWasmAsset').map(call => call[2]);
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+
+  await plugin._designAndStage(plugin._designGeneration);
+  plugin.onWasmAssetState(0, 3, plugin._candidateAssetRevision);
+  assert.equal(stages()[0].payload, first.payload);
+
+  plugin.setParameters({ g0: 4 });
+  plugin.setParameters({ lt: '256' });
+  await flush();
+  plugin.onWasmAssetState(0, 3, 17);
+  assert.equal(stages().length, 1);
+  assert.equal(plugin._statusState, 'preparing');
+
+  t.mock.timers.tick(150);
+  await flush();
+  plugin.onWasmAssetState(0, 4, 17);
+  plugin.setParameters({ lt: '512' });
+  t.mock.timers.tick(150);
+  await flush();
+  assert.equal(design.mock.callCount(), 2);
+  assert.equal(plugin._statusState, 'preparing');
+  assert.equal(stages().length, 1);
+
+  const errorLog = t.mock.method(console, 'error', () => {});
+  pending.reject(new Error('Design failed'));
+  await flush();
+  assert.equal(errorLog.mock.callCount(), 1);
+  assert.equal(plugin._statusState, 'error');
+
+  plugin.setParameters({ lt: '1024' });
+  t.mock.timers.tick(150);
+  await flush();
+  assert.equal(design.mock.callCount(), 3);
+  assert.equal(design.mock.calls[2].arguments[0].eqBands[0].gain, 4);
+  assert.equal(stages().length, 2);
+  assert.equal(stages()[1].payload, replacement.payload);
+  assert.equal(stages()[1].headBlock, 1024);
+  assert.equal(stages()[1].externalAssetSignature, plugin._externalAssetSignature());
+  plugin.onWasmAssetState(0, 3, plugin._candidateAssetRevision);
+  assert.equal(plugin._statusState, 'ready');
+
+  plugin.setParameters({ lt: '0' });
+  await flush();
+  assert.equal(design.mock.callCount(), 3);
+  assert.equal(stages().length, 3);
+  assert.equal(stages()[2].payload, replacement.payload);
+  assert.equal(stages()[2].headBlock, 0);
+});
+
 test('5Band FIR PEQ keeps the power gain bound of the staged payload when Taps change', async () => {
   const { Plugin } = loadPlugin();
   const plugin = new Plugin();

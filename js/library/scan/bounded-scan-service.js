@@ -122,6 +122,7 @@ export class BoundedScanService {
 
     let destructiveSweepStarted = false;
     try {
+      this.#progress(context, true);
       await this.#enumerateRoot(context, batcher);
       await batcher.finish();
       await this.#flushErrors(context);
@@ -207,7 +208,9 @@ export class BoundedScanService {
       status: 'enumerating',
       startedAt: this.now(),
       lastProgressAt: Number.NEGATIVE_INFINITY,
+      metadataChecked: 0,
       counts: {
+        enumerated: 0,
         found: run.visitedFiles ?? 0,
         parsed: 0,
         unchanged: 0,
@@ -267,6 +270,8 @@ export class BoundedScanService {
           break;
         }
         const entry = next.value;
+        context.counts.enumerated += 1;
+        this.#progress(context);
         const relativePath = normalizeRelativePath(entry?.relativePath ?? joinRelative(relativeDirectory, entry?.name));
         if (entry?.kind === 'directory') {
           writingQueue = true;
@@ -405,6 +410,7 @@ export class BoundedScanService {
           const read = await this.filesystem.readSmallFile({
             root: context.folder.path,
             relativePath: cueObservation.relativePath,
+            fileIdentity: cueObservation.fileIdentity,
             maximumBytes: CUE_MAX_BYTES,
             signal: context.signal
           });
@@ -452,6 +458,7 @@ export class BoundedScanService {
           const metadata = await this.metadataParser.parse({
             path: observation.path,
             relativePath: observation.relativePath,
+            fileIdentity: observation.fileIdentity,
             skipCovers: true,
             signal: context.signal
           });
@@ -510,6 +517,7 @@ export class BoundedScanService {
           const read = await this.filesystem.readSmallFile({
             root: context.folder.path,
             relativePath: cueObservation.relativePath,
+            fileIdentity: cueObservation.fileIdentity,
             maximumBytes: CUE_MAX_BYTES,
             signal: context.signal
           });
@@ -747,7 +755,9 @@ export class BoundedScanService {
     const signal = context.signal;
     const baseBytes = jsonBytes(observation);
     const candidates = observation.logicalCandidates;
-    const source = await this.filesystem.openFileSource({ root: context.folder.path, relativePath, signal });
+    const source = await this.filesystem.openFileSource({
+      root: context.folder.path, relativePath, fileIdentity: observation.fileIdentity, signal
+    });
     try {
       const archive = await openArchive(source, relativePath.split('/').at(-1), { signal });
       let bytes = baseBytes;
@@ -820,7 +830,11 @@ export class BoundedScanService {
       const results = await this.#mutation(() => this.metadata.processBatch(candidates, {
         scanReason: context.scanReason,
         signal: context.signal,
-        concurrency: this.config.parserConcurrency
+        concurrency: this.config.parserConcurrency,
+        onParsed: () => {
+          context.metadataChecked += 1;
+          this.#progress(context);
+        }
       }));
       for (const result of results) {
         if (result.status !== 'committed') {
@@ -831,6 +845,7 @@ export class BoundedScanService {
         if (result.metadataStatus === 'retryable-error') context.counts.metadataRetryable += 1;
         if (result.metadataStatus === 'terminal-error') context.counts.metadataTerminal += 1;
       }
+      this.#progress(context);
       const resumeCursor = page?.resumeCursor ?? cursor;
       if (resumeCursor !== cursor) {
         await this.#mutation(() => this.repository.advanceScanMetadataCursor({
@@ -943,6 +958,7 @@ export class BoundedScanService {
       folderId: context.run.folderId,
       generation: context.run.generation,
       status: context.status,
+      metadataChecked: context.metadataChecked,
       counts: Object.freeze({ ...context.counts }),
       warnings: freezeCueWarnings(context),
       queueHighWater: Object.freeze({ ...context.queueHighWater }),

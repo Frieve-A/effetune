@@ -41,6 +41,8 @@ const POWER_COMMAND_TIMEOUT_MS = 1500;
 import { recordDiagnosticEvent } from '../diagnostics/diagnostic-log.js';
 
 const SFZ_OBSERVATION_MAX_AGE_MS = 2000;
+// Lease reason used by the live MIDI input flush.
+const MIDI_INPUT_LEASE_REASON = 'midi-input-event';
 
 function isFreshObservation(observation, tokens, now) {
     return Number.isFinite(observation?.receivedAtEpochMs) && now >= observation.receivedAtEpochMs &&
@@ -420,11 +422,13 @@ export class PowerPolicyController {
         this.player = player || null;
         if (this.player?.stateManager?.addListener) {
             this.playerStateListener = () => {
+                this.audioManager.appAudio?.syncMix();
                 this._incrementPlayerIntentGeneration();
                 this.requestReconcile('player-state').catch(() => {});
             };
             this.player.stateManager.addListener('*', this.playerStateListener);
         }
+        this.audioManager.appAudio?.syncMix();
         this._incrementPolicyGeneration();
         this.requestReconcile('player-attached').catch(() => {});
     }
@@ -436,6 +440,7 @@ export class PowerPolicyController {
         }
         this.player = null;
         this.playerStateListener = null;
+        this.audioManager.appAudio?.syncMix();
         if (!this.disposed) {
             this._incrementPolicyGeneration();
             this.requestReconcile('player-detached').catch(() => {});
@@ -453,6 +458,22 @@ export class PowerPolicyController {
             this.requestReconcile(`lease-released:${reason}`).catch(() => {});
             return result;
         };
+    }
+
+    // Whether live MIDI can be posted without waiting for reconciliation: the
+    // running processor either processes fully or wakes itself on MIDI enqueue
+    // under automatic monitoring, and no decision toward another directive is
+    // in progress. An automatic arm still awaiting its first render is waited
+    // for, because a wake before that render would fail the arm command.
+    midiInputWakesProcessor() {
+        const wakes = directive => directive === ProcessingDirective.FULL_PROCESS ||
+            directive === ProcessingDirective.ALLOW_AUTOMATIC;
+        return this.started && this.effectiveState !== AudioPowerState.SUSPENDED &&
+            this.audioManager.contextManager?.audioContext?.state === 'running' &&
+            wakes(this.processingDirective) &&
+            (!this.pendingCommand ||
+                this.pendingCommand.directive === ProcessingDirective.FULL_PROCESS) &&
+            (!this.lastDecision || wakes(this.lastDecision.processingDirective));
     }
 
     requestReconcile(reason = 'unspecified') {
@@ -688,7 +709,9 @@ export class PowerPolicyController {
         let inputRouteIntent = InputRouteIntent.NONE;
         const browser = this.audioManager.ioManager?.browserInput;
         const browserSelected = browser?.selected === true;
-        if (browserSelected || this.player) {
+        if (inputSnapshot.appInput && !browserSelected && !transportDemand) {
+            inputRouteIntent = InputRouteIntent.EXTERNAL;
+        } else if (browserSelected || this.player) {
             const mixInput = this.player?.contextManager?.shouldMixInputWithPlayer?.() ??
                 (browserSelected || preferences.useInputWithPlayer === true);
             inputRouteIntent = mixInput &&
@@ -1051,6 +1074,13 @@ export class PowerPolicyController {
             monitoringFastWakeEligible,
             monitoringFastWakeBlockerReason: monitoringBlocker,
             forceActiveLeases: lease.forceActiveCount,
+            // Live MIDI wakes the processor on enqueue while automatic
+            // monitoring is in effect, so its lease needs no command then.
+            selfWakeLeases: this.processingDirective === ProcessingDirective.ALLOW_AUTOMATIC &&
+                context?.state === 'running'
+                ? lease.leases.filter(item => item.mode === 'force-active' &&
+                    item.reason === MIDI_INPUT_LEASE_REASON).length
+                : 0,
             holdCurrentLeases: lease.holdCurrentCount,
             resourceMutationInProgress: lease.resourceMutationInProgress,
             masterBypass: this.audioManager.masterBypass === true,
@@ -2073,12 +2103,35 @@ export class PowerPolicyController {
         return true;
     }
 
+    _applyWorkletArm(nodeKey, arm) {
+        if (nodeKey) {
+            if (validateAutomaticMonitoringArm(arm)) {
+                this.workletArms.set(nodeKey, { ...arm });
+            } else {
+                this.workletArms.delete(nodeKey);
+            }
+        }
+        this._updateAggregateAutomaticMonitoringArm();
+    }
+
     handleWorkletPowerEvent(data, workletNode = null) {
         if (!this.enabled || !data || typeof data !== 'object') return false;
         const tokens = this._getTokensAndGuards().tokens;
         if (data.workletGraphGeneration !== tokens.workletGraphGeneration ||
             data.topologyRevision !== tokens.topologyRevision) return false;
         const nodeKey = workletNode || this.audioManager.workletNode || null;
+        // A rejected command will never render under its directive; settle
+        // its first-render wait now instead of holding the queue until the
+        // timeout, even when a newer sampler observation already arrived.
+        // Telemetry ACKs share the id but carry no commandAccepted.
+        if (data.type === 'powerStateAck' && data.commandAccepted === false) {
+            const waiter = this.firstRenderWaiters.get(data.commandId);
+            if (waiter) {
+                this.firstRenderWaiters.delete(data.commandId);
+                this.clearTimeoutFn?.(waiter.timer);
+                waiter.resolve(false);
+            }
+        }
         if (nodeKey && Number.isSafeInteger(data.sfzRuntimeRevision)) {
             this.workletSfzRuntimeRevisions ??= new Map();
             if (data.sfzRuntimeRevision < (this.workletSfzRuntimeRevisions.get(nodeKey) ?? 0)) return false;
@@ -2092,13 +2145,11 @@ export class PowerPolicyController {
                 data.skipEpoch > this.skipEpoch) this.skipEpoch = data.skipEpoch;
             this.workletAck = data;
             if (nodeKey) this.workletAcks.set(nodeKey, data);
-            if (nodeKey && Object.hasOwn(data, 'automaticMonitoringArm')) {
-                if (validateAutomaticMonitoringArm(data.automaticMonitoringArm)) {
-                    this.workletArms.set(nodeKey, { ...data.automaticMonitoringArm });
-                } else {
-                    this.workletArms.delete(nodeKey);
-                }
-                this._updateAggregateAutomaticMonitoringArm();
+            // A telemetry-only ACK reports the arm as it was before the paired power
+            // command, so it could overwrite an arm already applied by the first render.
+            if (nodeKey && !Object.hasOwn(data, 'uiTelemetryEnabled') &&
+                Object.hasOwn(data, 'automaticMonitoringArm')) {
+                this._applyWorkletArm(nodeKey, data.automaticMonitoringArm);
             }
             return true;
         }
@@ -2143,6 +2194,10 @@ export class PowerPolicyController {
             if (nodeKey) {
                 this._storeWorkletObservation(nodeKey, freshObservation);
             }
+            // The engine may deliver this render before the command's ACK.
+            if (nodeKey && data.automaticMonitoringArm) {
+                this._applyWorkletArm(nodeKey, data.automaticMonitoringArm);
+            }
             return true;
         }
         if (data.type === 'powerObservation' || data.type === 'powerHeartbeat') {
@@ -2160,12 +2215,7 @@ export class PowerPolicyController {
                 });
             }
             if (data.automaticMonitoringArm) {
-                if (nodeKey && validateAutomaticMonitoringArm(data.automaticMonitoringArm)) {
-                    this.workletArms.set(nodeKey, { ...data.automaticMonitoringArm });
-                } else if (nodeKey) {
-                    this.workletArms.delete(nodeKey);
-                }
-                this._updateAggregateAutomaticMonitoringArm();
+                this._applyWorkletArm(nodeKey, data.automaticMonitoringArm);
             }
             if (data.state === 'monitoring') {
                 this.effectiveState = AudioPowerState.MONITORING;
@@ -3096,6 +3146,7 @@ export class PowerPolicyController {
     }
 
     async refreshPlaybackInputRouting() {
+        this.audioManager.appAudio?.syncMix();
         const before = this._getTokensAndGuards();
         const io = this.audioManager.ioManager;
         const inputSource = io.inputSourceNode;

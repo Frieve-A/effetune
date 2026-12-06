@@ -208,7 +208,9 @@
                     return;
                 }
                 var reflectedPipeline = window.history && window.history.state && window.history.state.effetuneReflectedPipeline;
-                if ((params.has('p') && reflectedPipeline !== params.get('p')) || params.has('dbt') ||
+                var fragment = new URLSearchParams((window.location.hash || '').slice(1));
+                var pipeline = fragment.has('p') ? fragment.get('p') : params.get('p');
+                if ((pipeline !== null && reflectedPipeline !== pipeline) || params.has('dbt') ||
                     params.get('restorePipeline') === 'transient') {
                     return;
                 }
@@ -247,6 +249,7 @@
                     <button class="settings-menu-item" id="configSettingsButton">Config</button>
                     <button type="button" class="settings-menu-item" id="tourSettingsButton">Take the tour</button>
                     <button class="settings-menu-item" id="audioConfigSettingsButton">Audio Configuration</button>
+                    <button type="button" class="settings-menu-item" id="pluginHostSettingsButton" hidden>VST 3 Plug-ins</button>
                     <button class="settings-menu-item" id="benchmarkSettingsButton">Performance Benchmark</button>
                     <button class="settings-menu-item" id="measurementSettingsButton">Acoustic Measurement</button>
                     <button class="settings-menu-item" id="backupRestoreSettingsButton">Backup / Restore</button>
@@ -255,6 +258,7 @@
                     <button type="button" class="settings-menu-item" id="webUpdateSettingsButton" hidden>Check for updates</button>
                     <install class="settings-menu-install" id="installAppElement" hidden></install>
                     <button type="button" class="settings-menu-item" id="installAppButton" hidden>Install App</button>
+                    <button type="button" class="settings-menu-item" id="privacyPolicySettingsButton" hidden>Privacy Policy</button>
                 </div>
             </div>
         </div>
@@ -391,6 +395,7 @@
     <link rel="modulepreload" href="js/audio/dsp-rollout.js">
     <link rel="modulepreload" href="js/audio/dsp-wasm-loader.js">
     <link rel="modulepreload" href="js/audio/event-manager.js">
+    <link rel="modulepreload" href="js/audio/native-buffer-settings.js">
     <link rel="modulepreload" href="js/audio/offline-output-settings.js">
     <link rel="modulepreload" href="js/audio/pipeline-processor.js">
     <link rel="modulepreload" href="js/audio/plugin-execution-capabilities.js">
@@ -456,6 +461,7 @@
     <link rel="modulepreload" href="js/midi/smf-timeline.js">
     <link rel="modulepreload" href="js/midi/system-reset.js">
     <link rel="modulepreload" href="js/midi/wrd-parser.js">
+    <link rel="modulepreload" href="js/native/app-audio-input.js">
     <link rel="modulepreload" href="js/native/audio-manager.js">
     <link rel="modulepreload" href="js/native/engine-connection.js">
     <link rel="modulepreload" href="js/native/engine-endpoint.js">
@@ -463,6 +469,7 @@
     <link rel="modulepreload" href="js/native/graph-capacity.generated.js">
     <link rel="modulepreload" href="js/native/input-adapter.js">
     <link rel="modulepreload" href="js/native/instrument-transport.js">
+    <link rel="modulepreload" href="js/native/plugin-host-formats.js">
     <link rel="modulepreload" href="js/plugin-manager.js">
     <link rel="modulepreload" href="js/plugin-support-scripts.js">
     <link rel="modulepreload" href="js/settings-storage.js">
@@ -476,6 +483,7 @@
     <link rel="modulepreload" href="js/sfz/parser.js">
     <link rel="modulepreload" href="js/sfz/preparation-context.js">
     <link rel="modulepreload" href="js/sfz/region-sentinels.js">
+    <link rel="modulepreload" href="js/sfz/sample-stream-supply.js">
     <link rel="modulepreload" href="js/sfz/schema.js">
     <link rel="modulepreload" href="js/theme-registry.mjs">
     <link rel="modulepreload" href="js/ui-manager.js">
@@ -515,6 +523,7 @@
     <link rel="modulepreload" href="js/ui/pipeline/preset-manager.js">
     <link rel="modulepreload" href="js/ui/pipeline/ui-event-handler.js">
     <link rel="modulepreload" href="js/ui/pipeline/wasm-execution-notice.js">
+    <link rel="modulepreload" href="js/ui/plugin-host-settings-dialog.js">
     <link rel="modulepreload" href="js/ui/plugin-list-manager.js">
     <link rel="modulepreload" href="js/ui/plugin-list/collapse-manager.js">
     <link rel="modulepreload" href="js/ui/plugin-list/drag-drop-manager.js">
@@ -533,6 +542,7 @@
     <link rel="modulepreload" href="js/utils/app-stylesheets.js">
     <link rel="modulepreload" href="js/utils/classic-script-loader.js">
     <link rel="modulepreload" href="js/utils/clipboard-utils.js">
+    <link rel="modulepreload" href="js/utils/escape-html.js">
     <link rel="modulepreload" href="js/utils/measurement-dsp/analysis.js">
     <link rel="modulepreload" href="js/utils/measurement-dsp/clock-drift.js">
     <link rel="modulepreload" href="js/utils/measurement-dsp/ess.js">
@@ -560,8 +570,8 @@
     <link rel="modulepreload" href="plugins/multires-spectrum.js">
     <!-- End of generated module preloads. -->
     <script type="module" src="js/startup.js"></script>
-    <div style="text-align: center; margin-top: 20px; color: var(--et-surface-35); font-size: 12px;">
+    <footer class="app-version-footer">
         EffeTune version <span id="app-version"></span> (C) Frieve 2025, 2026
-    </div>
+    </footer>
 </body>
 </html>

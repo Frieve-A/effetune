@@ -75,7 +75,7 @@ JNIEXPORT jlong JNICALL JNI_METHOD(create)(
 }
 JNIEXPORT jlongArray JNICALL JNI_METHOD(runBenchmark)(
     JNIEnv *env, jclass, jlong handle, jbyteArray input, jint channels,
-    jint warmupBlocks, jlong durationNs) {
+    jint warmupBlocks, jlong durationNs, jboolean profileQuanta) {
   return checked(env, static_cast<jlongArray>(nullptr), [&] {
     const auto byteCount = input ? env->GetArrayLength(input) : 0;
     if (byteCount <= 0 || byteCount % sizeof(float) || warmupBlocks < 0 ||
@@ -84,11 +84,13 @@ JNIEXPORT jlongArray JNICALL JNI_METHOD(runBenchmark)(
     std::vector<float> planarLoop(byteCount / sizeof(float));
     env->GetByteArrayRegion(input, 0, byteCount,
                             reinterpret_cast<jbyte *>(planarLoop.data()));
-    const auto timing = engine(handle).benchmark(planarLoop, channels, warmupBlocks, durationNs);
-    const jlong values[]{static_cast<jlong>(timing[0]), static_cast<jlong>(timing[1])};
-    auto result = env->NewLongArray(2);
+    const auto timing = engine(handle).benchmark(planarLoop, channels, warmupBlocks, durationNs,
+                                                 profileQuanta);
+    const std::vector<jlong> values(timing.begin(), timing.end());
+    const auto size = static_cast<jsize>(values.size());
+    auto result = env->NewLongArray(size);
     if (result)
-      env->SetLongArrayRegion(result, 0, 2, values);
+      env->SetLongArrayRegion(result, 0, size, values.data());
     return result;
   });
 }
@@ -360,15 +362,10 @@ JNIEXPORT jint JNICALL JNI_METHOD(outputDevice)(JNIEnv *env, jclass,
   return checked(env, jint{-1},
                  [&] { return engine(handle).setOutputDevice(id); });
 }
-JNIEXPORT jint JNICALL JNI_METHOD(latency)(JNIEnv *env, jclass, jlong handle,
-                                           jint mode) {
-  return checked(env, jint{-1},
-                 [&] { return engine(handle).setLatency(mode); });
-}
 JNIEXPORT jint JNICALL JNI_METHOD(output)(JNIEnv *env, jclass, jlong handle,
-                                          jint id, jint mode) {
+                                          jint id, jint bursts) {
   return checked(env, jint{-1},
-                 [&] { return engine(handle).setOutput(id, mode); });
+                 [&] { return engine(handle).setOutput(id, bursts); });
 }
 JNIEXPORT jintArray JNICALL JNI_METHOD(observeOutput)(JNIEnv *env, jclass,
                                                       jlong handle) {

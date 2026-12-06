@@ -1,5 +1,6 @@
 import { NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
 import { driverName } from '../electron/audio-drivers.js';
+import { nativeBufferFields, nativeBufferControls, bufferValue } from '../audio/native-buffer-settings.js';
 
 const OS_NAMES = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
 // Chromium-based browsers also report Chrome and Safari tokens, so their own tokens come first.
@@ -10,16 +11,10 @@ const LATENCY_SETTINGS = {
     balanced: ['dialog.audioConfig.latency.mid', 'Mid'],
     playback: ['dialog.audioConfig.latency.high', 'High (Most stable)']
 };
-// Android defaults to Mid, so its labels differ from the other platforms.
-const ANDROID_LATENCY_SETTINGS = {
-    ...LATENCY_SETTINGS,
-    interactive: ['dialog.audioConfig.latency.lowPlain', 'Low'],
-    balanced: ['dialog.audioConfig.latency.midDefault', 'Mid (Default)']
-};
 
 // Builds the plain-language overview shown above the detailed diagnostic file.
 export function diagnosticSummary({ win, environment, android, native, versions, preferences, manager, context,
-    outputLabel, inputLabel, trackRate, androidEngine }, translate) {
+    outputLabel, inputLabel, trackRate, trackBits, browserRate, androidEngine }, translate) {
     const t = (key, fallback, values = {}) => translate(`diagnostics.summary.${key}`, fallback)
         .replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
     const unknown = t('unknown', 'Unknown');
@@ -46,7 +41,7 @@ export function diagnosticSummary({ win, environment, android, native, versions,
         [NO_AUDIO_INPUT_DEVICE_ID]: translate('dialog.audioConfig.inputDevice.none', 'None (music file player only)'),
         [SYSTEM_AUDIO_INPUT_DEVICE_ID]: translate('dialog.audioConfig.inputDevice.systemAudio', 'System Audio (sound from other apps)')
     }[preferences.inputDeviceId] ?? (inputLabel || defaultDevice);
-    const driver = native ? (environment ? driverName(environment.platform) : unknown)
+    const driver = native ? (environment ? driverName(environment.platform, native.session?.backend) : unknown)
         : android ? 'AAudio / OpenSL ES' : translate('dialog.audioConfig.driver.standard', 'Standard');
     const session = native?.session;
     const hasInput = session?.inputChannels > 0;
@@ -71,12 +66,20 @@ export function diagnosticSummary({ win, environment, android, native, versions,
     } else if (android && androidEngine?.outputHardwareSampleRate > 0) {
         rates.push(t('outputRate', 'Output device: {rate}', { rate: rate(androidEngine.outputHardwareSampleRate) }));
     }
-    if (trackRate) rates.push(t('trackRate', 'Current track: {rate}', { rate: rate(trackRate) }));
+    if (trackRate) {
+        rates.push(trackBits > 0
+            ? t('trackFormat', 'Current track: {rate}, {bits}-bit', { rate: rate(trackRate), bits: trackBits })
+            : t('trackRate', 'Current track: {rate}', { rate: rate(trackRate) }));
+    }
+    if (browserRate > 0) rates.push(t('browserRate', 'Browser audio: {rate}', { rate: rate(browserRate) }));
+    const conversion = (key, label, from, to) => rates.push(from === to
+        ? t(`${key}None`, `${label}: None`)
+        : t(key, `${label}: {from} → {to}`, { from: rate(from), to: rate(to) }));
+    // Music files and Browser audio enter the effect pipeline at the processing rate.
+    if (trackRate > 0 && processing > 0) conversion('trackConversion', 'Current track sample rate conversion', trackRate, processing);
+    if (browserRate > 0 && processing > 0) conversion('browserConversion', 'Browser audio sample rate conversion', browserRate, processing);
     if (session) {
-        rates.push(session.sampleRate === session.deviceRate
-            ? t('outputConversionNone', 'Output sample rate conversion: None')
-            : t('outputConversion', 'Output sample rate conversion: {from} → {to}',
-                { from: rate(session.sampleRate), to: rate(session.deviceRate) }));
+        conversion('outputConversion', 'Output sample rate conversion', session.sampleRate, session.deviceRate);
         if (hasInput) {
             // Device input always passes the adaptive converter that follows the output device clock.
             // The adjustment is the converter's current change from the nominal input-to-output ratio.
@@ -93,22 +96,28 @@ export function diagnosticSummary({ win, environment, android, native, versions,
         // Android resamples in the output stream when the hardware rate differs from the engine rate.
         // The hardware rate is 0 when the OS does not report it, so nothing is claimed then.
         const deviceRate = androidEngine?.outputHardwareSampleRate;
-        if (deviceRate > 0) {
-            rates.push(deviceRate === processing
-                ? t('outputConversionNone', 'Output sample rate conversion: None')
-                : t('outputConversion', 'Output sample rate conversion: {from} → {to}',
-                    { from: rate(processing), to: rate(deviceRate) }));
-        }
+        if (deviceRate > 0) conversion('outputConversion', 'Output sample rate conversion', processing, deviceRate);
     } else {
-        rates.push(t('systemConversion', 'Sample rate conversion: Done by the browser or system when needed (not shown here)'));
+        rates.push(t('systemConversion', 'Output sample rate conversion: Done by the browser or system when needed (not shown here)'));
     }
     section(t('sampleRates', 'Sample rates'), rates);
 
-    // Android defaults to the stable setting when nothing has been saved.
-    const settings = android ? ANDROID_LATENCY_SETTINGS : LATENCY_SETTINGS;
-    const [settingKey, settingFallback] = settings[native?.openSettings?.latency ?? preferences.latencyHint ??
-        (android ? 'balanced' : 'interactive')] ?? settings.interactive;
-    const latency = [t('latencySetting', 'Latency setting: {value}', { value: translate(settingKey, settingFallback) })];
+    const latency = [];
+    if (android || native) {
+        const labels = { ioFrames: 'I/O buffer (frames)', targetMs: 'Target buffer (ms)',
+            periodFrames: 'Period size (frames)', periods: 'Periods per buffer', bursts: 'Output buffer (bursts)' };
+        for (const key of nativeBufferFields(android ? 'android' : environment?.platform, session?.backend)) {
+            let value = bufferValue(key, android ? androidEngine : native.openSettings);
+            if (android && value <= 0) value = value === 0
+                ? translate('dialog.audioConfig.buffer.adaptive', 'Adaptive (starts near 40 ms)')
+                : translate('dialog.audioConfig.buffer.system', 'System mixer buffer');
+            const label = nativeBufferControls[key].label;
+            latency.push(`${translate('dialog.audioConfig.buffer.' + label, labels[label])}: ${value}`);
+        }
+    } else {
+        const [key, fallback] = LATENCY_SETTINGS[preferences.latencyHint] ?? LATENCY_SETTINGS.interactive;
+        latency.push(t('latencySetting', 'Latency setting: {value}', { value: translate(key, fallback) }));
+    }
     if (session) {
         // Clock-derived values are reported only while the driver stream runs.
         const clock = native.latency ?? {};
@@ -116,7 +125,8 @@ export function diagnosticSummary({ win, environment, android, native, versions,
         const conversion = session.sampleRate === session.deviceRate ? 0 : clock.outputConverterDelayFrames / session.sampleRate;
         latency.push(
             t('deviceBuffer', 'Device buffer: {frames} samples ({time})',
-                { frames: session.periodFrames ?? unknown, time: time(session.periodFrames / session.deviceRate) }),
+                { frames: session.outputBufferFrames || unknown,
+                    time: session.outputBufferFrames > 0 ? time(session.outputBufferFrames / session.deviceRate) : unknown }),
             t('outputLatency', 'Output latency: {total} (driver and device {device} + sample rate conversion {conversion})',
                 { total: time(outputDevice + conversion), device: time(outputDevice), conversion: time(conversion) }));
         if (hasInput) {

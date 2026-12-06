@@ -180,13 +180,8 @@ export class AudioContextManager {
                     audioContextOptions.sampleRate = preferences.sampleRate;
                 }
 
-                // Add latencyHint from preferences if available
-                if (preferences?.latencyHint) {
-                    audioContextOptions.latencyHint = preferences.latencyHint;
-                } else {
-                    // Default to interactive if not specified
-                    audioContextOptions.latencyHint = 'interactive';
-                }
+                // The native driver owns device buffering. Chromium only supplies its audio feed.
+                audioContextOptions.latencyHint = nativeFeed ? 'interactive' : preferences?.latencyHint || 'interactive';
 
                 // Try to set sinkId if available (experimental Chrome/Chromium feature)
                 if (nativeFeed) {

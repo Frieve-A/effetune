@@ -306,7 +306,8 @@ class ToneControlPlugin extends PluginBase {
         container.className = 'tone-control-plugin-ui plugin-parameter-ui';
 
         const { container: graphContainer, canvas } = this.createResponsiveGraph({
-            maxWidth: 600,
+            maxWidth: 2048,
+            maxHeight: 240,
             aspectRatio: '5 / 2',
             mobileAspectRatio: '2 / 1',
             className: 'tone-control-graph-container',

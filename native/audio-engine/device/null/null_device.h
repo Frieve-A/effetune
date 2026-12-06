@@ -17,11 +17,12 @@ public:
   struct BenchmarkTiming {
     std::uint64_t elapsedNs = 0;
     std::uint64_t blocks = 0;
+    std::vector<std::uint64_t> quantumNanoseconds;
   };
   // blockLoop holds whole blocks, each planar over blockSize frames, and is replayed
   // cyclically until the timed session renders add up to durationNs.
   static BenchmarkTiming benchmark(Session &session, std::span<const float> blockLoop,
                                    std::uint32_t blockSize, std::uint32_t warmupBlocks,
-                                   std::uint64_t durationNs);
+                                   std::uint64_t durationNs, bool profileQuanta = false);
 };
 } // namespace effetune::audio

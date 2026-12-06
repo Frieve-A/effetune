@@ -11,6 +11,7 @@ const explicit = [
   'features/effetune-benchmark.js',
   'features/effetune-benchmark-score.js',
   'features/benchmark-score-reference.js',
+  'features/benchmark-underrun-risk.js',
   'features/measurement/dataStorage.js',
   'features/measurement/measurement-model.js',
   'features/measurement/audio-utils/channel-selection.js',
@@ -36,6 +37,7 @@ const allowedExtensions = new Set(['.js', '.mjs', '.css', '.json', '.json5', '.p
 const binaryExtensions = new Set(['.ico', '.jpeg', '.jpg', '.png', '.wasm', '.woff2']);
 const excludedPathPatterns = [
   /^images\/_vizaudio_tmp\//,
+  /^images\/icon(?:_128x128)?\.png$/,
   /^images\/screenshot(?:-[^/]+)?\.png$/,
   /^images\/ogp\.jpg$/,
   /^images\/video_thumbnail\.jpg$/,

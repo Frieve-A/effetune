@@ -311,8 +311,7 @@ public:
       }
     }
     ring_position_ = 0u;
-    input_index_ = 0u;
-    output_index_ = 0u;
+    next_phase_ = 0u;
   }
 
   std::uint32_t process(const std::array<const float *, Channels> &inputs,
@@ -325,8 +324,6 @@ public:
           outputs[channel][index] = inputs[channel][index];
         }
       }
-      input_index_ += input_count;
-      output_index_ += count;
       return count;
     }
 
@@ -336,14 +333,13 @@ public:
         rings_[channel][ring_position_] = inputs[channel][input];
         rings_[channel][ring_position_ + taps_per_phase_] = inputs[channel][input];
       }
-      while ((output_index_ * decimation_) / interpolation_ == input_index_) {
+      // Phase is measured in output-rate ticks relative to this input sample.
+      while (next_phase_ < interpolation_) {
         if (produced >= output_capacity) {
           return produced;
         }
-        const std::uint32_t phase =
-            static_cast<std::uint32_t>((output_index_ * decimation_) % interpolation_);
         const float *phase_coefficients =
-            coefficients_.data() + static_cast<std::size_t>(phase) * taps_per_phase_;
+            coefficients_.data() + static_cast<std::size_t>(next_phase_) * taps_per_phase_;
         // history[c][-tap] is the sample tap inputs before the newest one.
         std::array<const float *, Channels> history{};
         for (std::size_t channel = 0u; channel < Channels; ++channel) {
@@ -361,10 +357,10 @@ public:
           outputs[channel][produced] = sums[channel];
         }
         ++produced;
-        ++output_index_;
+        next_phase_ += decimation_;
       }
       ring_position_ = ring_position_ + 1u == taps_per_phase_ ? 0u : ring_position_ + 1u;
-      ++input_index_;
+      next_phase_ -= interpolation_;
     }
     return produced;
   }
@@ -374,8 +370,7 @@ public:
 private:
   std::vector<std::vector<float>> rings_;
   std::vector<float> coefficients_;
-  std::uint64_t input_index_ = 0u;
-  std::uint64_t output_index_ = 0u;
+  std::uint32_t next_phase_ = 0u;
   std::uint32_t interpolation_ = 1u;
   std::uint32_t decimation_ = 1u;
   std::uint32_t taps_per_phase_ = 1u;
@@ -1054,7 +1049,8 @@ private:
     while (read < 0.0) {
       read += static_cast<double>(size);
     }
-    const auto first = static_cast<std::size_t>(read) % size;
+    const auto index = static_cast<std::size_t>(read);
+    const auto first = index < size ? index : index % size;
     const auto second = first + 1u == size ? 0u : first + 1u;
     const float fraction = static_cast<float>(read - static_cast<double>(first));
     return {

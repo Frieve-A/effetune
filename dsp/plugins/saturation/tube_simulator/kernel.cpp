@@ -4190,84 +4190,75 @@ private:
   }
 
   void solveDc(SlowState &slow, FastChannel &fast) noexcept {
-    double p = supply_voltage_;
-    std::array<double, 2> vk = {1.0, 1.0};
-    std::array<double, 2> vg = {0.0, 0.0};
-    std::array<double, 2> va = {140.0, 140.0};
-    std::array<PlateEvaluation, 2> plate{};
-    std::array<GridEvaluation, 2> grid{};
-    for (int iteration = 0; iteration < 8192; ++iteration) {
-      const double previous_p = p;
-      const auto previous_vk = vk;
-      const auto previous_vg = vg;
-      const auto previous_va = va;
-      for (int stage = 0; stage < 2; ++stage) {
-        for (int grid_iteration = 0; grid_iteration < 8; ++grid_iteration) {
-          grid[static_cast<std::size_t>(stage)] = evaluateGrid(vg[static_cast<std::size_t>(stage)] -
-                                                               vk[static_cast<std::size_t>(stage)]);
-          const double residual = vg[static_cast<std::size_t>(stage)] / kGridLeakResistance +
-                                  grid[static_cast<std::size_t>(stage)].current;
-          vg[static_cast<std::size_t>(stage)] -=
-              residual /
-              (1.0 / kGridLeakResistance + grid[static_cast<std::size_t>(stage)].derivative);
-        }
-        plate[static_cast<std::size_t>(stage)] = evaluatePlate(
-            vg[static_cast<std::size_t>(stage)] - vk[static_cast<std::size_t>(stage)],
-            va[static_cast<std::size_t>(stage)] - vk[static_cast<std::size_t>(stage)]);
-      }
-      const double targetP =
-          (supply_voltage_ / supply_resistance_ - plate[0].current - plate[1].current) /
-          (1.0 / supply_resistance_ + kGmin);
-      p += 0.025 * (targetP - p);
-      for (int stage = 0; stage < 2; ++stage) {
-        const std::size_t index = static_cast<std::size_t>(stage);
-        const double targetVk =
-            (plate[index].current + grid[index].current) / (1.0 / cathode_resistance_ + kGmin);
-        const double targetVa = p - plate_resistance_ * plate[index].current;
-        vk[index] += 0.025 * (targetVk - vk[index]);
-        va[index] += 0.025 * (targetVa - va[index]);
-      }
-      // Further iterations reproduce the same DC state once every voltage stops changing.
-      if (p == previous_p && vk == previous_vk && vg == previous_vg && va == previous_va) {
+    // The two driver stages have the same DC circuit and start at identical voltages.
+    // Their coupling capacitors affect the stored charges, but carry no DC current.
+    const double cathode_conductance = 1.0 / cathode_resistance_ + kGmin;
+    const double supply_conductance = 1.0 / supply_resistance_ + kGmin;
+    const double plate_load = 2.0 / supply_conductance + plate_resistance_;
+    double lower = -supply_voltage_;
+    double upper = 0.0;
+    double vgk = -1.0;
+    double p = 0.0;
+    double vk = 0.0;
+    double vg = 0.0;
+    double va = 0.0;
+    GridEvaluation grid{};
+    // Given Vgk, grid and cathode KCL determine the plate current; supply and plate KCL
+    // then determine Vak. Only the tube's plate characteristic remains to be matched.
+    for (int iteration = 0; iteration < 56; ++iteration) {
+      grid = evaluateGrid(vgk);
+      vg = -kGridLeakResistance * grid.current;
+      vk = vg - vgk;
+      const double current = cathode_conductance * vk - grid.current;
+      p = (supply_voltage_ / supply_resistance_ - 2.0 * current) / supply_conductance;
+      va = p - plate_resistance_ * current;
+      const PlateEvaluation plate = evaluatePlate(vg - vk, va - vk);
+      const double residual = plate.current - current;
+      if (absolute(residual) < 1.0e-17) {
         break;
       }
+      if (residual < 0.0)
+        lower = vgk;
+      else
+        upper = vgk;
+      const double d_vk = -1.0 - kGridLeakResistance * grid.derivative;
+      const double d_current = cathode_conductance * d_vk - grid.derivative;
+      const double d_vak = -plate_load * d_current - d_vk;
+      const double slope = plate.gridDerivative + plate.plateDerivative * d_vak - d_current;
+      const double candidate = vgk - residual / slope;
+      const double next =
+          candidate > lower && candidate < upper ? candidate : 0.5 * (lower + upper);
+      if (next == vgk)
+        break;
+      vgk = next;
     }
-    slow.cathode[0] = {vk[0], 0.0};
-    slow.cathode[1] = {vk[1], 0.0};
+    slow.cathode.fill({vk, 0.0});
     slow.supply = {p, 0.0};
-    seedRamp(slow.cathodeRamp[0], vk[0]);
-    seedRamp(slow.cathodeRamp[1], vk[1]);
+    seedRamp(slow.cathodeRamp[0], vk);
+    slow.cathodeRamp[1] = slow.cathodeRamp[0];
     seedRamp(slow.supplyRamp, p);
-    for (int stage = 0; stage < 2; ++stage) {
-      const std::size_t index = static_cast<std::size_t>(stage);
-      FastStage &state = fast.stage[index];
-      plate[index] = evaluatePlate(vg[index] - vk[index], va[index] - vk[index]);
-      const double denominator = 1.0 + plate_resistance_ * plate[index].plateDerivative;
-      state.gridVoltage = vg[index];
-      state.plateVoltage = va[index];
-      state.couplingCharge = stage == 0 ? kCouplingCapacitance * (0.0 - vg[index])
-                                        : kCouplingCapacitance * (va[0] - vg[index]);
-      state.millerVoltage = vg[index];
-      state.localPlateGain = -plate_resistance_ * plate[index].gridDerivative / denominator;
-      state.millerCapacitance = activeTube().cgk + activeTube().cga * (1.0 - state.localPlateGain);
-      state.outputResistance = plate_resistance_ / denominator;
-      state.previousVak = va[index] - vk[index];
-    }
-    fast.outputCouplingCharge = kOutputCapacitance * va[1];
+    const PlateEvaluation plate = evaluatePlate(vg - vk, va - vk);
+    const double denominator = 1.0 + plate_resistance_ * plate.plateDerivative;
+    FastStage &first = fast.stage[0];
+    first.gridVoltage = vg;
+    first.plateVoltage = va;
+    first.couplingCharge = kCouplingCapacitance * (0.0 - vg);
+    first.millerVoltage = vg;
+    first.localPlateGain = -plate_resistance_ * plate.gridDerivative / denominator;
+    first.millerCapacitance = activeTube().cgk + activeTube().cga * (1.0 - first.localPlateGain);
+    first.outputResistance = plate_resistance_ / denominator;
+    first.previousVak = va - vk;
+    fast.stage[1] = first;
+    fast.stage[1].couplingCharge = kCouplingCapacitance * (va - vg);
+    fast.outputCouplingCharge = kOutputCapacitance * va;
     fast.outputLoadCurrent = 0.0;
-    const double gridResidual0 = absolute(vg[0] / kGridLeakResistance + grid[0].current);
-    const double gridResidual1 = absolute(vg[1] / kGridLeakResistance + grid[1].current);
-    const double cathodeResidual0 =
-        absolute((1.0 / cathode_resistance_ + kGmin) * vk[0] - plate[0].current - grid[0].current);
-    const double cathodeResidual1 =
-        absolute((1.0 / cathode_resistance_ + kGmin) * vk[1] - plate[1].current - grid[1].current);
-    const double plateResidual0 = absolute((p - va[0]) / plate_resistance_ - plate[0].current);
-    const double plateResidual1 = absolute((p - va[1]) / plate_resistance_ - plate[1].current);
-    const double supplyResidual =
-        absolute((1.0 / supply_resistance_ + kGmin) * p + plate[0].current + plate[1].current -
-                 supply_voltage_ / supply_resistance_);
-    const std::array<double, 7> residuals = {gridResidual0,    gridResidual1,  cathodeResidual0,
-                                             cathodeResidual1, plateResidual0, plateResidual1,
+    const double gridResidual = absolute(vg / kGridLeakResistance + grid.current);
+    const double cathodeResidual =
+        absolute((1.0 / cathode_resistance_ + kGmin) * vk - plate.current - grid.current);
+    const double plateResidual = absolute((p - va) / plate_resistance_ - plate.current);
+    const double supplyResidual = absolute((1.0 / supply_resistance_ + kGmin) * p + plate.current +
+                                           plate.current - supply_voltage_ / supply_resistance_);
+    const std::array<double, 4> residuals = {gridResidual, cathodeResidual, plateResidual,
                                              supplyResidual};
     for (double residual : residuals) {
       if (residual > maximum_dc_residual_) {
@@ -4322,15 +4313,17 @@ private:
         1.0 - std::exp(-1000.0 / (kControlSmoothingMilliseconds * prepared_rate_));
     applyPath2Parameters(true);
     telemetry_payload_.fill(0.0F);
+    FastChannel dc_fast{};
+    SlowState dc_slow{};
+    if (supported_rate_) {
+      solveDc(dc_slow, dc_fast);
+    }
     for (int channel = 0; channel < kChannels; ++channel) {
-      fast_[channel] = FastChannel{};
-      slow_[channel] = SlowState{};
+      fast_[channel] = dc_fast;
+      slow_[channel] = dc_slow;
       accumulator_[channel] = SlowAccumulator{};
       resetPowerState(power_state_[channel]);
       power_lut_scratch_[channel] = {};
-      if (supported_rate_) {
-        solveDc(slow_[channel], fast_[channel]);
-      }
       recovery_fast_[channel] = fast_[channel];
       recovery_slow_[channel] = slow_[channel];
       last_plate_current_[channel] = {0.0, 0.0};
@@ -6464,10 +6457,12 @@ private:
         1.0 - std::exp(-1000.0 / (kControlSmoothingMilliseconds * prepared_rate_));
     applyPath2Parameters(true);
     resetDetector();
+    FastChannel dc_fast{};
+    SlowState dc_slow{};
+    solveDc(dc_slow, dc_fast);
     for (int channel = 0; channel < kChannels; ++channel) {
-      fast_[channel] = FastChannel{};
-      slow_[channel] = SlowState{};
-      solveDc(slow_[channel], fast_[channel]);
+      fast_[channel] = dc_fast;
+      slow_[channel] = dc_slow;
       recovery_fast_[channel] = fast_[channel];
       recovery_slow_[channel] = slow_[channel];
       accumulator_[channel] = SlowAccumulator{};

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "id": "delayed-dry-stereo-impulse",
+      "stimulus": "imp",
+      "sampleRate": 48000,
+      "channels": 2,
+      "channelMode": "stereo",
+      "frames": 9217,
+      "blockSize": 127,
+      "params": { "ky": "C", "md": "Major" }
+    },
+    {
+      "id": "major-tone-48k",
+      "stimulus": "sin1k",
+      "sampleRate": 48000,
+      "channels": 1,
+      "channelMode": "mono",
+      "frames": 22081,
+      "blockSize": 128,
+      "params": { "ky": "C", "md": "Major" }
+    },
+    {
+      "id": "minor-tone-stereo-96k",
+      "stimulus": "sin1k",
+      "sampleRate": 96000,
+      "channels": 2,
+      "channelMode": "stereo",
+      "frames": 44161,
+      "blockSize": 113,
+      "params": { "ky": "C#", "md": "Minor" }
+    }
+  ]
+}

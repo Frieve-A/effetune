@@ -74,6 +74,9 @@ class Encoder final {
 public:
   void reset() noexcept;
   [[nodiscard]] Frame encode(const std::array<Word, kFrameSamples> &input) noexcept;
+  void beginFrame(std::array<Word, kFrameSamples> &samples, Frame &frame) noexcept;
+  void encodeFrameSubframe(const std::array<Word, kFrameSamples> &samples, Frame &frame,
+                           std::size_t subframe) noexcept;
 #if defined(EFFETUNE_GSM_FR_DIAGNOSTICS)
   [[nodiscard]] const OverflowCounters &overflowCounters() const noexcept { return counters_; }
 #endif
@@ -139,6 +142,8 @@ public:
   [[nodiscard]] Frame encode(const std::array<Word, kFrameSamples> &input) noexcept {
     return encoder_.encode(input);
   }
+
+  Encoder &encoder() noexcept { return encoder_; }
 
   [[nodiscard]] std::array<Word, kFrameSamples> decode(const Frame &frame,
                                                        bool bad_frame = false) noexcept {

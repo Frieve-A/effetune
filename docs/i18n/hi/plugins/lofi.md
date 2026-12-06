@@ -603,7 +603,7 @@ Mode MD के तीन वास्तविक operating points में स
 
 ### पैरामीटर
 
-- **Mode** — `SP (292 kbps)`, `LP2 (132 kbps)` या `LP4 (66 kbps)` चुनता है। SP ATRAC1 इस्तेमाल करता है; LP2 और LP4 ATRAC3 इस्तेमाल करते हैं, और LP4 में इसके अलावा joint stereo coding जुड़ती है। कम bitrate पर spectral quantization के लिए कम bits बचते हैं, जिससे codec के artifacts अधिक स्पष्ट होते हैं।
+- **Mode** — `SP (292 kbps)`, `LP2 (132 kbps)` या `LP4 (66 kbps)` चुनता है। SP ATRAC1 इस्तेमाल करता है; LP2 और LP4 ATRAC3 इस्तेमाल करते हैं, और LP4 में इसके अलावा joint stereo coding जुड़ती है। कम bitrate पर spectral quantization के लिए कम bits बचते हैं, जिससे codec के artifacts अधिक स्पष्ट होते हैं। LP2 और LP4 में आवाज़ SP के मुकाबले लगभग 2.67 मिलीसेकंड देर से सुनाई देती है।
 - **Output** — Codec state या bit allocation बदले बिना decoded output level को -24.0 से +12.0 dB तक समायोजित करता है।
 - **Mix** — Latency-aligned original और decoded result को 0% से 100% तक मिलाता है।
 

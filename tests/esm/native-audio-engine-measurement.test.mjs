@@ -109,7 +109,7 @@ test('Native measurement uses physical channels, fixed-ratio conversion and devi
 
     await send('openMeasurement', { sampleRate: rate, inputChannelIndices: [2] });
     await receive('measurementState');
-    for (const mode of ['unknown-clock', 'discontinuity', 'overload', 'loop']) {
+    for (const mode of ['unknown-clock', 'discontinuity', 'flagged-contiguous', 'flagged-unknown-clock', 'overload', 'loop']) {
       await t.test(mode, async () => {
         await send('measurementBegin', { excitationFrames: 16, captureFrames: mode === 'loop' ? 0 : 16,
           loop: mode === 'loop', overloadPeak: mode === 'overload' ? 0.75 : 0, overloadTailFrames: 3 });
@@ -124,13 +124,16 @@ test('Native measurement uses physical channels, fixed-ratio conversion and devi
         const input = new Float32Array(24);
         input.fill(0.8, 16);
         for (const position of [0, mode === 'discontinuity' ? 16 : 8]) {
-          await send('captureNull', { frames: 8, channelCount: 3, position }, bytes(input));
+          await send('captureNull', { frames: 8, channelCount: 3, position,
+            discontinuity: position !== 0 && mode.startsWith('flagged-'),
+            deviceTimeNs: mode === 'flagged-contiguous' ? 1_000_000 + position * 1_000 : 0 }, bytes(input));
         }
         await send('measurementStatus');
         const status = await receive('measurementStatus');
-        const expected = mode === 'loop' ? 'running' : mode === 'discontinuity' ? 'failed' : 'complete';
+        const interruptedCapture = mode === 'discontinuity' || mode === 'flagged-unknown-clock';
+        const expected = mode === 'loop' ? 'running' : interruptedCapture ? 'failed' : 'complete';
         assert.equal(status.status, expected);
-        if (mode === 'discontinuity') assert.equal(status.reason, 'interrupted');
+        if (interruptedCapture) assert.equal(status.reason, 'interrupted');
         if (mode === 'loop') {
           await send('renderNullDevice', { frames: 8, position: 88 });
           assert(samples(await session.receive('nullOutput')).every(value => value === 0));

@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  checkRelease, chromeAccessToken, edgeOperationUrl, signExtension, uploadChrome, uploadEdge
+  checkEdgePublicVersion, checkEdgeRecovery, checkRelease, chromeAccessToken, edgeOperationUrl, edgeRecoveryArtifact,
+  signExtension, uploadChrome, uploadEdge, verifyEdgeRecoveryDigest
 } from '../../scripts/release-extension.mjs';
 
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -69,6 +70,82 @@ test('manual main runs may upload drafts but cannot submit for publication', () 
     { GITHUB_EVENT_NAME: 'push' }, { GITHUB_REF_NAME: 'feature/release' },
     { GITHUB_REPOSITORY: 'someone/effetune' }
   ]) assert.throws(() => checkRelease('2.15.0', { ...env, ...changed }), /exact tag/);
+});
+
+test('Edge recovery requires a fresh protected-main dispatch, Edge-only submit, and a pinned ZIP', () => {
+  const env = {
+    GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'Frieve-A/effetune', GITHUB_REF: 'refs/heads/main',
+    GITHUB_WORKFLOW_REF: 'Frieve-A/effetune/.github/workflows/extension-release.yml@refs/heads/main',
+    GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF_PROTECTED: 'true', GITHUB_RUN_ATTEMPT: '1',
+    GITHUB_RUN_ID: '345', EXTENSION_STORE: 'edge', EXTENSION_SUBMIT: 'true',
+    EDGE_RECOVERY_SOURCE_RUN: '123', EDGE_RECOVERY_ZIP_SHA256: 'A'.repeat(64)
+  };
+  assert.deepEqual(checkEdgeRecovery('2.21.0', env), {
+    tag: 'v2.21.0', sourceRun: '123', digest: 'a'.repeat(64), recoveryRun: '345'
+  });
+  for (const changed of [
+    { GITHUB_EVENT_NAME: 'push' }, { GITHUB_REF: 'refs/tags/v2.21.0' }, { GITHUB_REF_PROTECTED: 'false' },
+    { GITHUB_RUN_ATTEMPT: '2' }, { EXTENSION_STORE: 'both' }, { EXTENSION_SUBMIT: 'false' },
+    { GITHUB_WORKFLOW_REF: 'another.yml' }
+  ]) assert.throws(() => checkEdgeRecovery('2.21.0', { ...env, ...changed }), /protected main/);
+  assert.throws(() => checkEdgeRecovery('2.21.0', { ...env, EDGE_RECOVERY_SOURCE_RUN: '/any' }), /original run ID/);
+  const digest = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+  verifyEdgeRecoveryDigest(Buffer.from('abc'), digest);
+  assert.throws(() => verifyEdgeRecoveryDigest(Buffer.from('changed'), digest), /differs/);
+});
+
+test('Edge recovery selects only the original successful tagged package and refuses prior Edge success', async () => {
+  const tag = 'v2.21.0';
+  const source = { tag, sourceRun: '123', recoveryRun: '345' };
+  const sha = 'a'.repeat(40);
+  const run = {
+    id: 123, head_sha: sha, head_branch: tag, path: '.github/workflows/extension-release.yml',
+    head_repository: { id: 456, full_name: 'Frieve-A/effetune' }, event: 'push', status: 'completed',
+    conclusion: 'failure', run_attempt: 1, created_at: '2026-12-04T11:25:02Z'
+  };
+  const sourceJobs = [
+    { name: 'Verify and package extension', conclusion: 'success' },
+    { name: 'Upload to Microsoft Edge Add-ons', conclusion: 'failure',
+      steps: [{ name: 'Upload ZIP and optionally submit for review', conclusion: 'failure' }] }
+  ];
+  const artifact = { id: 789, name: 'extension-package', expired: false,
+    workflow_run: { id: 123, head_branch: tag, head_sha: sha, repository_id: 456 } };
+  const sourceReplies = () => [json(run), json({ sha }), json({ total_count: 2, jobs: sourceJobs }),
+    json({ total_count: 1, workflow_runs: [run] })];
+  const api = apiSequence([...sourceReplies(), json({ total_count: 1, workflow_runs: [{ id: 345 }] }),
+    json({ artifacts: [artifact] })]);
+  assert.equal(await edgeRecoveryArtifact(source, 'github-token', api.fetcher), 789);
+  assert.equal(api.calls[1].url, 'https://api.github.com/repos/Frieve-A/effetune/commits/refs%2Ftags%2Fv2.21.0');
+  assert.ok(api.calls.every(call => new URL(call.url).origin === 'https://api.github.com' &&
+    call.headers.Authorization === 'Bearer github-token' && call.method === undefined));
+
+  const wrongTag = apiSequence([json(run), json({ sha: 'b'.repeat(40) })]);
+  await assert.rejects(edgeRecoveryArtifact(source, 'github-token', wrongTag.fetcher), /canonical release tag/);
+  const wrongArtifact = apiSequence([...sourceReplies(), json({ total_count: 0, workflow_runs: [] }),
+    json({ artifacts: [{ ...artifact, expired: true }] })]);
+  await assert.rejects(edgeRecoveryArtifact(source, 'github-token', wrongArtifact.fetcher), /artifact/);
+
+  const prior = apiSequence([...sourceReplies(),
+    json({ total_count: 1, workflow_runs: [{ id: 234, display_title: 'Edge recovery from run 123' }] }),
+    json({ total_count: 1, jobs: [{ name: 'Recover an Edge submission', conclusion: 'failure',
+      steps: [{ name: 'Upload verified ZIP and submit the Edge update', conclusion: 'success' }] }] })]);
+  await assert.rejects(edgeRecoveryArtifact(source, 'github-token', prior.fetcher), /already succeeded/);
+  assert.equal(prior.calls.length, 6);
+});
+
+test('Edge recovery stops when the target version is already distributed or cannot be verified', async () => {
+  const response = version => new Response(
+    `<gupdate><app appid="kjpcfdidpphaclfkfdahchhibgjcngdk" status="ok"><updatecheck version="${version}" status="ok" /></app></gupdate>`);
+  const older = apiSequence([response('2.20.0.0')]);
+  await checkEdgePublicVersion('2.21.0', older.fetcher);
+  assert.equal(new URL(older.calls[0].url).origin, 'https://edge.microsoft.com');
+  assert.equal(older.calls[0].headers.Authorization, undefined);
+  for (const version of ['2.21.0.0', '2.22.0']) {
+    const published = apiSequence([response(version)]);
+    await assert.rejects(checkEdgePublicVersion('2.21.0', published.fetcher), /already distributes/);
+  }
+  const unavailable = apiSequence([new Response('<unexpected />')]);
+  await assert.rejects(checkEdgePublicVersion('2.21.0', unavailable.fetcher), /Could not verify/);
 });
 
 test('Chrome authentication signs a scoped, short-lived service account assertion', async () => {
@@ -159,10 +236,22 @@ test('Edge draft uploads stop before submission and validation failures fail the
   const failed = apiSequence([accepted(), json({ status: 'Failed', errorCode: 'InvalidPackage' })]);
   await assert.rejects(uploadEdge({ ...edgeOptions, ...failed, submit: true }), /Edge upload failed/);
   assert.equal(failed.calls.length, 2);
-  const submission = apiSequence([
-    accepted(), json({ status: 'Succeeded' }), accepted(), json({ status: 'Failed' })
-  ]);
-  await assert.rejects(uploadEdge({ ...edgeOptions, ...submission, submit: true }), /Edge submission failed/);
+  const operation = 'c34f98f5-f9b7-42b1-bebb-98707202b21d';
+  const submission = apiSequence([accepted(), json({ status: 'Succeeded' }), accepted(operation),
+    json({ status: 'Failed', errorCode: 'InProgressSubmission', message: 'non-public details' })]);
+  await assert.rejects(uploadEdge({ ...edgeOptions, ...submission, submit: true }), error => {
+    assert.match(error.message, /Edge submission failed.*status=Failed, code=InProgressSubmission/);
+    assert.ok(error.message.includes(`operation=${operation}`));
+    assert.ok(!error.message.includes('non-public'));
+    return true;
+  });
+  assert.deepEqual(submission.calls.map(call => call.method ?? 'GET'), ['POST', 'GET', 'POST', 'GET']);
+  const unknown = apiSequence([accepted(), json({ status: 'unrecognized-state', errorCode: 'non-public' })]);
+  await assert.rejects(uploadEdge({ ...edgeOptions, ...unknown, submit: true }), error => {
+    assert.match(error.message, /Edge upload failed.*status=Unknown/);
+    assert.ok(!/unrecognized-state|non-public/.test(error.message));
+    return true;
+  });
 });
 
 test('Edge operation locations cannot send credentials to another host or product', async () => {

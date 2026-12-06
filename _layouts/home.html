@@ -14,12 +14,18 @@
         <p class="hero-copy">Color the music, unleash your senses. Build precise effect chains for streaming, local files, physical sources, measurement, and multichannel playback.</p>
         <div class="hero-actions" aria-label="Primary actions">
           <a class="button button-primary" href="{{ '/effetune.html' | relative_url }}">Open Web App</a>
-          <install class="button button-secondary"><a href="{{ '/effetune.html' | relative_url }}">Install PWA version</a></install>
-          <a class="button button-secondary" href="{{ '/dsp/' | relative_url }}">DSP Library</a>
-          <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">Download Desktop App</a>
-          <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">Download VST Version</a>
-          <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Install Chrome Extension</a>
-          <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Install Edge Extension</a>
+          <details class="distribution-more">
+            <summary>More options</summary>
+            <div class="distribution-links">
+              <a class="button button-secondary" data-distribution="android" href="https://play.google.com/store/apps/details?id=com.frieve.effetune">Get the Android App on Google Play</a>
+              <a class="button button-secondary" data-distribution="desktop" href="https://github.com/Frieve-A/effetune/releases/">Download Desktop App</a>
+              <install class="button button-secondary"><a href="{{ '/effetune.html' | relative_url }}">Install PWA Version</a></install>
+              <a class="button button-secondary" data-distribution="chrome" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">Install Chrome Extension</a>
+              <a class="button button-secondary" data-distribution="edge" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">Install Edge Extension</a>
+              <a class="button button-secondary" data-distribution="vst" href="https://github.com/Frieve-A/effetune-mixwright/releases">Download VST® Version</a>
+              <a class="button button-secondary" data-distribution="dsp" href="{{ '/dsp/' | relative_url }}">DSP Library</a>
+            </div>
+          </details>
         </div>
       </div>
     </section>

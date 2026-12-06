@@ -144,7 +144,7 @@ export function createAndroidLoudnessTagJob({ catalog, handleStore, rescanFolder
     return {
         prepareLoudnessTagWrite: () => job.prepare(),
         discardLoudnessTagSnapshot: ({ snapshotId } = {}) => job.discard(snapshotId),
-        writeLoudnessTags: ({ snapshotId, scanOptions = {} } = {}) => job.write({ snapshotId, scanOptions: {
+        writeLoudnessTags: ({ snapshotId, scanOptions = {}, tagTarget } = {}) => job.write({ snapshotId, tagTarget, scanOptions: {
             languageHints: scanOptions.languageHints ?? null, includeVideo: scanOptions.includeVideo === true,
             includeMidi: scanOptions.includeMidi === true, includeMidiArchives: scanOptions.includeMidiArchives === true
         } })

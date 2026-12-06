@@ -1,3 +1,4 @@
+import { pluginHostFormatsLabel } from '../native/plugin-host-formats.js';
 import { getSettingsStorage } from '../settings-storage.js';
 import { openMeasurementStore } from '../measurement-store/client.js';
 import { getPipelineAnalysisRequirements } from './analysis-requirements.js';
@@ -11,6 +12,7 @@ import {
     StalePipelineAnalysisRunError
 } from './pipeline-snapshot.js';
 import { getPipelineAnalyzerOutputCapacity } from './slot-policy.js';
+import { OfflineEngine, relayEngine } from '../native/offline-engine.js';
 import {
     PIPELINE_ANALYZER_MLS_LENGTHS,
     PIPELINE_ANALYZER_TSP_LENGTHS
@@ -217,6 +219,10 @@ export class PipelineAnalyzerController {
         this.storage = options.storage === undefined ? getSettingsStorage(this.windowRef) : options.storage;
         this.openMeasurementStore = options.openMeasurementStore || openMeasurementStore;
         this.snapshotBuilder = options.snapshotBuilder || buildPipelineAnalyzerSnapshot;
+        this.openOfflineEngine = options.openOfflineEngine ||
+            ((slot, format) => OfflineEngine.open(slot, format, this.windowRef));
+        this.enginePromise = null;
+        this.engineLink = null;
         this.resolveRequirements = options.resolveRequirements || getPipelineAnalysisRequirements;
         this.createWorker = options.createWorker || defaultWorkerFactory;
         this.debounceMs = Number.isFinite(options.debounceMs) && options.debounceMs >= 0
@@ -371,6 +377,7 @@ export class PipelineAnalyzerController {
         this.pendingAssetSettings = null;
         this._clearDebounce();
         this._terminateActiveWorker();
+        this._closeEngine();
         this._clearDisposers(this.pluginDisposers);
         this._clearDisposers(this.audioDisposers);
         this._activeDspPluginIdsKey = null;
@@ -695,14 +702,72 @@ export class PipelineAnalyzerController {
     _terminateActiveWorker() {
         const worker = this.activeWorker;
         if (!worker) return;
-        this.activeWorker = null;
-        worker.onmessage = null;
-        worker.onerror = null;
-        worker.terminate?.();
+        this._releaseWorker(worker);
+    }
+
+    // H-22: the resident engine of the Analyzer, reopened when the format changes or after
+    // it stopped (idle, failure).
+    _openEngine(format) {
+        const previous = this.enginePromise || Promise.resolve(null);
+        const opening = previous.catch(() => null).then(engine => {
+            if (engine?.matches(format)) return engine;
+            engine?.close();
+            return this.openOfflineEngine('analysis', format);
+        });
+        this.enginePromise = opening;
+        opening.catch(() => {
+            if (this.enginePromise === opening) this.enginePromise = null;
+        });
+        return opening;
+    }
+
+    _closeEngine() {
+        const opening = this.enginePromise;
+        this.enginePromise = null;
+        opening?.then(engine => engine.close(), () => {});
+    }
+
+    // Prepares the engine for one analysis and serves the worker's blocks until the link is
+    // released. The engine queue stays held meanwhile, so runs never interleave.
+    async _linkEngine(snapshot) {
+        const engine = await this._openEngine({
+            sampleRate: snapshot.sampleRate,
+            channelCount: snapshot.channelCount
+        });
+        let release;
+        const released = new Promise(resolve => { release = resolve; });
+        const skipped = await new Promise((resolve, reject) => {
+            engine.run(async () => {
+                const someSkipped = await engine.configure(snapshot);
+                await engine.reset();
+                resolve(someSkipped);
+                await released;
+            }).catch(reject);
+        });
+        let channel;
+        try {
+            channel = new MessageChannel();
+            const disposeRelay = relayEngine(engine, channel.port1);
+            return {
+                port: channel.port2,
+                skipped,
+                release: () => {
+                    release();
+                    disposeRelay();
+                    channel.port2.close();
+                }
+            };
+        } catch (error) {
+            release();
+            channel?.port1.close();
+            channel?.port2.close();
+            throw error;
+        }
     }
 
     async _run(token) {
         if (!this._isRunCurrent(token)) return;
+        let pendingLink = null;
         try {
             const format = this.refreshAudioFormat();
             if (!format) return;
@@ -722,33 +787,40 @@ export class PipelineAnalyzerController {
                 isCurrent: () => this._isRunCurrent(token)
             });
             if (!this._isRunCurrent(token)) return;
+            pendingLink = built.snapshot.engine ? await this._linkEngine(built.snapshot) : null;
+            if (!this._isRunCurrent(token)) return;
 
-            let localWorker = this.createWorker();
+            const worker = this.createWorker();
             if (!this._isRunCurrent(token)) {
-                localWorker?.terminate?.();
+                worker?.terminate?.();
                 return;
             }
-            this.activeWorker = localWorker;
-            const worker = localWorker;
-            localWorker = null;
-            worker.onmessage = event => this._handleWorkerMessage(worker, token, built, event);
+            const link = pendingLink;
+            this.activeWorker = worker;
+            this.engineLink = link;
+            pendingLink = null;
+            const runBuilt = link ? { ...built, pluginHostSkipped: link.skipped } : built;
+            worker.onmessage = event => this._handleWorkerMessage(worker, token, runBuilt, event);
             worker.onerror = event => this._handleWorkerError(worker, token, event);
             if (!this._isRunCurrent(token) || this.activeWorker !== worker) {
-                if (this.activeWorker === worker) this.activeWorker = null;
-                worker.onmessage = null;
-                worker.onerror = null;
-                worker.terminate?.();
+                this._releaseWorker(worker);
                 return;
             }
+            // The engine holds the plug-in data and assets; the worker only relays blocks.
+            const { assets, pluginHostStates, ...engineSnapshot } = built.snapshot;
             const request = {
                 type: 'analyze',
                 activationEpoch: token.activationEpoch,
                 runGeneration: token.runGeneration,
-                snapshot: built.snapshot,
-                speakerResponses: built.speakerResponses
+                snapshot: link ? { ...engineSnapshot, assets: [] } : built.snapshot,
+                speakerResponses: built.speakerResponses,
+                ...(link && { enginePort: link.port })
             };
             try {
-                worker.postMessage(request, collectPipelineAnalyzerTransferables(request));
+                worker.postMessage(request, [
+                    ...collectPipelineAnalyzerTransferables(request),
+                    ...(link ? [link.port] : [])
+                ]);
             } catch (error) {
                 this._releaseWorker(worker);
                 throw error;
@@ -758,6 +830,7 @@ export class PipelineAnalyzerController {
                 error?.code === 'stale-run') return;
             this._reportRunError(error);
         } finally {
+            pendingLink?.release();
             if (this._isRunCurrent(token)) this.pendingAssetSettings = null;
         }
     }
@@ -817,6 +890,12 @@ export class PipelineAnalyzerController {
         this.lastAcceptedStale = false;
         this.resultHiddenAfterFailure = false;
         this.ui?.setResult?.(accepted, { stale: false });
+        const pipeline = this._getCurrentPipeline();
+        const notice = built.pluginHostSkipped || built.snapshot.pluginHostSomeSkipped
+            ? 'pluginHost.processing.someSkipped'
+            : this.windowRef?.HostedPlugin?.skippedByStandardDriver?.(pipeline) === true
+                ? 'pluginHost.analysis.notIncluded' : null;
+        this.ui?.setPluginHostNotice?.(notice, pluginHostFormatsLabel(this.windowRef, pipeline));
     }
 
     _handleWorkerError(worker, token, event) {
@@ -828,7 +907,11 @@ export class PipelineAnalyzerController {
     }
 
     _releaseWorker(worker) {
-        if (this.activeWorker === worker) this.activeWorker = null;
+        if (this.activeWorker === worker) {
+            this.activeWorker = null;
+            this.engineLink?.release();
+            this.engineLink = null;
+        }
         worker.onmessage = null;
         worker.onerror = null;
         worker.terminate?.();
@@ -846,7 +929,8 @@ export class PipelineAnalyzerController {
         this.resultHiddenAfterFailure = true;
         this.ui?.setResult?.(null);
         this.ui?.setMeasuring?.(false);
-        this.ui?.setRunFailure?.(code === 'asset-unavailable' ? details.effectName : null);
+        this.ui?.setRunFailure?.(code === 'asset-unavailable' ? details.effectName : null,
+            code === 'plugin-host-failed', pluginHostFormatsLabel(this.windowRef, this._getCurrentPipeline()));
     }
 
     _readaptLastAcceptedResult() {

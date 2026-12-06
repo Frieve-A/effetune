@@ -439,7 +439,7 @@ test('initPluginList builds categorized plugin rows and loading state', async ()
     assert.equal(rows.length, 2);
     assert.equal(rows[0].querySelector('.plugin-category-items').style.display, 'none');
     assert.equal(rows[0].querySelector('.category-effects-count').style.display, 'block');
-    assert.equal(rows[1].querySelector('.plugin-category-items').style.display, 'flex');
+    assert.equal(rows[1].querySelector('.plugin-category-items').style.display, '');
     assert.equal(rows[1].querySelector('.category-effects-count').style.display, 'none');
     await rows[0].querySelector('h3').dispatchEvent('click');
     assert.deepEqual(dragSetupCalls.at(-1), ['toggleCategoryCollapse', 'Tone']);
@@ -884,5 +884,68 @@ test('delegating methods forward to child managers', async () => {
       ['initPresetManager'],
       ['addUserPresetToPipeline', 'Preset', 2]
     ]);
+  });
+});
+
+test('VST 3 catalog changes rebuild the list only on Effects and keep the search filter', async () => {
+  await withPluginListGlobals(async () => {
+    let catalogChanged;
+    const pluginManager = createPluginManager();
+    window.HostedPlugin = { hostUnavailableReason: () => null };
+    window.electronAPI = {
+      pluginHostV1: { onCatalogChanged: callback => { catalogChanged = callback; }, catalog: async () => ({ classes: [] }) }
+    };
+    const manager = new PluginListManager(pluginManager);
+    const calls = [];
+    manager.initPluginList = () => calls.push('initPluginList');
+    manager.searchManager.applySearchFilter = text => calls.push(['filter', text]);
+    await manager.loadPluginHostCatalog();
+    assert.deepEqual(calls, ['initPluginList']);
+
+    calls.length = 0;
+    manager.searchManager.currentTab = 'userPresets';
+    catalogChanged({ classes: [] });
+    assert.deepEqual(calls, []);
+
+    manager.searchManager.currentTab = 'effects';
+    manager.searchManager.searchInput.value = 'reverb';
+    catalogChanged({ classes: [] });
+    assert.deepEqual(calls, ['initPluginList', ['filter', 'reverb']]);
+  });
+});
+
+
+test('Audio Unit categories expand between Analyzer and Basics without mixing the hosted formats', async () => {
+  await withPluginListGlobals(async () => {
+    class CatalogPlugin {
+      applyCatalogEntry(entry) { this.entry = entry; }
+    }
+    class AuPlugin extends CatalogPlugin {
+      static format = 'au';
+      static listCategory({ vendor, kind }) { return kind === 'inst' ? 'Audio Unit Instruments: ' + vendor : 'Audio Unit: ' + vendor; }
+    }
+    class Vst3Plugin extends CatalogPlugin {
+      static format = 'vst3';
+      static listCategory() { return 'VST 3: EQ'; }
+    }
+    window.HostedPlugin = {
+      hostUnavailableReason: () => null,
+      catalog: { classes: [
+        { format: 'vst3', name: 'Equalizer', kind: 'fx' },
+        { format: 'au', name: 'Synth', vendor: 'A Corp', kind: 'inst' },
+        { format: 'au', name: 'Delay', vendor: 'Z Corp', kind: 'fx' },
+        { format: 'au', name: 'Compressor', vendor: 'B Corp', kind: 'fx' }
+      ] }
+    };
+    const pluginManager = {
+      pluginClasses: { 'Audio Unit': AuPlugin, 'VST 3': Vst3Plugin },
+      effectCategories: Object.fromEntries(['Analyzer', 'Audio Unit', 'Basics', 'VST 3'].map(name => [name, { plugins: [] }]))
+    };
+    const sections = new PluginListManager(pluginManager).listSections();
+    assert.deepEqual(sections.map(([name]) => name), [
+      'Analyzer', 'Audio Unit: B Corp', 'Audio Unit: Z Corp', 'Audio Unit Instruments: A Corp', 'Basics', 'VST 3: EQ'
+    ]);
+    assert.ok(sections.slice(1, 4).every(([, entries]) => entries.every(make => make().entry.format === 'au')));
+    assert.equal(sections.at(-1)[1][0]().entry.format, 'vst3');
   });
 });

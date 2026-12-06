@@ -194,7 +194,7 @@ export class SearchManager {
             
             // When searching, always show the items if there are matches
             if (normalizedSearch && hasVisibleItems) {
-                categoryItems.style.display = 'flex';
+                categoryItems.style.display = '';
                 if (effectsCount) effectsCount.style.display = 'none';
                 // Update indicator to "expanded" state but don't change the actual state in storage
                 const indicator = categoryTitle.querySelector('.collapse-indicator');
@@ -263,7 +263,7 @@ export class SearchManager {
             
             // When searching, always show the items if there are matches
             if (searchText && hasVisibleItems) {
-                categoryItems.style.display = 'flex';
+                categoryItems.style.display = '';
                 if (presetsCount) presetsCount.style.display = 'none';
                 // Update indicator to "expanded" state but don't change the actual state in storage
                 const indicator = categoryTitle.querySelector('.collapse-indicator');

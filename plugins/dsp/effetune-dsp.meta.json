@@ -1,11 +1,11 @@
 {
   "abiVersion": 1,
-  "sourceDigest": "sha256:dde45169958addbf3f24e8bf468a3904e3dbf3f7b3a4996692d475f697d78074",
+  "sourceDigest": "sha256:b0ab63139f5dffe3b708c601b837fa263ea013abaaff7e26cebf14eeee7e5f8e",
   "emsdkVersion": "6.0.13",
   "g726PerformanceInput": {
     "contract": "g726-production-performance-input-sha256-v2",
     "hashAlgorithm": "SHA-256 over the contract and ordered UTF-8 components as id\\0content\\0; CRLF and CR normalize to LF",
-    "digest": "sha256:de5bb227b79b161fff086406132f58acec2c488f7bf625b003abcc32819fe9c3",
+    "digest": "sha256:fe75c25e6ec04a5c77fedfb51f98c5b92219db88648d9ea47b74638f9b071609",
     "inputs": [
       {
         "id": "dsp/core/abi.cpp",
@@ -35,12 +35,12 @@
       {
         "id": "dsp/core/engine.cpp",
         "kind": "file",
-        "sha256": "sha256:9c5220dd3c8add48ac4300f92f63ec03a8331a214c1fb9a603d4d65c0ae8814b"
+        "sha256": "sha256:73e6ee4b095b6789017a93c4f8a0196bcc87fe3b439c554f74338b31a98f4c50"
       },
       {
         "id": "dsp/core/engine.h",
         "kind": "file",
-        "sha256": "sha256:feac3ec920c0e5e72da5c53ba5f28f2667084569ad424d22e7c977819fb5f72a"
+        "sha256": "sha256:953019d5a69aa4670209ac5006e403d739a09fd0bddf7b6285a421435c4cf136"
       },
       {
         "id": "dsp/core/registry.cpp",
@@ -85,7 +85,7 @@
       {
         "id": "dsp/include/effetune/dsp/rational_resampler.h",
         "kind": "file",
-        "sha256": "sha256:5e74d6a4f7092736e6653f6f4424c569c63f7b80a72b9befe1338103d9f423e4"
+        "sha256": "sha256:582cf423b149f811e290252d0968f639485ffb1574de0fde8c9cf374e27bb900"
       },
       {
         "id": "dsp/include/effetune/dsp/xorshift_rng.h",
@@ -160,7 +160,7 @@
       {
         "id": "tools/dsp-parity/runners.mjs",
         "kind": "file",
-        "sha256": "sha256:104ea5f552cbddf4960a5a6c9b4aa419085dbcca4fa91be10bfaa4012b29b38a"
+        "sha256": "sha256:993d99ffda81dd89ffa315e7e2853420b6d17691f42c64e2b2cbe070f2dd6238"
       },
       {
         "id": "tools/dsp-parity/stimuli.mjs",
@@ -909,6 +909,12 @@
       "assets": []
     },
     {
+      "name": "JustIntonationPlugin",
+      "hash": 2735695003,
+      "byteCapacity": 0,
+      "assets": []
+    },
+    {
       "name": "PhaserPlugin",
       "hash": 2823426285,
       "byteCapacity": 0,
@@ -1179,7 +1185,7 @@
     }
   ],
   "sizes": {
-    "baseline": 4968339,
-    "simd": 5197299
+    "baseline": 5203925,
+    "simd": 5466404
   }
 }

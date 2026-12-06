@@ -2096,7 +2096,8 @@ class IRReverbPlugin extends PluginBase {
         container.appendChild(metadata);
 
         const graph = this.createResponsiveGraph({
-            maxWidth: 760,
+            maxWidth: 2048,
+            maxHeight: 253,
             aspectRatio: '3 / 1',
             mobileAspectRatio: '2 / 1',
             className: 'ir-reverb-edc local-audio-only',

@@ -1865,7 +1865,65 @@ int writeTelemetryFixture(const char *input_path, const char *output_path) {
   return output && failures == 0 ? 0 : 1;
 }
 } // namespace
+void testRetuneProfileRecords() {
+  using effetune::plugins::analyzer::RetuneSpectralAnalysis;
+  using effetune::plugins::analyzer::SpectralAnalysis;
+  constexpr auto blockSize = 128u;
+  for (const auto rate : {48000u, 96000u}) {
+    auto normal = std::make_unique<SpectralAnalysis>();
+    auto retune = std::make_unique<RetuneSpectralAnalysis>();
+    const effetune::PrepareInfo info{static_cast<float>(rate), 1u, blockSize};
+    normal->prepare(info);
+    retune->prepare(info);
+    CHECK(normal->ready() && retune->ready());
+    std::array<std::uint8_t, 2u * kFrameBytes> storage{}, bytes{};
+    effetune::TelemetryRing ring;
+    ring.adopt(storage.data(), static_cast<std::uint32_t>(storage.size()));
+    std::uint32_t sequence = 0u;
+    effetune::TelemetryWriter writer{ring, 206u, sequence};
+    std::array<float, blockSize> audio{};
+    std::uint32_t records = 0u;
+    for (auto offset = 0u; offset < rate; offset += blockSize) {
+      for (auto i = 0u; i < blockSize; ++i) {
+        const auto time = static_cast<double>(offset + i) / rate;
+        audio[i] = static_cast<float>(.3 * std::sin(2 * kPi * 220.0 * time) +
+                                      .15 * std::sin(2 * kPi * 329.62756 * time));
+      }
+      const effetune::ProcessInfo process{static_cast<double>(offset) / rate};
+      normal->process(audio.data(), 1u, blockSize, process);
+      retune->process(audio.data(), 1u, blockSize, process);
+      normal->writeTelemetry(writer);
+      std::uint32_t dropped = 0u;
+      const auto count =
+          ring.read(bytes.data(), static_cast<std::uint32_t>(bytes.size()), &dropped);
+      CHECK(dropped == 0u && (count == 0u || count == kFrameBytes));
+      const auto actual = retune->takeRetuneRecord();
+      if (count != kFrameBytes) {
+        CHECK(actual.empty());
+        continue;
+      }
+      ++records;
+      CHECK(actual.size() == kPayloadBytes);
+      if (actual.size() != kPayloadBytes)
+        continue;
+      const auto *expected = bytes.data() + effetune::kTelemetryHeaderBytes;
+      CHECK(std::memcmp(expected + 4u, actual.data() + 4u, 4u) == 0);
+      CHECK(std::memcmp(expected + 16u, actual.data() + 16u, 4u) == 0);
+      CHECK(std::memcmp(expected + kIntermediateOffset, actual.data() + kIntermediateOffset,
+                        kRevisionBytes) == 0);
+      CHECK(std::memcmp(expected + kPitchCentsOffset, actual.data() + kPitchCentsOffset,
+                        4u * kNoteCount) == 0);
+      CHECK(retune->takeRetuneRecord().empty());
+    }
+    CHECK(records > 35u);
+  }
+}
+
 int main(int argc, char **argv) {
+  if (argc == 2 && std::strcmp(argv[1], "--retune-profile") == 0) {
+    testRetuneProfileRecords();
+    return failures == 0 ? 0 : 1;
+  }
   if (argc == 2 && std::strcmp(argv[1], "--chord-schedule-weight") == 0) {
     auto analysis = std::make_unique<effetune::plugins::analyzer::SpectralAnalysis>();
     analysis->prepare({96000.0F, 2u, 128u});
@@ -1927,6 +1985,7 @@ int main(int argc, char **argv) {
   testTimbreIsolation();
   testTimbreToggle();
   testTimbreBlockSizes();
+  testRetuneProfileRecords();
   auto *setup = pffft_new_setup(16384, PFFFT_REAL);
   {
     effetune::dsp::PffftOrderedRealForward transform(setup, 64);

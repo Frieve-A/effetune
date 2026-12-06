@@ -79,7 +79,8 @@ export class MetadataParseService {
   parseCandidate(candidate, signal) {
     const { path, relativePath, sourceKind, entryKey } = candidate;
     const archive = sourceKind === 'archive-entry' ? { archiveEntryPath: getArchiveEntryPath(relativePath, entryKey) } : {};
-    return this.parser.parse({ path, relativePath, ...archive, skipCovers: true, signal });
+    return this.parser.parse({ path, relativePath, ...archive, skipCovers: true, signal,
+      fileIdentity: candidate.observedSignature?.fileIdentity });
   }
 
   async process(candidate, { scanReason = 'automatic', signal } = {}) {
@@ -152,13 +153,17 @@ export class MetadataParseService {
     return Object.freeze({ status: 'committed', metadataStatus: 'ok' });
   }
 
-  async processBatch(candidates, { scanReason = 'automatic', signal, concurrency = 4 } = {}) {
+  async processBatch(candidates, { scanReason = 'automatic', signal, concurrency = 4, onParsed } = {}) {
     assertRepositoryContract(Array.isArray(candidates), 'invalidMetadataCandidate', 'Metadata candidate batch must be an array');
     if (
       typeof this.repository.claimMetadataParseBatch !== 'function' ||
       typeof this.repository.completeMetadataParseBatch !== 'function'
     ) {
-      return mapConcurrentResults(candidates, concurrency, candidate => this.process(candidate, { scanReason, signal }));
+      return mapConcurrentResults(candidates, concurrency, async candidate => {
+        const result = await this.process(candidate, { scanReason, signal });
+        if (result.status === 'committed') onParsed?.();
+        return result;
+      });
     }
 
     const results = new Array(candidates.length);
@@ -234,6 +239,7 @@ export class MetadataParseService {
         const classification = interrupted
           ? { metadataStatus: 'retryable-error', errorCode: 'service-interrupted', retryable: true }
           : classifyMetadataParseError(error);
+        if (!interrupted) onParsed?.();
         return {
           ...item,
           ...classification,
@@ -257,6 +263,7 @@ export class MetadataParseService {
         'invalidMetadataCompletion',
         'Metadata completion must carry the exact dispatch claim'
       );
+      onParsed?.();
       return {
         ...item,
         metadataStatus: 'ok',

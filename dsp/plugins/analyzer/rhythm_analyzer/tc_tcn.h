@@ -8,8 +8,10 @@
 // are exact and independent of subnormal flushing, ELU and softmax go through portable_math
 // (double, rounded to float), so native = WASM.
 #pragma once
+#include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <iterator>
 
 #include "effetune/dsp/portable_math.h"
 #include "tc_tcn_weights.h"
@@ -82,9 +84,9 @@ public:
       h[o] = tcHalfToFloat(tc::kTcnInpB[o]);
     for (std::uint32_t c = 0u; c < kIn; ++c) {
       const float x = (in[c] - tc::kTcnMu[c]) / tc::kTcnSd[c];
-      const std::uint16_t *w = tc::kTcnInpW + c * kCh;
+      const float *w = weights_.input + c * kCh;
       for (std::uint32_t o = 0u; o < kCh; ++o)
-        h[o] += tcHalfToFloat(w[o]) * x;
+        h[o] += w[o] * x;
     }
     for (std::uint32_t l = 0u; l < kLayers; ++l) {
       const std::uint32_t d = 1u << l, rows = rows_[l], head = head_[l];
@@ -98,13 +100,13 @@ public:
         tap[k] = ring + ((head + rows - (kTaps - 1u - k) * d) % rows) * kCh;
       for (std::uint32_t o = 0u; o < kCh; ++o)
         y[o] = tcHalfToFloat(tc::kTcnConvB[l * kCh + o]);
-      const std::uint16_t *w = tc::kTcnConvW + l * kCh * kTaps * kCh;
+      const float *w = weights_.convolution + l * kCh * kTaps * kCh;
       for (std::uint32_t c = 0u; c < kCh; ++c)
         for (std::uint32_t k = 0u; k < kTaps; ++k) {
           const float x = tcHalfToFloat(tap[k][c]);
-          const std::uint16_t *wk = w + (c * kTaps + k) * kCh;
+          const float *wk = w + (c * kTaps + k) * kCh;
           for (std::uint32_t o = 0u; o < kCh; ++o)
-            y[o] += tcHalfToFloat(wk[o]) * x;
+            y[o] += wk[o] * x;
         }
       for (std::uint32_t o = 0u; o < kCh; ++o)
         h[o] += tcElu(y[o]);
@@ -116,7 +118,7 @@ public:
     for (std::uint32_t c = 0u; c < kCh; ++c) {
       const float x = tcElu(h[c]);
       for (std::uint32_t j = 0u; j < kOut; ++j)
-        logits[j] += tcHalfToFloat(tc::kTcnOutW[c * kOut + j]) * x;
+        logits[j] += weights_.output[c * kOut + j] * x;
     }
     for (std::uint32_t j = 0u; j < 2u; ++j)
       out[j] = static_cast<float>(1.0 / (1.0 + dsp::portableExp(-static_cast<double>(logits[j]))));
@@ -139,6 +141,22 @@ public:
   const std::uint16_t *ring() const noexcept { return ring_; }
 
 private:
+  // Decode the fixed matrix weights once when the first network is prepared.
+  struct Weights {
+    float input[kIn * kCh], convolution[kLayers * kCh * kTaps * kCh], output[kCh * kOut];
+
+    Weights() noexcept {
+      std::transform(std::begin(tc::kTcnInpW), std::end(tc::kTcnInpW), input, tcHalfToFloat);
+      std::transform(std::begin(tc::kTcnConvW), std::end(tc::kTcnConvW), convolution,
+                     tcHalfToFloat);
+      std::transform(std::begin(tc::kTcnOutW), std::end(tc::kTcnOutW), output, tcHalfToFloat);
+    }
+  };
+  static const Weights &weights() noexcept {
+    static const Weights shared;
+    return shared;
+  }
+  const Weights &weights_ = weights();
   std::uint16_t ring_[kRows * kCh];
   std::uint32_t head_[kLayers];
   std::uint32_t offset_[kLayers], rows_[kLayers];

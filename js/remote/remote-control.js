@@ -12,7 +12,7 @@ import { isSupportedIrFileName } from '../ir-library/audio-header-metadata.js';
 import { subscribeIrLibraryChanges } from '../ir-library/ir-library-store.js';
 import { initRemoteControlButton } from './remote-control-button.js';
 import { ID_PATTERN } from './sync-ops.mjs';
-import { describeEffects } from './effect-describe.js';
+import { describeEffects, remoteEffectNames } from './effect-describe.js';
 import { isAndroidHost } from '../android/bridge.js';
 import { createAndroidRemoteApi } from '../android/remote.js';
 import {
@@ -248,7 +248,7 @@ class RemoteControl {
         switch (msg.op) {
             case 'hello':
                 // The effects this app can load (nm), so a client can tell what it must not send.
-                return { effects: Object.keys(this.win.pluginManager?.pluginClasses || {}) };
+                return { effects: remoteEffectNames(this.win.pluginManager) };
             case 'get':
                 return {};
             case 'chain':

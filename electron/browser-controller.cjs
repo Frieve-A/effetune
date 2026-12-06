@@ -23,6 +23,7 @@ const MUSIC_FILE_DIR_OWNER = /^([1-9]\d*)-[A-Za-z0-9]{6}$/;
 const MAX_MEDIA_TEXT = 512;
 const MAX_MEDIA_ARTWORK = 32;
 const MAX_MEDIA_ARTWORK_BYTES = 4 * 1024 * 1024;
+const MEDIA_ACTIONS = ['play', 'pause', 'stop', 'previous', 'next'];
 const MEDIA_FRAME_CHECK_MS = 1000;
 const { name: APP_NAME, version: APP_VERSION } = require('../package.json');
 
@@ -146,11 +147,12 @@ function normalizeMedia(value, pageURL) {
   let site = '';
   try { site = new URL(pageURL).hostname; } catch { /* The page has no address. */ }
   const duration = finiteOrNull(value.duration);
+  const actions = Array.isArray(value.actions) ? value.actions.slice(0, MEDIA_ACTIONS.length) : [];
   return {
     title: mediaText(value.title), artist: mediaText(value.artist), album: mediaText(value.album),
     artworkUrl: mediaArtworkURL(value.artwork), site, playing: value.playing === true,
     position: finiteOrNull(value.position), duration: duration > 0 ? duration : null,
-    rate: finiteOrNull(value.rate) ?? 1
+    rate: finiteOrNull(value.rate) ?? 1, actions: MEDIA_ACTIONS.filter(action => actions.includes(action))
   };
 }
 
@@ -196,6 +198,7 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
   let disposed = false;
   let clearing = false;
   let htmlFullscreen = false;
+  let endingFullscreenFrame = null;
   // Music files handed to the Music Player from the current top-level page: the last
   // admitted MIDI hash and the page mute.
   let musicFilePage = createMusicFilePage();
@@ -206,6 +209,8 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
   // while capture is inactive so that activation can send it; pages report only changes.
   // Its artworkUrl holds the page's image address until mediaPayload() resolves it.
   let media = null;
+  // An in-flight click must not follow a change of reporting frame.
+  let mediaSourceId = 0;
   // The latest artwork fetched through the page's session, as a data: URL ('' while pending
   // or failed), so that the app can draw it without cross-origin restrictions.
   let artwork = { src: '', url: '' };
@@ -323,7 +328,7 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
       position += (Date.now() - time) / 1000 * value.rate;
       if (value.duration !== null && position > value.duration) position = value.duration;
     }
-    return { ...value, position, artworkUrl: value.artworkUrl && artwork.src === value.artworkUrl ? artwork.url : '' };
+    return { ...value, sourceId: mediaSourceId, position, artworkUrl: value.artworkUrl && artwork.src === value.artworkUrl ? artwork.url : '' };
   }
 
   function forgetMedia() {
@@ -377,6 +382,7 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
   }
 
   function resetPage() {
+    endingFullscreenFrame = null;
     resetMidi();
     forgetMedia();
     musicFilePage = createMusicFilePage();
@@ -507,6 +513,7 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
     const old = view;
     view = null;
     htmlFullscreen = false;
+    endingFullscreenFrame = null;
     resetMidi();
     if (old) {
       if (!mainWindow.isDestroyed()) mainWindow.contentView.removeChildView(old);
@@ -570,12 +577,26 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
     }
     wc.on('did-navigate', resetPage);
     wc.on('did-frame-navigate', (_event, _url, _code, _status, mainFrame, processId, routingId) => {
-      if (!mainFrame && [...midiFrames].some(frame => frame.processId === processId && frame.routingId === routingId)) {
+      if (mainFrame) return;
+      if (media && (media.frame.detached || (media.frame.processId === processId && media.frame.routingId === routingId))) {
+        forgetMedia();
+      }
+      if ([...midiFrames].some(frame => frame.processId === processId && frame.routingId === routingId)) {
         resetMidi();
       }
     });
-    wc.on('enter-html-full-screen', () => { htmlFullscreen = true; applyPresentation(); });
-    wc.on('leave-html-full-screen', () => { htmlFullscreen = false; applyPresentation(); });
+    wc.on('enter-html-full-screen', () => {
+      endingFullscreenFrame = null;
+      htmlFullscreen = true;
+      applyPresentation();
+    });
+    wc.on('leave-html-full-screen', () => {
+      htmlFullscreen = false;
+      applyPresentation();
+      // Escape can end the HTML session before the native fullscreen transition settles.
+      endingFullscreenFrame = mainWindow.isFullScreen() ? wc.mainFrame : null;
+      endingFullscreenFrame?.send('browser:finish-fullscreen-exit', 'prepare');
+    });
     wc.setWindowOpenHandler(details => {
       if (disposed || clearing) return { action: 'deny' };
       const tab = ['foreground-tab', 'background-tab'].includes(details.disposition) && !details.postBody;
@@ -624,7 +645,14 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
     });
     wc.on('render-process-gone', () => destroyView('captureEnded'));
     wc.on('destroyed', () => {
-      if (view?.webContents === wc) { view = null; htmlFullscreen = false; resetMidi(); forgetMedia(); muteCapture('captureEnded'); }
+      if (view?.webContents === wc) {
+        view = null;
+        htmlFullscreen = false;
+        endingFullscreenFrame = null;
+        resetMidi();
+        forgetMedia();
+        muteCapture('captureEnded');
+      }
     });
   }
 
@@ -842,6 +870,7 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
     const next = normalizeMedia(value, pageURL);
     if (media && media.frame !== frame && !media.frame.detached && !next?.playing) return;
     if (!next) { forgetMedia(); return; }
+    if (media?.frame !== frame) mediaSourceId++;
     media = { frame, value: next, time: Date.now() };
     resolveArtwork(next.artworkUrl, pageURL);
     sendMedia(mediaPayload());
@@ -862,6 +891,12 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
     });
   }
   handle('get-state', state);
+  handle('control-media', request => {
+    if (!captureActive || !media || media.frame.detached || request?.sourceId !== mediaSourceId ||
+      !media.value.actions.includes(request.action)) return { ok: false, error: 'unavailable' };
+    media.frame.send('browser:media-action', request.action);
+    return { ok: true };
+  });
   handle('navigate', value => {
     const url = normalizeBrowserURL(value);
     return url ? loadURL(url) : { ok: false, error: 'invalidURL' };
@@ -955,6 +990,14 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
   });
   listen(trusted, 'render-process-gone', () => destroyView('captureEnded'));
   listen(mainWindow, 'resize', applyPresentation);
+  listen(mainWindow, 'leave-full-screen', () => {
+    const frame = endingFullscreenFrame;
+    endingFullscreenFrame = null;
+    const contents = view?.webContents;
+    if (!htmlFullscreen && frame && contents && !contents.isDestroyed() && frame === contents.mainFrame) {
+      frame.send('browser:finish-fullscreen-exit', 'complete');
+    }
+  });
   listen(trusted, 'zoom-changed', applyPresentation);
 
   function dispose() {

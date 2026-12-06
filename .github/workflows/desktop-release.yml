@@ -1,9 +1,20 @@
 name: Desktop Release Packages
+run-name: Desktop packages ${{ inputs.release_tag || github.ref_name }}
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing desktop tag to build again
+        required: true
+        type: string
+      source_sha:
+        description: Full commit SHA already referenced by the desktop tag
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -11,33 +22,111 @@ permissions:
 jobs:
   preflight:
     name: Desktop release preflight
-    if: github.repository == 'Frieve-A/effetune' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      github.repository == 'Frieve-A/effetune' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected))
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      release_tag: ${{ steps.source.outputs.release_tag }}
+      source_sha: ${{ steps.source.outputs.source_sha }}
     steps:
+      - name: Select exact desktop source
+        id: source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.type + ":" + .object.sha')
+          [[ "$ref" == "commit:$SOURCE_SHA" ]]
+          printf 'release_tag=%s\nsource_sha=%s\n' "$RELEASE_TAG" "$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+      - name: Verify rebuild source belongs to main
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SOURCE_SHA...$GITHUB_SHA?per_page=1" --jq .status)
+          [[ "$relation" == ahead || "$relation" == identical ]]
       - name: Check out Git repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.source.outputs.release_tag }}
+          persist-credentials: false
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
       - name: Verify repository and exact desktop version tag
         shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
         run: |
           set -euo pipefail
           expected="v$(node -p "require('./package.json').version")"
           test "$GITHUB_REPOSITORY" = "Frieve-A/effetune"
-          test "$GITHUB_REF_TYPE" = "tag"
-          test "$GITHUB_REF_NAME" = "$expected"
-          case "$GITHUB_REF_NAME" in
-            dsp-v*) echo "DSP tags are handled by dsp-library-release.yml." >&2; exit 1 ;;
-          esac
+          test "$RELEASE_TAG" = "$expected"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
+            test "$GITHUB_SHA" = "$SOURCE_SHA"
+          fi
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Verify dependency registry signatures
         run: npm run verify:npm-signatures
+      - name: Find full verification on main for the tag commit
+        id: source-verification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          if [[ -f tools/ci/source-verification.mjs ]] && node tools/ci/source-verification.mjs reuse "$SOURCE_SHA"; then
+            echo reused=true >> "$GITHUB_OUTPUT"
+          fi
       - name: Verify source and tests
+        if: steps.source-verification.outputs.reused != 'true'
         run: npm run verify
+      - name: Record verified desktop source
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import { writeFileSync } from 'node:fs';
+          const env = process.env;
+          writeFileSync('desktop-source.json', JSON.stringify({
+            release_tag: env.RELEASE_TAG,
+            source_sha: env.SOURCE_SHA,
+            workflow_sha: env.GITHUB_SHA,
+            run_id: Number(env.GITHUB_RUN_ID),
+            run_attempt: Number(env.GITHUB_RUN_ATTEMPT),
+            repository: env.GITHUB_REPOSITORY,
+          }));
+          JS
+      - name: Upload verified desktop source receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-release-source-receipt
+          path: desktop-source.json
+          if-no-files-found: error
+          retention-days: 90
 
   linux:
     name: Linux release package
@@ -45,6 +134,8 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       stage: linux
+      release_tag: ${{ needs.preflight.outputs.release_tag }}
+      source_sha: ${{ needs.preflight.outputs.source_sha }}
       third_party_source_bundle: true
       source_verified: true
       release_artifacts: true
@@ -61,6 +152,8 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       stage: windows
+      release_tag: ${{ needs.preflight.outputs.release_tag }}
+      source_sha: ${{ needs.preflight.outputs.source_sha }}
       third_party_source_bundle: true
       source_verified: true
       release_artifacts: true
@@ -77,6 +170,8 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       stage: macos
+      release_tag: ${{ needs.preflight.outputs.release_tag }}
+      source_sha: ${{ needs.preflight.outputs.source_sha }}
       third_party_source_bundle: true
       source_verified: true
       release_artifacts: true
@@ -88,15 +183,18 @@ jobs:
 
   sources:
     name: Unified third-party source archive
-    needs: [linux, windows, macos]
+    needs: [preflight, linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: Check out Git repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.source_sha }}
+          persist-credentials: false
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Download all platform source artifacts

@@ -180,6 +180,7 @@ function createPrecacheFixture(t) {
   }
   writeFixtureFile(root, 'package.json', JSON.stringify({ version: '9.9.9' }));
   writeFixtureFile(root, 'features/effetune-benchmark.js', 'export const benchmark = true;\n');
+  writeFixtureFile(root, 'features/benchmark-underrun-risk.js', 'export const risk = true;\n');
   writeFixtureFile(root, 'features/effetune-benchmark-score.js', 'export const score = true;\n');
   writeFixtureFile(root, 'features/benchmark-score-reference.js', 'export const reference = true;\n');
   for (const relativePath of [...backupRuntimeDependencies, ...peqCopyRuntimeDependencies]) {
@@ -199,7 +200,7 @@ function createPrecacheFixture(t) {
   writeFixtureFile(root, 'plugins/test.js', 'class TestPlugin {}\n');
   writeFixtureFile(root, 'plugins/dsp/effetune-dsp.wasm', Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]));
   writeFixtureFile(root, 'plugins/dsp/effetune-dsp.debug.wasm', Buffer.from([0, 97, 115, 109]));
-  writeFixtureFile(root, 'images/icon.png', Buffer.from([0, 1, 2, 3]));
+  writeFixtureFile(root, 'images/icon_192x192.png', Buffer.from([0, 1, 2, 3]));
   writeFixtureFile(root, 'presets/test.effetune_preset', 'preset=first\n');
 
   return root;
@@ -326,16 +327,18 @@ test('precache includes release WebAssembly DSP artifacts and omits debug builds
   assert.equal(urls.includes('plugins/dsp/effetune-dsp.debug.wasm'), false);
 });
 
-test('precache ignores temporary image work files', t => {
+test('precache ignores unused and temporary images', t => {
   const root = createPrecacheFixture(t);
   const baseline = buildPrecacheSource({ root });
 
   writeFixtureFile(root, 'images/_vizaudio_tmp/gen.js', 'console.log("temporary");\n');
   writeFixtureFile(root, 'images/_vizaudio_tmp/cover.jpg', Buffer.from([1, 2, 3]));
-  const withTemporaryFiles = buildPrecacheSource({ root });
+  writeFixtureFile(root, 'images/icon.png', Buffer.from([1, 2, 3]));
+  writeFixtureFile(root, 'images/icon_128x128.png', Buffer.from([1, 2, 3]));
+  const withExcludedImages = buildPrecacheSource({ root });
 
-  assert.deepEqual(withTemporaryFiles.urls, baseline.urls);
-  assert.equal(withTemporaryFiles.digest, baseline.digest);
+  assert.deepEqual(withExcludedImages.urls, baseline.urls);
+  assert.equal(withExcludedImages.digest, baseline.digest);
 });
 
 test('precache cache version changes when precached asset content changes', t => {
@@ -392,10 +395,10 @@ test('Pages stages the offline decoder build source excluded by Jekyll', () => {
 
 test('precache cache version preserves binary byte differences', t => {
   const root = createPrecacheFixture(t);
-  writeFixtureFile(root, 'images/icon.png', Buffer.from([0x0d, 0x0a]));
+  writeFixtureFile(root, 'images/icon_192x192.png', Buffer.from([0x0d, 0x0a]));
   const crlf = buildPrecacheSource({ root });
 
-  writeFixtureFile(root, 'images/icon.png', Buffer.from([0x0a]));
+  writeFixtureFile(root, 'images/icon_192x192.png', Buffer.from([0x0a]));
   const lf = buildPrecacheSource({ root });
 
   assert.notEqual(lf.digest, crlf.digest);

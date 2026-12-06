@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
 import { _electron as electron, chromium } from 'playwright';
 import {
   detectRollingRuntime,
@@ -712,9 +714,9 @@ async function startElectronPage(baseURL) {
 }
 
 async function exposeElectronProcessMemorySampler(runtime) {
-  await runtime.page.exposeFunction('sampleElectronProcessMemory', () =>
-    runtime.application.evaluate(async ({ app }) => {
-      const entries = app.getAppMetrics().map(metric => Object.freeze({
+  await runtime.page.exposeFunction('sampleElectronProcessMemory', async () => {
+    const entries = await runtime.application.evaluate(({ app }) =>
+      app.getAppMetrics().map(metric => ({
         type: metric.type,
         pid: metric.pid,
         serviceName: metric.serviceName ?? null,
@@ -723,23 +725,42 @@ async function exposeElectronProcessMemorySampler(runtime) {
         peakWorkingSetBytes: Math.round((metric.memory?.peakWorkingSetSize ?? 0) * 1024),
         privateBytes: Math.round((metric.memory?.privateBytes ?? 0) * 1024),
         sharedBytes: Math.round((metric.memory?.sharedBytes ?? 0) * 1024)
-      }));
-      return {
-        entries,
-        mainProcessMemory: await process.getProcessMemoryInfo(),
-        mainHeap: process.memoryUsage(),
-        totalWorkingSetBytes: entries.reduce(
-          (total, entry) => total + entry.workingSetBytes,
-          0
-        ),
-        // The OS keeps every process's working-set high-water mark, so the sum
-        // is the continuously observed peak rather than a sampled maximum.
-        totalPeakWorkingSetBytes: entries.reduce(
-          (total, entry) => total + entry.peakWorkingSetBytes,
-          0
-        )
-      };
-    }));
+      })));
+    if (process.platform === 'darwin') {
+      // Electron reports Mach RSS, which includes resident mappings that no longer
+      // charge the process. Measure the current and lifetime peak footprint instead.
+      assert.ok(entries.every(({ pid }) => Number.isSafeInteger(pid) && pid > 0));
+      const { stdout } = await promisify(execFile)('/usr/bin/footprint',
+        ['--noCategories', '--format', 'bytes', ...entries.map(({ pid }) => String(pid))],
+        { timeout: 5000 });
+      const blocks = stdout.split(/^.+ \[(\d+)\]: .*Footprint:.*$/m);
+      const footprints = new Map();
+      for (let i = 1; i < blocks.length; i += 2) {
+        const bytes = Number(blocks[i + 1].match(/^\s*phys_footprint: (\d+) B$/m)?.[1]);
+        const peak = Number(blocks[i + 1].match(/^\s*phys_footprint_peak: (\d+) B$/m)?.[1]);
+        assert.ok(Number.isSafeInteger(bytes) && bytes > 0 && Number.isSafeInteger(peak) && peak >= bytes,
+          'macOS must report both footprint measurements');
+        footprints.set(Number(blocks[i]), { bytes, peak });
+      }
+      for (const entry of entries) {
+        const measured = footprints.get(entry.pid);
+        assert.ok(measured, 'macOS did not report memory for an Electron process');
+        entry.memoryBytes = measured.bytes;
+        entry.peakMemoryBytes = measured.peak;
+      }
+    } else {
+      for (const entry of entries) {
+        entry.memoryBytes = entry.workingSetBytes;
+        entry.peakMemoryBytes = entry.peakWorkingSetBytes;
+      }
+    }
+    return {
+      entries,
+      totalMemoryBytes: entries.reduce((total, entry) => total + entry.memoryBytes, 0),
+      // The OS keeps the high-water mark throughout the lifetime of each process.
+      totalPeakMemoryBytes: entries.reduce((total, entry) => total + entry.peakMemoryBytes, 0)
+    };
+  });
 }
 
 test('production Worker holds one authenticated transferred fragment credit',
@@ -2104,31 +2125,30 @@ test('Electron isolated 2048-fragment process-memory lifetime cell returns withi
       const samplesHaveRequiredProcesses = processSamples.every(sample =>
         sample.entries.some(entry => entry.type === 'Browser') &&
         sample.entries.some(entry => entry.type === 'Tab') &&
-        Number.isSafeInteger(sample.totalWorkingSetBytes));
+        Number.isSafeInteger(sample.totalMemoryBytes));
       const baselineTopology = JSON.stringify(topologyIdentity(processMemory.before));
       const topologyStable = processSamples.every(sample =>
         JSON.stringify(topologyIdentity(sample)) === baselineTopology);
       const evidenceProfile = result.liveMemoryEvidence;
       // Every process must report its own high-water mark; a sum could hide a
       // process whose peak metric is unavailable behind another's headroom.
-      const peakWorkingSetTracked = [processMemory.coldPeak, processMemory.plateau].every(sample =>
-        sample.entries.every(entry => entry.peakWorkingSetBytes >= entry.workingSetBytes));
+      const peakMemoryTracked = [processMemory.coldPeak, processMemory.plateau].every(sample =>
+        sample.entries.every(entry => entry.peakMemoryBytes >= entry.memoryBytes));
       // Peak increases come from the OS high-water marks observed at the end of
       // each cycle, so they bound every moment between the baseline and the
       // plateau instead of the two sampled instants.
       const peakIncrease = Math.max(0,
-        processMemory.plateau.totalPeakWorkingSetBytes - processMemory.before.totalWorkingSetBytes);
+        processMemory.plateau.totalPeakMemoryBytes - processMemory.before.totalMemoryBytes);
       const plateauSpread = Math.max(0,
-        processMemory.plateau.totalWorkingSetBytes - processMemory.warmup.totalWorkingSetBytes);
+        processMemory.plateau.totalMemoryBytes - processMemory.warmup.totalMemoryBytes);
       const cleanupObservationOveragesBytes = processMemory.afterDisposeSamples.map(sample =>
-        Math.max(0, sample.totalWorkingSetBytes - processMemory.before.totalWorkingSetBytes));
+        Math.max(0, sample.totalMemoryBytes - processMemory.before.totalMemoryBytes));
       const coldStartPeakIncrease = Math.max(0,
-        processMemory.coldPeak.totalPeakWorkingSetBytes -
-          processMemory.coldBefore.totalWorkingSetBytes);
+        processMemory.coldPeak.totalPeakMemoryBytes -
+          processMemory.coldBefore.totalMemoryBytes);
       const processDeltas = sample => ({
         targetElapsedMs: sample.targetElapsedMs ?? null,
-        totalWorkingSetBytes: sample.totalWorkingSetBytes -
-          processMemory.before.totalWorkingSetBytes,
+        totalMemoryBytes: sample.totalMemoryBytes - processMemory.before.totalMemoryBytes,
         rendererHeap: sample.rendererHeap === null || processMemory.before.rendererHeap === null
           ? null
           : sample.rendererHeap.usedJSHeapSize - processMemory.before.rendererHeap.usedJSHeapSize,
@@ -2140,6 +2160,7 @@ test('Electron isolated 2048-fragment process-memory lifetime cell returns withi
           return {
             pid: entry.pid,
             type: entry.type,
+            memoryBytes: baseline ? entry.memoryBytes - baseline.memoryBytes : null,
             workingSetBytes: baseline ? entry.workingSetBytes - baseline.workingSetBytes : null,
             privateBytes: baseline ? entry.privateBytes - baseline.privateBytes : null
           };
@@ -2164,7 +2185,7 @@ test('Electron isolated 2048-fragment process-memory lifetime cell returns withi
         staticReferences: result.staticReferences,
         samplesHaveRequiredProcesses,
         topologyStable,
-        peakWorkingSetTracked,
+        peakMemoryTracked,
         explicitGcAvailable: result.explicitGcAvailable
       })}`);
       assertMeasuredRuntime(versions, result.userAgent);
@@ -2179,7 +2200,7 @@ test('Electron isolated 2048-fragment process-memory lifetime cell returns withi
         true);
       assert.equal(samplesHaveRequiredProcesses, true);
       assert.equal(topologyStable, true);
-      assert.equal(peakWorkingSetTracked, true);
+      assert.equal(peakMemoryTracked, true);
       assert.deepEqual(result.afterDisposeReachability, {
         worker: true,
         bus: true,

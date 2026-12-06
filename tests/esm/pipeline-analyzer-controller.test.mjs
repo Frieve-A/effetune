@@ -720,6 +720,47 @@ test('a synchronous postMessage failure releases the exact Worker', async () => 
     controller.dispose();
 });
 
+for (const failedResource of ['Worker', 'MessageChannel']) {
+    test(`a ${failedResource} construction failure releases the resident analysis engine`, async t => {
+        const failed = deferred();
+        const error = new Error('Resource unavailable');
+        const engine = {
+            queue: Promise.resolve(), completed: 0,
+            run(job) {
+                this.queue = this.queue.then(job).then(() => { this.completed++; });
+                return this.queue;
+            },
+            async configure() { return false; },
+            async reset() {}, matches: () => true, close() {}
+        };
+        if (failedResource === 'MessageChannel') {
+            t.mock.method(globalThis, 'MessageChannel', function () { throw error; });
+        }
+        const controller = new PipelineAnalyzerController({
+            audioManager: new FakeAudioManager(),
+            ui: new FakeUi(), storage: null, debounceMs: 0,
+            openMeasurementStore: async () => null,
+            openOfflineEngine: async () => engine,
+            snapshotBuilder: async () => {
+                const built = builtSnapshot();
+                built.snapshot.engine = true;
+                return built;
+            },
+            createWorker() { throw error; },
+            consoleRef: { error(_message, details) { failed.resolve(details.error); } }
+        });
+        try {
+            controller.setOpen(true);
+            assert.equal(await failed.promise, error);
+            await nextTask();
+            assert.ok(engine.completed > 0);
+            assert.equal(controller.activeWorker, null);
+        } finally {
+            controller.dispose();
+        }
+    });
+}
+
 test('execution failures hide the stale graph and log developer diagnostics once', () => {
     const ui = new FakeUi();
     const diagnostics = [];

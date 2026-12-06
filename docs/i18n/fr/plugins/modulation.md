@@ -15,6 +15,7 @@ Une collection de plugins qui ajoutent du mouvement et des variations à votre m
 - [Chorus](#chorus) - Réunit chorus, ensemble, flanger et vibrato par retards mobiles
 - [Doppler Distortion](#doppler-distortion) - Simule les changements naturels et dynamiques du son dus aux mouvements subtils de la membrane du haut-parleur.
 - [Frequency Shifter](#frequency-shifter) - Translate les fréquences, module en anneau ou crée un balayage barber-pole
+- [Just Intonation](#just-intonation) - Rapproche les enregistrements de travail et les accompagnements MIDI de l’intonation juste
 - [Phaser](#phaser) - Crée des pics et creux mobiles par filtres passe-tout
 - [Pitch Shifter](#pitch-shifter) - Modifie la hauteur de votre musique sans altérer la vitesse de lecture
 - [Pitch Shifter HQ](#pitch-shifter-hq) - Modifie la hauteur avec moins d'artefacts de phase lorsque la qualité prime sur la latence ou la charge CPU
@@ -140,6 +141,30 @@ Frequency Shifter déplace chaque composante fréquentielle d'un nombre fixe de 
 - **Mix** (0–100%) : Proportion du signal d'origine retardé pour être aligné et du signal traité. Même à 0%, la latence fixe indiquée demeure.
 
 Si un décalage important produit un son rugueux ou métallique indésirable, réduisez Shift ou Mix.
+
+## Just Intonation
+
+Just Intonation ajuste la hauteur des notes dans les enregistrements de travail et les accompagnements générés à partir de fichiers MIDI. En rapprochant les intervalles de rapports de fréquences simples, l’effet peut atténuer les battements audibles des accords tenus joués à tempérament égal.
+
+### Guide d’amélioration du son
+
+- Réglez **Key** et **Mode** selon la tonalité du morceau. Pour un accompagnement en do majeur, choisissez **C** et **Major**. Pour la mineur, choisissez **A** et **Minor**.
+- Pour travailler avec un fichier MIDI, chargez une SoundFont dans [**SoundFont Player**](others.md#soundfont-player) via **SoundFont Library…**, puis placez **Just Intonation** à sa suite dans **Effect Pipeline**.
+- Comparez le rendu avec et sans l’effet sur un accord tenu aux notes claires et stables, par exemple un accord de cuivres. Écoutez comment les battements entre les notes évoluent.
+
+### Paramètres
+
+- **Key** définit la tonique. Choisissez la note qui donne son nom à la tonalité, de **C** à **B**. La tonique détermine quelles notes sont rehaussées ou abaissées.
+- **Mode** permet de choisir **Major** ou **Minor** et modifie l’accord de la note située une septième mineure au-dessus de la tonique. Les réglages par défaut sont **C** et **Major**.
+
+### Compatibilité et limites
+
+- Dans **Configuration audio**, réglez **Fréquence d'échantillonnage** sur 48 ou 96 kHz, puis vérifiez que l’en-tête d’**Effect Pipeline** affiche **48000 Hz** ou **96000 Hz**. La fréquence de traitement affichée peut différer du réglage choisi ou de la fréquence du fichier.
+- Dans **Canal**, l’option par défaut **Stereo** traite les deux premiers canaux, ou le seul canal d’une sortie mono. Vous pouvez aussi choisir une paire disponible, par exemple **3+4**. Avec **All** ou un canal individuel comme **Left**, le son contourne l’effet.
+- L’effet ajoute un retard d’environ 124 à 125 ms. Si l’effet est contourné, un message sous les commandes en indique la raison et le son est transmis sans modification.
+- La détection couvre les notes de E1 à G6. Les harmoniques dont la fréquence dépasse généralement 4 kHz restent à leur hauteur d’origine. Le vibrato et les harmoniques irrégulières sont plus difficiles à suivre, de sorte que certaines notes peuvent rester inchangées. Le piano peut aussi être corrigé.
+- Dans les passages denses de chœur, de cordes ou d’orgue, on peut entendre la hauteur d’origine en même temps que la note corrigée, ce qui donne l’impression d’un doublage. Dans certains enregistrements d’orgue ou de chœur, les battements peuvent aussi s’accentuer.
+- La tonalité choisie s’applique pendant toute la lecture. Les accords qui sortent de cette tonalité et les enregistrements déjà accordés autrement peuvent sonner moins bien. Désactivez l’effet pour comparer si les battements s’accentuent ou si des notes semblent dédoublées.
 
 ## Phaser
 

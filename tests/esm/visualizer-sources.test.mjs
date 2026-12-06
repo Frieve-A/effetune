@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { VisualizerSources } from '../../js/visualizer/visualizer-sources.js';
 import { createItem } from '../../js/visualizer/visualizer-model.js';
 import { DSP_PARAM_PACKERS } from '../../js/audio/dsp-params.generated.js';
+import { MidiInputState } from '../../js/midi/smf-timeline.js';
 
 test('Note sources request chord/key analysis only when their current display needs it', () => {
     const oldWindow = globalThis.window, oldDocument = globalThis.document;
@@ -73,6 +74,49 @@ test('Drums shares the drum-mode Rhythm Analyzer and appearance edits retain its
         drums.channel = 'L';
         sources.setLayout({ items: [drums, rhythm] });
         assert.equal(published.at(-1).length, 2);
+    } finally {
+        sources.dispose();
+        globalThis.window = oldWindow;
+        globalThis.document = oldDocument;
+    }
+});
+
+test('Prefer MIDI displays analyze audio while an open live MIDI input is silent', () => {
+    const oldWindow = globalThis.window, oldDocument = globalThis.document;
+    const published = [];
+    globalThis.window = {};
+    globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+    const live = new MidiInputState();
+    let position = 0;
+    const sources = new VisualizerSources({
+        telemetryHub: { subscribe: () => () => {} },
+        setVisualizerSources: value => published.push(value)
+    }, () => {
+        live.prune(position);
+        return { hasMidi: true, live, position, generation: 1, playing: true, paused: false, speed: 1 };
+    });
+    try {
+        const types = ['notes', 'drums', 'guitar', 'midi'];
+        sources.setLayout({ items: types.map(type => createItem(type, type)) });
+        sources.setVisible(true);
+        const audioSources = published.at(-1).length;
+        assert.equal(audioSources, 3, 'Notes, Drums, and Guitar analyze audio before any note arrives');
+        for (const type of ['notes', 'drums', 'guitar']) assert.equal(sources.getFrame(type), null);
+        assert.equal(sources.getFrame('midi').sourceKind, 'midi', 'The MIDI mixer still follows the open input');
+
+        position = 1;
+        live.apply({ status: 0x99, data1: 36, data2: 100, seconds: 1 });
+        const kick = sources.getFrame('drums');
+        assert.equal(kick.sourceKind, 'midi');
+        assert.equal(kick.hits[0].band, 0);
+        assert.equal(published.at(-1).length, 0, 'A live performance replaces the audio analysis');
+        live.apply({ status: 0x89, data1: 36, data2: 0, seconds: 1.1 });
+
+        position = 10;
+        assert.equal(sources.getFrame('notes').sourceKind, 'midi', 'The recent note trail keeps MIDI shown');
+        position = 12;
+        assert.equal(sources.getFrame('drums'), null, 'Audio analysis returns after the trail expires');
+        assert.equal(published.at(-1).length, audioSources);
     } finally {
         sources.dispose();
         globalThis.window = oldWindow;

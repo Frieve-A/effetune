@@ -1,5 +1,7 @@
+import { isPluginHostType } from '../native/plugin-host-formats.js';
 import { MidiFrameScheduler, validateMidiSchedule } from '../midi/smf-scheduler.js';
 import { sfzAssetTailSeconds } from '../sfz/asset.js';
+import { INFINITE_TAIL } from '../native/offline-engine.js';
 
 export const MIDI_MAX_TAIL_SECONDS = 120;
 
@@ -32,13 +34,7 @@ export function prepareOfflineMidiSession(session, timeline, pipeline, sampleRat
     session.binding.prepareMidiTransport?.(scheduler.transportPoints);
     const delays = new Map();
     const busDelays = new Map([[0, 0]]);
-    const dataEntry = Array.from({ length: 16 }, () => null);
-    for (const event of timeline.events) {
-        if ((event.status & 0xf0) !== 0xb0 || (event.data1 !== 6 && event.data1 !== 38)) continue;
-        const channel = dataEntry[event.status & 15] ??= { coarse: 0, fine: 0 };
-        const field = event.data1 === 6 ? 'coarse' : 'fine';
-        channel[field] = Math.max(channel[field], event.data2);
-    }
+    const dataEntry = midiDataEntry(timeline);
     let tailSeconds = 0, bounded = true;
     for (const plugin of pipeline) {
         if (!plugin.enabled || plugin.constructor.name === 'SectionPlugin') continue;
@@ -53,30 +49,73 @@ export function prepareOfflineMidiSession(session, timeline, pipeline, sampleRat
             scheduler.register(plugin.id, entry.instanceId);
             session.binding.instanceSetSeed?.(entry.instanceId, 0x4d494449, 1);
             delays.set(plugin.id, inputDelay);
-            const assets = entry.offlineState?.assets ?? plugin.getWasmAssets?.();
-            // mco holds the MIDI channels turned off; only the played channels extend the tail.
-            const range = dataEntry.filter((value, channel) => value && !(params.mco >> channel & 1)).reduce((result, value) => ({
-                coarse: Math.max(result?.coarse ?? 0, value.coarse),
-                fine: Math.max(result?.fine ?? 0, value.fine)
-            }), null);
-            const asset = assets?.get(0);
-            const tail = asset?.payload ? sfzAssetTailSeconds(asset.payload, range) : range ? null : asset?.tailSeconds;
-            if (Number.isFinite(tail) && tail >= 0) tailSeconds += tail;
-            else bounded = false;
-        } else if (plugin.constructor.name === 'VolumePlugin') {
-            // A stateless gain cannot retain future output.
-        } else if (plugin.constructor.name === 'DelayPlugin' && params.fb === 0) {
-            tailSeconds += (params.pd + params.ds) / 1000;
-        } else if (typeof plugin.getOfflineTailSeconds === 'function') {
-            const tail = plugin.getOfflineTailSeconds({ sampleRate, offlineState: entry?.offlineState });
-            if (Number.isFinite(tail) && tail >= 0) tailSeconds += tail;
-            else bounded = false;
-        } else bounded = false;
+        }
+        const tail = pluginTailSeconds(plugin, params, dataEntry, {
+            sampleRate, offlineState: entry?.offlineState, soundFont: entry?.typeName === 'SoundFontPlayerPlugin' });
+        if (tail === null) bounded = false;
+        else tailSeconds += tail;
     }
-    tailSeconds += Math.max(0, ...busDelays.values()) / sampleRate + 1 / sampleRate;
+    return { scheduler, instruments, delays,
+        ...limitTail(bounded, tailSeconds + Math.max(0, ...busDelays.values()) / sampleRate + 1 / sampleRate) };
+}
+
+// The highest Data Entry values each MIDI channel sends, which select SoundFont ranges.
+function midiDataEntry(timeline) {
+    const dataEntry = Array.from({ length: 16 }, () => null);
+    for (const event of timeline.events) {
+        if ((event.status & 0xf0) !== 0xb0 || (event.data1 !== 6 && event.data1 !== 38)) continue;
+        const channel = dataEntry[event.status & 15] ??= { coarse: 0, fine: 0 };
+        const field = event.data1 === 6 ? 'coarse' : 'fine';
+        channel[field] = Math.max(channel[field], event.data2);
+    }
+    return dataEntry;
+}
+
+// Seconds of output one plug-in can add after its input ends, or null when unbounded.
+function pluginTailSeconds(plugin, params, dataEntry, { sampleRate, offlineState, soundFont }) {
+    if (soundFont) {
+        const assets = offlineState?.assets ?? plugin.getWasmAssets?.();
+        // mco holds the MIDI channels turned off; only the played channels extend the tail.
+        const range = dataEntry.filter((value, channel) => value && !(params.mco >> channel & 1)).reduce((result, value) => ({
+            coarse: Math.max(result?.coarse ?? 0, value.coarse),
+            fine: Math.max(result?.fine ?? 0, value.fine)
+        }), null);
+        const asset = assets?.get(0);
+        const tail = asset?.payload ? sfzAssetTailSeconds(asset.payload, range) : range ? null : asset?.tailSeconds;
+        return Number.isFinite(tail) && tail >= 0 ? tail : null;
+    }
+    // A stateless gain cannot retain future output.
+    if (plugin.constructor.name === 'VolumePlugin') return 0;
+    if (plugin.constructor.name === 'DelayPlugin' && params.fb === 0) return (params.pd + params.ds) / 1000;
+    if (typeof plugin.getOfflineTailSeconds !== 'function') return null;
+    const tail = plugin.getOfflineTailSeconds({ sampleRate, offlineState });
+    return Number.isFinite(tail) && tail >= 0 ? tail : null;
+}
+
+function limitTail(bounded, tailSeconds) {
     const tailLimitReached = !bounded || tailSeconds > MIDI_MAX_TAIL_SECONDS;
-    return { scheduler, instruments, delays, tailLimitReached,
-        tailSeconds: tailLimitReached ? MIDI_MAX_TAIL_SECONDS : tailSeconds };
+    return { tailLimitReached, tailSeconds: tailLimitReached ? MIDI_MAX_TAIL_SECONDS : tailSeconds };
+}
+
+// Tail of a score rendered by the offline engine. A hosted node that reports no tail or an
+// endless one runs to the limit; the whole pipeline latency stands in for the bus delays.
+export function engineMidiTail(timeline, pipeline, engine, latency, sampleRate) {
+    const dataEntry = midiDataEntry(timeline);
+    let tailSeconds = 0, bounded = true;
+    for (const plugin of pipeline) {
+        if (!plugin.enabled || plugin.constructor.name === 'SectionPlugin') continue;
+        let tail;
+        if (isPluginHostType(plugin.constructor.name)) {
+            const samples = engine.tail(plugin.id);
+            tail = samples === INFINITE_TAIL ? null : samples / sampleRate;
+        } else {
+            tail = pluginTailSeconds(plugin, plugin.getParameters({ sampleRate }), dataEntry, {
+                sampleRate, soundFont: plugin.constructor.name === 'SoundFontPlayerPlugin' });
+        }
+        if (tail === null) bounded = false;
+        else tailSeconds += tail;
+    }
+    return limitTail(bounded, tailSeconds + latency / sampleRate + 1 / sampleRate);
 }
 
 export async function prepareOfflineMidiPlayback(midi, session, {

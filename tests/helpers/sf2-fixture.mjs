@@ -72,3 +72,22 @@ export function createMultisampleSf2(keys, sampleFrames, {separatePrograms = fal
     chunk('INAM', text('Polyphonic'))]), list('sdta', [chunk('smpl', pcm)]),
     list('pdta', Object.entries(tables).map(([name, bytes]) => chunk(name, bytes)))]));
 }
+
+// A 5.5-second SMF for the first 12 of `keys`: an opening rest of exactly the normal 1.5-second
+// forecast, then chords changing every half second over four pedal tones.
+export function createChordSmf(keys) {
+  // Real SMFs often explicitly set tempo and meter at the parser's default tick zero.
+  const events = [0, 255, 81, 3, 7, 161, 32, 0, 255, 88, 4, 4, 2, 24, 8];
+  for (const [i,pitch] of keys.slice(0, 4).entries())
+    events.push(...(i === 0 ? [0x82, 0x20] : [0]), 0x90, pitch, 96);
+  for (let chord = 0; chord < 8; ++chord) {
+    const pitches = keys.slice(4 + chord % 2 * 4, 8 + chord % 2 * 4);
+    for (const pitch of pitches) events.push(0, 0x91, pitch, 90);
+    pitches.forEach((pitch, index) => events.push(index === 0 ? 96 : 0, 0x81, pitch, 0));
+  }
+  for (const pitch of keys.slice(0, 4)) events.push(0, 0x80, pitch, 0);
+  events.push(0, 255, 47, 0);
+  const header = Buffer.from('4d546864000000060000000100604d54726b00000000','hex');
+  header.writeUInt32BE(events.length, 18);
+  return Buffer.concat([header, Buffer.from(events)]);
+}

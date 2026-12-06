@@ -80,7 +80,7 @@ export class CollapseManager {
                 effectsCount.style.display = 'block';
             }
         } else {
-            pluginItems.style.display = 'flex';
+            pluginItems.style.display = '';
             indicator.textContent = '⌵';
             if (effectsCount) {
                 effectsCount.style.display = 'none';

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   advanceSubmission, checkCredentialExpiry, compareVersions, parseStatus, releaseVersion,
-  requestJson, updateListing, uploadWithStoreCli, verifyEvidence
+  requestJson, selectEvidenceBuild, updateListing, uploadWithStoreCli, verifyEvidence
 } from '../../scripts/publish-msstore.mjs';
 
 const identity = { name: 'Example.EffeTune', publisher: 'CN=Example', productId: '9EXAMPLE0001' };
@@ -82,6 +82,88 @@ test('MSIX evidence checks the exact source, real identity and hash without an i
     assert.throws(() => verifyEvidence({ ...evidence, metadata: { ...metadata, ...patch } }));
   }
   assert.throws(() => verifyEvidence({ ...evidence, bytes: Buffer.from('changed package') }));
+});
+
+function evidenceBuildFixture() {
+  const tag = 'v2.21.0';
+  const commit = 'a'.repeat(40);
+  const official = { id: 91, full_name: 'Frieve-A/effetune' };
+  const manual = {
+    id: 202, run_attempt: 2, event: 'workflow_dispatch', conclusion: 'success',
+    path: '.github/workflows/desktop-release.yml', head_branch: 'main', head_sha: 'b'.repeat(40),
+    display_title: `Desktop packages ${tag}`, repository: official, head_repository: official
+  };
+  const direct = { id: 201, head_branch: tag, head_sha: commit, conclusion: 'success' };
+  const producer = {
+    id: manual.id, repository_id: official.id, head_repository_id: official.id,
+    head_branch: 'main', head_sha: manual.head_sha
+  };
+  const source = { name: 'desktop-release-source-receipt', expired: false, workflow_run: producer };
+  const store = { name: 'store-msix-x64', expired: false, workflow_run: producer };
+  const receipt = {
+    release_tag: tag, source_sha: commit, workflow_sha: manual.head_sha,
+    run_id: manual.id, run_attempt: manual.run_attempt, repository: official.full_name
+  };
+  const windows = {
+    name: 'Windows release package / Build Windows', conclusion: 'success',
+    steps: [{ name: 'Upload Microsoft Store package', conclusion: 'success' }]
+  };
+  const release = { tag, commit };
+  const fixture = { manual, direct, source, store, receipt, windows, release, calls: [] };
+  const github = async endpoint => {
+    fixture.calls.push(endpoint);
+    if (endpoint.includes('event=push')) return { workflow_runs: [direct] };
+    if (endpoint.includes('event=workflow_dispatch')) return { workflow_runs: [manual] };
+    if (endpoint.startsWith(`actions/runs/${direct.id}/artifacts`)) return { artifacts: [store] };
+    if (endpoint.startsWith(`actions/runs/${manual.id}/artifacts`)) return { artifacts: [source, store] };
+    if (endpoint.startsWith(`actions/runs/${manual.id}/attempts/${manual.run_attempt}/jobs`)) {
+      return { jobs: [windows] };
+    }
+    throw new Error(`Unexpected GitHub API request: ${endpoint}`);
+  };
+  fixture.select = input => selectEvidenceBuild(github, input || release, async artifact => {
+    assert.equal(artifact, source);
+    return receipt;
+  });
+  return fixture;
+}
+
+test('store evidence prefers a successful exact tag-push build without querying manual builds', async () => {
+  const fixture = evidenceBuildFixture();
+  assert.deepEqual(await fixture.select(), { runId: fixture.direct.id });
+  assert.ok(fixture.calls.every(endpoint => !endpoint.includes('workflow_dispatch')));
+});
+
+test('an official manual desktop build may supply Store evidence from the exact tagged source', async () => {
+  const fixture = evidenceBuildFixture();
+  fixture.direct.conclusion = 'failure';
+  const expected = { runId: fixture.manual.id, runAttempt: fixture.manual.run_attempt, artifact: fixture.store };
+  assert.deepEqual(await fixture.select(), expected);
+  await assert.rejects(fixture.select({
+    ...fixture.release, buildRunId: fixture.manual.id, buildRunAttempt: fixture.manual.run_attempt + 1
+  }), /No verified retained/);
+  assert.deepEqual(await fixture.select({
+    ...fixture.release, buildRunId: fixture.manual.id, buildRunAttempt: fixture.manual.run_attempt
+  }), expected);
+});
+
+test('manual Store evidence rejects mismatched source, repository, workflow, run, or package producer', async () => {
+  for (const change of [
+    ({ receipt }) => { receipt.source_sha = 'c'.repeat(40); },
+    ({ receipt }) => { receipt.release_tag = 'v2.20.1'; },
+    ({ receipt }) => { receipt.workflow_sha = 'c'.repeat(40); },
+    ({ receipt }) => { receipt.run_attempt--; },
+    ({ manual }) => { manual.path = '.github/workflows/other.yml'; },
+    ({ manual }) => { manual.head_repository = { id: 1, full_name: 'Fork/effetune' }; },
+    ({ store }) => { store.workflow_run = { ...store.workflow_run, id: 1 }; },
+    ({ source }) => { source.expired = true; },
+    ({ windows }) => { windows.steps[0].conclusion = 'skipped'; }
+  ]) {
+    const fixture = evidenceBuildFixture();
+    fixture.direct.conclusion = 'failure';
+    change(fixture);
+    await assert.rejects(fixture.select(), /No verified retained/);
+  }
 });
 
 test('fresh metadata updates preserve pricing, listings and images', () => {

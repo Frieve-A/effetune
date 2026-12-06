@@ -4,6 +4,7 @@ import {
   createPlaybackSourceResolutionScope,
   isPlaybackSourceResolutionScope
 } from './playback-sequence.js';
+import { holdAndroidScreenOn } from '../../android/bridge.js';
 
 const PLAYBACK_DESTINATIONS = Object.freeze({
   play: 'replace',
@@ -52,6 +53,18 @@ export class CatalogPlaybackBridge {
       return this.uiManager.networkMusic.playSelection(request);
     }
     this.uiManager.invalidatePlaybackSessionRestore?.();
+    const releaseScreen = holdAndroidScreenOn();
+    let screenHandedOff = false;
+    try {
+      const receipt = await this.#startLocal(request, destination, releaseScreen);
+      screenHandedOff = receipt?.kind === 'started' && this.operations.has(receipt.operationId);
+      return receipt;
+    } finally {
+      if (!screenHandedOff) releaseScreen();
+    }
+  }
+
+  async #startLocal(request, destination, releaseScreen) {
     // Resume before lazy player loading or catalog reads can outlive user activation.
     const existingPlayer = this.#getExistingPlayer();
     if (request.operationKind === 'play') {
@@ -91,6 +104,7 @@ export class CatalogPlaybackBridge {
         startAtShuffleHead: shuffleEnabled && options.currentOrdinal == null,
         receipt,
         player,
+        releaseScreen,
         controller: new AbortController(),
         listeners: new Set(),
         stage: 'sourceResolve',
@@ -101,7 +115,7 @@ export class CatalogPlaybackBridge {
       };
       this.#trackOperation(operation);
       if (request.operationKind === 'play') {
-        this.#setWaitingForUser(operation, false);
+        if (!player.contextManager?.nativeQueueOwned) this.#setWaitingForUser(operation, false);
         const provisional = this.#preparePlay(operation);
         operation.provisionalPromise = racePlaybackAbort(provisional, operation.controller.signal).finally(() => {
           if (!operation.startAtShuffleHead) finishPlaybackPending?.();
@@ -140,6 +154,20 @@ export class CatalogPlaybackBridge {
   }
 
   async #installPlayProvisional(operation, provisionalEntry) {
+    if (!operation.player.contextManager?.nativeQueueOwned) {
+      return this.#loadProvisionalTrack(operation, provisionalEntry);
+    }
+    // Android builds a durable native queue after the first track starts. Only the
+    // first track's source preparation and startup share the playback-start budget.
+    this.#setWaitingForUser(operation, false);
+    try {
+      return await this.#loadProvisionalTrack(operation, provisionalEntry);
+    } finally {
+      this.#setWaitingForUser(operation, true);
+    }
+  }
+
+  async #loadProvisionalTrack(operation, provisionalEntry) {
     const { player, receipt } = operation;
     const signal = operation.controller.signal;
     throwIfPlaybackSourceResolutionAborted(signal);
@@ -169,6 +197,10 @@ export class CatalogPlaybackBridge {
       signal,
       ...(provisionalUnavailable && { provisionalUnavailable }),
       onStage: stage => { operation.stage = stage; },
+      onAnalysisStateChange: analyzing => {
+        operation.waitingForUser = analyzing;
+        this.#setWaitingForUser(operation, analyzing);
+      },
       resolveSource: androidSource === undefined ? resolveSource : () => androidSource
     });
     if (!provisionalResult.accepted) {
@@ -310,10 +342,12 @@ export class CatalogPlaybackBridge {
   #trackOperation(operation) {
     const previous = this.operations.get(operation.operationId);
     previous?.unsubscribe?.();
+    previous?.releaseScreen();
     this.operations.set(operation.operationId, operation);
     while (this.operations.size > MAX_TRACKED_OPERATIONS) {
       const [oldestId, oldest] = this.operations.entries().next().value;
       oldest.unsubscribe?.();
+      oldest.releaseScreen();
       this.operations.delete(oldestId);
     }
   }
@@ -351,7 +385,8 @@ export class CatalogPlaybackBridge {
     if (operation.terminal || operation.controller.signal.aborted) return;
     if (operation.finishPromise) return operation.finishPromise;
     operation.workerTerminal = terminal;
-    if (operation.operationKind === 'play' && operation.deadlineStartedAt == null && !operation.waitingForUser) {
+    if (operation.operationKind === 'play' && !operation.player.contextManager?.nativeQueueOwned &&
+        operation.deadlineStartedAt == null && !operation.waitingForUser) {
       this.#setWaitingForUser(operation, false);
     }
     this.#emit(operation, {
@@ -397,6 +432,7 @@ export class CatalogPlaybackBridge {
     operation.unsubscribe?.();
     operation.unsubscribe = null;
     operation.finishPlaybackPending?.();
+    operation.releaseScreen();
     this.#emit(operation, { kind: 'terminal', operationId: operation.operationId, result: terminal });
     operation.listeners.clear();
   }
@@ -405,7 +441,7 @@ export class CatalogPlaybackBridge {
     if (operation.terminal || operation.controller.signal.aborted) return;
     if (error?.name === 'AbortError') {
       error = playbackBridgeError('playbackCancelled', 'Playback was cancelled');
-    } else if (error?.code !== 'library-files-missing') {
+    } else if (!['library-files-missing', 'loudness-failed', 'playbackCancelled'].includes(error?.code)) {
       this.#reportError(error);
     }
     this.#abortOperation(operation, error);
@@ -476,6 +512,10 @@ export class CatalogPlaybackBridge {
       sequence.shuffleTransportOffset = sequence.toTransportOrdinal(result.firstOrdinal);
     }
     throwIfPlaybackSourceResolutionAborted(controller.signal);
+    if (operationKind === 'play' && player.contextManager?.nativeQueueOwned) {
+      operation.applyPhase = 'PREPARING_PLAYER';
+      this.#emit(operation, { kind: 'progress', progress: { operationId, phase: operation.applyPhase } });
+    }
     const applied = await player.playbackManager.commitCatalogDestination({
       operationId,
       operationKind,

@@ -50,7 +50,8 @@ export async function importAutomaticPlaylists({
   collector,
   openSource,
   attemptId = '',
-  signal
+  signal,
+  onProgress
 } = {}) {
   const items = collector?.items ?? [];
   const summary = {
@@ -69,6 +70,7 @@ export async function importAutomaticPlaylists({
     throw new TypeError('Automatic playlist import service is invalid');
   }
 
+  onProgress?.(0, items.length);
   for (let index = 0; index < items.length; index += 1) {
     if (signal?.aborted) {
       summary.canceled += items.length - index;
@@ -148,6 +150,7 @@ export async function importAutomaticPlaylists({
     } finally {
       if (abortListener) signal.removeEventListener('abort', abortListener);
       await Promise.resolve(opened?.release?.(receipt)).catch(() => {});
+      onProgress?.(index + 1, items.length);
     }
   }
   return Object.freeze(summary);

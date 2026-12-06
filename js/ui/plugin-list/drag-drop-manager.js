@@ -276,9 +276,13 @@ export class DragDropManager {
 
     setupPluginItemDragEvents(item, plugin) {
         const isMobileLayout = () => window.uiManager?.layoutMode?.isMobile;
+        // A hosted item represents one class, so the drop needs its catalog entry.
+        const dragData = plugin.catalogEntry
+            ? JSON.stringify({ type: 'pluginHost', entry: plugin.catalogEntry })
+            : plugin.name;
 
         item.addEventListener('dragstart', (e) => {
-            e.dataTransfer.setData('text/plain', plugin.name);
+            e.dataTransfer.setData('text/plain', dragData);
             item.classList.add('dragging');
         });
 
@@ -377,7 +381,7 @@ export class DragDropManager {
                     dropEvent.clientY = touch.clientY;
                     dropEvent.preventDefault = () => {};
                     dropEvent.dataTransfer = {
-                        getData: (type) => type === 'text/plain' ? plugin.name : '',
+                        getData: (type) => type === 'text/plain' ? dragData : '',
                         dropEffect: 'move'
                     };
                     

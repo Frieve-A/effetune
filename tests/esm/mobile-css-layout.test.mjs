@@ -146,7 +146,7 @@ test('mobile effect list distributes available width evenly across its columns',
   const css = readCss('../../css/effetune-mobile.css');
   const rule = getLastRule(css, 'body.layout-mobile .plugin-category-items');
 
-  assert.match(rule, /display:\s*grid\s*!important;/);
+  assert.match(rule, /display:\s*grid;/, 'inline display: none must be able to collapse the grid');
   assert.match(rule, /grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(min\(100%,\s*140px\),\s*1fr\)\);/);
 });
 

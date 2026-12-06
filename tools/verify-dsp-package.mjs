@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
+const projectRoot = fileURLToPath(new URL('../', import.meta.url));
+const DEPENDENCY_ENTRIES = [
+  fileURLToPath(import.meta.resolve('mediabunny')),
+  fileURLToPath(import.meta.resolve('@mediabunny/flac-encoder')),
+  require.resolve('qrcode-generator'),
+  require.resolve('js-yaml')
+].map(entry => path.relative(projectRoot, entry).split(path.sep).join('/'));
 const DSP_FILES = [
   'plugins/dsp/effetune-dsp.wasm',
   'plugins/dsp/effetune-dsp.simd.wasm',
@@ -85,6 +92,13 @@ function verifyPackagedApplication(application) {
   const meta = JSON.parse(payloads.get('plugins/dsp/effetune-dsp.meta.json').toString('utf8'));
   assert.equal(meta.abiVersion, 1, `${context}Packaged DSP metadata has an unsupported ABI version`);
   assert.ok(Array.isArray(meta.kernels), `${context}Packaged DSP metadata must contain a kernels array`);
+  const entries = application.kind === 'asar'
+    ? new Set(require('@electron/asar').listPackage(application.path).map(entry => entry.replace(/\\/g, '/').slice(1)))
+    : null;
+  for (const relativePath of DEPENDENCY_ENTRIES) {
+    const present = entries ? entries.has(relativePath) : fs.existsSync(path.join(application.path, relativePath));
+    assert.ok(present, `${context}Packaged application is missing dependency entry ${relativePath}`);
+  }
   return { kind: application.kind, path: application.path, files: [...payloads.keys()], meta };
 }
 
@@ -102,7 +116,7 @@ function verifyPackagedDsp(root) {
   };
 }
 
-export { DSP_FILES, findPackagedApplications, findPackagedAppPayload, verifyPackagedDsp };
+export { DEPENDENCY_ENTRIES, DSP_FILES, findPackagedApplications, findPackagedAppPayload, verifyPackagedDsp };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const target = path.resolve(process.argv[2] || 'dist');

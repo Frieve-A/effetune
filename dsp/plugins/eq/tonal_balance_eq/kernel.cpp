@@ -13,6 +13,7 @@
 #include "calibration_tables.h"
 #include "design.h"
 #include "effetune/dsp/biquad.h"
+#include "effetune/dsp/channel_lanes.h"
 #include "effetune/dsp/denormal_noise.h"
 #include "effetune/dsp/k_weighting.h"
 #include "effetune/dsp/pffft_incremental.h"
@@ -262,7 +263,10 @@ public:
 
       addCoefficients(state_->current, state_->step);
       makeup_current_ += makeup_step_;
-      filterFrame(samples.data(), channel_count);
+      if (channel_count == 2u)
+        filterFrame(samples.data(), dsp::ChannelLanes<2u>{});
+      else
+        filterFrame(samples.data(), channel_count);
       for (std::uint32_t c = 0; c < channel_count; ++c) {
         audio[c * frame_count + n] = static_cast<float>(samples[c] * makeup_current_);
       }
@@ -804,7 +808,8 @@ private:
   }
 
   // 31-section TDF2 cascade over all channels, in place on samples[].
-  void filterFrame(double *samples, std::uint32_t channel_count) noexcept {
+  template <typename ChannelCount>
+  void filterFrame(double *samples, ChannelCount channel_count) noexcept {
 #if defined(ET_TONAL_BALANCE_SIMD)
     if (channel_count & 1u) {
       samples[channel_count] = 0.0;

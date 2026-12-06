@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { libraryCount } from '../../js/ui/library/library-view-components.js';
 
 const LOCALES = ['en', 'ja', 'ar', 'es', 'fr', 'hi', 'ko', 'pt', 'ru', 'zh'];
 const PAGED_KEYS = [
@@ -50,6 +51,8 @@ const REMOVED_LIBRARY_KEYS = [
   'library.action.remove',
   'library.paged.exportSkippedCueTracks',
   'library.status.moreTracks',
+  'library.status.tracks',
+  'library.status.albums',
   'library.state.neverScanned'
 ];
 
@@ -77,6 +80,42 @@ test('paged Library, durable job, and queue strings have locale and placeholder 
     for (const key of REMOVED_LIBRARY_KEYS) {
       assert.equal(values.has(key), false, `${locale} still contains removed key ${key}`);
     }
+  }
+});
+
+test('track and album counts define every plural form a locale would otherwise take from English', () => {
+  const english = readValues('en');
+  for (const locale of LOCALES) {
+    const values = readValues(locale);
+    const categories = new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
+    for (const key of ['library.count.tracks', 'library.count.albums']) {
+      assert.deepEqual(placeholders(values.get(`${key}.other`)), ['count'], `${locale} ${key}.other`);
+      for (const [formKey] of [...values].filter(([name]) => name.startsWith(`${key}.`))) {
+        assert.ok(categories.includes(formKey.slice(key.length + 1)), `${locale} defines unused ${formKey}`);
+      }
+      for (const form of categories.filter(form => english.has(`${key}.${form}`))) {
+        assert.ok(values.get(`${key}.${form}`), `${locale} is missing ${key}.${form}`);
+      }
+    }
+  }
+});
+
+test('count text follows the page language plural rules and falls back to the other form', () => {
+  const previousDocument = globalThis.document;
+  const translate = values => (key, params) => values.has(key) ? values.get(key).replace('{count}', params.count) : key;
+  try {
+    globalThis.document = { documentElement: { lang: 'ru' } };
+    const russian = translate(readValues('ru'));
+    assert.deepEqual([1, 3, 5, 21].map(count => libraryCount(russian, 'library.count.tracks', count)),
+      ['1 трек', '3 трека', '5 треков', '21 трек']);
+    globalThis.document = { documentElement: { lang: 'fr' } };
+    assert.equal(libraryCount(translate(readValues('fr')), 'library.count.tracks', 1000000), '1000000 morceaux');
+    globalThis.document = undefined;
+    const english = translate(readValues('en'));
+    assert.deepEqual([1, 2, null].map(count => libraryCount(english, 'library.count.tracks', count)),
+      ['1 track', '2 tracks', '… tracks']);
+  } finally {
+    globalThis.document = previousDocument;
   }
 });
 

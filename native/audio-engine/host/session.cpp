@@ -2,19 +2,31 @@
 #include "allocation_guard.h"
 #include "engine.h"
 #include "file_fifo.h"
+#include "flush_to_zero.h"
 #include "io_pipeline.h"
 #include "pipeline.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
-#if defined(__x86_64__) || defined(_M_X64)
-#include <xmmintrin.h>
-#endif
 
 namespace effetune::audio {
+namespace {
+constexpr std::uint32_t kMaxBlockFrames = 32768;
+}
+
 std::uint32_t SessionFormat::width() const noexcept {
   return std::max(inputChannels, outputChannels);
+}
+// The output resampler needs floor(position + (n - 1) * step) session frames for n device frames
+// and starts a pass with position < 1 + step, so a period needs at most ceil(n * step); one more
+// frame absorbs the rounding of the accumulated position.
+std::uint32_t SessionFormat::blockFrames() const noexcept {
+  if (!deviceRate || sampleRate <= deviceRate)
+    return periodFrames;
+  const auto needed = (std::uint64_t(periodFrames) * sampleRate + deviceRate - 1) / deviceRate + 1;
+  // Per-pass storage (including NetworkSender) is bounded; renderDevice splits larger demands.
+  return static_cast<std::uint32_t>(std::min<std::uint64_t>(needed, kMaxBlockFrames));
 }
 Session::Session() : Session(false) {}
 Session::Session(bool secondary) {
@@ -31,12 +43,13 @@ bool Session::open(SessionFormat format) {
   const auto validRate = [](unsigned rate) { return rate >= 8000 && rate <= 384000; };
   if (isOpen() || !validRate(format.sampleRate) || !validRate(format.deviceRate) ||
       !validRate(format.captureRate) || format.outputChannels == 0 || format.width() > 16 ||
-      format.periodFrames == 0 || format.periodFrames > 32768)
+      format.periodFrames == 0 || format.periodFrames > kMaxBlockFrames)
     return false;
+  const auto block = format.blockFrames();
   auto engine = std::make_unique<Engine>();
   constexpr std::array<std::uint8_t, 8> emptyPipeline{Engine::kPipelineDescriptorVersion};
-  if (engine->prepare(static_cast<float>(format.sampleRate), format.width(),
-                      std::max(format.periodFrames, 32u), 65536) != ET_OK ||
+  if (engine->prepare(static_cast<float>(format.sampleRate), format.width(), std::max(block, 32u),
+                      65536) != ET_OK ||
       engine->configurePipeline(emptyPipeline.data(), emptyPipeline.size()) != ET_OK)
     return false;
   io_ = std::make_unique<IoPipeline>(format, feed_.get());
@@ -53,20 +66,20 @@ bool Session::open(SessionFormat format) {
                                      session.position_, session.io_->routeRevision);
       },
       this);
-  pipeline_ =
-      std::make_unique<Pipeline>(*engine_, format.sampleRate, std::max(format.periodFrames, 32u));
+  pipeline_ = std::make_unique<Pipeline>(*engine_, format.sampleRate, std::max(block, 32u));
+  pipeline_->external = external_;
   output_.open(format.sampleRate, format.width());
   telemetry_ = std::make_unique<Telemetry>();
   power_ = std::make_unique<PowerControl>();
-  spectrum_ = std::make_unique<SpectrumTaps>(format.sampleRate, format.periodFrames);
-  dry_.resize(std::size_t(format.width()) * format.periodFrames);
+  spectrum_ = std::make_unique<SpectrumTaps>(format.sampleRate, block, format.deviceRate);
+  dry_.resize(std::size_t(format.width()) * block);
   preview_ = {};
   bypass_ = false;
   ranDsp_ = latencyGate_ = false;
   latencyChanged_ = false;
   latencyReservationNeeded_ = false;
   format_ = format;
-  maxBlock_ = format.periodFrames;
+  maxBlock_ = block;
   position_ = 0;
   if (file_)
     file_->configure(format.sampleRate, format.periodFrames);
@@ -78,11 +91,14 @@ bool Session::reconfigureDevice(SessionFormat format) {
     return false;
   if (!format.captureRate)
     format.captureRate = format.sampleRate;
-  if (!format.periodFrames || format.periodFrames > 32768 || format.deviceRate < 8000 ||
+  if (!format.periodFrames || format.periodFrames > kMaxBlockFrames || format.deviceRate < 8000 ||
       format.deviceRate > 384000)
     return false;
   io_->reconfigureDevice(format);
   format_ = format;
+  spectrum_->reconfigure(format.deviceRate, format.periodFrames);
+  if (parallelOwner_)
+    parallelOwner_->b->spectrum_->reconfigure(format.deviceRate, format.periodFrames);
   if (file_)
     file_->configure(format.sampleRate, format.periodFrames);
   return true;
@@ -106,14 +122,16 @@ void Session::close() noexcept {
 bool Session::startParallel(bool selectB) {
   if (!feed_ || !engine_ || parallelOwner_)
     return false;
-  if (retired_ && inUse_.load() != retired_.get())
-    retired_.reset();
+  reclaimRetiredParallel();
   if (retired_)
     return false;
   auto path = std::make_unique<Parallel>();
   path->b = std::unique_ptr<Session>(new Session(true));
+  path->b->external_ = parallelExternal_;
   auto branchFormat = format_;
+  // The branch period is already in session frames, so its block must not be rate-converted again.
   branchFormat.periodFrames = maxBlock_;
+  branchFormat.deviceRate = std::max(format_.deviceRate, format_.sampleRate);
   if (!path->b->open(branchFormat))
     return false;
   path->input.resize(std::size_t(maxBlock_) * format_.width());
@@ -133,6 +151,11 @@ void Session::stopParallel() noexcept {
     retired_ = std::move(parallelOwner_);
   else
     parallelOwner_.reset();
+}
+
+void Session::reclaimRetiredParallel() noexcept {
+  if (retired_ && inUse_.load() != retired_.get())
+    retired_.reset();
 }
 
 void Session::selectParallel(bool selectB, double duration) noexcept {
@@ -255,27 +278,29 @@ bool Session::renderDevice(std::span<float> output, unsigned frames,
                            synchronousInput.empty() ? nullptr : synchronousInput.data(), discard);
 }
 
+void Session::setExternalKernels(ExternalKernels *kernels, ExternalKernels *parallel) noexcept {
+  external_ = kernels;
+  parallelExternal_ = parallel;
+  if (pipeline_)
+    pipeline_->external = kernels;
+}
+
 bool Session::render(std::span<float> planar, std::uint32_t frames,
                      std::optional<FeedTime> feedTime, bool sourceActive,
                      RenderRoute route) noexcept {
   if (!engine_ || frames == 0 || planar.size() != std::size_t(frames) * format_.width())
     return false;
   const bool measuring = route == RenderRoute::Measurement;
-#if defined(__x86_64__) || defined(_M_X64)
-  _mm_setcsr(_mm_getcsr() | 0x8040u);
-#elif defined(__aarch64__)
-  std::uint64_t fpcr;
-  __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
-  fpcr |= std::uint64_t{1} << 24;
-  __asm__ volatile("msr fpcr, %0" : : "r"(fpcr));
-#endif
+  enableFlushToZero();
   for (std::uint32_t offset = 0; offset < frames;) {
     const auto started = std::chrono::steady_clock::now();
     if (latencyGate_ && output_.topologySilent() && !needsLatencyReservation()) {
       if (!pipeline_->finishUpdates() || !refreshLatency(true))
         return false;
     }
-    const auto quantum = std::min({maxBlock_, format_.periodFrames, frames - offset});
+    // A compatible device reopen keeps the opened maxBlock_, so a larger converted demand renders
+    // in more passes until the next full open.
+    const auto quantum = std::min({maxBlock_, format_.blockFrames(), frames - offset});
     const FeedTime clock = feedTime
                                ? FeedTime{feedTime->first + offset * feedTime->step, feedTime->step}
                                : FeedTime{double(position()), 1.};

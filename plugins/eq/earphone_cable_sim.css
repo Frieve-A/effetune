@@ -5,7 +5,8 @@
 .earphone-cable-sim-plugin-ui .earphone-cable-sim-graph {
     position: relative;
     width: 100%;
-    max-width: 1024px;
+    max-width: 2048px;
+    max-height: 480px;
     aspect-ratio: 1024 / 480;
     background-color: var(--et-graph-bg-deep);
 }
@@ -142,6 +143,7 @@ body.layout-mobile .earphone-cable-sim-plugin-ui .earphone-cable-sim-row-input {
 
 body.layout-mobile .earphone-cable-sim-plugin-ui .earphone-cable-sim-graph {
     aspect-ratio: 1024 / 480;
+    max-height: none;
     height: auto !important;
 }
 

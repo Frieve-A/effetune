@@ -2,7 +2,7 @@
  * ClipboardManager - Handles copy/cut/paste operations and URL parsing
  */
 import { getSerializablePluginStateShort, applySerializedState } from '../../utils/serialization-utils.js';
-import { decodePipelineState } from '../../utils/pipeline-state-codec.js';
+import { decodeSharedPipeline, readPipelineParam } from '../../utils/pipeline-state-codec.js';
 import { copyTextToClipboard } from '../../utils/clipboard-utils.js';
 import { layoutShareParam } from '../../visualizer/visualizer-model.js';
 export class ClipboardManager {
@@ -120,26 +120,12 @@ export class ClipboardManager {
                         return;
                     }
 
-                    const pParam = url.searchParams.get('p');
+                    const pParam = readPipelineParam(url);
 
                     if (pParam) {
                         // Try to decode the p parameter as BASE64
                         try {
-                            // Validate base64 format using regex
-                            if (!/^[A-Za-z0-9+/=]+$/.test(pParam)) {
-                                throw new Error('Invalid base64 characters in p parameter');
-                            }
-                            
-                            const pipelineState = decodePipelineState(pParam);
-                            
-                            // Validate that state is an array
-                            if (!Array.isArray(pipelineState)) {
-                                throw new Error('Pipeline state must be an array');
-                            }
-                            
-                            // Use the pipeline state directly
-                            // This is already in the format expected by the paste handler
-                            const pluginStates = pipelineState;
+                            const pluginStates = decodeSharedPipeline(pParam);
                             
                             // Create plugins from states
                             const newPlugins = pluginStates.map(state => {

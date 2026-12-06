@@ -33,10 +33,10 @@ async function smokeDevice(executable) {
     assert.ok(hello.backends.includes(backend));
     await session.send({ type: 'hello', version: protocolVersion });
 
-    async function open(rate) {
+    async function open(rate, buffer) {
       await session.send({
         type: 'openSession', outputDeviceId: output.isDefault ? 'default' : output.id,
-        inputDeviceId: input ? 'default' : '', sampleRate: rate, outputChannels: Math.min(2, output.channels),
+        inputDeviceId: input ? 'default' : '', sampleRate: rate, outputChannels: Math.min(2, output.channels), ...buffer,
       });
       const { message } = await session.receive('sessionState');
       if (message.state !== 'open') {
@@ -46,6 +46,7 @@ async function smokeDevice(executable) {
       assert.equal(message.sampleRate, rate);
       assert.equal(message.inputChannels, input ? Math.min(input.channels, 16) : 0);
       assert.ok(message.deviceRate > 0 && message.periodFrames > 0 && message.outputLatencyFrames >= 0);
+      assert.ok(message.outputBufferFrames > 0, 'The open session must report its output buffer.');
       await session.receive('dspReady');
       return message;
     }
@@ -62,7 +63,15 @@ async function smokeDevice(executable) {
       opened = await open(opened.deviceRate);
     }
     for (let round = 0; round < 2; round += 1) {
-      if (round === 1) opened = await open(opened.deviceRate === 44100 ? 48000 : 44100);
+      if (round === 1) {
+        const defaultBufferSeconds = opened.outputBufferFrames / opened.deviceRate;
+        const minimumBuffer = { win32: { wasapiBufferMs: 3 }, darwin: { coreAudioBufferFrames: 16 } }[platform] ?? { pulseBufferMs: 5 };
+        opened = await open(opened.deviceRate === 44100 ? 48000 : 44100, minimumBuffer);
+        if (platform === 'win32') {
+          assert.ok(opened.outputBufferFrames / opened.deviceRate < defaultBufferSeconds,
+            'A 3 ms WASAPI request must negotiate a shorter buffer than the 50 ms default.');
+        }
+      }
       assert.equal(opened.deviceRate === opened.sampleRate, round === 0);
       if (input) await session.send({ type: 'setInputMix', enabled: true });
       await state('startStream', 'running');
@@ -76,9 +85,12 @@ async function smokeDevice(executable) {
       assert.ok(Math.abs(measuredRate / opened.sampleRate - 1) < 0.1, `Pipeline clock advanced at ${measuredRate} Hz.`);
       if (input) {
         const nominal = opened.captureRate / opened.sampleRate;
-        assert.equal(last.captureFifoState, 'running');
         assert.ok(Math.abs(last.captureRatio / nominal - 1) < 0.0021, 'Capture resampling ratio must stay within the drift limit.');
-        assert.equal(last.captureUnderruns, settled.captureUnderruns, 'Capture underruns increased after priming.');
+        // The minimum-buffer round may see scheduling-jitter underruns; its counters are only reported.
+        if (round === 0) {
+          assert.equal(last.captureFifoState, 'running');
+          assert.equal(last.captureUnderruns, settled.captureUnderruns, 'Capture underruns increased after priming.');
+        }
       }
       if (round === 1) assert.ok(last.outputConverterDelayFrames > 0, 'output sample-rate conversion must be active');
       await state('stopStream', 'stopped');

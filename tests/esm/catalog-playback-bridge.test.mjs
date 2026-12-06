@@ -176,6 +176,31 @@ test('queue and play next report queue preparation while the player applies the 
   }
 });
 
+test('Android Play lets a large native queue finish after the first-track deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const queue = Promise.withResolvers();
+  const startedQueue = Promise.withResolvers();
+  const scenario = stalledPlaybackBridge({
+    install: async () => ({ accepted: true }),
+    commit: () => { startedQueue.resolve(); return queue.promise; },
+    status: async () => null
+  });
+  scenario.player.contextManager = { nativeQueueOwned: true };
+  try {
+    await scenario.bridge.start(playbackRequest());
+    scenario.emit();
+    await startedQueue.promise;
+    t.mock.timers.tick(60_000);
+    assert.equal((await scenario.bridge.status('operation-stall')).terminalKind, undefined);
+    queue.resolve({ accepted: true });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal((await scenario.bridge.status('operation-stall')).terminalKind, 'succeeded');
+    assert.deepEqual(scenario.messages, []);
+  } finally {
+    scenario.bridge.close();
+  }
+});
+
 test('pending playback exposes a cancellable waiting phase after worker completion and never forwards late success', async () => {
   const scenario = stalledPlaybackBridge();
   let clock = 0;

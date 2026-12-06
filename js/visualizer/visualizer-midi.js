@@ -1,6 +1,11 @@
 import { applyMidiEvent, createMidiChannels, midiChannelPitch, midiBeatAt } from '../midi/smf-timeline.js';
 
 export const MIDI_VISUALIZER_TYPES = ['notes', 'drums', 'guitar', 'rhythm-analyzer', 'midi'];
+// An open live input is a performance only while a note sounds or within the input
+// state's 10-second trail after one; a silent port leaves Prefer MIDI displays on audio.
+export const hasMidiPerformance = presentation => presentation?.hasMidi === true && (!presentation.live ||
+    presentation.live.hits.length > 0 || presentation.live.history.length > 0 ||
+    presentation.live.channels.some(channel => channel.notes.length > 0));
 // MIDI channels are zero-based; adjacent channels use widely separated hues.
 const midiChannelHue = channel => channel * 112.5 % 360;
 export const midiChannelColor = channel => `hsl(${midiChannelHue(channel)}, 60%, 55%)`; // theme-allow: Stable hues identify MIDI channels across themes.

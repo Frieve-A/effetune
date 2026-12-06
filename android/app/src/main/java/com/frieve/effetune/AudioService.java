@@ -114,7 +114,7 @@ public final class AudioService extends Service {
     // Measurement level metering: the metered channel (-1 off) and the player input it replaced.
     private int meterChannel = -1, meterSavedInput = -1;
     private boolean useInputWithPlayer;
-    private int latencyMode = 1;
+    private int bufferBursts;
     private int[] outputStats = new int[8];
     private boolean masterBypass;
     private boolean decoderEnded;
@@ -354,13 +354,14 @@ public final class AudioService extends Service {
             engine = new NativeEngine(SAMPLE_RATES.contains(savedRate) ? savedRate : 48000, 128, width);
             ssdp = new Ssdp(this, control, packet -> send("upnp-device", packet));
             networkOutput = new NetworkOutput(this, control, this::send, this::sessionState);
-            openHome = new OpenHomeHost(this, control, ssdp, mediaGateway, lanHttp, this::send, this::updateForeground);
+            openHome = new OpenHomeHost(this, control, ssdp, mediaGateway, lanHttp, this::send);
             useInputWithPlayer = getSharedPreferences("audio", MODE_PRIVATE).getBoolean("useInputWithPlayer", false);
             gapless = getSharedPreferences("audio", MODE_PRIVATE).getBoolean("gaplessPlayback", true);
-            latencyMode =getSharedPreferences("audio", MODE_PRIVATE).getInt("latencyMode", 1);
-            if (latencyMode < 0 || latencyMode > 2) latencyMode = 1;
-            engine.setLatency(latencyMode);
-            engine.setOutputDevice(preferredOutputDevice);
+            SharedPreferences audioPrefs = getSharedPreferences("audio", MODE_PRIVATE);
+            int legacyLatency = audioPrefs.getInt("latencyMode", 1);
+            bufferBursts = audioPrefs.getInt("bufferBursts", legacyLatency == 0 ? 2 : legacyLatency == 2 ? -1 : 0);
+            if (!validBufferBursts(bufferBursts)) bufferBursts = 0;
+            engine.setOutput(preferredOutputDevice, bufferBursts);
             inputDevice = savedDevice("inputDevice", AudioManager.GET_DEVICES_INPUTS, -1);
             assets = new AssetTransfers(this);
             measurement = new MeasurementCapture(this, () -> send("measurement-invalidated", object("reason", "audio-conditions-changed")));
@@ -435,7 +436,7 @@ public final class AudioService extends Service {
             } catch (Exception error) { Log.w("EffeTune", "Stored queue could not be restored", error); }
             MainActivity.deleteUnusedImports(this, queue, created);
             publishMetadata();
-            libraryShare = new LibraryShareServer(this, control, ssdp, mediaGateway, this::send, this::updateForeground);
+            libraryShare = new LibraryShareServer(this, control, ssdp, mediaGateway, this::send);
             libraryShare.restore();
             control.post(tick);
         });
@@ -603,6 +604,9 @@ public final class AudioService extends Service {
                     prepareBenchmarkAsset(candidate, handles[0], metadata, asset, blockSize, channels);
                 }
                 status = "processing";
+                if (args.optBoolean("profileQuanta"))
+                    return object("status", "ok", "quantumNanoseconds",
+                            new JSONArray(candidate.benchmarkProfile(benchmarkInput.array(), channels, warmupBlocks)));
                 long[] result = candidate.benchmark(benchmarkInput.array(), channels, warmupBlocks, 1_000_000_000L);
                 return object("status", "ok", "elapsedNs", result[0], "blocks", result[1]);
             }
@@ -984,8 +988,8 @@ public final class AudioService extends Service {
                         if (args.has("powerSettings")) configurePower(args.getJSONObject("powerSettings"));
                         int device = args.optInt("outputDeviceId", preferredOutputDevice);
                         if (device < 0) throw new IllegalArgumentException("Invalid output device");
-                        String hint = args.optString("latencyHint");
-                        int latency = !args.has("latencyHint") ? latencyMode : hint.equals("interactive") ? 0 : hint.equals("playback") ? 2 : 1;
+                        int bursts = args.optInt("androidBufferBursts", bufferBursts);
+                        if (!validBufferBursts(bursts)) throw new IllegalArgumentException("Invalid output buffer size");
                         int rate = args.optInt("sampleRate", engine.getSampleRate());
                         if (!SAMPLE_RATES.contains(rate)) throw new HostError("unsupported-format", "This sample rate is not available on Android. Choose one from the list.");
                         if (args.has("channelCount") || device != preferredOutputDevice || rate != engine.getSampleRate()) {
@@ -993,18 +997,18 @@ public final class AudioService extends Service {
                             if (requested < 2 || requested > 16) throw outputFormatError();
                             int width = outputWidth(device, requested);
                             if (width != engine.getChannelCount() || rate != engine.getSampleRate())
-                                setEngineFormat(rate, width, device, latency);
+                                setEngineFormat(rate, width, device, bursts);
                         }
                         // Only a changed setting reopens the output, and both settings share one reopen.
-                        boolean reopen = device != preferredOutputDevice || latency != latencyMode;
+                        boolean reopen = device != preferredOutputDevice || bursts != bufferBursts;
                         if (reopen) {
                             boolean newDevice = device != preferredOutputDevice;
-                            if (!reopenOutput(device, latency)) throw new HostError("output-unavailable", newDevice
-                                    ? "The selected output is unavailable. Choose another device." : "The audio output cannot use this latency setting. Choose another one.");
+                            if (!reopenOutput(device, bursts)) throw new HostError("output-unavailable", newDevice
+                                    ? "The selected output is unavailable. Choose another device." : "This output cannot use the selected buffer size. Restore the default buffer and try again.");
                             if (newDevice) saveDevice("outputDevice", device, AudioManager.GET_DEVICES_OUTPUTS);
-                            if (latency != latencyMode) {
-                                latencyMode = latency;
-                                getSharedPreferences("audio", MODE_PRIVATE).edit().putInt("latencyMode", latency).apply();
+                            if (bursts != bufferBursts) {
+                                bufferBursts = bursts;
+                                getSharedPreferences("audio", MODE_PRIVATE).edit().putInt("bufferBursts", bursts).apply();
                             }
                         }
                         if (args.has("channelCount"))
@@ -1072,7 +1076,7 @@ public final class AudioService extends Service {
                         applyQueueGains(args.getJSONArray("items"));
                         reply.complete(new JSONObject(), null); return;
                     case "playback.select":
-                        int selection = args.getInt("index");
+                        int selection = args.has("entryId") ? queue.indexOfId(args.getInt("entryId")) : args.getInt("index");
                         if (selection < 0 || selection >= queue.length()) throw new HostError("invalid-queue", "Choose a valid position in the playback queue.");
                         selectQueueEntry(args.optBoolean("transportOrder") ? queueIndexAt(selection) : selection, false); break;
                     case "playback.setSource":
@@ -1153,6 +1157,9 @@ public final class AudioService extends Service {
                         saveQueue(); break;
                     case "playback.insert":
                         insertQueue(args);
+                        break;
+                    case "playback.queue.move":
+                        moveQueueEntry(args);
                         break;
                     case "playback.next": advanceQueue(1, false, fromVisibleUi); break;
                     case "playback.previous": advanceQueue(-1, false, fromVisibleUi); break;
@@ -1248,9 +1255,10 @@ public final class AudioService extends Service {
             int id = record.getInt("id");
             if (!descriptorIds.add(id)) throw new IllegalArgumentException("Duplicate effect id");
             chain.ids.add(Integer.toString(id));
-            chain.types.add(record.getString("type"));
+            String type = record.getString("type");
+            chain.types.add(type);
             // A skipped effect has no kernel, so it takes no parameters even after a Service-side repack.
-            boolean skip = record.optBoolean("skip");
+            boolean skip = NativeParameterPacker.VST3_TYPE.equals(type) || record.optBoolean("skip");
             JSONArray values = skip ? new JSONArray() : record.getJSONArray("parameterValues");
             if (values.length() > 4096) throw new IllegalArgumentException("Too many parameters");
             float[] packed = new float[values.length()];
@@ -1727,7 +1735,7 @@ public final class AudioService extends Service {
             focusHeld = false;
             audioManager.abandonAudioFocusRequest(focus); updateForeground();
             if (engine.getChannelCount() > 2 && outputWidth(preferredOutputDevice, 2) == 2) {
-                setEngineFormat(engine.getSampleRate(), 2, preferredOutputDevice, latencyMode);
+                setEngineFormat(engine.getSampleRate(), 2, preferredOutputDevice, bufferBursts);
                 remoteRepack = true;
                 send("pipeline-changed", snapshot());
                 throw outputFormatError();
@@ -1788,12 +1796,16 @@ public final class AudioService extends Service {
         return absent;
     }
 
+    private static boolean validBufferBursts(int bursts) {
+        return bursts == -1 || bursts == 0 || (bursts >= 2 && bursts <= 12);
+    }
+
     // The input's buffer capacity follows the output, so an acquired input reopens with it. Reopening in place keeps
     // live input while EffeTune is hidden; an input that cannot reopen is released for the next reconcile.
-    private boolean reopenOutput(int device, int latency) {
+    private boolean reopenOutput(int device, int bursts) {
         if (meterChannel >= 0) endMeasurementInput();
         measurement.invalidate(engine);
-        if (engine.setOutput(device, latency) < 0) return false;
+        if (engine.setOutput(device, bursts) < 0) return false;
         preferredOutputDevice = device;
         if (acquiredInputDevice >= 0 && engine.setInputDevice(acquiredInputDevice) < 0) {
             engine.setInputDevice(-1); acquiredInputDevice = -1; microphone = false;
@@ -1813,14 +1825,14 @@ public final class AudioService extends Service {
         outputRestorePending = false;
         if (width != engine.getChannelCount()) {
             try {
-                setEngineFormat(engine.getSampleRate(), width, device, latencyMode);
+                setEngineFormat(engine.getSampleRate(), width, device, bufferBursts);
                 preferredOutputDevice = device;
                 remoteRepack = true;
                 send("pipeline-changed", snapshot());
             } catch (HostError error) { send("error", object("code", error.code, "message", error.getMessage())); }
             return;
         }
-        if (device != preferredOutputDevice && !reopenOutput(device, latencyMode)) Log.w("EffeTuneAudio", "Cannot restore the saved audio output");
+        if (device != preferredOutputDevice && !reopenOutput(device, bufferBursts)) Log.w("EffeTuneAudio", "Cannot restore the saved audio output");
     }
 
     private int savedOutputWidth() {
@@ -2128,6 +2140,7 @@ public final class AudioService extends Service {
                         if (key.equalsIgnoreCase("Authorization") || key.equalsIgnoreCase("User-Agent")) headers.put(key, values.getString(key));
                     }
                 }
+                SubsonicHost.restrictMediaRedirects(requested, headers);
                 retriever.setDataSource(uri.toString(), headers);
             }
             title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
@@ -2235,6 +2248,16 @@ public final class AudioService extends Service {
         if (!shuffle || index < 0) return index;
         if (queue.hasExplicitOrder()) return queue.playOrdinalOf(index);
         return Math.floorMod(shuffleOrder.map(index, queue.length(), true) - shuffleOffset, queue.length());
+    }
+
+    private void moveQueueEntry(JSONObject args) throws Exception {
+        int from = args.getInt("from"), to = args.getInt("to");
+        if (args.getLong("revision") != queueRevision || from < 0 || from >= queue.length() ||
+                to < 0 || to >= queue.length() || queue.indexOfId(args.getInt("entryId")) != queueIndexAt(from))
+            throw new HostError("stale-queue", "The queue changed. Choose the track again.");
+        queueIndex = queue.move(from, to, this::queueIndexAt, playbackQueueSettings());
+        queueRevision++;
+        reconcileNextTrack();
     }
 
     private void insertQueue(JSONObject args) throws Exception {
@@ -2501,11 +2524,15 @@ public final class AudioService extends Service {
     private void saveQueue() {
         if (queue == null) return;
         lastQueueSave = SystemClock.elapsedRealtime();
-        queue.saveSettings(object("index", queueIndex, "repeat", repeat, "shuffle", shuffle,
+        queue.saveSettings(playbackQueueSettings());
+    }
+
+    private JSONObject playbackQueueSettings() {
+        return object("index", queueIndex, "repeat", repeat, "shuffle", shuffle,
                 "catalogQueue", catalogQueue, "shuffleSeed", shuffleOrder.seed, "shuffleOffset", shuffleOffset, "stopped", playbackStopped,
                 "speed", speed, "preservePitch", preservePitch, "volume", volume, "muted", muted,
                 "positionEntryId", source == null ? -1 : source.optInt("queueEntryId", -1),
-                "positionUs", currentPosition(), "durationUs", durationUs, "sourceExhausted", sourceExhausted));
+                "positionUs", currentPosition(), "durationUs", durationUs, "sourceExhausted", sourceExhausted);
     }
 
     private void checkpointPlaybackPosition() {
@@ -3004,14 +3031,14 @@ public final class AudioService extends Service {
     }
 
     // A new engine waits for the chain packed for its rate and width.
-    private void setEngineFormat(int rate, int width, int device, int latency) throws HostError {
+    private void setEngineFormat(int rate, int width, int device, int bursts) throws HostError {
         NativeEngine next;
         try { next = new NativeEngine(rate, 128, width); }
         catch (RuntimeException error) {
             Log.w("EffeTuneAudio", "The engine could not be created for the requested format", error);
             throw outputFormatError();
         }
-        next.setOutput(device, latency);
+        next.setOutput(device, bursts);
         if (width > 2 && !next.checkOutputFormat()) {
             next.close();
             throw outputFormatError();
@@ -3095,13 +3122,15 @@ public final class AudioService extends Service {
                 "retainedAssetDefinitions", assets == null ? new JSONArray() : assets.retainedDefinitions(retainedPipelineStates()),
                 "inputDeviceId", inputDevice, "useInputWithPlayer", useInputWithPlayer, "gaplessPlayback", gapless, "outputDeviceId", engine == null ? 0 : engine.getOutputDeviceId(),
                 "preferredOutputDeviceId", preferredOutputDevice, "actualOutputDeviceId", engine == null ? 0 : engine.getOutputDeviceId(),
-                "latencyHint", latencyMode == 0 ? "interactive" : latencyMode == 2 ? "playback" : "balanced", "outputStarted", outputStarted,
+                "androidBufferBursts", bufferBursts, "outputStarted", outputStarted,
                 "deviceSampleRate", outputStats[0], "outputHardwareSampleRate", outputStats[7], "outputBurstFrames", outputStats[1], "outputBufferFrames", outputStats[2],
                 "outputXRuns", outputStats[3], "outputRenderFailures", outputStats[4], "sourceUnderruns", outputStats[5], "inputUnderruns", outputStats[6],
                 "playback", object("playing", playing, "position", engine == null ? 0 : currentPosition() / 1_000_000.0,
                         "liveId", liveInput == null ? null : liveInput.id,
                         "duration", durationUs / 1_000_000.0, "scoreRevision", scoreRevision,
                         "scorePreparing", loadedScore != null && playing && scorePreparing,
+                        "preparing", filePlaying() && (loadedScore != null ? scorePreparing
+                                : pcmStalled && lastPcmFrame == renderStart),
                         "pcmStalled", pcmStalled,
                         "speed", speed, "preservePitch", preservePitch, "volume", volume, "muted", muted,
                         "queueRevision", queueRevision, "queueFocus", queueFocus, "generation", generation,
@@ -3117,6 +3146,8 @@ public final class AudioService extends Service {
 
     private JSONObject sourceSnapshot(JSONObject item) {
         JSONObject result = object("uri", item.optString("uri"), "title", item.optString("title", ""));
+        if (item.has("queueEntryId")) try { result.put("queueEntryId", item.getInt("queueEntryId")); }
+        catch (org.json.JSONException error) { throw new IllegalArgumentException(error); }
         if (item.has("scoreUri")) try {
             result.put("scoreUri", item.getString("scoreUri")).put("scoreName", item.optString("scoreName"));
         } catch (org.json.JSONException error) { throw new IllegalArgumentException(error); }
@@ -3163,8 +3194,6 @@ public final class AudioService extends Service {
     private boolean needsForeground(boolean startingOutput) {
         return startingOutput || playing || microphone || resumeOnFocus || resumeEngineOnFocus
                 || (running && (source == null || temporalMustProcess || !previews.isEmpty()))
-                || (libraryShare != null && libraryShare.isEnabled())
-                || (openHome != null && openHome.isEnabled())
                 || (networkOutput != null && networkOutput.sending());
     }
 

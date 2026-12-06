@@ -77,6 +77,10 @@ const { NetworkOutputHost, sanitizeConfiguration: sanitizeNetworkOutputConfigura
 const { registerNetworkOutputIpc } = require('./network-output-ipc.cjs');
 const { AudioEngineHost, nativeDriverFor, validDriver } = require('./audio-engine-host.cjs');
 const { registerAudioEngineIpc } = require('./audio-engine-ipc.cjs');
+const { PluginHostCatalog } = require('./plugin-host-catalog.cjs');
+const { registerPluginHostIpc } = require('./plugin-host-ipc.cjs');
+const { createPluginHostPreset } = require('./plugin-host-preset.cjs');
+const { createPluginHostOffline } = require('./plugin-host-offline.cjs');
 const { initializeAudioPreferences } = require('./audio-preferences-policy.cjs');
 const { RemoteControlHost, registerRemoteControlIpc } = require('./remote-control-host.cjs');
 const { LocalOpenHomePlayer } = require('./pwa-network-host.cjs');
@@ -179,6 +183,7 @@ let disposeAirPlayIpc = null;
 let networkOutputHost = null;
 let disposeNetworkOutputIpc = null;
 let disposeAudioEngineIpc = null;
+let disposePluginHostIpc = null;
 let windowSystemAudioCapture = null;
 let networkMusicHost = null;
 let disposeNetworkMusicIpc = null;
@@ -315,6 +320,8 @@ async function closeApplicationServices() {
   disposeAirPlayIpc = null;
   disposeNetworkOutputIpc?.();
   disposeNetworkOutputIpc = null;
+  disposePluginHostIpc?.();
+  disposePluginHostIpc = null;
   const audioEngineClosed = disposeAudioEngineIpc?.();
   disposeAudioEngineIpc = null;
   disposeNetworkMusicIpc?.();
@@ -569,6 +576,8 @@ function presentStartupMainWindow(mainWindow) {
     windowState.markRestoreComplete();
   } else {
     windowState.showWindowInRestoredState(mainWindow);
+    // Showing a child window on macOS also shows its hidden parent.
+    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.setParentWindow(mainWindow);
   }
   if (startupUpdateCheckPending) {
     startupUpdateCheckPending = false;
@@ -1208,13 +1217,9 @@ function createSplashScreen() {
       return;
     }
     
-    // The splash is created before the main window so it appears without waiting
-    // for window and service setup. The main window exists by now: keep the
-    // splash above it and position it over the main window's final restored
-    // bounds, whether the application has finished preparing or is still hidden.
+    // Center the splash over the main window's restored bounds while it is still hidden.
     const mainWindow = constants.getMainWindow();
     if (mainWindow && !mainWindow.isDestroyed()) {
-      splashWindow.setParentWindow(mainWindow);
       const mainBounds = windowState.getSplashTargetBounds();
       const splashBounds = splashWindow.getBounds();
       
@@ -1380,6 +1385,27 @@ async function initializeApp() {
     systemPreferences, nativeAudio, redactDiagnosticText });
   const configPath = configModule.getConfigPath();
   const audioPreferencesPath = path.join(path.dirname(configPath), 'audio-preferences.json');
+  if (process.platform === 'darwin') {
+    const targetPath = path.join(path.dirname(configPath), 'app-audio-input.json');
+    nativeAudio.appAudioTargetStore = {
+      load() {
+        try {
+          const prefs = JSON.parse(fs.readFileSync(audioPreferencesPath, 'utf8'));
+          if (prefs.audioDriver !== 'miniaudio' || prefs.inputDeviceId !== 'app-audio') return null;
+          const target = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
+          return typeof target?.identity === 'string' && typeof target.name === 'string' &&
+            typeof target.outputName === 'string' ? target : null;
+        } catch { return null; }
+      },
+      save(target) {
+        try {
+          if (!target) return fs.rmSync(targetPath, {force:true});
+          fs.writeFileSync(targetPath + '.tmp', JSON.stringify(target), {mode:0o600});
+          fs.renameSync(targetPath + '.tmp', targetPath);
+        } catch (error) { console.warn('Could not save the selected audio app:', error); }
+      }
+    };
+  }
   if (nativeAudio.available()) {
     initializeAudioPreferences(configPath, audioPreferencesPath, nativeDriverFor(process.platform));
   }
@@ -1547,13 +1573,50 @@ async function initializeApp() {
       } catch { return 'standard'; }
     }
   });
+  const pluginHostCatalog = new PluginHostCatalog({
+    file: path.join(path.dirname(configPath), 'plugin-host-catalog.json'),
+    hostPath: path.join(path.dirname(nativeAudio.paths.at(-1)), `effetune-plugin-host${process.platform === 'win32' ? '.exe' : ''}`)
+  });
+  nativeAudio.setPluginHostModules(pluginHostCatalog.modules());
+  const recordPluginHostFailure = (cid, modulePath, reason) => pluginHostCatalog.recordFailure(cid, modulePath, reason);
+  nativeAudio.onPluginHostFailure = recordPluginHostFailure;
+  nativeAudio.editorOwner = () => constants.getMainWindow()?.getNativeWindowHandle();
+  const pluginHostOffline = createPluginHostOffline({
+    createHost: () => Object.assign(new AudioEngineHost({
+      offline: true, redactDiagnosticText,
+      root: path.resolve(__dirname, '..'), resources: app.isPackaged ? process.resourcesPath : null
+    }), { onPluginHostFailure: recordPluginHostFailure }),
+    MessageChannelMain, getMainWindow: () => constants.getMainWindow(), getModules: () => pluginHostCatalog.modules()
+  });
+  pluginHostCatalog.onChange(() => {
+    nativeAudio.setPluginHostModules(pluginHostCatalog.modules());
+    pluginHostOffline.setModules(pluginHostCatalog.modules());
+  });
+  const disposePluginHostHandlers = registerPluginHostIpc({
+    ipcMain, getMainWindow: () => constants.getMainWindow(), catalog: pluginHostCatalog,
+    showOpenDialog: (window, options) => dialog.showOpenDialog(window, options),
+    preset: createPluginHostPreset({
+      engine: nativeAudio, getMainWindow: () => constants.getMainWindow(),
+      showOpenDialog: (window, options) => dialog.showOpenDialog(window, options),
+      showSaveDialog: (window, options) => dialog.showSaveDialog(window, options)
+    }),
+    offline: pluginHostOffline
+  });
+  disposePluginHostIpc = () => {
+    disposePluginHostHandlers();
+    pluginHostOffline.close();
+    pluginHostCatalog.close();
+  };
+  void pluginHostCatalog.rescan();
   disposeNetworkOutputIpc = registerNetworkOutputIpc({
     nativeAudio,
     ipcMain, MessageChannelMain, host: networkOutputHost,
     getMainWindow: () => constants.getMainWindow(),
     config: configModule, constants
   });
-  void networkOutputHost.setConfiguration(sanitizeNetworkOutputConfiguration(cfg.networkOutput, networkOutputHost.onDiagnostic)).catch(error => console.error('Network output startup diagnostic:', error));
+  const initialNetworkOutput = sanitizeNetworkOutputConfiguration(cfg.networkOutput, networkOutputHost.onDiagnostic);
+  nativeAudio.localPlaybackEnabled = initialNetworkOutput.localEnabled;
+  void networkOutputHost.setConfiguration(initialNetworkOutput).catch(error => console.error('Network output startup diagnostic:', error));
 
   // LAN remote control (remote-v1). IPC is always registered; the server
   // runs while Settings > Remote Control is on (or EFFETUNE_REMOTE=1 / --remote).
@@ -1589,6 +1652,11 @@ async function initializeApp() {
   // Register IPC before the application can request its startup preferences/files.
   alacPlaybackSource = new AlacPlaybackSource();
   ipcHandlers.registerIpcHandlers({
+    onAudioInputChanged: () => {
+      nativeAudio.appAudioTargetStore?.save(null);
+      void nativeAudio.active?.appAudio?.stop();
+    },
+    onAudioReloadScheduled: () => { void nativeAudio.active?.appAudio?.retire(); },
     onConfigSaved: config => {
       applyNativeTheme(config);
       macPlaybackPower?.refreshConfig();
@@ -1775,26 +1843,30 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('before-quit', (event) => {
+app.on('before-quit', async (event) => {
+  if (appServicesShutdownReady) return;
+  event.preventDefault();
+  if (isAppQuitting) return;
   isAppQuitting = true;
   windowState.flushScheduledSave();
   macPlaybackPower?.stop('quit');
   void windowsRendererPower?.dispose();
   stopWatchdog();
   armQuitProtection();
-  if (!appServicesShutdownReady && (appServicesClosePromise || disposeAudioEngineIpc || libraryCatalogRecovery ||
-      openHomeControlHost || airPlayReceiverHost || networkOutputHost || alacPlaybackSource)) {
-    event.preventDefault();
-    closeApplicationServices()
-      .catch(error => {
-        console.error('Failed to close application services cleanly:', error?.code || error?.name || 'unknown');
-      })
-      .finally(() => {
-        if (appServicesShutdownReady) return;
-        appServicesShutdownReady = true;
-        app.quit();
-      });
+  const mainWindow = constants.getMainWindow();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    // The renderer needs the live audio engine until its final save completes.
+    const closed = new Promise(resolve => mainWindow.once('closed', resolve));
+    mainWindow.close();
+    await closed;
   }
+  try {
+    await closeApplicationServices();
+  } catch (error) {
+    console.error('Failed to close application services cleanly:', error?.code || error?.name || 'unknown');
+  }
+  appServicesShutdownReady = true;
+  app.quit();
 });
 
 app.on('will-quit', () => {
@@ -1805,9 +1877,9 @@ app.on('will-quit', () => {
   disposeRemoteControlIpc = null;
 });
 
-// Quit the app when all windows are closed (except on macOS unless explicitly quitting)
+// Closing the last window initiates an app quit outside macOS.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' || isAppQuitting) {
+  if (process.platform !== 'darwin' && !isAppQuitting) {
     app.quit();
   }
 });

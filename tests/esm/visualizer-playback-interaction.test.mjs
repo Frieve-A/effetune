@@ -70,8 +70,8 @@ test('Visualizer shares AirPlay metadata, artwork and reported time without a pl
     assert.doesNotMatch(view.metadata()['track-info'], /AirPlay|ALAC|iPad/);
 });
 
-test('Visualizer shows Browser media read-only when the Player is idle or has no track', () => {
-    const { view, player, state } = setup();
+test('Visualizer shows Browser artwork and position while the open Player owns the buttons', async () => {
+    const { view, player, state, commands } = setup();
     let media = null;
     const api = { onMedia: callback => { media = callback; return () => {}; } };
     view.uiManager.browserView = { media: new BrowserMediaInfo(api) };
@@ -79,7 +79,7 @@ test('Visualizer shows Browser media read-only when the Player is idle or has no
     player.mediaSessionManager = { buildMetadata: snapshot => MediaSessionManager.prototype.buildMetadata.call({}, snapshot) };
     Object.assign(state, { currentTrack: { meta: { title: 'Local song' } }, isPlaying: true, isStopped: false });
     media({ title: 'Web song', artist: 'Web artist', album: '', artworkUrl: '', site: 'example.com',
-        playing: true, position: 10, duration: 12, rate: 2 });
+        playing: true, position: 10, duration: 12, rate: 2, sourceId: 1, actions: ['pause'] });
     assert.equal(view.metadata().title, 'Web song', 'A playing Browser page wins even while the Player plays');
     Object.assign(view, { hasLyrics: true, video: { enabled: true, active: true, load: () => assert.fail('Browser display must not touch Player video') } });
     player.trackLyrics = new Map([[state.currentTrack, { lines: [] }]]);
@@ -91,11 +91,14 @@ test('Visualizer shows Browser media read-only when the Player is idle or has no
     assert.deepEqual(view.metadata().artwork, []);
     assert.equal(view.metadata()['track-info'], 'Browser - example.com\nTitle: Web song\nArtist: Web artist');
     const playback = view.playback();
-    assert.equal(playback.playing, true);
+    assert.equal(playback.playing, false);
+    assert.equal(playback.labels['play-pause'], 'Play');
     assert.equal(playback.duration, 12);
     assert.ok(playback.position >= 10);
     assert.equal(playback.seekEnabled, false);
-    assert.deepEqual(Object.values(playback.enabled).filter(Boolean), []);
+    assert.equal(playback.enabled.next, true);
+    await view.runPlaybackAction('next');
+    assert.deepEqual(commands, ['execute', 'next']);
     view.layout.items = [createItem('counter', 'time')];
     const start = view.uiManager.browserView.media.report.receivedAt;
     const counter = view.counters(start + 500).get('time');
@@ -140,6 +143,53 @@ function setupPlaybackControls() {
     fixture.view.syncPlaybackControls(owner);
     return { ...fixture, host, owner };
 }
+
+test('Visualizer buttons use the Browser with the Player closed and follow changes to its media report', async () => {
+    const { view, player, state, owner, commands } = setupPlaybackControls();
+    let report;
+    const requests = [];
+    view.uiManager.browserView = { media: new BrowserMediaInfo({
+        onMedia(callback) { report = callback; },
+        async controlMedia(request) { requests.push(request); return { ok: true }; }
+    }) };
+    const song = { title: 'Web song', sourceId: 8, playing: true, position: 20, duration: 120, actions: ['pause', 'stop', 'next'] };
+    // OpenHome may retain the Player and its track after its window closes.
+    player.ui.container = null;
+    report(song);
+    view.syncPlaybackControls(owner);
+    const play = owner.playbackButtons.get('play');
+    assert.equal(play.textContent, 'Pause');
+    assert.equal(play.disabled, false);
+    assert.equal(owner.playbackButtons.get('shuffle').disabled, true);
+    assert.equal(owner.playbackButtons.get('seek').disabled, true);
+    await play.dispatchEvent('click', { stopPropagation() {} });
+    for (const action of ['stop', 'previous', 'next', 'shuffle', 'repeat']) await view.runPlaybackAction(action);
+    assert.deepEqual(requests.splice(0), ['pause', 'stop', 'next'].map(action => ({ sourceId: 8, action })));
+
+    view.uiManager.getPlaybackTarget = () => null;
+    view.uiManager.audioPlayer = null;
+    report({ ...song, playing: false, actions: ['play', 'previous'] });
+    view.syncPlaybackControls(owner);
+    assert.equal(play.textContent, 'Play');
+    await view.runPlaybackAction('play-pause');
+    await view.runPlaybackAction('previous');
+    assert.deepEqual(requests.splice(0), ['play', 'previous'].map(action => ({ sourceId: 8, action })));
+    view.editor.open = true;
+    assert.equal(await view.runPlaybackAction('play-pause'), false);
+    view.editor.open = false;
+    report(null);
+    assert.equal(view.playback().available, false);
+    assert.equal(await view.runPlaybackAction('previous'), false);
+
+    // Even an empty open Player keeps ownership of its buttons.
+    report(song);
+    view.uiManager.audioPlayer = player;
+    player.ui.container = {};
+    Object.assign(state, { currentTrack: null, playlistLength: 0 });
+    assert.equal(await view.runPlaybackAction('play-pause'), false);
+    assert.deepEqual(requests, []);
+    assert.deepEqual(commands, []);
+});
 
 test('Accessible playback controls dispatch current actions and seek values while isolating canvas events', async () => {
     const { view, commands, host, owner } = setupPlaybackControls();
@@ -380,7 +430,7 @@ test('Clean Feed draws current playback state and owns its pointer coordinates',
     const feed = Object.assign(Object.create(VisualizerFeed.prototype), {
         view, visible: true, canvas: { style: {}, width: 800, height: 450,
             getBoundingClientRect: () => ({ left: 30, top: 40, width: 800, height: 450 }) }, hdrCanvas: { style: {} },
-        window: { closed: false, innerWidth: 800, innerHeight: 450, devicePixelRatio: 1, requestAnimationFrame() {} },
+        window: { closed: false, innerWidth: 800, innerHeight: 450, devicePixelRatio: 1, performance, requestAnimationFrame() {} },
         renderer: { playbackItemAt: (_layout, x, y) => x === .5 && y === .5 ? { id: 'feed-control', action: 'next' } : null,
             draw(...args) { options = args[4]; } }
     });

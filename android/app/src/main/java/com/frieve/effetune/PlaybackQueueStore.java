@@ -237,6 +237,35 @@ final class PlaybackQueueStore implements AutoCloseable {
         explicitOrder = false;
     }
 
+    int move(int from, int to, IntUnaryOperator indexAt, JSONObject settings) throws Exception {
+        if (from < 0 || from >= size || to < 0 || to >= size) throw new IllegalArgumentException("Invalid queue move");
+        int selected = settings.optInt("index", -1);
+        if (from == to) return selected;
+        database.beginTransaction();
+        try {
+            int selectedId = selected >= 0 ? getJSONObject(selected).getInt("queueEntryId") : -1;
+            int vacant = indexAt.applyAsInt(from);
+            relocate(vacant, -1, from, -1);
+            int step = from < to ? 1 : -1;
+            for (int ordinal = from; ordinal != to; ordinal += step) {
+                int next = indexAt.applyAsInt(ordinal + step);
+                relocate(next, vacant, ordinal + step, ordinal);
+                vacant = next;
+            }
+            relocate(-1, vacant, -1, to);
+            selected = indexOfId(selectedId);
+            saveSettings(settings.put("index", selected));
+            database.setTransactionSuccessful();
+            return selected;
+        } finally { database.endTransaction(); }
+    }
+
+    private void relocate(int oldIndex, int newIndex, int oldOrdinal, int newOrdinal) {
+        database.execSQL("UPDATE " + active + " SET ordinal=? WHERE ordinal=?", new Object[]{newIndex, oldIndex});
+        if (explicitOrder) database.execSQL("UPDATE play_order SET ordinal=? WHERE queue_name=? AND ordinal=?",
+                new Object[]{newOrdinal, active, oldOrdinal});
+    }
+
     void delete(int index) {
         if (index < 0 || index >= size) throw new IllegalArgumentException("Invalid queue entry");
         database.beginTransaction();

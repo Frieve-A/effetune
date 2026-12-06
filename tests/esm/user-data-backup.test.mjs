@@ -74,6 +74,23 @@ async function makeBackup(items, keys, options) {
     return source.createBackup(list, keys || list.items.map(item => item.key), options);
 }
 
+test('backup uses the local date in its file name and UTC in its manifest', async t => {
+    const previousTimeZone = process.env.TZ;
+    t.after(() => {
+        if (previousTimeZone === undefined) delete process.env.TZ;
+        else process.env.TZ = previousTimeZone;
+    });
+    process.env.TZ = 'Asia/Tokyo';
+    const utcTimestamp = '2026-12-01T17:19:00.000Z';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(utcTimestamp) });
+
+    const { blob, fileName } = await makeBackup([measurement()]);
+    assert.equal(fileName, 'EffeTune-2026-12-02.effetune_backup');
+    const zip = await JSZip.loadAsync(new Uint8Array(await blob.arrayBuffer()));
+    const manifest = JSON.parse(await zip.file('manifest.json').async('string'));
+    assert.equal(manifest.createdAt, utcTimestamp);
+});
+
 test('mixed backup restores dependencies, preserves bytes and settings, and is idempotent', async () => {
     const plugin = { key: 'plugin:Volume:Quiet', id: 'Quiet', kind: 'plugin', name: 'Quiet', pluginName: 'Volume', data: { vl: -12 } };
     const backup = await makeBackup([pipeline(), ir(), measurement(), plugin]);

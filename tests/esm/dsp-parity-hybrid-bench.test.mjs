@@ -12,7 +12,9 @@ import {
   runBenchmarks
 } from '../../tools/dsp-parity/bench.mjs';
 import { sourceDigest } from '../../scripts/build-dsp-wasm.mjs';
+import { calculateUnderrunRisk } from '../../features/benchmark-underrun-risk.js';
 import { discoverCasePlan } from '../../tools/dsp-parity/cases.mjs';
+import { createReferenceSession } from '../../tools/dsp-parity/node-host.mjs';
 import {
   analyzeG726QuantumWork,
   evaluateG726AggregateCpuGate
@@ -96,22 +98,113 @@ test('quantum timing excludes warmup runs and is exposed by WASM benchmarks', as
     type: 'PortedFirstPlugin',
     modes: ['wasm'],
     warmup: 1,
-    repetitions: 2,
+    repetitions: 3,
     quantumStats: true,
     implementations: {
       async runWasmCase({ input, onProcess }) {
         calls++;
-        onProcess?.({ elapsedMilliseconds: 0.01, blockFrames: 4, sampleRate: 8000 });
-        onProcess?.({ elapsedMilliseconds: 0.02, blockFrames: 4, sampleRate: 8000 });
+        onProcess?.({ elapsedMilliseconds: 20, startFrame: 0, blockFrames: 4, sampleRate: 8000 });
+        onProcess?.({ elapsedMilliseconds: calls === 2 ? 2 : 0.01, startFrame: 8000, blockFrames: 4, sampleRate: 8000 });
+        onProcess?.({ elapsedMilliseconds: 0.02, startFrame: 8004, blockFrames: 4, sampleRate: 8000 });
         return input;
       }
     }
   }));
 
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   assert.equal(result.quantumStats, true);
-  assert.equal(result.results[0].quantumStats.quantumCount, 4);
+  assert.equal(result.results[0].quantumStats.quantumCount, 6);
+  assert.equal(result.results[0].quantumStats.deadlineMisses, 1);
+  assert.deepEqual(result.results[0].quantumStats.underrunRisk, {
+    meanPercent: 3, peakPercent: 4, deltaPercent: 1, riskPercent: 100 / 97
+  });
+});
+
+test('spike risk distinguishes flat, saturated and average-overload profiles', () => {
+  const risk = values => calculateUnderrunRisk([values, values, values]).riskPercent;
+  assert.equal(risk([20, 20]), 0);
+  assert.equal(risk([55, 65]), 12.5);
+  assert.equal(risk([0, 120]), 100);
+  assert.equal(risk([95, 105]), null);
+});
+
+test('fixed gate timing warms the runner then measures the full interval from reset', async t => {
+  const fixtureRoot = await createFixture(t);
+  const result = await runBenchmarks(benchmarkOptions(fixtureRoot, {
+    type: 'PortedFirstPlugin', modes: ['wasm'], quantumStats: true, measureFromReset: true,
+    implementations: {
+      async runWasmCase({ input, testCase, processWarmupCalls, onProcess }) {
+        assert.equal(processWarmupCalls, 2000);
+        assert.equal(testCase.frames, 8);
+        for (const startFrame of [0, 4]) {
+          onProcess({ startFrame, blockFrames: 4, sampleRate: 8000, elapsedMilliseconds: startFrame ? 0 : 1 });
+        }
+        return input;
+      }
+    }
+  }));
+  assert.equal(result.results[0].prerollFrames, 0);
+  assert.equal(result.results[0].quantumStats.quantumCount, 2);
+  assert.equal(result.results[0].quantumStats.deadlineMisses, 1);
+});
+
+test('all stages of a hybrid preset share the complete preroll and measured signal history', async t => {
+  const fixtureRoot = await createFixture(t);
+  const jsStages = [];
+  const externalInputs = [];
+  const result = await runBenchmarks(benchmarkOptions(fixtureRoot, {
+    preset: 'mixed.json', modes: ['wasm'], quantumStats: true, sampleRates: [8], durationSeconds: 0.5,
+    implementations: {
+      async createReferenceSession() {
+        const session = await createReferenceSession('VolumePlugin');
+        const frames = [];
+        jsStages.push(frames);
+        session.plugin.executeProcessor = (state, block) => {
+          frames.push(state.currentFrame);
+          return block.map(value => value * 2);
+        };
+        return session;
+      },
+      async runWasmCase({ input, onProcess, testCase, processWarmupCalls }) {
+        assert.equal(testCase.frames, 12);
+        assert.ok(!processWarmupCalls);
+        externalInputs.push([...input]);
+        for (const startFrame of [0, 4, 8]) {
+          onProcess({ elapsedMilliseconds: startFrame < 8 ? 10000 : 1,
+            startFrame, blockFrames: 4, sampleRate: 8, clock: 'high-resolution-wall' });
+        }
+        return input;
+      }
+    }
+  }));
+  assert.deepEqual(jsStages, [[0, 4, 8], [0, 4, 8]]);
+  assert.deepEqual(externalInputs[1], externalInputs[0].map(value => value * 4));
+  assert.equal(result.results[0].prerollFrames, 8);
+  assert.equal(result.results[0].quantumStats.quantumCount, 1);
   assert.equal(result.results[0].quantumStats.deadlineMisses, 0);
+});
+
+test('staged preset times are summed per block before computing all deadline statistics', async t => {
+  const fixtureRoot = await createFixture(t);
+  const result = await runBenchmarks(benchmarkOptions(fixtureRoot, {
+    preset: 'pipeline-single-call.json', modes: ['wasm'], quantumStats: true, repetitions: 3,
+    implementations: {
+      async runWasmCase({ input, onProcess }) {
+        for (const startFrame of [8000, 8004]) {
+          onProcess({ startFrame, blockFrames: 4, sampleRate: 8000, elapsedMilliseconds: 0.3 });
+        }
+        return input;
+      }
+    }
+  }));
+  const { quantumStats, quantumTrials } = result.results[0];
+  assert.equal(quantumStats.quantumCount, 6);
+  assert.equal(quantumStats.averagePercent, 120);
+  assert.equal(quantumStats.p99Percent, 120);
+  assert.equal(quantumStats.maxPercent, 120);
+  assert.equal(quantumStats.deadlineMisses, 6);
+  assert.ok(quantumTrials.every(trial => trial.deadlineMisses === 2));
+  assert.equal(quantumStats.underrunRisk.riskPercent, null);
 });
 
 test('per-instance WASM deadline timing uses a high-resolution wall clock', async () => {

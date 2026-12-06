@@ -124,7 +124,7 @@ If a reachable UPnP device is not discovered, use **Add a network device manuall
 
 ## Network playback limits
 
-Automatic server discovery and music-folder sharing require the desktop or Android app. Playback support and seeking depend on the destination and source format. EffeTune does not convert network audio; a Subsonic server may provide a converted stream. CUE sub-tracks cannot be sent as separate network tracks. MusicXML files cannot be streamed from a shared library. Gapless and synchronized multi-room playback are not guaranteed. If a server or player disappears, check that it is awake, reachable, and allowed through the private-network firewall, then refresh the device list. Sharing stops when the source app exits or its device sleeps.
+Automatic server discovery and music-folder sharing require the desktop or Android app. Playback support and seeking depend on the destination and source format. EffeTune does not convert network audio; a Subsonic server may provide a converted stream. CUE sub-tracks cannot be sent as separate network tracks. MusicXML files cannot be streamed from a shared library. Gapless and synchronized multi-room playback are not guaranteed. If a server or player disappears, check that it is awake, reachable, and allowed through the private-network firewall, then refresh the device list. Sharing stops when the source app exits or its device sleeps. On Android, library sharing and music reception work while EffeTune is on screen or playing; if you leave the app with nothing playing, Android may pause them.
 
 When sending audio to network speakers, keep these points in mind:
 

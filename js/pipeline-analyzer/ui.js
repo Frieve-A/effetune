@@ -6,6 +6,11 @@ import { AnalysisPlot } from '../../features/measurement/ui/analysis-plot.js';
 import { zoomImpulseView } from '../../features/measurement/ui/impulse-response-plot.js';
 import { createPipelineImpulseView } from './result-adapter.js';
 
+const PLUGIN_HOST_NOTICE_FALLBACKS = Object.freeze({
+    'pluginHost.analysis.notIncluded': '{format} plug-ins are not included with this audio driver.',
+    'pluginHost.processing.someSkipped': 'Some {format} plug-ins could not be used and were skipped.'
+});
+
 const MAX_OUTPUT_SLOTS = 4;
 const NARROW_LAYOUT_QUERY = '(max-width: 1180px)';
 const DEFAULT_GRAPH_SIZE = Object.freeze({ width: 1024, height: 480 });
@@ -539,6 +544,8 @@ export class PipelineAnalyzerUI {
         this.runFailure = createElement(this.document, 'p', 'pipeline-analyzer-analysis-message');
         this.runFailure.hidden = true;
         this.runFailure.setAttribute('role', 'status');
+        this.pluginHostNotice = createElement(this.document, 'p', 'pipeline-analyzer-analysis-message');
+        this.pluginHostNotice.hidden = true;
         this.displayControls = {
             smoothingOct: this.buildDisplaySettingControl({
                 key: 'smoothingOct',
@@ -563,7 +570,7 @@ export class PipelineAnalyzerUI {
             this.displayControls.impulseRangeMs.row
         );
         this.graphSection.append(this.viewGroup, this.displayControl, this.analysisControls,
-            this.runFailure, this.graphShell, this.analysisMessage);
+            this.runFailure, this.pluginHostNotice, this.graphShell, this.analysisMessage);
         this.body.appendChild(this.graphSection);
         this.panel.append(header, this.body);
         this.refreshTexts();
@@ -1259,15 +1266,28 @@ export class PipelineAnalyzerUI {
         this.analysisCanvas?.setAttribute?.('aria-busy', String(this.measuring));
     }
 
-    setRunFailure(effectName) {
+    setRunFailure(effectName, pluginHostFailed = false, format) {
         if (!this.runFailure) return;
-        const [key, fallback] = effectName
-            ? ['pipelineAnalyzer.error.effect', '{name} could not be analyzed. Check its settings and run the analysis again.']
-            : ['pipelineAnalyzer.error.analysis', 'The pipeline could not be analyzed. Check the effect settings and try again.'];
-        const translated = this.window?.uiManager?.t?.(key, { name: effectName });
+        const [key, fallback] = pluginHostFailed
+            ? ['pluginHost.processing.failed', 'Processing stopped because a {format} plug-in did not work. No result was saved.']
+            : effectName
+                ? ['pipelineAnalyzer.error.effect', '{name} could not be analyzed. Check its settings and run the analysis again.']
+                : ['pipelineAnalyzer.error.analysis', 'The pipeline could not be analyzed. Check the effect settings and try again.'];
+        const values = { name: effectName, format };
+        const translated = this.window?.uiManager?.t?.(key, values);
         this.runFailure.textContent = translated && translated !== key
-            ? translated : replaceTokens(fallback, { name: effectName });
+            ? translated : replaceTokens(fallback, values);
         this.runFailure.hidden = false;
+    }
+
+    // Shows that hosted nodes were passed through: all of them with the Standard driver
+    // (plan 1.3), or the ones the offline engine could not use (H-23). `key` null hides it.
+    setPluginHostNotice(key, format) {
+        if (!this.pluginHostNotice) return;
+        const translated = key ? this.window?.uiManager?.t?.(key, { format }) : '';
+        this.pluginHostNotice.textContent = !key ? ''
+            : translated && translated !== key ? translated : replaceTokens(PLUGIN_HOST_NOTICE_FALLBACKS[key], { format });
+        this.pluginHostNotice.hidden = !key;
     }
 
     clearRunFailure() {

@@ -509,7 +509,8 @@ class ExciterPlugin extends PluginBase {
 
         // HPF graph
         const { container: hpfGraphContainer, canvas: hpfCanvas, dispose: disposeHPFGraph } = this.createResponsiveGraph({
-            maxWidth: 600,
+            maxWidth: 2048,
+            maxHeight: 200,
             aspectRatio: '3 / 1',
             mobileAspectRatio: '2 / 1',
             className: 'exciter-hpf-graph',

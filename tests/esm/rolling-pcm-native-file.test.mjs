@@ -32,6 +32,25 @@ function track() {
     scheduleAvailable() {}, publishEnded() { this.ended = true; } };
 }
 
+test('a requested file waits for App Audio to release, and stopping while waiting cancels the file', async () => {
+  for (const cancelled of [false,true]) {
+    const {file,manager,messages} = harness();
+    let release;
+    const stopping = new Promise(resolve => { release = resolve; });
+    manager.appAudio = {busy:true,syncMix() {},shouldMix:() => false,stop: () => stopping};
+    const item = track();
+    const entry = file.start(item,12,{gain:.75});
+    assert.equal(file.sendPcm(entry,{frameCount:10},0),0);
+    file.setGain(entry,.5);
+    if (cancelled) file.flush(entry);
+    assert.deepEqual(messages,[]);
+    manager.appAudio.busy = false;
+    release(true);
+    await stopping;
+    assert.deepEqual(messages.map(m => [m.type,m.startFrame,m.gain]),cancelled ? [] : [['fileStart',12,.5]]);
+  }
+});
+
 test('native files respect the global byte window and 8192-frame planar packets', () => {
   const { file, messages, clock } = harness();
   const first = track();

@@ -35,6 +35,7 @@ import org.json.JSONObject;
 final class SubsonicHost {
     private static final String TAG = "EffeTuneSubsonic";
     private static final String KEY_ALIAS = "effetune.subsonic";
+    private static final String HTTPS_REQUIRED = "subsonicHttpsRequired";
     private static final int RESPONSE_LIMIT = 4 * 1024 * 1024;
     private static final Map<String, String> RESPONSE_HEADERS = new HashMap<>();
     static {
@@ -108,16 +109,31 @@ final class SubsonicHost {
 
     static Uri playbackUri(Context context, JSONObject value) throws AudioService.HostError {
         Uri uri = Uri.parse(value.optString("uri"));
-        if (!isAppResource(uri) || !"/subsonic/stream".equals(uri.getPath())) return uri;
+        if (!isPlaybackResource(uri)) return uri;
         try {
             JSONObject source = source(store(context), uri.getQueryParameter("source"));
             URL stream = endpoint(source, "stream", "id", uri.getQueryParameter("id"), "format", "raw");
-            // Only the decoder receives the authenticated URL. The queue keeps its original reference.
+            // Native media code receives the authenticated URL. The queue keeps its original reference.
             return Uri.parse(stream.toExternalForm());
         } catch (Exception e) {
+            if (e instanceof AudioService.HostError error && HTTPS_REQUIRED.equals(error.code)) {
+                throw new AudioService.HostError("source-unavailable", error.getMessage());
+            }
             log("Unable to prepare a music server track", e);
             throw new AudioService.HostError("source-unavailable", "This music server track is unavailable.");
         }
+    }
+
+    static void restrictMediaRedirects(JSONObject value, Map<String, String> headers) {
+        if (isPlaybackResource(Uri.parse(value.optString("uri")))) {
+            // MediaHTTPConnection consumes this setting without sending it to the server.
+            // It disables both cross-host and cross-protocol redirects.
+            headers.put("android-allow-cross-domain-redirect", "0");
+        }
+    }
+
+    private static boolean isPlaybackResource(Uri uri) {
+        return isAppResource(uri) && "/subsonic/stream".equals(uri.getPath());
     }
 
     static WebResourceResponse intercept(Context context, WebResourceRequest request) {
@@ -178,7 +194,8 @@ final class SubsonicHost {
         URI url;
         try { url = URI.create(payload.getString("url")); }
         catch (IllegalArgumentException e) { throw unreachable(); }
-        if (!("https".equals(url.getScheme()) || "http".equals(url.getScheme())) || url.getHost() == null
+        requireHttps(url.getScheme());
+        if (url.getHost() == null
                 || url.getRawUserInfo() != null || url.getRawQuery() != null || url.getRawFragment() != null
                 || user.isEmpty() || password.isEmpty() || password.length() > 4096) throw unreachable();
         String path = url.getRawPath().replaceFirst("/$", "").replaceFirst("/rest$", "");
@@ -196,6 +213,8 @@ final class SubsonicHost {
     }
 
     private static URL endpoint(JSONObject source, String method, String... args) throws Exception {
+        String base = source.getString("url");
+        requireHttps(Uri.parse(base).getScheme());
         String salt = UUID.randomUUID().toString().replace("-", "");
         byte[] hash = MessageDigest.getInstance("MD5")
                 .digest((source.getString("password") + salt).getBytes(StandardCharsets.UTF_8));
@@ -204,7 +223,7 @@ final class SubsonicHost {
             token.append(Character.forDigit((value & 0xff) >>> 4, 16));
             token.append(Character.forDigit(value & 0xf, 16));
         }
-        Uri.Builder url = Uri.parse(source.getString("url") + "rest/" + method + ".view").buildUpon()
+        Uri.Builder url = Uri.parse(base + "rest/" + method + ".view").buildUpon()
                 .appendQueryParameter("u", source.getString("user")).appendQueryParameter("t", token.toString())
                 .appendQueryParameter("s", salt).appendQueryParameter("v", "1.16.1")
                 .appendQueryParameter("c", "EffeTune").appendQueryParameter("f", "json");
@@ -215,11 +234,20 @@ final class SubsonicHost {
         return new URL(url.build().toString());
     }
 
+    private static void requireHttps(String scheme) throws AudioService.HostError {
+        // Every request carries a username and token, including requests to saved servers.
+        if (!"https".equals(scheme)) {
+            throw new AudioService.HostError(HTTPS_REQUIRED, "Use an address that starts with https://.");
+        }
+    }
+
     private static void ping(JSONObject source) throws AudioService.HostError {
         JSONObject response;
         try {
             byte[] data = download(endpoint(source, "ping"), "application/json");
             response = new JSONObject(new String(data, StandardCharsets.UTF_8)).getJSONObject("subsonic-response");
+        } catch (AudioService.HostError error) {
+            throw error;
         } catch (Exception e) {
             log("Unable to test a music server connection", e);
             throw unreachable();

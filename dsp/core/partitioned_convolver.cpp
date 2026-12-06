@@ -2,6 +2,7 @@
 
 #include <pffft.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -28,6 +29,8 @@ constexpr int kScheduledTransformWorkBudget = 256;
 constexpr int kScheduledMacWorkBudget = 256;
 constexpr std::size_t kPffftFactorCount = 25u;
 using Path = ConvolutionPath;
+
+std::atomic<ConvolverExecutor *> installed_executor{nullptr};
 
 bool chargeStorage(std::size_t &remaining, std::uint64_t count, std::uint64_t width = 1) noexcept {
   if (width && count > remaining / width)
@@ -248,23 +251,54 @@ public:
 #endif
   }
 
-  bool push(const float *inputFrame, AlignedFloats &outputRing, std::uint32_t ringSize,
-            std::uint32_t latency) noexcept {
+  // Returns true, with the fill position rewound, when the frame completes a block.
+  bool fill(const float *inputFrame) noexcept {
     for (std::uint32_t input = 0u; input < inputs_; ++input)
       input_blocks_[static_cast<std::size_t>(input) * block_size_ + fill_] = inputFrame[input];
-    ++fill_;
-    bool immediateWork = false;
-    if (fill_ == block_size_) {
-      if (amortized_)
-        immediateWork = startScheduledBlock(outputRing, ringSize, latency);
-      else {
-        renderBlock(outputRing, ringSize, latency);
-        ++blocks_processed_;
-        immediateWork = true;
-      }
-      fill_ = 0u;
+    if (++fill_ != block_size_)
+      return false;
+    fill_ = 0u;
+    return true;
+  }
+
+  bool push(const float *inputFrame, AlignedFloats &outputRing, std::uint32_t ringSize,
+            std::uint32_t latency) noexcept {
+    if (!fill(inputFrame))
+      return false;
+    if (amortized_)
+      return startScheduledBlock(outputRing, ringSize, latency);
+    renderBlock(outputRing, ringSize, latency);
+    ++blocks_processed_;
+    return true;
+  }
+
+  // Detached jobs replace the scheduler for a stage run by a ConvolverExecutor.
+  // begin/commit stay on the audio thread; compute may run on any thread while
+  // the audio thread only fills input_blocks_.
+  void beginDetachedJob() noexcept {
+    input_blocks_.swap(job_blocks_);
+    job_fdl_write_ = fdl_write_;
+    job_block_index_ = blocks_processed_;
+    ++blocks_processed_;
+    advanceFdlWrite();
+  }
+
+  void computeDetachedJob() noexcept {
+    job_mac_units_ = 0u;
+    forwardBlock(job_blocks_, job_fdl_write_);
+    accumulateUntil(path_count_ * partitions_, job_fdl_write_);
+    for (std::uint32_t output = 0u; output < outputs_; ++output) {
+      if (outputHasPath(output))
+        inverseTransform(output);
     }
-    return immediateWork;
+  }
+
+  void commitDetachedJob(AlignedFloats &outputRing, std::uint32_t ringSize,
+                         std::uint32_t latency) noexcept {
+    for (std::uint32_t output = 0u; output < outputs_; ++output) {
+      if (outputHasPath(output))
+        commitInverseOutput(outputRing, ringSize, latency, job_block_index_, output);
+    }
   }
 
   [[nodiscard]] std::size_t memoryBytes() const noexcept {
@@ -654,11 +688,15 @@ private:
     }
   }
 
-  void inverseOutput(AlignedFloats &outputRing, std::uint32_t ringSize, std::uint32_t latency,
-                     std::uint64_t blockIndex, std::uint32_t output) noexcept {
+  void inverseTransform(std::uint32_t output) noexcept {
     const float *accumulator = accumulators_.data() + static_cast<std::size_t>(output) * fft_size_;
     float *time = inverse_.data() + static_cast<std::size_t>(output) * fft_size_;
     pffft_transform(setup_, accumulator, time, fft_work_.data(), PFFFT_BACKWARD);
+  }
+
+  void inverseOutput(AlignedFloats &outputRing, std::uint32_t ringSize, std::uint32_t latency,
+                     std::uint64_t blockIndex, std::uint32_t output) noexcept {
+    inverseTransform(output);
     commitInverseOutput(outputRing, ringSize, latency, blockIndex, output);
   }
 
@@ -751,6 +789,80 @@ private:
   std::uint32_t prepare_partition_ = 0u;
 };
 
+// One in-flight block of a detached stage. A job no worker has started is taken
+// back by the audio thread at its deadline, so the output never depends on
+// thread timing; waiting replaces any zero-fill. The audio thread spends only
+// the fill, commit and a possible wait on the stage instead of its full job.
+class TailJob final : public ConvolverTask {
+public:
+  void bind(PartitionStage *stage, ConvolverExecutor *executor) noexcept {
+    stage_ = stage;
+    executor_ = executor;
+  }
+
+  void submit() noexcept {
+    state_.store(kQueued, std::memory_order_release);
+    posts_.fetch_add(1u, std::memory_order_relaxed);
+    if (!executor_->post(*this))
+      posts_.fetch_sub(1u, std::memory_order_relaxed);
+  }
+
+  // Completes the submitted job, computing it here when no worker has started it.
+  void finish() noexcept {
+    if (claim()) {
+      stage_->computeDetachedJob();
+      state_.store(kDone, std::memory_order_relaxed);
+      return;
+    }
+    while (state_.load(std::memory_order_acquire) == kRunning) {
+    }
+  }
+
+  // Drops a job no worker has started and waits for a running one.
+  void cancel() noexcept {
+    std::uint8_t expected = kQueued;
+    if (!state_.compare_exchange_strong(expected, kIdle, std::memory_order_acquire,
+                                        std::memory_order_relaxed)) {
+      while (state_.load(std::memory_order_acquire) == kRunning) {
+      }
+    }
+    state_.store(kIdle, std::memory_order_relaxed);
+  }
+
+  // Also waits until the executor has released every accepted post, so the
+  // stage and this job may be freed afterwards.
+  void drain() noexcept {
+    cancel();
+    while (posts_.load(std::memory_order_acquire) != 0u) {
+    }
+  }
+
+  void run() noexcept override {
+    if (claim()) {
+      stage_->computeDetachedJob();
+      state_.store(kDone, std::memory_order_release);
+    }
+    posts_.fetch_sub(1u, std::memory_order_release);
+  }
+
+private:
+  static constexpr std::uint8_t kIdle = 0u;
+  static constexpr std::uint8_t kQueued = 1u;
+  static constexpr std::uint8_t kRunning = 2u;
+  static constexpr std::uint8_t kDone = 3u;
+
+  bool claim() noexcept {
+    std::uint8_t expected = kQueued;
+    return state_.compare_exchange_strong(expected, kRunning, std::memory_order_acquire,
+                                          std::memory_order_relaxed);
+  }
+
+  std::atomic<std::uint8_t> state_{kIdle};
+  std::atomic<std::uint32_t> posts_{0u};
+  PartitionStage *stage_ = nullptr;
+  ConvolverExecutor *executor_ = nullptr;
+};
+
 } // namespace
 
 class PartitionedConvolver::Impl {
@@ -815,7 +927,23 @@ public:
     const std::uint32_t ladderMaximum = requestedLadderMaximum < minimumLadderMaximum
                                             ? minimumLadderMaximum
                                             : requestedLadderMaximum;
-    if (!addLadder(headBlock, ladderMaximum, config.irFrames) || !buildSchedule()) {
+    if (!addLadder(headBlock, ladderMaximum, config.irFrames)) {
+      releaseStorage();
+      return false;
+    }
+    // With a host executor, the final stage of a long IR (block = ladder maximum,
+    // offset = twice that) leaves the audio-thread scheduler. Its amortization
+    // bound already gives a whole block period of slack, so no latency is added.
+    ConvolverExecutor *executor = installed_executor.load(std::memory_order_acquire);
+    PartitionStage *last = stage_count_ > 1u ? stages_[stage_count_ - 1u] : nullptr;
+    const bool detach = executor != nullptr && config.irFrames > kShortIrMaximumFrames &&
+                        last != nullptr && last->amortized();
+    scheduled_stage_count_ = detach ? stage_count_ - 1u : stage_count_;
+    if (detach) {
+      tail_ = last;
+      tail_job_.bind(last, executor);
+    }
+    if (!buildSchedule()) {
       releaseStorage();
       return false;
     }
@@ -926,6 +1054,8 @@ public:
   [[nodiscard]] std::uint32_t latencySamples() const noexcept { return latency_; }
 
   void reset() noexcept {
+    tail_job_.cancel();
+    tail_pending_ = false;
     for (std::uint32_t index = 0u; index < stage_count_; ++index)
       stages_[index]->reset();
     direct_history_.clear();
@@ -971,10 +1101,20 @@ public:
       for (std::uint32_t input = 0u; input < config_.inputs; ++input)
         input_frame_[input] = audio[static_cast<std::size_t>(input) * frames + frame];
 
-      for (std::uint32_t index = 0u; index < stage_count_; ++index) {
+      for (std::uint32_t index = 0u; index < scheduled_stage_count_; ++index) {
         slot_has_immediate_work_ =
             stages_[index]->push(input_frame_.data(), output_ring_, ring_size_, latency_) ||
             slot_has_immediate_work_;
+      }
+      if (tail_ != nullptr && tail_->fill(input_frame_.data())) {
+        // The previous block is due now; offset + latency >= 2 * block keeps its
+        // first output frame after the frame read below.
+        tail_job_.finish();
+        if (tail_pending_)
+          tail_->commitDetachedJob(output_ring_, ring_size_, latency_);
+        tail_->beginDetachedJob();
+        tail_pending_ = true;
+        tail_job_.submit();
       }
 
       ++scheduler_samples_;
@@ -1044,7 +1184,7 @@ public:
     std::array<PartitionStage::WorkCursor, kMaximumStages> cursors{};
     std::array<std::uint32_t, kMaximumStages> starts{};
     std::array<std::uint32_t, kMaximumStages> deadlines{};
-    for (std::uint32_t stageIndex = 0u; stageIndex < stage_count_; ++stageIndex) {
+    for (std::uint32_t stageIndex = 0u; stageIndex < scheduled_stage_count_; ++stageIndex) {
       const PartitionStage &stage = *stages_[stageIndex];
       if (!stage.amortized())
         continue;
@@ -1053,7 +1193,7 @@ public:
     }
 
     for (std::uint32_t slot = 0u; slot < scheduler_cycle_slots_; ++slot) {
-      for (std::uint32_t stageIndex = 0u; stageIndex < stage_count_; ++stageIndex) {
+      for (std::uint32_t stageIndex = 0u; stageIndex < scheduled_stage_count_; ++stageIndex) {
         const PartitionStage &stage = *stages_[stageIndex];
         if (!stage.amortized() || deadlines[stageIndex] != slot)
           continue;
@@ -1073,7 +1213,7 @@ public:
         trace.immediateSlotViolationCount += end - begin;
       for (std::uint32_t action = begin; action < end; ++action) {
         const std::uint32_t stageIndex = schedule_actions_[action];
-        if (stageIndex >= stage_count_ || !stages_[stageIndex]->amortized() ||
+        if (stageIndex >= scheduled_stage_count_ || !stages_[stageIndex]->amortized() ||
             starts[stageIndex] > slot || deadlines[stageIndex] <= slot ||
             stages_[stageIndex]->workComplete(cursors[stageIndex])) {
           ++trace.jobOrderViolationCount;
@@ -1147,7 +1287,7 @@ private:
                                       ScheduledAction *records = nullptr) noexcept {
     std::array<SimulatedJob, kMaximumStages> jobs{};
     std::uint32_t jobCount = 0u;
-    for (std::uint32_t stageIndex = 0u; stageIndex < stage_count_; ++stageIndex) {
+    for (std::uint32_t stageIndex = 0u; stageIndex < scheduled_stage_count_; ++stageIndex) {
       PartitionStage *stage = stages_[stageIndex];
       if (!stage->amortized())
         continue;
@@ -1427,7 +1567,7 @@ private:
     std::uint64_t maximumStepWeight = 0u;
     std::uint32_t totalActions = 0u;
     bool hasScheduledStage = false;
-    for (std::uint32_t index = 0u; index < stage_count_; ++index) {
+    for (std::uint32_t index = 0u; index < scheduled_stage_count_; ++index) {
       const PartitionStage &stage = *stages_[index];
       const std::uint32_t period = stage.periodSlots();
       // Stage periods are powers of two, so the largest period is their common
@@ -1450,7 +1590,7 @@ private:
     if (scheduler_cycle_slots_ > kMaximumSchedulerSlots)
       return false;
 
-    for (std::uint32_t index = 0u; index < stage_count_; ++index) {
+    for (std::uint32_t index = 0u; index < scheduled_stage_count_; ++index) {
       const PartitionStage &stage = *stages_[index];
       if (!stage.amortized())
         continue;
@@ -1560,7 +1700,11 @@ private:
   bool addLadder(std::uint32_t headBlock, std::uint32_t ladderMaximum,
                  std::uint32_t irFrames) noexcept {
     const std::uint32_t headOffset = latency_ == 0u ? kDirectHead : 0u;
-    if (!addSegment(headBlock, headOffset, 4u * headBlock, irFrames))
+    // At 512 samples and above, half-size transforms let the scheduler spread the
+    // first partition across callbacks within the selected output latency. Keep the
+    // tail ladder and its memory bound independent of this first-stage subdivision.
+    const std::uint32_t firstBlock = latency_ >= 512u ? headBlock / 2u : headBlock;
+    if (!addSegment(firstBlock, headOffset, 4u * headBlock, irFrames))
       return false;
     std::uint32_t block = 2u * headBlock;
     while (block < ladderMaximum) {
@@ -1572,6 +1716,10 @@ private:
   }
 
   void releaseStorage() noexcept {
+    tail_job_.drain();
+    tail_ = nullptr;
+    tail_pending_ = false;
+    scheduled_stage_count_ = 0u;
     for (std::uint32_t index = 0u; index < stage_count_; ++index) {
       if (!sizing_stages_)
         delete stages_[index];
@@ -1610,6 +1758,11 @@ private:
   InternalConfig config_;
   std::array<PartitionStage *, kMaximumStages> stages_{};
   std::uint32_t stage_count_ = 0u;
+  // Stages before this index run on the audio thread; tail_ is the detached rest.
+  std::uint32_t scheduled_stage_count_ = 0u;
+  PartitionStage *tail_ = nullptr;
+  TailJob tail_job_;
+  bool tail_pending_ = false;
   AlignedFloats direct_taps_;
   AlignedFloats direct_history_;
   AlignedFloats output_ring_;
@@ -1641,6 +1794,10 @@ private:
   std::size_t remaining_bytes_ = 0u;
   ConvolverPreparationState state_ = ConvolverPreparationState::empty;
 };
+
+void PartitionedConvolver::setExecutor(ConvolverExecutor *executor) noexcept {
+  installed_executor.store(executor, std::memory_order_release);
+}
 
 PartitionedConvolver::PartitionedConvolver() noexcept : impl_(new (std::nothrow) Impl()) {}
 std::size_t PartitionedConvolver::minimumMemoryBytes() noexcept { return sizeof(Impl); }

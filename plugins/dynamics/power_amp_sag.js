@@ -709,7 +709,8 @@ class PowerAmpSagPlugin extends PluginBase {
         graphContainer.className = 'power-amp-sag-graphs local-audio-only';
         
         const leftGraph = this.createResponsiveGraph({
-            maxWidth: 1014,
+            maxWidth: 2048,
+            maxHeight: 300,
             aspectRatio: '1014 / 300',
             mobileAspectRatio: '2.5 / 1',
             className: 'power-amp-sag-graph-left',
@@ -720,7 +721,8 @@ class PowerAmpSagPlugin extends PluginBase {
             }
         });
         const rightGraph = this.createResponsiveGraph({
-            maxWidth: 1014,
+            maxWidth: 2048,
+            maxHeight: 300,
             aspectRatio: '1014 / 300',
             mobileAspectRatio: '2.5 / 1',
             className: 'power-amp-sag-graph-right',

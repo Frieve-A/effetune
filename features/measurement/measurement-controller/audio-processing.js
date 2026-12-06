@@ -15,7 +15,7 @@ import {
     releaseMeasurementOutputRoute
 } from '../audio-utils/output-routing.js';
 import i18n from '../i18n.js';
-import { activePipelineSnapshot, renderThroughPipeline } from './pipeline-render.js';
+import { activePipelineSnapshot, pipelineRenderFailureKey, renderThroughPipeline } from './pipeline-render.js';
 import { createEssCapturePlan, analyzeEssRecording } from '../../../js/utils/measurement-dsp/ess.js';
 import { isAndroidHost } from '../../../js/android/bridge.js';
 import { captureAndroidBuffer, captureAndroidSweep,
@@ -23,6 +23,7 @@ import { captureAndroidBuffer, captureAndroidSweep,
 import { channelIndexOf } from '../audio-utils/channel-selection.js';
 
 const SWEEP_START_DELAY_SECONDS = 0.05;
+const noticedPluginHostSkips = new WeakSet();
 
 export class SweepCancelledError extends Error {
     constructor() {
@@ -148,8 +149,24 @@ const AudioProcessing = {
      * Render test-signal channels offline through the handed-over effect pipeline.
      * The input arrays are transferred to the worker and must not be reused.
      */
-    renderPipelineSignal(input, signal) {
-        return renderThroughPipeline(this.pipelineHandoff.snapshot, input, { signal });
+    async renderPipelineSignal(input, signal) {
+        const { snapshot } = this.pipelineHandoff;
+        const measurement = this.currentMeasurement;
+        let skippedPluginHost = false;
+        const rendered = await renderThroughPipeline(snapshot, input, {
+            signal,
+            onPluginHostSkipped: () => { skippedPluginHost = true; }
+        });
+        if (skippedPluginHost && measurement) {
+            // The UI manager imports the controller that installs this mixin.
+            const { default: uiManager } = await import('../ui/ui-manager.js');
+            if (!signal?.aborted && this.currentMeasurement === measurement && this.pipelineHandoff?.snapshot === snapshot &&
+                !noticedPluginHostSkips.has(measurement)) {
+                noticedPluginHostSkips.add(measurement);
+                uiManager.showNotification(i18n.t('help:effectPipelineVst3SomeSkipped'));
+            }
+        }
+        return rendered;
     },
 
     createSweepMeasurementResult(processed, details) {
@@ -170,7 +187,7 @@ const AudioProcessing = {
         };
     },
 
-    async recordNativePlayback({ outputChannel, explicitOutputChannels, createPlayback, finish, stopWhen, onNativeCaptureStart }) {
+    async recordNativePlayback({ outputChannel, explicitOutputChannels, createPlayback, finish, stopWhen, onCaptureStart }) {
         const abort = new AbortController();
         this.nativeMeasurementAbort = abort;
         const elements = {};
@@ -185,7 +202,7 @@ const AudioProcessing = {
             const { buffer, gain } = await createPlayback(audioUtils.audioContext, outputChannels, elements);
             abort.signal.throwIfAborted();
             const capture = await interruptedOnFailure(audioUtils.nativeMeasurement.record(
-                buffer, gain, stopWhen?.overload, abort.signal, onNativeCaptureStart), abort.signal);
+                buffer, gain, stopWhen?.overload, abort.signal, onCaptureStart), abort.signal);
             abort.signal.throwIfAborted();
             const peak = peakAbsolute([capture.recording]);
             if (stopWhen && capture.overloadStopped) stopWhen.overloadStopped = true;
@@ -259,7 +276,7 @@ const AudioProcessing = {
         return this.recordPlayback({
             outputChannel,
             explicitOutputChannels,
-            onNativeCaptureStart: duration => this.startChannelLevelGraph(duration),
+            onCaptureStart: duration => this.startChannelLevelGraph(duration),
             createPlayback: async (audioContext, outputChannels, elements) => {
                 if (!activePipelineSnapshot(this)) {
                     return {
@@ -279,7 +296,7 @@ const AudioProcessing = {
                 } catch (error) {
                     if (!abort.signal.aborted) {
                         console.error('The sweep could not be rendered through the effect pipeline:', error);
-                        failureKey = 'error:pipelineRenderFailed';
+                        failureKey = pipelineRenderFailureKey(error);
                     }
                 } finally {
                     elements.cancelAnalysis = null;
@@ -323,7 +340,7 @@ const AudioProcessing = {
      * @param {Float32Array} samples - Signal samples, including any trailing silence
      * @returns {Promise<{recording: Float32Array, sampleRate: number}>}
      */
-    async playAndRecordBuffer(samples, outputChannel, explicitOutputChannels, { signal, stopWhen } = {}) {
+    async playAndRecordBuffer(samples, outputChannel, explicitOutputChannels, { signal, stopWhen, onCaptureStart } = {}) {
         signal?.throwIfAborted();
         const index = channelIndexOf(outputChannel) ?? 0;
         const toSignalBuffer = (width, sampleRate) => ({ length: samples.length, tailSamples: 0, sampleRate,
@@ -339,7 +356,7 @@ const AudioProcessing = {
                 const buffer = toSignalBuffer(width, audioUtils.audioContext.sampleRate);
                 const capture = await interruptedOnFailure(captureAndroidBuffer(buffer, {
                     repetitions: 1, levelDb: 0, channel: audioUtils.selectedInputChannel,
-                    overload: stopWhen?.overload, signal: abort.signal }), abort.signal);
+                    overload: stopWhen?.overload, signal: abort.signal, onCaptureStart }), abort.signal);
                 abort.signal.throwIfAborted();
                 if (stopWhen && capture.overloadStopped) stopWhen.overloadStopped = true;
                 return capture;
@@ -355,6 +372,7 @@ const AudioProcessing = {
                 outputChannel,
                 explicitOutputChannels,
                 stopWhen,
+                onCaptureStart,
                 createPlayback: (audioContext, outputChannels) => ({
                     buffer: createRepeatedSweepAudioBuffer(audioContext,
                         toSignalBuffer(outputChannels, audioContext.sampleRate), 1, outputChannels,
@@ -385,7 +403,7 @@ const AudioProcessing = {
         if (audioUtils.nativeMeasurement) {
             return this.recordNativePlayback(options);
         }
-        const { outputChannel, explicitOutputChannels, createPlayback, finish, stopWhen } = options;
+        const { outputChannel, explicitOutputChannels, createPlayback, finish, stopWhen, onCaptureStart } = options;
         return new Promise(async (resolve, reject) => {
             const operation = {
                 settled: false,
@@ -620,7 +638,7 @@ const AudioProcessing = {
                 }
                 
                 // Share the actual capture span, including every ESS tail and pre/post-roll.
-                this.startChannelLevelGraph(recordBufferLength / sampleRate);
+                onCaptureStart?.(recordBufferLength / sampleRate);
 
                 // Track timing
                 let startTime = 0;

@@ -449,6 +449,35 @@ test('automatic Monitoring requires a current one-shot arm and never rearms a co
   assert.equal(transportDisarmed.workletControl.nextSkipEpoch, 12);
 });
 
+test('self-waking leases are satisfied only by automatic monitoring', () => {
+  const routed = {
+    inputConfigured: true,
+    inputRouteIntent: InputRouteIntent.EXTERNAL,
+    inputResourceState: InputResourceState.LIVE,
+    inputAvailability: InputAvailability.AVAILABLE,
+    routedInputSignalState: 'silent',
+    forceActiveLeases: 1,
+    selfWakeLeases: 1
+  };
+  const decide = overrides => decidePowerTarget(makeFacts({ ...routed, ...overrides }),
+    { mode: PowerPolicy.BALANCED }, NOW);
+
+  const armed = decide({ workletControl: { automaticMonitoringArm: armedArm() } });
+  assert.equal(armed.targetState, AudioPowerState.ACTIVE);
+  assert.equal(armed.processingDirective, ProcessingDirective.ALLOW_AUTOMATIC);
+
+  const ordinaryLease = decide({
+    forceActiveLeases: 2,
+    workletControl: { automaticMonitoringArm: armedArm() }
+  });
+  assert.equal(ordinaryLease.processingDirective, ProcessingDirective.FULL_PROCESS);
+
+  // Any other outcome, such as a pending arm, keeps the ordinary full-process lease.
+  const disarmed = decide({ workletControl: { automaticMonitoringArm: disarmedArm() } });
+  assert.equal(disarmed.processingDirective, ProcessingDirective.FULL_PROCESS);
+  assert.equal(disarmed.workletControl.shouldArmAutomaticMonitoring, false);
+});
+
 test('paused player silence follows the same automatic monitoring path as silent microphone input', () => {
   const common = {
     inputConfigured: true,

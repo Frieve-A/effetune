@@ -317,7 +317,10 @@ test('AudioManager persists then mirrors then enqueues one player operation', as
     replayGainAutoCoverage: 95,
     replayGainPeakCeilingDb: 0,
     replayGainPreampDb: 0,
-    replayGainPreventClipping: true
+    replayGainPreventClipping: true,
+    replayGainSource: 'library',
+    replayGainAnalyzeBeforePlay: false,
+    replayGainTagTargetLufs: -18
   }, 'player-preferences']);
   assert.equal(events[1][1].gaplessPlayback, false);
   assert.equal(events[1][1].sampleRate, 48000);
@@ -398,11 +401,14 @@ test('AudioManager applies a ReplayGain-only change without touching Gapless Pla
       replayGainAutoCoverage: 95,
       replayGainPeakCeilingDb: 0,
       replayGainPreampDb: -2.5,
-      replayGainPreventClipping: true
+      replayGainPreventClipping: true,
+      replayGainSource: 'library',
+      replayGainAnalyzeBeforePlay: false,
+      replayGainTagTargetLufs: -18
     }, 'player-preferences'],
     ['mirror'],
     ['replay-gain', { mode: 'album', preampDb: -2.5, preventClipping: true,
-      target: 'manual', autoCoverage: 95, peakCeilingDb: 0 }]
+      target: 'manual', autoCoverage: 95, peakCeilingDb: 0, source: 'library', analyzeBeforePlay: false }]
   ]);
   await withGlobals({ window }, async () => {
     for (const change of [{ replayGainTarget: 'auto' }, { replayGainAutoCoverage: 70 }, { replayGainPeakCeilingDb: -2 }]) {

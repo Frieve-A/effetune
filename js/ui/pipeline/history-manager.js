@@ -1,7 +1,7 @@
 /**
  * HistoryManager - Handles undo/redo functionality and state management
  */
-import { applySerializedState } from '../../utils/serialization-utils.js';
+import { applySerializedState, omitStateBody } from '../../utils/serialization-utils.js';
 
 export class HistoryManager {
     /**
@@ -64,7 +64,8 @@ export class HistoryManager {
     }
 
     serializePlugin(plugin) {
-        return this.pipelineManager.core.getSerializablePluginState(plugin, true, false, false);
+        // Undo copies keep only the hosted plug-in body hash; the plug-in restores the body from it.
+        return omitStateBody(this.pipelineManager.core.getSerializablePluginState(plugin, true, false, false));
     }
 
     createSnapshot() {

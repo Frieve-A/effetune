@@ -8,25 +8,29 @@ import {
 } from '../../js/app-bootstrap.js';
 import { flushMicrotasks } from '../helpers/global-test-utils.mjs';
 
-test('pipeline close handler sends state only after the output fade completes', async () => {
+test('pipeline close handler releases input only after the fade and state retrieval, then sends state', async () => {
   const calls = [];
   let closeCallback;
   let finishFade;
+  let finishState;
   const electronAPI = {
     onRequestPipelineStateForClose(callback) { closeCallback = callback; },
     sendPipelineStateForClose(state) { calls.push(['send', state]); }
   };
-  registerPipelineStateCloseHandler(() => ['state'], () => {
+  registerPipelineStateCloseHandler(() => new Promise(resolve => { finishState = resolve; }), () => {
     calls.push(['fade']);
     return new Promise(resolve => { finishFade = resolve; });
-  }, electronAPI);
+  }, electronAPI, () => calls.push(['release']));
 
   const closing = closeCallback();
   await flushMicrotasks();
   assert.deepEqual(calls, [['fade']]);
   finishFade();
+  await flushMicrotasks();
+  assert.deepEqual(calls, [['fade']]);
+  finishState(['state']);
   await closing;
-  assert.deepEqual(calls, [['fade'], ['send', ['state']]]);
+  assert.deepEqual(calls, [['fade'], ['release'], ['send', ['state']]]);
 });
 
 function createServiceWorkerWindow({ register = () => Promise.resolve(), idle = true } = {}) {

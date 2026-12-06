@@ -7,6 +7,7 @@ public:
   bool configure(double frequency, bool noise, unsigned rate) noexcept;
   void mix(float *bus, unsigned channels, unsigned frames, unsigned rate) noexcept;
   bool active() const noexcept { return target_ != 0; }
+  bool audible() const noexcept { return target_ != 0 || gain_ != 0; }
 
 private:
   struct Filter {

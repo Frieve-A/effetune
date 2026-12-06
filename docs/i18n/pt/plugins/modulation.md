@@ -15,6 +15,7 @@ Uma coleção de plugins que adicionam movimento e variação à sua música atr
 - [Chorus](#chorus) - Reúne chorus, ensemble, flanger e vibrato com atrasos móveis
 - [Doppler Distortion](#doppler-distortion) - Simula as mudanças naturais e dinâmicas no som decorrentes do sutil movimento do cone do alto-falante.
 - [Frequency Shifter](#frequency-shifter) - Desloca frequências, aplica Ring Mod ou varredura barber-pole
+- [Just Intonation](#just-intonation) - Aproxima gravações de estudo e acompanhamentos MIDI da afinação justa
 - [Phaser](#phaser) - Cria picos e vales móveis com filtros all-pass
 - [Pitch Shifter](#pitch-shifter) - Altera o tom da sua música sem afetar a velocidade de reprodução
 - [Pitch Shifter HQ](#pitch-shifter-hq) - Altera o pitch com menos artefatos de fase quando a qualidade importa mais que a latência ou o uso de CPU
@@ -140,6 +141,30 @@ Move cada componente de frequência por um número fixo de hertz, e não por um 
 - **Mix** (0–100%): Proporção entre o som original com atraso alinhado e o processado. Mesmo em 0%, a latência fixa indicada permanece.
 
 Se um deslocamento grande soar áspero ou metálico de forma indesejada, reduza Shift ou Mix.
+
+## Just Intonation
+
+Just Intonation ajusta a altura das notas em gravações de estudo e acompanhamentos gerados a partir de MIDI. Ao aproximar os intervalos de relações simples entre frequências, pode reduzir os batimentos audíveis de acordes sustentados tocados em temperamento igual.
+
+### Guia para melhorar o som
+
+- Ajuste **Key** e **Mode** de acordo com a tonalidade do trecho. Para um acompanhamento em dó maior, escolha **C** e **Major**. Em lá menor, escolha **A** e **Minor**.
+- Para estudar com MIDI, carregue um SoundFont no [**SoundFont Player**](others.md#soundfont-player) pelo botão **SoundFont Library…** e coloque **Just Intonation** depois dele no **Effect Pipeline**.
+- Ligue e desligue o efeito enquanto ouve um acorde sustentado com notas claras e estáveis, como um acorde de instrumentos de metal. Repare em como os batimentos entre as notas mudam.
+
+### Parâmetros
+
+- **Key** define a tônica. Escolha a nota que dá nome à tonalidade, de **C** a **B**. Ao trocar a tônica, muda também quais notas ficam mais agudas ou mais graves.
+- **Mode** alterna entre **Major** e **Minor** e muda a afinação da nota que fica uma sétima menor acima da tônica. Os ajustes padrão são **C** e **Major**.
+
+### Compatibilidade e limitações
+
+- Em **Configuração de Áudio**, ajuste **Taxa de Amostragem** para 48 ou 96 kHz e confira se o cabeçalho de **Effect Pipeline** mostra **48000 Hz** ou **96000 Hz**. A taxa de processamento exibida ali pode ser diferente da que você escolheu ou da taxa do arquivo.
+- Em **Canal**, a opção padrão **Stereo** processa os dois primeiros canais, ou o único canal quando a saída é mono. Você também pode escolher um par disponível, como **3+4**. Se selecionar **All** ou um único canal, como **Left**, o áudio passa sem o efeito.
+- O efeito acrescenta um atraso de aproximadamente 124 a 125 ms. Quando o efeito é ignorado, a mensagem abaixo dos controles informa o motivo e o áudio passa sem alteração.
+- A detecção abrange as notas de E1 a G6. Os harmônicos que costumam ficar acima de 4 kHz mantêm a altura original. Vibrato e sons com harmônicos irregulares são mais difíceis de acompanhar, por isso algumas notas podem ficar como estavam. As notas de piano também podem ser corrigidas.
+- Em passagens densas de coral, cordas ou órgão, a altura original pode continuar audível junto com a nota ajustada, dando a impressão de som duplicado. Em algumas gravações de órgão ou coral, os batimentos também podem aumentar.
+- A tonalidade escolhida vale durante toda a reprodução. Acordes fora dessa tonalidade e gravações que já usam outra afinação podem soar pior. Se os batimentos aumentarem ou as notas parecerem duplicadas, desligue o efeito para comparar.
 
 ## Phaser
 

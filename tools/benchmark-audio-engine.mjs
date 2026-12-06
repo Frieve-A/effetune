@@ -14,7 +14,7 @@ const nativePeriod = await withAudioEngine(baselinePath, ['--backend', 'wasapi',
   await session.receive('hello');
   await session.send({ type: 'hello', version: protocolVersion });
   await session.send({ type: 'openSession', sampleRate: 48000, outputChannels: 2,
-    outputDeviceId: 'default', latency: 'interactive' });
+    outputDeviceId: 'default', wasapiBufferMs: 30 });
   const { message } = await session.receive('sessionState');
   assert.equal(message.state, 'open', JSON.stringify(message));
   assert.ok(Number.isSafeInteger(message.periodFrames) && message.periodFrames > 0);

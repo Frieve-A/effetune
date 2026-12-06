@@ -33,49 +33,17 @@ const fixtureRoot = path.join(repoRoot, fixtureRelativeRoot);
 const goldenRoot = path.join(fixtureRoot, 'golden');
 const EXPECTED_FIXTURE_TREE_SHA256 =
   'DCAE9B192E86F7F98E1781BAA34EB98B4D3DA307A2DCEECD850A06106B0E1D16';
-const PRODUCTION_PROJECTION_DIFFERENCES = Object.freeze([
-  Object.freeze({
-    channel: 0,
-    frame: 212,
-    expectedBits: 0x3c90e4ea,
-    actualBits: 0x3c90e4eb
-  }),
-  Object.freeze({
-    channel: 0,
-    frame: 227,
-    expectedBits: 0x3dd1acd9,
-    actualBits: 0x3dd1acda
-  }),
-  Object.freeze({
-    channel: 0,
-    frame: 372,
-    expectedBits: 0xbd6f4b28,
-    actualBits: 0xbd6f4b29
-  }),
-  Object.freeze({
-    channel: 1,
-    frame: 200,
-    expectedBits: 0xbbb36a40,
-    actualBits: 0xbbb36a3f
-  }),
-  Object.freeze({
-    channel: 1,
-    frame: 278,
-    expectedBits: 0x3a08ea1b,
-    actualBits: 0x3a08ea1c
-  }),
-  Object.freeze({
-    channel: 1,
-    frame: 405,
-    expectedBits: 0xba1e0993,
-    actualBits: 0xba1e0994
-  }),
-  Object.freeze({
-    channel: 1,
-    frame: 594,
-    expectedBits: 0xb75319dd,
-    actualBits: 0xb75319e2
-  })
+// The direct DC solve changes the initial rounding. Pin the reviewed output of each
+// production projection and independently compare it with the frozen P3 oracle.
+const productionProjectionHashes = new Map([
+  ['default-silence', '9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47'],
+  ['default-impulse', '4ff39115cf6e9da2ce220e690e79969ce0abb59b9a2adaa65674e2de69506c89'],
+  ['default-sine', 'b8a18792e700cb79d24f403847d249a64bee65516bab3c8cf7a65f942d7903df'],
+  ['default-noise', '97fb357b193dd6aba3d2ef1b6cf65c4b378ad48680ac99ed57be50993f67d492'],
+  ['minimum-drive-12ax7', '4e226a5953983e5a410e344530f4cec9ffa64249453f7b9cf2d09b2c843e78fe'],
+  ['lower-range-corners', 'f366248ab2b69401366ad6aeb5ada333724aefb4590b4c6c597fcca51db63402'],
+  ['dry-output-gain-isolation', '294fd9d5ff4173a593ff872bd6ebd510a5f6ad599f24eeb467cd1ca51550b7b4'],
+  ['half-mix-wet-output', '47d75b999f88f23b2dac0ef066c70bb1c82715c58ab01f397be2d87dcdd21800']
 ]);
 
 async function listFiles(directory, relativeDirectory = '') {
@@ -104,47 +72,6 @@ async function fixtureTreeSha256(directory) {
   return { hash: hash.digest('hex').toUpperCase(), files };
 }
 
-function float32Bits(value) {
-  const view = new DataView(new ArrayBuffer(4));
-  view.setFloat32(0, value, true);
-  return view.getUint32(0, true);
-}
-
-function assertPermittedProductionProjection(actual, expected, testCase, label) {
-  const differences = [];
-  for (let index = 0; index < actual.length; ++index) {
-    const actualBits = float32Bits(actual[index]);
-    const expectedBits = float32Bits(expected[index]);
-    if (actualBits !== expectedBits) {
-      differences.push({
-        channel: Math.floor(index / testCase.frames),
-        frame: index % testCase.frames,
-        actualBits,
-        expectedBits
-      });
-    }
-  }
-
-  if (testCase.id !== 'lower-range-corners') {
-    assert.deepEqual(differences, [], `${testCase.id} (${label})`);
-    return;
-  }
-
-  assert.deepEqual(
-    differences,
-    PRODUCTION_PROJECTION_DIFFERENCES,
-    `${testCase.id} (${label})`
-  );
-}
-
-// The WASM and native kernels reproduce the frozen projections bit for bit, but the
-// JavaScript reference cannot: ECMAScript leaves `Math.exp`, `Math.log` and `Math.pow`
-// implementation-defined, so the amplifier solver lands a few ULP apart between engines.
-// Measured across the eight projections on Linux/Node 22 against goldens promoted on
-// Windows/Node 24, the worst per-sample deviation is 3.6e-17 - in the silence case, whose
-// own peak is 7.7e-15 - and 1.7e-18 in the loudest signal case. The fixture's declared
-// per-sample tolerance is therefore what this comparison enforces; any real regression in
-// the reference model moves the output by orders of magnitude more.
 function assertReferenceProjection(actual, expected, tolerance, testCase) {
   assert.equal(actual.length, expected.length, `${testCase.id} sample count`);
   let worst = 0;
@@ -276,6 +203,7 @@ test('Tube Simulator production kernels preserve the eight P3 projections',
     const schema = await readParamsSchema(
       path.join(repoRoot, 'dsp/plugins/saturation/tube_simulator/params.json')
     );
+    const { tolerance } = await readParamsSchema(path.join(fixtureRoot, 'params.json'));
     const executions = [
       ['WASM baseline', options => runWasmCase({ ...options, variant: 'baseline' })],
       ['WASM SIMD', options => runWasmCase({ ...options, variant: 'simd' })]
@@ -317,7 +245,9 @@ test('Tube Simulator production kernels preserve the eight P3 projections',
           schema,
           repoRoot
         });
-        assertPermittedProductionProjection(actual, expected, testCase, label);
+        assertReferenceProjection(actual, expected, tolerance.abs, testCase);
+        const hash = crypto.createHash('sha256').update(actual).digest('hex');
+        assert.equal(hash, productionProjectionHashes.get(testCase.id), `${testCase.id} (${label})`);
       }
     }
   });

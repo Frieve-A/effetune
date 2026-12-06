@@ -13,7 +13,7 @@ import { AudioEncoder } from './audio/audio-encoder.js';
 import { EventManager } from './audio/event-manager.js';
 import { loadDspModule } from './audio/dsp-wasm-loader.js';
 import { warmUpDspModule } from './audio/dsp-module-warmup.js';
-import { getDspRolloutConfig, SHIPPED_ENABLED_TYPES } from './audio/dsp-rollout.js';
+import { getDspRolloutConfig, isWasmDspEnabled, SHIPPED_ENABLED_TYPES } from './audio/dsp-rollout.js';
 import {
     attachPluginExecutionCapabilities,
     getPluginExecutionCapabilities
@@ -685,8 +685,7 @@ export class AudioManager {
     _loadEnabledDspModule(
         preference = window.audioPreferences || window.electronIntegration?.audioPreferences || {}
     ) {
-        const rollout = getDspRolloutConfig({ preference, location: window.location });
-        if (rollout.forceOff || preference.useWasmDsp === false) return null;
+        if (!isWasmDspEnabled(preference, window.location)) return null;
         const pathname = window.location?.pathname || '';
         const basePath = this.runtimeOptions?.assetBasePath ?? pathname.substring(0, pathname.lastIndexOf('/'));
         return loadDspModule({ basePath });

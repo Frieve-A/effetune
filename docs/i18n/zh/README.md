@@ -2,12 +2,18 @@
 
 <div class="doc-primary-actions" aria-label="主要操作">
   <a class="button button-primary" href="https://effetune.frieve.com/effetune.html">打开 Web App</a>
-  <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">安装 PWA 版</a></install>
-  <a class="button button-secondary" href="/dsp/">DSP Library</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune/releases/">下载桌面应用</a>
-  <a class="button button-secondary" href="https://github.com/Frieve-A/effetune-mixwright/releases">下载 VST 版</a>
-  <a class="button button-secondary" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">安装 Chrome 扩展</a>
-  <a class="button button-secondary" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">安装 Edge 扩展</a>
+  <details class="distribution-more">
+    <summary>更多选项</summary>
+    <div class="distribution-links">
+      <a class="button button-secondary" data-distribution="android" href="https://play.google.com/store/apps/details?id=com.frieve.effetune">在 Google Play 下载 Android 应用</a>
+      <a class="button button-secondary" data-distribution="desktop" href="https://github.com/Frieve-A/effetune/releases/">下载桌面应用</a>
+      <install class="button button-secondary"><a href="https://effetune.frieve.com/effetune.html">安装 PWA 版</a></install>
+      <a class="button button-secondary" data-distribution="chrome" href="https://chromewebstore.google.com/detail/effetune/fhjhnpepnhkcdggogicifibfegpbhibp">安装 Chrome 扩展</a>
+      <a class="button button-secondary" data-distribution="edge" href="https://microsoftedge.microsoft.com/addons/detail/effetune/kjpcfdidpphaclfkfdahchhibgjcngdk">安装 Edge 扩展</a>
+      <a class="button button-secondary" data-distribution="vst" href="https://github.com/Frieve-A/effetune-mixwright/releases">下载 VST® 版</a>
+      <a class="button button-secondary" data-distribution="dsp" href="/dsp/">DSP Library</a>
+    </div>
+  </details>
 </div>
 
 一款专为音频爱好者打造的实时音频效果处理器。通过 EffeTune，你可以为任何音频源添加高品质效果，实时按自己的喜好调校声音，获得更理想的听音体验。
@@ -44,6 +50,8 @@ EffeTune 专为想要获得更理想听音体验的音频爱好者而设计。�
 ### Android 应用
 
 请使用 Android 10 或更高版本，并保持 Android System WebView 为最新版本。打开音乐文件，或在音乐库中选择文件夹，然后通过 Android 的选择界面授权 EffeTune 访问相应内容。如果文件夹无法访问，请在音乐库中重新选择。关闭屏幕后仍可继续播放，也可通过通知和锁屏控制同一个播放器。在最近任务界面中划掉 EffeTune 即可退出应用，播放、音乐库共享和远程控制也会随之停止。
+
+在音频设置中，输出缓冲区从约 40 ms 开始，遇到断音时会自动调整。要固定大小，可选择 2～12 次突发传输。一次突发传输是设备一次传送的一组音频帧。数值越小，延迟越低。如果出现断音，请增大数值或选择系统混音器缓冲区。点击**恢复默认缓冲设置**并应用，即可回到自动调整模式。
 
 导出的文件可通过 Android 的文件选择或分享界面保存、分享。批量导出音频时，请选择输出文件夹，并保持应用打开。Android 应用与网页版的数据分别保存。使用“备份 / 恢复”可交换预设、脉冲响应、测量数据和可视化工具数据（最大 256 MB）；不包含音乐文件、音乐目录、连接凭据及设置。效果仅处理 EffeTune 播放或接收的音频，不会替换其他 Android 应用的声音。
 
@@ -106,7 +114,7 @@ EffeTune 专为想要获得更理想听音体验的音频爱好者而设计。�
 
 处理流媒体服务（如 Spotify、YouTube Music 等）的音频：
 
-桌面版可先尝试[内置浏览器](#桌面版内置浏览器)。如需使用独立的流媒体应用，或内置浏览器无法播放的音源，Windows 桌面版可以直接捕获其他应用的声音：在 **音频设置** 中，将 **输出设备** 设为 Windows 默认输出以外的设备（例如 USB DAC），并将 **输入设备** 设为 **System Audio（其他应用的声音）**。使用网页版、macOS，或只有一个输出设备时，请按下方说明配置虚拟音频设备。
+桌面版可先尝试[内置浏览器](#桌面版内置浏览器)。如需使用独立的流媒体应用，或内置浏览器无法播放的音源，Windows 桌面版可以直接捕获其他应用的声音：在 **音频设置** 中，将 **输出设备** 设为 Windows 默认输出以外的设备（例如 USB DAC），并将 **输入设备** 设为 **System Audio（其他应用的声音）**。如果 Mac 上的“音频设置”中有**应用音频**，可以直接选择一个正在播放的应用。其他情况下，请按下方说明设置虚拟音频设备。
 
 1. 前提条件：
    - 安装虚拟音频设备（例如 VB Cable、Voice Meeter 或 ASIO Link Tool）
@@ -141,9 +149,25 @@ EffeTune 专为想要获得更理想听音体验的音频爱好者而设计。�
 
 按平时的方式为效果设置**采样率**。如果输出设备使用不同的采样率，EffeTune 会在处理后转换音频。计算中的舍入差异可能使采样值与**标准**驱动程序略有不同。
 
+要更快听到实时输入的声音，可以减小缓冲区。如果出现爆音或断音，请逐档增大。Core Audio 可选 16～4096 帧，默认 512 帧；WASAPI 可选 3～80 ms，默认 50 ms；PulseAudio 可选 5～80 ms，默认 40 ms。ALSA 可分别设置每周期 32～4096 帧、每个缓冲区 2～8 个周期，默认为 512 帧 × 3 个周期。设备可能会调整请求值，设置窗口会以帧数和毫秒显示当前输出缓冲区。点击**恢复默认缓冲设置**并应用，即可恢复所选驱动的默认值。
+
 EffeTune 使用操作系统为选定输入设备识别出的声道。要一次采集最多 16 个声道，请选择在系统中显示为单个多声道设备的音频接口。打开**使用播放器时仍启用音频输入**，可将该输入与播放器声音混合。在 Windows 上，使用 **System Audio（其他应用的声音）**时，需要选择 Windows 默认输出以外的设备。
 
-如果音频无法启动，请选择**重置音频**或将驱动程序切换回**标准**。在 macOS 上使用输入设备时，请在系统询问时允许 EffeTune 访问麦克风。
+在 macOS 15 或更高版本上，如果选择 **Core Audio** 后，**输入设备**列表中出现**应用音频**，就可以通过 EffeTune 收听单个应用的声音。在目标应用中开始播放，并在 EffeTune 中选择相同的立体声输出设备。如果更换了驱动程序或输出设备，请先点**应用**，再重新打开**音频设置**。选择**应用音频**，指定**目标应用**，然后点**应用**。如果 macOS 询问是否允许录制系统音频，请允许。其他应用仍按原方式播放。
+
+重新加载或重启 EffeTune 后，所选应用仍会保留。应用退出或音频暂时无法采集时，EffeTune 会等待。当应用重新通过与 EffeTune 相同的立体声输出设备播放时，音频处理会自动恢复。打开或关闭内置浏览器也会保留所选应用。
+
+连接过程中如果改变主意，可以点**取消连接**。要恢复原声并取消选择，请点**停止采集**，或切换到其他**输入设备**。
+
+如果音频无法启动，请选择**重置音频**或将驱动程序切换回**标准**。在 macOS 上使用麦克风或音频接口的输入时，请在系统询问时允许 EffeTune 访问麦克风。
+
+### VST 3 和 Audio Unit 插件
+
+使用原生音频驱动程序时，桌面版可以在效果链中运行电脑上安装的 VST 3 效果器和 VST 3 乐器。找到的插件会按其声明的分类显示在效果列表中，效果器位于 **VST 3: EQ** 等类别，乐器位于 **VST 3 Instruments: Synth** 等类别。在节点上选择 **编辑器** 即可打开插件自己的窗口。在 **设置 > VST 3 插件…** (macOS 上为 **设置 > VST 3 / Audio Unit 插件…**) 中可以添加插件文件夹、**重新扫描**，以及对加载失败的插件选择 **重试**。详情请参阅 [VST 3 插件](vst3.md)。
+
+在 macOS 上使用 **Core Audio** 时，也可以添加按厂商分组的 Audio Unit 效果器和乐器。要重新扫描或重试加载，请打开 **设置 > VST 3 / Audio Unit 插件…**。详见 [Audio Unit 插件](au.md)。
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## 使用方法
 
@@ -434,6 +458,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer  | Spectrogram | 显示频谱随时间的变化 | [详情](plugins/analyzer.md#spectrogram) |
 | Analyzer  | Spectrum Analyzer | 实时显示低频、中频和高频的强弱 | [详情](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer  | Stereo Meter | 可视化立体声平衡与声道相关性 | [详情](plugins/analyzer.md#stereo-meter) |
+| Audio Unit / Audio Unit Instruments | （已安装的插件） | 使用 Core Audio 运行 Mac 上已安装的 Audio Unit 效果器和乐器。 | [详情](au.md) |
 | Basics    | Bass Management | 将低频重定向到一个或多个低音炮，并将 LFE 与主声道低频相加 | [详情](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider | 将立体声信号分成多个频段，并把各频段路由到独立的立体声输出对 | [详情](plugins/basics.md#channel-divider) |
 | Basics    | DC Offset | DC 偏移调整 | [详情](plugins/basics.md#dc-offset) |
@@ -500,6 +525,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Chorus | 通过移动延迟加入合唱、合奏、镶边或颤音 | [详情](plugins/modulation.md#chorus) |
 | Modulation | Doppler Distortion | 模拟因扬声器振膜微动引起的自然动态音色变化 | [详情](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | 进行频率平移、环形调制或理发杆式频移 | [详情](plugins/modulation.md#frequency-shifter) |
+| Modulation | Just Intonation | 将练习录音和 MIDI 伴奏的音程调整得更接近纯律 | [详情](plugins/modulation.md#just-intonation) |
 | Modulation | Phaser | 以经典或理发杆式扫频产生移动的峰和陷波 | [详情](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | 在不改变速度的情况下升高或降低音乐音高 | [详情](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 减少相位伪影，更细致地升高或降低音高 | [详情](plugins/modulation.md#pitch-shifter-hq) |
@@ -535,6 +561,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Phase Select EQ | 按 L/R 相位差和 Balance 选择并提升或衰减频率成分 | [详情](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | 将声音分为 Direct、Diffuse 和 Residual，以便灵活进行多通道路由 | [详情](plugins/spatial.md#spatial-mapper) |
 | Spatial   | Stereo Blend | 从极性互换的立体声经单声道到增强立体声，控制声场宽度 | [详情](plugins/spatial.md#stereo-blend) |
+| VST 3 / VST 3 Instruments | （已安装的插件） | 在桌面版中使用原生音频驱动程序运行已安装的 VST 3 效果器和 VST 3 乐器。VST is a registered trademark of Steinberg Media Technologies GmbH. | [详情](vst3.md) |
 | Others    | Distortion Correction | 根据在 EffeTune 中对自己扬声器的测量结果降低扬声器失真 | [详情](plugins/others.md#distortion-correction) |
 | Others    | Oscillator | 用于检查扬声器/耳机的测试音和噪声发生器 | [详情](plugins/others.md#oscillator) |
 | Others    | SoundFont Note Player | 使用 SF2/SF3 SoundFont 和 SFZ 乐器演奏检测到的音符 | [详情](plugins/others.md#sfz-note-player) |

@@ -32,7 +32,8 @@ body:not(.layout-mobile) .room-eq-phase-low-row { flex-wrap: nowrap; }
     position: relative;
     overflow: hidden;
     width: 100%;
-    max-width: 1024px;
+    max-width: 2048px;
+    max-height: 480px;
     aspect-ratio: 1024 / 480;
     background-color: var(--et-graph-bg-deep);
 }
@@ -389,6 +390,7 @@ body.layout-mobile .room-eq-additional-eq-ui .room-eq-impulse-response {
 }
 body.layout-mobile .room-eq-additional-eq-graph {
     aspect-ratio: 4 / 3;
+    max-height: none;
 }
 .room-eq-panel {
     padding: 10px;

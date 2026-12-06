@@ -75,7 +75,6 @@ public:
       for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
         float peak = peaks_[current_bin_][channel];
         double sum_squares = sum_squares_[current_bin_][channel];
-        std::uint32_t clip_flags = clip_flags_[current_bin_];
         const float *input = audio + channel * frame_count + processed_frames;
         for (std::uint32_t frame = 0u; frame < segment_frames; ++frame) {
           const float sample = input[frame];
@@ -85,13 +84,11 @@ public:
           }
           const double wide_sample = static_cast<double>(sample);
           sum_squares += wide_sample * wide_sample;
-          if (absolute > 1.0F) {
-            clip_flags |= 1u << channel;
-          }
         }
         peaks_[current_bin_][channel] = peak;
         sum_squares_[current_bin_][channel] = sum_squares;
-        clip_flags_[current_bin_] = clip_flags;
+        if (peak > 1.0F)
+          clip_flags_[current_bin_] |= 1u << channel;
       }
 
       bin_frame_counts_[current_bin_] += segment_frames;

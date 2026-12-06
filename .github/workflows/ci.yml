@@ -25,15 +25,17 @@ jobs:
     name: Resolve validation scope
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
+      contracts_only: ${{ steps.source-scope.outputs.contracts_only == 'true' }}
       dsp_core: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || ((github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.dsp_core == 'true') }}
       dsp_library: ${{ github.event_name == 'workflow_dispatch' || ((github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.dsp_library == 'true') }}
       dsp_docs: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.dsp_docs == 'true' }}
       openhome: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.openhome == 'true' }}
       audio_engine: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && steps.changes.outputs.audio_engine == 'true' }}
-      pages: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) }}
+      pages: ${{ steps.source-scope.outputs.contracts_only != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))) }}
       codeql: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
       power_browser: ${{ github.event_name == 'pull_request' }}
       any: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/feature/') || steps.changes.outputs.dsp_core == 'true' || steps.changes.outputs.dsp_library == 'true' || steps.changes.outputs.dsp_docs == 'true' || steps.changes.outputs.openhome == 'true' || steps.changes.outputs.audio_engine == 'true')) }}
@@ -41,6 +43,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      - name: Check for changes limited to CI contracts
+        id: source-scope
+        if: github.repository == 'Frieve-A/effetune' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if node tools/ci/source-verification.mjs contracts "$GITHUB_SHA"; then
+            echo contracts_only=true >> "$GITHUB_OUTPUT"
+          fi
       - name: Match path-scoped workflows
         id: changes
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))
@@ -123,6 +136,7 @@ jobs:
             openhome:
               - 'native/openhome-sidecar/**'
               - 'scripts/build-openhome-sidecar.mjs'
+              - 'scripts/retry-acquisition.mjs'
               - 'tools/openhome-linux-provenance.mjs'
               - 'tools/verify-openhome-package.mjs'
               - 'electron/openhome-*.cjs'
@@ -139,13 +153,21 @@ jobs:
               - 'dsp/**'
               - 'plugins/audio-processor.js'
               - 'plugins/dsp/**'
+              - 'plugins/vst3/**'
+              - 'plugins/au/**'
+              - 'plugins/hosted-plugin.js'
+              - 'plugins/plugins.txt'
+              - 'js/plugin-support-scripts.js'
               - 'scripts/build-audio-engine.mjs'
+              - 'scripts/retry-acquisition.mjs'
               - 'electron/audio-engine-*.cjs'
+              - 'electron/plugin-host-*.cjs'
               - 'js/native/**'
               - 'js/audio-manager.js'
               - 'js/audio/power-policy-controller.js'
               - 'js/audio/browser-input-controller.js'
               - 'js/audio/offline-processor.js'
+              - 'js/audio/midi-offline.js'
               - 'js/audio/audio-manager-live-midi.js'
               - 'js/audio/audio-manager-sfz-runtime.js'
               - 'js/ui/audio-player/{airplay-playback,live-pcm-*,midi-playback,network-live-pcm,openhome-playback-adapter,state-manager}.js'
@@ -154,14 +176,20 @@ jobs:
               - 'js/visualizer/**'
               - 'features/effetune-benchmark.js'
               - 'features/measurement/audio-utils/native-measurement.js'
+              - 'features/measurement/measurement-controller/pipeline-render.js'
               - 'js/audio/dsp-pipeline-descriptor.js'
               - 'js/audio/dsp-params.generated.js'
               - 'tests/cjs/*audio-engine*.test.cjs'
+              - 'tests/cjs/plugin-host-*.test.cjs'
               - 'tests/esm/native-audio-*.test.mjs'
+              - 'tests/esm/native-plugin-host*.test.mjs'
               - 'tests/esm/native-*-electron-browser.test.mjs'
               - 'tests/esm/effetune-benchmark-native.test.mjs'
               - 'tests/helpers/desktop-browser-electron-main.cjs'
+              - 'tests/helpers/au-window-probe.cpp'
               - 'tests/helpers/native-audio-electron.mjs'
+              - 'tests/helpers/native-plugin-fixtures.mjs'
+              - 'tests/helpers/run-au-host-tests.mjs'
               - 'tests/helpers/sf2-fixture.mjs'
               - 'tests/helpers/sf2-runtime-fixture.mjs'
               - 'tests/helpers/native-audio-engine-parity.mjs'
@@ -195,6 +223,7 @@ jobs:
       (needs.dsp-library-preflight.result == 'success' || needs.dsp-library-preflight.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,7 +259,7 @@ jobs:
         run: >-
           find native/audio-engine -path native/audio-engine/vendor -prune -o \( -name '*.cpp' -o -name '*.h' \) -print0 |
           xargs -0 clang-format --style=file:dsp/.clang-format --dry-run --Werror
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -238,7 +267,28 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Verify dependency registry signatures
         run: npm run verify:npm-signatures
+      - name: Find full verification on main for the tag commit
+        id: source-verification
+        if: github.repository == 'Frieve-A/effetune' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if node tools/ci/source-verification.mjs reuse "$GITHUB_SHA"; then
+            echo reused=true >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify CI and release contracts
+        if: needs.scope.outputs.contracts_only == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run lint
+          node --test tests/esm/ci-release-trigger-contract.test.mjs tests/esm/ci-source-verification.test.mjs \
+            tests/esm/desktop-sources.test.mjs tests/esm/openhome-windows-workflow-contract.test.mjs \
+            tests/esm/msstore-release.test.mjs tests/esm/extension-release.test.mjs tests/esm/dsp-library-docs.test.mjs
       - name: Verify source and tests
+        if: needs.scope.outputs.contracts_only != 'true' && steps.source-verification.outputs.reused != 'true'
         run: npm run verify
 
   codeql-actions:
@@ -366,7 +416,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -423,7 +473,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -441,6 +491,18 @@ jobs:
           tests/esm/native-audio-engine-parity.test.mjs
           tests/esm/native-audio-engine-instruments.test.mjs
           tests/esm/native-audio-engine-soundfont-stream.test.mjs
+      - name: Verify the VST 3 host with the test plug-ins
+        env:
+          EFFETUNE_AUDIO_ENGINE_REQUIRED: '1'
+        run: >-
+          node --test --test-concurrency=1 tests/cjs/plugin-host-catalog.test.cjs
+          tests/cjs/plugin-host-main-process.test.cjs
+          tests/esm/native-plugin-host.test.mjs
+          tests/esm/native-plugin-host-midi.test.mjs
+          tests/esm/native-plugin-host-offline.test.mjs
+      - name: Verify the Audio Unit host with system and test plug-ins
+        if: runner.os == 'macOS'
+        run: node tests/helpers/run-au-host-tests.mjs
       - name: Verify native audio measurement and benchmarking
         env:
           EFFETUNE_AUDIO_ENGINE_REQUIRED: '1'
@@ -449,7 +511,7 @@ jobs:
           tests/esm/native-audio-engine-measurement.test.mjs
           tests/esm/effetune-benchmark-native.test.mjs
       - name: Install the project Electron runtime
-        run: node node_modules/electron/install.js
+        run: node scripts/retry-acquisition.mjs node node_modules/electron/install.js
       - name: Prepare virtual display and audio for Linux Electron
         if: runner.os == 'Linux'
         run: |
@@ -465,10 +527,11 @@ jobs:
         env:
           EFFETUNE_AUDIO_ENGINE_REQUIRED: '1'
         run: >-
-          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node --test --test-concurrency=1
+          ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1920x1200x24 -nolisten tcp"' || '' }} node --test --test-concurrency=1
           tests/esm/native-audio-driver-electron-browser.test.mjs
           tests/esm/native-external-sources-electron-browser.test.mjs
           tests/esm/native-offline-features-electron-browser.test.mjs
+          tests/esm/native-plugin-host-electron-browser.test.mjs
       - name: Verify native audio device enumeration
         run: node tools/smoke-audio-engine-device.mjs --list-only
       - name: Verify Linux GCC Debug build and tests
@@ -479,9 +542,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for executable in out/native/audio-engine/linux-x64/effetune-audio-engine{,-v3}; do
+          for executable in out/native/audio-engine/linux-x64/effetune-{audio-engine{,-v3},plugin-host}; do
             dependencies="$(readelf -d "$executable")"
-            if grep -E 'Shared library: \[lib(pulse|asound|stdc\+\+|gcc_s)' <<<"$dependencies"; then
+            # X11 and xcb are loaded at run time only when a plug-in editor opens.
+            if grep -E 'Shared library: \[lib(pulse|asound|stdc\+\+|gcc_s|X11|xcb)' <<<"$dependencies"; then
               exit 1
             fi
           done

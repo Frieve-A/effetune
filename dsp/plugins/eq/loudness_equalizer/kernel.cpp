@@ -1,6 +1,7 @@
 #include "effetune/kernel.h"
 #include "LoudnessEqualizerPluginParams.h"
 #include "effetune/dsp/biquad.h"
+#include "effetune/dsp/channel_lanes.h"
 #include "effetune/dsp/denormal_noise.h"
 
 #include <algorithm>
@@ -22,6 +23,13 @@ struct LoudnessState final {
   void reset() noexcept {
     low.reset();
     high.reset();
+  }
+
+  double filter(double sample, const Coefficients &low_shelf, const Coefficients &high_shelf,
+                double noise) noexcept {
+    const double filtered =
+        dsp::processBiquadDf1SampleWithDenormalNoise(sample, low_shelf, low, noise);
+    return dsp::processBiquadDf1SampleWithDenormalNoise(filtered, high_shelf, high, noise);
   }
 };
 
@@ -125,6 +133,26 @@ public:
       calculateCoefficients();
     }
 
+    if (ramp_remaining_ == 0u) {
+      const Coefficients low = low_shelf_;
+      const Coefficients high = high_shelf_;
+      const double volume = volume_gain_;
+      dsp::forEachChannelPair(channel_count, [&](std::uint32_t channel, auto lanes) noexcept {
+        dsp::processChannelLanes<decltype(lanes)::value>(
+            audio + channel * frame_count, frame_count, frame_count, &states_[channel],
+            [&](double input, LoudnessState &state, std::uint32_t frame) noexcept {
+              return state.filter(input, low, high, denormal_noise_.sample(frame)) * volume;
+            });
+      });
+    } else {
+      filterRamp(audio, channel_count, frame_count);
+      advanceTargets(frame_count);
+    }
+    denormal_noise_.advance(frame_count);
+  }
+
+private:
+  void filterRamp(float *audio, std::uint32_t channel_count, std::uint32_t frame_count) noexcept {
     for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
       LoudnessState &state = states_[channel];
       const std::uint32_t offset = channel * frame_count;
@@ -136,18 +164,12 @@ public:
         const Coefficients high = interpolate(high_shelf_, high_step_, position);
         const double volume = volume_gain_ + volume_step_ * position;
         const double noise = denormal_noise_.sample(frame);
-        const double low_output = dsp::processBiquadDf1SampleWithDenormalNoise(
-            static_cast<double>(audio[offset + frame]), low, state.low, noise);
-        const double high_output =
-            dsp::processBiquadDf1SampleWithDenormalNoise(low_output, high, state.high, noise);
-        audio[offset + frame] = static_cast<float>(high_output * volume);
+        audio[offset + frame] =
+            static_cast<float>(state.filter(audio[offset + frame], low, high, noise) * volume);
       }
     }
-    advanceTargets(frame_count);
-    denormal_noise_.advance(frame_count);
   }
 
-private:
   static Coefficients interpolate(const Coefficients &from, const Coefficients &step,
                                   double position) noexcept {
     return {from.b0 + step.b0 * position, from.b1 + step.b1 * position,

@@ -34,8 +34,8 @@ export function bindMidiDeviceSettings({ manager, inputSelect, outputSelect, ref
   };
   const refresh = async () => {
     refreshButton.disabled = true;
+    // The manager requests MIDI access itself while the device list is open.
     try {
-      await manager.ensureMidiAccess();
       await manager.syncRuntime();
     } finally { render(); }
   };
@@ -43,12 +43,12 @@ export function bindMidiDeviceSettings({ manager, inputSelect, outputSelect, ref
   for (const { select, change } of devices) select.addEventListener('change', change);
   refreshButton.addEventListener('click', refresh);
   render();
-  void manager?.setDialogOpen(true);
+  void manager?.setDialogOpen(true, 'devices');
   return () => {
     disposed = true;
     unsubscribe?.();
     for (const { select, change } of devices) select.removeEventListener('change', change);
     refreshButton.removeEventListener('click', refresh);
-    void manager?.setDialogOpen(false);
+    void manager?.setDialogOpen(false, 'devices');
   };
 }

@@ -1,6 +1,7 @@
 /**
  * UIEventHandler - Handles keyboard shortcuts, drag and drop events, and selection management
  */
+import { pluginHostRegistrationName } from '../../native/plugin-host-formats.js';
 import { PipelineCore } from './pipeline-core.js';
 import { PluginListManager } from '../plugin-list-manager.js'; // Temporary path
 import { readTextFromClipboard } from '../../utils/clipboard-utils.js';
@@ -944,10 +945,15 @@ export class UIEventHandler {
 
         const dataText = e.dataTransfer.getData('text/plain');
         
-        // Try to parse as JSON to check if it's a preset
+        let pluginName = dataText;
+        let hostedEntry = null;
+        // Try to parse as JSON to check if it's a preset or a hosted plug-in class
         try {
             const data = JSON.parse(dataText);
-            if (data.type === 'preset' && data.name) {
+            if (data.type === 'pluginHost' && data.entry) {
+                pluginName = pluginHostRegistrationName(data.entry.format);
+                hostedEntry = data.entry;
+            } else if (data.type === 'preset' && data.name) {
                 // Handle system preset drop
                 await this.handlePresetDrop(e, data.name);
                 return;
@@ -960,7 +966,6 @@ export class UIEventHandler {
             // Not JSON, continue with plugin handling
         }
 
-        const pluginName = dataText;
         // Access pluginManager safely
         if (pluginName && this.pipelineManager.pluginManager?.pluginClasses[pluginName]) {
             // Access createPlugin safely
@@ -969,6 +974,7 @@ export class UIEventHandler {
                 console.error(`Failed to create plugin instance: ${pluginName}`);
                 return; 
             }
+            if (hostedEntry) plugin.applyCatalogEntry(hostedEntry);
             
             // Ensure expandedPlugins and audioManager exist before using them
             if (!this.pipelineManager.expandedPlugins || !this.pipelineManager.audioManager) {

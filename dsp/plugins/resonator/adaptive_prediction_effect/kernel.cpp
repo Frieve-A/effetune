@@ -14,6 +14,9 @@
 #include <wasm_simd128.h>
 #elif defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
+#elif defined(__SSE__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 1)
+#include <xmmintrin.h>
+#define ET_ADAPTIVE_PREDICTION_SSE 1
 #endif
 
 namespace effetune::plugins::resonator {
@@ -48,6 +51,14 @@ inline Float4 splat4(float value) noexcept { return vdupq_n_f32(value); }
 inline Float4 add4(Float4 left, Float4 right) noexcept { return vaddq_f32(left, right); }
 inline Float4 subtract4(Float4 left, Float4 right) noexcept { return vsubq_f32(left, right); }
 inline Float4 multiply4(Float4 left, Float4 right) noexcept { return vmulq_f32(left, right); }
+#elif defined(ET_ADAPTIVE_PREDICTION_SSE)
+using Float4 = __m128;
+inline Float4 load4(const float *source) noexcept { return _mm_loadu_ps(source); }
+inline void store4(float *destination, Float4 value) noexcept { _mm_storeu_ps(destination, value); }
+inline Float4 splat4(float value) noexcept { return _mm_set1_ps(value); }
+inline Float4 add4(Float4 left, Float4 right) noexcept { return _mm_add_ps(left, right); }
+inline Float4 subtract4(Float4 left, Float4 right) noexcept { return _mm_sub_ps(left, right); }
+inline Float4 multiply4(Float4 left, Float4 right) noexcept { return _mm_mul_ps(left, right); }
 #else
 struct Float4 final {
   std::array<float, 4> lanes{};
@@ -83,6 +94,9 @@ Float4 flushTiny4(Float4 value) noexcept {
                              wasm_f32x4_lt(wasm_f32x4_abs(value), splat4(kMinimumMagnitude)));
 #elif defined(__ARM_NEON) || defined(__ARM_NEON__)
   return vbslq_f32(vcltq_f32(vabsq_f32(value), splat4(kMinimumMagnitude)), splat4(0.0F), value);
+#elif defined(ET_ADAPTIVE_PREDICTION_SSE)
+  const Float4 magnitude = _mm_andnot_ps(splat4(-0.0F), value);
+  return _mm_andnot_ps(_mm_cmplt_ps(magnitude, splat4(kMinimumMagnitude)), value);
 #else
   for (float &lane : value.lanes)
     lane = dsp::flush_denorm(lane, kMinimumMagnitude);

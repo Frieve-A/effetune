@@ -59,14 +59,21 @@ function fakeExecutor({ hold = false, fail = false } = {}) {
   const executeFile = (executable, args, callback) => {
     const call = { executable, args, killed: false };
     calls.push(call);
-    call.finish = () => callback(fail ? new Error('afconvert test failure') : null);
-    void fs.writeFile(args[5], Buffer.from('converted PCM')).then(() => {
+    let finished = false;
+    const complete = error => {
+      if (finished) return;
+      finished = true;
+      callback(error);
+    };
+    call.finish = () => complete(fail ? new Error('afconvert test failure') : null);
+    const writing = fs.writeFile(args[5], Buffer.from('converted PCM')).then(() => {
       started.resolve(call);
-      if (!hold) call.finish();
-    }, callback);
+      if (!hold && !call.killed) call.finish();
+    }, complete);
     return { kill(signal) {
       call.killed = signal;
-      queueMicrotask(() => callback(new Error('afconvert killed')));
+      // Like execFile, report closure only when the child can no longer write output.
+      void writing.then(() => complete(new Error('afconvert killed')));
     } };
   };
   return { executeFile, calls, started: started.promise };

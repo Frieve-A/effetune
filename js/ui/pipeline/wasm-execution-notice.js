@@ -1,4 +1,5 @@
 import { getPluginExecutionCapabilities } from '../../audio/plugin-execution-capabilities.js';
+import { isWasmDspPreferenceOff } from '../../audio/dsp-rollout.js';
 
 const unavailableReasons = new Set(['rolloutDisabled', 'wasmUnavailable', 'runtimeFallback']);
 const notices = new WeakMap();
@@ -16,7 +17,7 @@ function renderNotice(entry) {
     const { notice, state } = entry;
     if (!notice) return;
     const preferences = window.audioPreferences || window.electronIntegration?.audioPreferences || {};
-    const disabled = preferences.useWasmDsp === false;
+    const disabled = isWasmDspPreferenceOff(preferences);
     const unavailable = state?.state === 'bypassed' && unavailableReasons.has(state.reason);
     let message = '';
     if (unavailable || (!state && disabled)) {

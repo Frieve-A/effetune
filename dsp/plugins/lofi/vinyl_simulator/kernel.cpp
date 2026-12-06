@@ -512,7 +512,11 @@ public:
         audio[right_index] = static_cast<float>(dry_gain * dry_right + controls_.mix * wet_right);
       }
 
-      const StereoValue ideal = centerSignalPair(read_sample);
+      const StereoSample ideal =
+          sample_counter_ < latency_samples_
+              ? StereoSample{}
+              : signal_[static_cast<std::uint32_t>(sample_counter_ - latency_samples_) &
+                        kSignalMask];
       updateStatistics(ideal.left, ideal.right, pickup_left, pickup_right, meter_alpha);
       advanceDefects(inverse_sample_rate);
       ++dry_position_;
@@ -699,7 +703,7 @@ private:
     if (sample_position < 0.0) {
       return 0.0;
     }
-    const std::int64_t base = static_cast<std::int64_t>(std::floor(sample_position));
+    const std::int64_t base = static_cast<std::int64_t>(sample_position);
     const double fraction = sample_position - static_cast<double>(base);
     const auto read = [this, wall](std::int64_t index) noexcept {
       if (index < 0) {
@@ -716,31 +720,6 @@ private:
                     (p2 - p0 +
                      fraction * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 +
                                  fraction * (3.0 * (p1 - p2) + p3 - p0)));
-  }
-
-  StereoValue centerSignalPair(double sample_position) const noexcept {
-    StereoValue result;
-    if (sample_position < 0.0) {
-      return result;
-    }
-    const std::int64_t base = static_cast<std::int64_t>(std::floor(sample_position));
-    const double fraction = sample_position - static_cast<double>(base);
-    const auto read = [this](std::int64_t index) noexcept {
-      return index < 0 ? StereoSample{} : signal_[static_cast<std::uint32_t>(index) & kSignalMask];
-    };
-    const StereoSample p0 = read(base - 1);
-    const StereoSample p1 = read(base);
-    const StereoSample p2 = read(base + 1);
-    const StereoSample p3 = read(base + 2);
-    const auto interpolate = [fraction](double v0, double v1, double v2, double v3) noexcept {
-      return v1 + 0.5 * fraction *
-                      (v2 - v0 +
-                       fraction * (2.0 * v0 - 5.0 * v1 + 4.0 * v2 - v3 +
-                                   fraction * (3.0 * (v1 - v2) + v3 - v0)));
-    };
-    result.left = interpolate(p0.left, p1.left, p2.left, p3.left);
-    result.right = interpolate(p0.right, p1.right, p2.right, p3.right);
-    return result;
   }
 
   void ensureRoughness(double maximum_s) noexcept {
@@ -802,7 +781,7 @@ private:
       return 0.0;
     }
     const double grid = position / kRoughStep;
-    const std::int64_t base = static_cast<std::int64_t>(std::floor(grid));
+    const std::int64_t base = static_cast<std::int64_t>(grid);
     const double fraction = grid - static_cast<double>(base);
     const StereoSample &first_sample = rough_[static_cast<std::uint32_t>(base) & kRoughMask];
     const StereoSample &second_sample = rough_[static_cast<std::uint32_t>(base + 1) & kRoughMask];
@@ -817,7 +796,7 @@ private:
     if (grid <= 0.0) {
       return result;
     }
-    const std::int64_t base = static_cast<std::int64_t>(std::floor(grid));
+    const std::int64_t base = static_cast<std::int64_t>(grid);
     const double fraction = grid - static_cast<double>(base);
     const std::uint32_t first_index = static_cast<std::uint32_t>(base) & kRoughMask;
     const std::uint32_t second_index = static_cast<std::uint32_t>(base + 1) & kRoughMask;
@@ -907,7 +886,7 @@ private:
       const double signal_position = center_sample + scan.signal_offsets[point];
       StereoValue signal;
       if (signal_position >= 0.0) {
-        const std::int64_t signal_base = static_cast<std::int64_t>(std::floor(signal_position));
+        const std::int64_t signal_base = static_cast<std::int64_t>(signal_position);
         if (signal_base != cached_signal_base) {
           cached_signal_base = signal_base;
           const auto load = [this, signal_base](std::int64_t relative) noexcept {

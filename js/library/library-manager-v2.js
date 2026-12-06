@@ -810,6 +810,7 @@ function normalizeScanState(event = {}) {
       })))
     } : {}),
     folderIds: Object.freeze([...folderIds]),
+    enumerated: counts?.enumerated,
     found: Number(counts?.found ?? 0),
     parsed: Number(counts?.parsed ?? 0),
     error: error?.message ?? error ?? null

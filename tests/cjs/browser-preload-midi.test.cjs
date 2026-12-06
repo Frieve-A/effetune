@@ -9,6 +9,7 @@ function loadPreload(midiFilesEnabled = false) {
   const electron = {
     contextBridge: { executeInMainWorld(value) { scripts.push(value); } },
     ipcRenderer: {
+      on() {},
       send: (...args) => ipcSends.push(args),
       sendSync: channel => channel === 'browser:midi-files-enabled' && midiFilesEnabled
     }

@@ -467,7 +467,7 @@ test('filterPlugins matches plugin names and categories, restores collapsed stat
     assert.equal(dynamics.style.display, '');
     assert.equal(dynamics.querySelectorAll('.plugin-item')[0].style.display, '');
     assert.equal(dynamics.querySelectorAll('.plugin-item')[1].style.display, 'none');
-    assert.equal(dynamics.querySelector('.plugin-category-items').style.display, 'flex');
+    assert.equal(dynamics.querySelector('.plugin-category-items').style.display, '');
     assert.equal(dynamics.querySelector('.category-effects-count').style.display, 'none');
     assert.equal(dynamics.querySelector('.collapse-indicator').textContent, '\u2335');
     assert.equal(delays.style.display, 'none');
@@ -481,7 +481,7 @@ test('filterPlugins matches plugin names and categories, restores collapsed stat
 
     manager.filterPlugins('plain');
     assert.equal(noDecorations.style.display, '');
-    assert.equal(noDecorations.querySelector('.plugin-category-items').style.display, 'flex');
+    assert.equal(noDecorations.querySelector('.plugin-category-items').style.display, '');
 
     manager.filterPlugins('');
     assert.deepEqual(calls.filter(call => call[0] === 'updateCategoryVisibility'), [
@@ -551,7 +551,7 @@ test('filterPresets matches preset names and categories, restores categories, an
     assert.equal(headphone.style.display, '');
     assert.equal(headphone.querySelectorAll('.plugin-item')[0].style.display, '');
     assert.equal(headphone.querySelectorAll('.plugin-item')[1].style.display, 'none');
-    assert.equal(headphone.querySelector('.plugin-category-items').style.display, 'flex');
+    assert.equal(headphone.querySelector('.plugin-category-items').style.display, '');
     assert.equal(headphone.querySelector('.category-effects-count').style.display, 'none');
     assert.equal(headphone.querySelector('.collapse-indicator').textContent, '\u2335');
     assert.equal(noMatch.style.display, 'none');
@@ -565,7 +565,7 @@ test('filterPresets matches preset names and categories, restores categories, an
 
     manager.filterPresets('bare');
     assert.equal(noDecorations.style.display, '');
-    assert.equal(noDecorations.querySelector('.plugin-category-items').style.display, 'flex');
+    assert.equal(noDecorations.querySelector('.plugin-category-items').style.display, '');
 
     manager.filterPresets('');
     assert.deepEqual(calls.filter(call => call[0] === 'updateCategoryVisibility'), [

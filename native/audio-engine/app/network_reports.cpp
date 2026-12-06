@@ -102,13 +102,23 @@ void checkNetworkDelays(DeviceHost &host) {
       continue;
     const bool l0Applied =
         io->pendingDelayRequest &&
-        io->appliedDelayRequest.load(std::memory_order_acquire) == io->pendingDelayRequest;
-    if (l0Applied) {
+        io->appliedDelayRequest.load(std::memory_order_acquire) == io->pendingDelayRequest &&
+        (branch || !host.tapCapable() || host.physicalDelayRequest() == io->pendingDelayRequest);
+    const auto gain = !branch && host.tapCapable()
+                          ? host.physicalLocalGain()
+                          : io->appliedLocalGain.load(std::memory_order_acquire);
+    const bool initial =
+        host.tapCapable() && !branch && !io->initialGainReported && gain >= 0 && host.running();
+    if (l0Applied || initial) {
       send({{"type", "networkDelayApplied"},
             {"branch", double(branch)},
-            {"requestId", double(io->pendingDelayRequest)},
+            {"requestId", double(l0Applied ? io->pendingDelayRequest : 0)},
+            {"localEnabled", gain == 1},
+            {"outputGeneration", double(host.outputGeneration())},
             {"localDelaySamples", double(io->requestedLocalDelay)}});
-      io->pendingDelayRequest = 0;
+      io->initialGainReported = true;
+      if (l0Applied)
+        io->pendingDelayRequest = 0;
     }
     const unsigned outputDelay = s->output().appliedDelay();
     if (io->reportedOutputDelay != outputDelay) {

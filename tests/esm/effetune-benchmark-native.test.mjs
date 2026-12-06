@@ -139,7 +139,9 @@ test('Android native benchmark chunks uploads, reuses the input, skips asset fai
   let status = 'ok';
   const androidBridge = { async request(command, payload) {
     calls.push({ command, payload });
-    return command === 'benchmark.run' ? { status, elapsedNs: 1e9, blocks: 100 } : {};
+    if (command !== 'benchmark.run') return {};
+    if (payload.profileQuanta) return { status, quantumNanoseconds: Array(512).fill(20000) };
+    return { status, elapsedNs: 1e9, blocks: 100 };
   } };
   await withGlobals({ window }, async () => {
     const runtime = await nativeRuntime({ androidBridge, warning() {} });
@@ -150,6 +152,11 @@ test('Android native benchmark chunks uploads, reuses the input, skips asset fai
     await runtime.benchmarkPlugin(new VolumePlugin(), input, options);
     assert.equal(calls.filter(call => call.payload?.kind === 'input').length, 1);
     assert.equal(calls.filter(call => call.command === 'benchmark.run').length, 2);
+    const profiled = await runtime.benchmarkPlugin(new VolumePlugin(), input,
+      { ...options, includeUnderrunRisk: true });
+    assert.equal(profiled.underrunRisk.riskPercent, 0);
+    assert.equal(profiled.underrunRisk.meanPercent, 0.75);
+    assert.equal(calls.filter(call => call.payload?.profileQuanta).length, 5);
 
     calls.length = 0;
     status = 'asset';
@@ -252,8 +259,10 @@ test('native null benchmark processes Volume, IR Reverb, Room EQ and SoundFont P
       [new RoomEqPlugin(), createRoomEqBenchmarkAssets({ sampleRate, channelCount, taps: 32768, latency: '128' })],
       [new SoundFontPlayerPlugin(), await soundFontAssets()]
     ]) {
-      const result = await runtime.benchmarkPlugin(plugin, input, { channelCount, assets, warmupFrames });
+      const result = await runtime.benchmarkPlugin(plugin, input,
+        { channelCount, assets, warmupFrames, includeUnderrunRisk: true });
       assert.ok(result.samplesPerSecond > 0 && Number.isFinite(result.samplesPerSecond), JSON.stringify(result));
+      assert.ok(result.underrunRisk?.meanPercent > 0, JSON.stringify(result));
     }
   } finally {
     await runtime.close();

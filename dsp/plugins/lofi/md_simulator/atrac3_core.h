@@ -219,13 +219,17 @@ public:
 
   // Consumes one frame of PCM and fills the gain envelopes of `frame`.  The
   // resulting spectrum is left in spectrum() for the allocator.
-  void analyze(const double *pcm, Atrac3Frame &frame) noexcept {
-    qmf1_.process(pcm, kFrameSamples, low_.data(), high_.data());
-    qmf2Low_.process(low_.data(), kFrameSamples / 2u, band_[0].data(), band_[1].data());
+  void analyzeSamples(const double *pcm, std::size_t offset, std::size_t count) noexcept {
+    qmf1_.process(pcm, count, low_.data(), high_.data());
+    qmf2Low_.process(low_.data(), count / 2u, band_[0].data() + offset / 4u,
+                     band_[1].data() + offset / 4u);
     // The upper branch is spectrally mirrored, so its lower output is the top
     // band and its upper output is band 2.
-    qmf2High_.process(high_.data(), kFrameSamples / 2u, band_[3].data(), band_[2].data());
+    qmf2High_.process(high_.data(), count / 2u, band_[3].data() + offset / 4u,
+                      band_[2].data() + offset / 4u);
+  }
 
+  void analyzeBands(Atrac3Frame &frame) noexcept {
     for (std::size_t band = 0u; band < kBandCount; ++band) {
       // buildEnvelope() leaves the curve it decided on in curve_, so the division
       // below and the neighbourhood bookkeeping cannot drift apart.
@@ -462,118 +466,62 @@ public:
   // their own.  Production never enables it.
   void setTransparent(bool transparent) noexcept { transparent_ = transparent; }
 
-  // `frames` must already carry the gain envelopes for the frame.  Returns the
-  // total bit count of the coded frame, including the shared joint stereo field.
-  std::uint32_t allocate(const double *const *spectra, Atrac3Frame *const *frames,
-                         std::size_t channels, const ModeConfig &config) noexcept {
-    const std::size_t count = std::min(channels, kMaxChannels);
-    const std::size_t shared =
-        (config.jointStereo && count >= 2u) ? kJointModeBits : static_cast<std::size_t>(0u);
-    if (transparent_) {
-      measure(spectra, count);
-      std::uint32_t total = static_cast<std::uint32_t>(shared);
-      for (std::size_t channel = 0u; channel < count; ++channel) {
-        frames[channel]->activeUnits = static_cast<std::uint8_t>(kQuCount);
+  static constexpr std::size_t kAllocationParts = 8u;
+
+  // LP2 searches a separate budget per channel. LP4 shares one across the pair.
+  // Preserve the bisection order and carry its bracket across the work slots.
+  void allocatePart(const double *const *spectra, Atrac3Frame *const *frames, std::size_t channels,
+                    const ModeConfig &config, std::size_t part) noexcept {
+    const std::size_t groups = config.jointStereo ? 1u : channels;
+    const std::size_t partsPerGroup = kAllocationParts / groups;
+    const std::size_t first = config.jointStereo ? 0u : part / partsPerGroup;
+    const std::size_t end = config.jointStereo ? channels : first + 1u;
+    const auto localPart = part % partsPerGroup;
+    if (localPart == 0u) {
+      globalPeak_ = 0.0;
+      for (auto channel = first; channel < end; ++channel)
+        measureChannel(channel, spectra[channel]);
+      std::array<std::uint16_t, kMaxChannels> active{};
+      fixedBits_ = config.jointStereo && channels == 2u ? kJointModeBits : 0u;
+      for (auto channel = first; channel < end; ++channel) {
+        active[channel] =
+            transparent_ ? kQuCount : chooseActiveUnits(channel, config.maxActiveUnits);
+        frames[channel]->activeUnits = static_cast<std::uint8_t>(active[channel]);
         frames[channel]->toneComponentCount = 0u;
-        const std::size_t bits =
-            frameHeaderBits(*frames[channel]) + codeChannel(channel, spectra[channel],
-                                                            static_cast<std::uint16_t>(kQuCount),
-                                                            0.0, true, frames[channel]);
-        frames[channel]->usedBits = static_cast<std::uint32_t>(bits);
-        total += static_cast<std::uint32_t>(bits);
+        fixedBits_ += frameHeaderBits(*frames[channel]);
       }
-      return total;
-    }
-
-    if (!config.jointStereo) {
-      std::uint32_t total = 0u;
-      for (std::size_t channel = 0u; channel < count; ++channel) {
-        total += static_cast<std::uint32_t>(allocateIndependentChannel(
-            channel, spectra[channel], frames[channel], config.maxActiveUnits, kLp2FrameBits));
-      }
-      return total;
-    }
-
-    measure(spectra, count);
-
-    std::array<std::uint16_t, kMaxChannels> active{};
-    chooseActiveUnits(count, config.maxActiveUnits, active);
-    computeTargets(0u, count, active);
-
-    std::size_t fixed = shared;
-    for (std::size_t channel = 0u; channel < count; ++channel) {
-      frames[channel]->activeUnits = static_cast<std::uint8_t>(active[channel]);
-      frames[channel]->toneComponentCount = 0u;
-      fixed += frameHeaderBits(*frames[channel]);
-    }
-
-    double lowOffset = -(maxTarget_ + 1.0);
-    double highOffset = lowOffset + kAllocSearchSpan;
-    for (std::size_t iteration = 0u; iteration < kAllocSearchIterations; ++iteration) {
-      const double middle = 0.5 * (lowOffset + highOffset);
-      std::size_t bits = fixed;
-      for (std::size_t channel = 0u; channel < count; ++channel) {
-        bits += codeChannel(channel, spectra[channel], active[channel], middle, false, nullptr);
-      }
-      if (bits <= config.budgetBits) {
-        lowOffset = middle;
-      } else {
-        highOffset = middle;
+      if (!transparent_) {
+        computeTargets(first, end - first, active);
+        lowOffset_ = -(maxTarget_ + 1.0);
+        highOffset_ = lowOffset_ + kAllocSearchSpan;
       }
     }
-
-    std::uint32_t total = static_cast<std::uint32_t>(shared);
-    for (std::size_t channel = 0u; channel < count; ++channel) {
-      const std::size_t bits =
-          frameHeaderBits(*frames[channel]) +
-          codeChannel(channel, spectra[channel], active[channel], lowOffset, true, frames[channel]);
-      frames[channel]->usedBits = static_cast<std::uint32_t>(bits);
-      total += static_cast<std::uint32_t>(bits);
+    if (!transparent_) {
+      static_assert(kAllocSearchIterations % kAllocationParts == 0u);
+      const auto budget = config.jointStereo ? config.budgetBits : kLp2FrameBits;
+      for (std::size_t i = 0u; i < kAllocSearchIterations / partsPerGroup; ++i) {
+        const double middle = 0.5 * (lowOffset_ + highOffset_);
+        std::size_t bits = fixedBits_;
+        for (auto channel = first; channel < end; ++channel)
+          bits += codeChannel(channel, spectra[channel], frames[channel]->activeUnits, middle,
+                              false, nullptr);
+        if (bits <= budget)
+          lowOffset_ = middle;
+        else
+          highOffset_ = middle;
+      }
     }
-    return total;
+    if (localPart + 1u == partsPerGroup) {
+      for (auto channel = first; channel < end; ++channel) {
+        auto &frame = *frames[channel];
+        frame.usedBits = static_cast<std::uint32_t>(
+            frameHeaderBits(frame) +
+            codeChannel(channel, spectra[channel], frame.activeUnits, lowOffset_, true, &frame));
+      }
+    }
   }
 
 private:
-  std::size_t allocateIndependentChannel(std::size_t channel, const double *spectrum,
-                                         Atrac3Frame *frame, std::uint16_t maxActiveUnits,
-                                         std::size_t budgetBits) noexcept {
-    globalPeak_ = 0.0;
-    measureChannel(channel, spectrum);
-
-    std::array<std::uint16_t, kMaxChannels> active{};
-    active[channel] = chooseActiveUnits(channel, maxActiveUnits);
-    computeTargets(channel, 1u, active);
-
-    frame->activeUnits = static_cast<std::uint8_t>(active[channel]);
-    frame->toneComponentCount = 0u;
-    const std::size_t fixed = frameHeaderBits(*frame);
-
-    double lowOffset = -(maxTarget_ + 1.0);
-    double highOffset = lowOffset + kAllocSearchSpan;
-    for (std::size_t iteration = 0u; iteration < kAllocSearchIterations; ++iteration) {
-      const double middle = 0.5 * (lowOffset + highOffset);
-      const std::size_t bits =
-          fixed + codeChannel(channel, spectrum, active[channel], middle, false, nullptr);
-      if (bits <= budgetBits) {
-        lowOffset = middle;
-      } else {
-        highOffset = middle;
-      }
-    }
-
-    const std::size_t bits =
-        fixed + codeChannel(channel, spectrum, active[channel], lowOffset, true, frame);
-    frame->usedBits = static_cast<std::uint32_t>(bits);
-    return bits;
-  }
-
-  void measure(const double *const *spectra, std::size_t channels) noexcept {
-    globalPeak_ = 0.0;
-    for (std::size_t channel = 0u; channel < channels; ++channel) {
-      measureChannel(channel, spectra[channel]);
-    }
-  }
-
   void measureChannel(std::size_t channel, const double *spectrum) noexcept {
     for (std::size_t unit = 0u; unit < kQuCount; ++unit) {
       const std::size_t start = kQuOffset[unit];
@@ -606,13 +554,6 @@ private:
       }
     }
     return std::min(maxActiveUnits, std::max<std::uint16_t>(kMinActiveUnits, need));
-  }
-
-  void chooseActiveUnits(std::size_t channels, std::uint16_t maxActiveUnits,
-                         std::array<std::uint16_t, kMaxChannels> &active) const noexcept {
-    for (std::size_t channel = 0u; channel < channels; ++channel) {
-      active[channel] = chooseActiveUnits(channel, maxActiveUnits);
-    }
   }
 
   // Per unit bit targets, btot = T * bvar + (1 - T) * bfix.  For LP4 the mean and
@@ -718,6 +659,9 @@ private:
     return bits;
   }
 
+  std::size_t fixedBits_ = 0u;
+  double lowOffset_ = 0.0;
+  double highOffset_ = 0.0;
   bool transparent_ = false;
   double globalPeak_ = 0.0;
   double maxTarget_ = 0.0;
@@ -864,7 +808,7 @@ private:
 // channel; nothing is allocated after prepare().
 //
 // A real time caller that cannot afford a whole frame inside one audio quantum
-// can run the frame as four separate steps instead; see the work spreading block
+// can run analysis, allocation and decoding in separate slots; see the methods
 // below.  processFrame() is defined as exactly that sequence, so the two entry
 // points are bit identical.
 class Atrac3Codec {
@@ -920,26 +864,22 @@ public:
 
   void setTransparent(bool transparent) noexcept { allocator_.setTransparent(transparent); }
 
-  // -- Work spreading -------------------------------------------------------
-  // One frame as four steps that a real time caller can run at four different
-  // codec sample times.  The order is fixed: beginFrame, then analyzeChannel()
-  // once per active channel, then allocateFrame, then finishFrame.  The frame
-  // input is copied into the codec by beginFrame(), so the caller may reuse its
-  // input buffer as soon as that step returns; the decoded samples only become
-  // available at finishFrame().  Nothing is allocated by any of the four.
-  void beginFrame(const double *input, std::size_t stride) noexcept {
+  // The QMF banks are causal. Feed complete groups of four samples as the frame arrives.
+  void analyzeSamples(const double *input, std::size_t stride, std::size_t offset,
+                      std::size_t count) noexcept {
     jointActive_ = config_.jointStereo && channels_ == 2u;
-    for (std::size_t n = 0u; n < kFrameSamples; ++n) {
-      if (jointActive_) {
-        const double left = input[n];
-        const double right = input[stride + n];
+    if (jointActive_) {
+      for (std::size_t n = 0u; n < count; ++n) {
+        const double left = input[offset + n];
+        const double right = input[stride + offset + n];
         coding_[n] = 0.5 * (left + right);
         coding_[kFrameSamples + n] = 0.5 * (left - right);
-      } else {
-        for (std::size_t channel = 0u; channel < channels_; ++channel) {
-          coding_[channel * kFrameSamples + n] = input[channel * stride + n];
-        }
       }
+    }
+    for (std::size_t channel = 0u; channel < channels_; ++channel) {
+      const double *pcm = jointActive_ ? coding_.data() + channel * kFrameSamples
+                                       : input + channel * stride + offset;
+      encoder_[channel].analyzeSamples(pcm, offset, count);
     }
   }
 
@@ -948,17 +888,24 @@ public:
       return;
     }
     frame_[channel].clear();
-    encoder_[channel].analyze(coding_.data() + channel * kFrameSamples, frame_[channel]);
+    encoder_[channel].analyzeBands(frame_[channel]);
   }
 
-  void allocateFrame() noexcept {
-    lastFrameBits_ = allocator_.allocate(spectra_.data(), framePointer_.data(), channels_, config_);
-  }
-
-  void finishFrame(double *output, std::size_t stride) noexcept {
-    for (std::size_t channel = 0u; channel < channels_; ++channel) {
-      decoder_[channel].decodeFrame(frame_[channel], decoded_.data() + channel * kFrameSamples);
+  void allocatePart(std::size_t part) noexcept {
+    allocator_.allocatePart(spectra_.data(), framePointer_.data(), channels_, config_, part);
+    if (part + 1u == Atrac3Allocator::kAllocationParts) {
+      lastFrameBits_ = jointActive_ ? kJointModeBits : 0u;
+      for (std::size_t channel = 0u; channel < channels_; ++channel)
+        lastFrameBits_ += frame_[channel].usedBits;
     }
+  }
+
+  void decodeChannel(std::size_t channel) noexcept {
+    if (channel < channels_)
+      decoder_[channel].decodeFrame(frame_[channel], decoded_.data() + channel * kFrameSamples);
+  }
+
+  void writeFrame(double *output, std::size_t stride) noexcept {
     for (std::size_t n = 0u; n < kFrameSamples; ++n) {
       if (jointActive_) {
         const double mid = decoded_[n];
@@ -974,12 +921,15 @@ public:
   }
 
   void processFrame(const double *input, double *output, std::size_t stride) noexcept {
-    beginFrame(input, stride);
+    analyzeSamples(input, stride, 0u, kFrameSamples);
     for (std::size_t channel = 0u; channel < channels_; ++channel) {
       analyzeChannel(channel);
     }
-    allocateFrame();
-    finishFrame(output, stride);
+    for (std::size_t part = 0u; part < Atrac3Allocator::kAllocationParts; ++part)
+      allocatePart(part);
+    for (std::size_t channel = 0u; channel < channels_; ++channel)
+      decodeChannel(channel);
+    writeFrame(output, stride);
   }
 
 private:

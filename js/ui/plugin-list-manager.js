@@ -2,6 +2,21 @@ import { SearchManager } from './plugin-list/search-manager.js';
 import { CollapseManager } from './plugin-list/collapse-manager.js';
 import { DragDropManager } from './plugin-list/drag-drop-manager.js';
 import { PresetManager } from './plugin-list/preset-manager.js';
+import { isPluginHostName } from '../native/plugin-host-formats.js';
+
+// One list item per installed class of the requested format, sorted by name.
+function hostedListEntries(Hosted, format) {
+    if (!Hosted || Hosted.hostUnavailableReason() === 'webOnly') return [];
+    return (Hosted.catalog?.classes || []).filter(entry => entry.format === format)
+        .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+}
+
+// Effect categories before instrument categories. The VST 3 "Other" subcategory comes last in each group.
+function compareHostedCategories([a, left], [b, right], format) {
+    const instruments = Number(left.instrument) - Number(right.instrument);
+    const other = format === 'vst3' ? Number(a.endsWith(': Other')) - Number(b.endsWith(': Other')) : 0;
+    return instruments || other || a.localeCompare(b, 'en', { sensitivity: 'base' });
+}
 
 export class PluginListManager {
     constructor(pluginManager) {
@@ -44,7 +59,8 @@ export class PluginListManager {
         contentContainer.className = 'plugin-list-content';
 
         // Create category sections from dynamically loaded categories
-        for (const [category, {description, plugins}] of Object.entries(this.pluginManager.effectCategories)) {
+        for (const [category, items] of this.listSections()) {
+            const effectCount = items.length;
             // Initialize collapsed state if not already set
             if (this.collapseManager.collapsedCategories[category] === undefined) {
                 this.collapseManager.collapsedCategories[category] = false; // Default to expanded
@@ -82,7 +98,7 @@ export class PluginListManager {
             // Create effect count display for collapsed state
             const effectsCountDisplay = document.createElement('div');
             effectsCountDisplay.className = 'category-effects-count';
-            effectsCountDisplay.textContent = `${plugins.length} effects`;
+            effectsCountDisplay.textContent = `${effectCount} effects`;
             
             // Add title and items containers to the row (in the correct order)
             categoryRow.appendChild(categoryTitle);
@@ -101,26 +117,24 @@ export class PluginListManager {
                 pluginItemsContainer.style.display = 'none';
                 effectsCountDisplay.style.display = 'block';
             } else {
-                pluginItemsContainer.style.display = 'flex';
+                pluginItemsContainer.style.display = '';
                 effectsCountDisplay.style.display = 'none';
             }
 
             // Add plugins for this category
-            plugins.forEach(name => {
-                if (this.pluginManager.pluginClasses[name]) {
-                    const plugin = new this.pluginManager.pluginClasses[name]();
-                    try {
-                        const item = this.createPluginItem(plugin);
-                        pluginItemsContainer.appendChild(item);
-                    } finally {
-                        plugin.cleanup();
-                    }
+            for (const createPlugin of items) {
+                const plugin = createPlugin();
+                if (!plugin) continue;
+                try {
+                    pluginItemsContainer.appendChild(this.createPluginItem(plugin));
+                } finally {
+                    plugin.cleanup();
                 }
-            });
+            }
             
             // Add row to container
             contentContainer.appendChild(categoryRow);
-            totalEffects += plugins.length;
+            totalEffects += effectCount;
         }
 
         // Find existing content container and remove it if it exists
@@ -137,14 +151,73 @@ export class PluginListManager {
         effectCountDiv.textContent = `${totalEffects} effects available`;
         this.pluginList.appendChild(effectCountDiv);
 
+        this.loadPluginHostCatalog();
+    }
+
+    // [category, plugin factories] in plugins.txt order. A hosted format stands for the
+    // categories made from the installed classes; one without classes is left out.
+    listSections() {
+        const { effectCategories, pluginClasses } = this.pluginManager;
+        const sections = [];
+        for (const [category, { plugins }] of Object.entries(effectCategories)) {
+            if (!isPluginHostName(category)) {
+                sections.push([category, plugins.map(name => () => pluginClasses[name] ? new pluginClasses[name]() : null)]);
+                continue;
+            }
+            const Plugin = pluginClasses[category];
+            if (!Plugin) continue;
+            const groups = new Map();
+            for (const entry of hostedListEntries(globalThis.window?.HostedPlugin, Plugin.format)) {
+                const listCategory = Plugin.listCategory(entry);
+                if (!groups.has(listCategory)) groups.set(listCategory, { instrument: entry.kind === 'inst', factories: [] });
+                groups.get(listCategory).factories.push(() => {
+                    const plugin = new Plugin();
+                    plugin.applyCatalogEntry(entry);
+                    return plugin;
+                });
+            }
+            sections.push(...[...groups].sort((a, b) => compareHostedCategories(a, b, Plugin.format))
+                .map(([name, group]) => [name, group.factories]));
+        }
+        return sections;
+    }
+
+    // Load the installed classes once and rebuild the list whenever they change.
+    async loadPluginHostCatalog() {
+        const Hosted = window.HostedPlugin;
+        const api = window.electronAPI?.pluginHostV1;
+        if (this._pluginHostCatalogRequested || !Hosted || !api || Hosted.hostUnavailableReason() === 'webOnly') return;
+        this._pluginHostCatalogRequested = true;
+        const apply = catalog => {
+            // A scan reports each module as it finishes; wait for the complete result so a
+            // partial catalog neither marks unscanned classes missing nor rebuilds the list per module.
+            if (catalog?.scanning) return;
+            Hosted.catalog = catalog;
+            // Other tabs rebuild the effect list from the new catalog when switching back to Effects.
+            const { searchManager } = this;
+            if (searchManager.currentTab === 'effects') {
+                this.initPluginList();
+                if (searchManager.searchInput.value) searchManager.applySearchFilter(searchManager.searchInput.value);
+            }
+            const audioManager = window.audioManager;
+            for (const plugin of [...(audioManager?.pipeline || []), ...(audioManager?.pipelineB || [])]) {
+                plugin.onPluginHostCatalogChanged?.();
+            }
+        };
+        try {
+            api.onCatalogChanged(apply);
+            apply(await api.catalog());
+        } catch (error) {
+            console.warn('[Plug-in host] Could not load the plug-in catalog:', error);
+        }
     }
 
     createPluginItem(plugin) {
         const item = document.createElement('div');
         item.className = 'plugin-item';
         item.draggable = true;
-        item.textContent = plugin.name;
-        const aliases = plugin.constructor.searchAliases;
+        item.textContent = plugin.displayName ?? plugin.name;
+        const aliases = plugin.searchAliases ?? plugin.constructor.searchAliases;
         if (Array.isArray(aliases)) {
             const normalizedAliases = aliases
                 .filter(alias => typeof alias === 'string' && alias.trim() !== '')
@@ -156,7 +229,7 @@ export class PluginListManager {
         
         const description = document.createElement('div');
         description.className = 'plugin-description';
-        description.textContent = plugin.description;
+        description.textContent = plugin.catalogEntry ? plugin.vd || plugin.name : plugin.description;
         item.appendChild(description);
 
         this.setupPluginItemEvents(item, plugin);
@@ -267,6 +340,7 @@ export class PluginListManager {
     addPluginToPipeline(plugin, { mobile = false } = {}) {
         const newPlugin = this.pluginManager.createPlugin(plugin.name);
         if (!newPlugin) return null;
+        if (plugin.catalogEntry) newPlugin.applyCatalogEntry(plugin.catalogEntry);
 
         const pipelineManager = window.uiManager?.pipelineManager;
         if (!pipelineManager) return null;

@@ -6,6 +6,7 @@ import { createInitialPowerSnapshot } from '../../js/audio/power-snapshot.js';
 import { collectDiagnosticFile } from '../../js/diagnostics/diagnostic-bundle.js';
 import { recordDiagnosticEvent, rememberDiagnosticNames, rememberDiagnosticTrack, startDiagnosticRecording } from '../../js/diagnostics/diagnostic-log.js';
 import { addDiagnosticWord, redactDiagnosticText } from '../../js/diagnostics/diagnostic-redaction.js';
+import { createTrackFromMetadata } from '../../js/library/metadata/metadata-mapper.js';
 import { UIManager } from '../../js/ui-manager.js';
 import { encodePipelineStateJson } from '../../js/utils/pipeline-state-codec.js';
 
@@ -85,7 +86,7 @@ test('player format uses rolling decoder metadata and falls back to actual media
     let { text } = await collectDiagnosticFile(win);
     assert.doesNotMatch(text, /private\.wav|never include/);
     assert.deepEqual(JSON.parse(text).player.format, {
-        container: 'dsf', codec: 'dsd', sampleRate: 2822400, channels: 2, durationSec: 92.5
+        container: 'dsf', codec: 'dsd', sampleRate: 2822400, bitsPerSample: null, channels: 2, durationSec: 92.5
     });
     context.rollingTransport.metadata = { containerMimeType: 'audio/unrecognized-secret', codec: 'unrecognized-secret' };
     ({ text } = await collectDiagnosticFile(win));
@@ -95,7 +96,7 @@ test('player format uses rolling decoder metadata and falls back to actual media
     state.playbackMode = 'audioElement';
     context.currentPlaybackDecision.committedMode = 'media';
     assert.deepEqual(JSON.parse((await collectDiagnosticFile(win)).text).player.format, {
-        container: 'wav', codec: 'pcm', sampleRate: 44100, channels: 1, durationSec: 32.75
+        container: 'wav', codec: 'pcm', sampleRate: 44100, bitsPerSample: null, channels: 1, durationSec: 32.75
     });
 });
 
@@ -252,23 +253,36 @@ test('history aligns capture decisions, visibility, worklet gaps, recovery attem
 test('the readable summary reports the native driver, sample rate conversion and buffer latency', async () => {
     const win = createWindow();
     // The input converter currently consumes 10 ppm more input per output frame than nominal.
-    const native = { openSettings: { latency: 'balanced' }, captureRatio: 44100 / 96000 * 1.00001,
-        session: { sampleRate: 96000, deviceRate: 48000, captureRate: 44100, periodFrames: 480, inputChannels: 2 },
+    const native = { openSettings: { wasapiBufferMs: 8 }, captureRatio: 44100 / 96000 * 1.00001,
+        session: { sampleRate: 96000, deviceRate: 48000, captureRate: 44100, outputBufferFrames: 480, inputChannels: 2 },
         latency: { outputLatencyFrames: 960, inputLatencyFrames: 441, outputConverterDelayFrames: 192,
             captureTargetFrames: 882, captureConverterDelayFrames: 441, feedFrames: 1024 } };
-    win.audioManager = { getDiagnosticNativeState: () => native, getOutputChannelCount: () => 2,
+    const browserInput = { active: true, stream: { getAudioTracks: () => [{ getSettings: () => ({ sampleRate: 48000 }) }] } };
+    win.audioManager = { getDiagnosticNativeState: () => native, getOutputChannelCount: () => 2, ioManager: { browserInput },
         getTotalPipelineLatencySamples: () => 960, contextManager: { audioContext: { sampleRate: 96000 } } };
+    const track = { name: 'song.wav', sampleRate: 44100, bitsPerSample: 24 };
+    win.uiManager = { audioPlayer: { stateManager: { getStateSnapshot: () => ({ currentTrack: track }) }, contextManager: {} } };
     win.electronAPI = { diagnostics: { collect: () => ({ events: [], environment: { platform: 'win32',
         systemVersion: '10.0.26300', arch: 'x64', electron: '39.2.0', chromium: '142.0.0.0', appVersion: '2.20.0' } }) } };
     const lines = async () => (await collectDiagnosticFile(win)).summary.split('\n').map(line => line.trim());
     const running = await lines();
+    assert.equal(JSON.parse((await collectDiagnosticFile(win)).text).audio.input.browserSampleRate, 48000);
     for (const line of ['App: EffeTune 2.20.0', 'OS: Windows 10.0.26300 (x64)', 'Driver: WASAPI',
         'Output device: System default (2 ch)', 'Input device: System default (2 ch)', 'Output sample rate conversion: 96000 Hz → 48000 Hz',
-        'Input sample rate conversion: 44100 Hz → 96000 Hz, adjusted to follow the output device clock (current input rate adjustment: +10.0 ppm)', 'Latency setting: Mid', 'Device buffer: 480 samples (10.0 ms)',
+        'Input sample rate conversion: 44100 Hz → 96000 Hz, adjusted to follow the output device clock (current input rate adjustment: +10.0 ppm)', 'Target buffer (ms): 8', 'Device buffer: 480 samples (10.0 ms)',
         'Output latency: 22.0 ms (driver and device 20.0 ms + sample rate conversion 2.0 ms)',
         'Input latency: 40.0 ms (driver and device 10.0 ms + input buffer 20.0 ms + sample rate conversion 10.0 ms)',
-        'Transfer buffer from the app window to the driver: 10.7 ms', 'Total Delay (effect pipeline): 10.0 ms (960 samples)'
+        'Transfer buffer from the app window to the driver: 10.7 ms', 'Total Delay (effect pipeline): 10.0 ms (960 samples)',
+        'Current track: 44100 Hz, 24-bit', 'Browser audio: 48000 Hz', 'Current track sample rate conversion: 44100 Hz → 96000 Hz',
+        'Browser audio sample rate conversion: 48000 Hz → 96000 Hz'
     ]) assert.ok(running.includes(line), line);
+    track.sampleRate = 96000;
+    delete track.bitsPerSample;
+    browserInput.active = false;
+    const unconverted = await lines();
+    for (const line of ['Current track: 96000 Hz', 'Current track sample rate conversion: None']) assert.ok(unconverted.includes(line), line);
+    assert.ok(!unconverted.some(line => line.startsWith('Browser audio')));
+    assert.ok(!('browserSampleRate' in JSON.parse((await collectDiagnosticFile(win)).text).audio.input));
     native.session.captureRate = 96000;
     native.captureRatio = 1;
     assert.ok((await lines()).includes('Input sample rate conversion: Fine adjustment only, to follow the output device clock (current input rate adjustment: 0.0 ppm)'));
@@ -278,10 +292,51 @@ test('the readable summary reports the native driver, sample rate conversion and
     assert.ok(!stopped.includes('Sample rates'));
 });
 
+test('the summary reads the source format once when playback does not carry it, without a lossy bit depth', async () => {
+    const win = createWindow();
+    win.audioManager = { getOutputChannelCount: () => 2, contextManager: { audioContext: { sampleRate: 96000 } } };
+    // Catalog rows scanned before lossy depths were dropped keep MP4's nominal 16-bit sample size for AAC.
+    const rows = {
+        flac: { sampleRate: 44100, bitsPerSample: 24 },
+        aac: { codec: 'MPEG-4/AAC', sampleRate: 48000, bitsPerSample: 16 }
+    };
+    let reads = 0;
+    let track = { name: 'Song', libraryTrackId: 'flac' };
+    win.uiManager = { libraryManager: { getTrack: async id => (reads++, rows[id]) },
+        audioPlayer: { stateManager: { getStateSnapshot: () => ({ currentTrack: track }) }, contextManager: {} } };
+    const lines = async () => (await collectDiagnosticFile(win)).summary.split('\n').map(line => line.trim());
+    for (let i = 0; i < 2; i++) {
+        const { summary, text } = await collectDiagnosticFile(win);
+        for (const line of ['Current track: 44100 Hz, 24-bit', 'Current track sample rate conversion: 44100 Hz → 96000 Hz']) {
+            assert.ok(summary.split('\n').map(item => item.trim()).includes(line), line);
+        }
+        // The saved file carries the same completed format as the summary.
+        const { sampleRate, bitsPerSample } = JSON.parse(text).player.format;
+        assert.deepEqual({ sampleRate, bitsPerSample }, { sampleRate: 44100, bitsPerSample: 24 });
+    }
+    assert.equal(reads, 1);
+    track = { name: 'Song', libraryTrackId: 'aac' };
+    assert.ok((await lines()).includes('Current track: 48000 Hz'));
+    // The metadata scan maps lossy sources without a bit depth.
+    assert.equal(createTrackFromMetadata({ fileName: 'song.m4a', size: 1 }, { common: {},
+        format: { codec: 'MPEG-4/AAC', lossless: false, sampleRate: 48000, bitsPerSample: 16 } }).bitsPerSample, null);
+    // Desktop and Android players keep the format of their own tag read for files that are not Blobs.
+    track = { name: 'opened.flac', path: 'C:\\Music\\opened.flac', sourceFormat: { sampleRate: 192000, bitsPerSample: 24, codec: 'FLAC' } };
+    assert.ok((await lines()).includes('Current track: 192000 Hz, 24-bit'));
+    // A directly opened file is described by its own header.
+    const wave = Buffer.alloc(44 + 6);
+    wave.write('RIFF', 0); wave.writeUInt32LE(wave.length - 8, 4); wave.write('WAVEfmt ', 8);
+    wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22); wave.writeUInt32LE(88200, 24);
+    wave.writeUInt32LE(88200 * 3, 28); wave.writeUInt16LE(3, 32); wave.writeUInt16LE(24, 34);
+    wave.write('data', 36); wave.writeUInt32LE(6, 40);
+    track = { name: 'opened.wav', file: new File([wave], 'opened.wav', { type: 'audio/wav' }) };
+    assert.ok((await lines()).includes('Current track: 88200 Hz, 24-bit'));
+});
+
 test('the Android summary reports the devices and rates that the native engine uses', async () => {
     const win = createWindow();
     const snapshot = { sampleRate: 48000, deviceSampleRate: 44100, outputHardwareSampleRate: 44100, inputDeviceId: 3, actualOutputDeviceId: 2,
-        outputBufferFrames: 441, outputXRuns: 4, inputUnderruns: 2, latencyHint: 'balanced' };
+        outputBufferFrames: 441, outputXRuns: 4, inputUnderruns: 2, androidBufferBursts: 4 };
     win.audioPreferences = { latencyHint: 'interactive' };
     const devices = { inputs: [{ id: 3, label: 'USB microphone' }], outputs: [{ id: 2, label: 'Wired headphones' }] };
     win.audioManager = { isAndroid: true, getOutputChannelCount: () => 2, getTotalPipelineLatencySamples: () => 480,
@@ -289,12 +344,12 @@ test('the Android summary reports the devices and rates that the native engine u
     const { summary, text } = await collectDiagnosticFile(win);
     const lines = summary.split('\n').map(line => line.trim());
     for (const line of ['Output device: Wired headphones (2 ch)', 'Input device: USB microphone', 'Processing: 48000 Hz',
-        'Output device: 44100 Hz', 'Output sample rate conversion: 48000 Hz → 44100 Hz', 'Latency setting: Mid (Default)',
+        'Output device: 44100 Hz', 'Output sample rate conversion: 48000 Hz → 44100 Hz', 'Output buffer (bursts): 4',
         'Device buffer: 441 samples (10.0 ms)', 'Total Delay (effect pipeline): 10.0 ms (480 samples)'])assert.ok(lines.includes(line), line);
     const file = JSON.parse(text);
     assert.equal(file.audio.androidEngine.outputXRuns, 4);
     assert.equal(file.audio.androidEngine.inputUnderruns, 2);
-    assert.equal(file.audio.settings.latencyHint, 'balanced');
+    assert.equal(file.audio.settings.androidBufferBursts, 4);
     assert.equal(file.audio.settings.inputSelection, 'explicit');
     snapshot.outputHardwareSampleRate = 0;
     const unknown = (await collectDiagnosticFile(win)).summary.split('\n').map(line => line.trim());

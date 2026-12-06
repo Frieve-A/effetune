@@ -184,6 +184,8 @@ public:
 private:
   static Coefficients interpolate(const Coefficients &from, const Coefficients &step,
                                   double position) noexcept {
+    if (position == 0.0)
+      return from;
     return {from.b0 + step.b0 * position, from.b1 + step.b1 * position,
             from.b2 + step.b2 * position, from.a1 + step.a1 * position,
             from.a2 + step.a2 * position};

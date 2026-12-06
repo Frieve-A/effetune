@@ -7,7 +7,8 @@ const activeTracks = "tracks t JOIN folders f ON f.id = t.folder_id AND f.status
 const measurementMatch = `m.track_uid = t.track_uid AND m.size = t.size
   AND m.mtime_ms = t.mtime_ms AND m.cue_signature IS t.cue_signature
   AND m.analyzer_version = ${ANALYZER_VERSION}`;
-const measuredTracks = `${activeTracks} JOIN track_loudness m ON ${measurementMatch}
+const analyzedTracks = `${activeTracks} JOIN track_loudness m ON ${measurementMatch}`;
+const measuredTracks = `${analyzedTracks}
   AND m.status = 'measured' AND m.integrated IS NOT NULL`;
 const trackFields = `t.track_uid AS trackUid, t.relative_path AS relativePath,
   t.source_kind AS sourceKind, t.size, t.mtime_ms AS mtimeMs, t.cue_signature AS cueSignature`;
@@ -34,15 +35,23 @@ function percentile(values, coverage) {
 }
 
 export function createLoudnessCatalog(state, transaction, commitTrackChanges) {
-  function listPendingLoudness({ afterTrackUid = '', limit = 64 } = {}) {
-    if (typeof afterTrackUid !== 'string' || !Number.isInteger(limit) || limit < 1 || limit > 128) {
+  // The player scopes a page to one track, plus its known album when `album` is set, and retries an
+  // earlier failure of that track because it does not play the track without its measurement.
+  function listPendingLoudness({ afterTrackUid = '', limit = 64, trackUid = null, album = false } = {}) {
+    if (typeof afterTrackUid !== 'string' || !Number.isInteger(limit) || limit < 1 || limit > 128 ||
+        (trackUid !== null && typeof trackUid !== 'string') || typeof album !== 'boolean') {
       throw new TypeError('Invalid loudness page');
     }
+    const scoped = trackUid !== null;
     const pending = `FROM ${activeTracks} LEFT JOIN track_loudness m ON ${measurementMatch}
-      WHERE m.track_uid IS NULL`;
+      WHERE ${scoped ? `(t.track_uid = ? AND (m.track_uid IS NULL OR m.status = 'failed') OR
+        m.track_uid IS NULL AND ? AND t.album_key =
+        (SELECT x.album_key FROM tracks x JOIN albums a ON a.album_key = x.album_key WHERE x.track_uid = ? AND a.name <> ?))`
+        : 'm.track_uid IS NULL'}`;
+    const scope = scoped ? [trackUid, album ? 1 : 0, trackUid, UNKNOWN_ALBUM] : [];
     const rows = state.database.prepare(`SELECT ${trackFields}, t.folder_id AS folderId,
       t.start_frame AS startFrame, t.end_frame AS endFrame ${pending}
-      AND t.track_uid > ? ORDER BY t.track_uid LIMIT ?`).all(afterTrackUid, limit);
+      AND t.track_uid > ? ORDER BY t.track_uid LIMIT ?`).all(...scope, afterTrackUid, limit);
     // A page of unusually long paths must still fit both catalog transports.
     const tracks = [];
     const encoder = new TextEncoder();
@@ -52,7 +61,7 @@ export function createLoudnessCatalog(state, transaction, commitTrackChanges) {
       if (tracks.length && bytes > 512 * 1024) break;
       tracks.push(row);
     }
-    const totalCount = afterTrackUid ? null : state.database.prepare(`SELECT COUNT(*) AS n ${pending}`).get().n;
+    const totalCount = afterTrackUid ? null : state.database.prepare(`SELECT COUNT(*) AS n ${pending}`).get(...scope).n;
     return { tracks, totalCount };
   }
 
@@ -110,7 +119,11 @@ export function createLoudnessCatalog(state, transaction, commitTrackChanges) {
     });
   }
 
-  function getTrackLoudness({ trackUid }) {
+  function getTrackLoudness({ trackUid, statusOnly = false }) {
+    if (statusOnly) {
+      return state.database.prepare(`SELECT m.status FROM ${analyzedTracks} WHERE t.track_uid = ?`)
+        .get(trackUid) ?? null;
+    }
     const albumFilter = 'AND t.album_key = (SELECT album_key FROM tracks WHERE track_uid = ?)';
     return state.database.prepare(`SELECT ${loudnessFields} FROM ${measuredTracks}
       LEFT JOIN (${validAlbumRows(albumFilter)}) album ON album.album_key = t.album_key

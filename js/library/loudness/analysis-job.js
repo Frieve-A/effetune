@@ -2,7 +2,7 @@ import { getFileExtension, isSupportedMidiPath } from '../constants.js';
 import { loadDspModule } from '../../audio/dsp-wasm-loader.js';
 import { createDsdRangeChannel } from '../../ui/audio-player/dsd-range-channel.js';
 import { normalizeMtimeMs } from '../scan/file-signature.js';
-import { isAndroidHost } from '../../android/bridge.js';
+import { holdAndroidScreenOn, isAndroidHost } from '../../android/bridge.js';
 
 export async function prepareLoudnessSource(track, source, signal, api = globalThis.window?.electronAPI) {
   if (isAndroidHost() && source?.uri?.startsWith('content:')) {
@@ -118,6 +118,7 @@ export async function runLoudnessAnalysis({ catalog, resolveSource, signal, onPr
     jobSignal.throwIfAborted();
     return lane.analyze(track, source);
   }
+  const releaseScreen = holdAndroidScreenOn();
   try {
     while (!jobSignal.aborted) {
       const { tracks, totalCount } = await catalog.listPendingLoudness({ afterTrackUid, limit: 64 });
@@ -153,7 +154,11 @@ export async function runLoudnessAnalysis({ catalog, resolveSource, signal, onPr
     }
     return counts;
   } finally {
-    for (const lane of lanes) lane.close();
-    await refreshLoudness();
+    try {
+      for (const lane of lanes) lane.close();
+      await refreshLoudness();
+    } finally {
+      releaseScreen();
+    }
   }
 }

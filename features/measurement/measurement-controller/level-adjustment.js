@@ -13,7 +13,7 @@ import {
     selectionFromConfig
 } from '../audio-utils/channel-selection.js';
 import { resolveSweepBand, resolveOutputSweepBands } from '../measurement-model.js';
-import { activePipelineSnapshot } from './pipeline-render.js';
+import { activePipelineSnapshot, pipelineRenderFailureKey } from './pipeline-render.js';
 
 const ROTATION_INTERVAL_MS = 3000;
 
@@ -26,9 +26,7 @@ function testSignalErrorMessage(error) {
         return i18n.t('error:testSignalFailed') ||
             'The test signal could not be played. Check the audio output and try again.';
     }
-    return error.message === i18n.t('error:pipelineRenderFailed')
-        ? error.message
-        : i18n.t('error:measurementOutputFailed');
+    return error.pipelineRender ? error.message : i18n.t('error:measurementOutputFailed');
 }
 
 const LevelAdjustment = {
@@ -273,7 +271,8 @@ const LevelAdjustment = {
                     return await this.renderPipelineSignal(input);
                 } catch (error) {
                     console.error('Pipeline noise render failed:', error);
-                    throw new MeasurementOutputError(i18n.t('error:pipelineRenderFailed'));
+                    throw Object.assign(new MeasurementOutputError(i18n.t(pipelineRenderFailureKey(error))),
+                        { pipelineRender: true });
                 }
             }
         };

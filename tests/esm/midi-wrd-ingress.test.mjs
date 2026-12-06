@@ -13,6 +13,22 @@ const midi = Uint8Array.from([
     0, 0x90, 60, 100, 96, 0x80, 60, 0, 0, 0xff, 0x2f, 0
 ]);
 
+test('untitled MIDI uses the local basename or the OpenHome title', async () => {
+    const owner = Object.assign({}, midiPlaybackMethods, {
+        audioPlayer: { audioContext: { sampleRate: 48000 } }, loadTrackData: () => midi.buffer
+    });
+    for (const track of [
+        { path: 'C:\\Private\\C# minor.MID', name: 'Display name' },
+        { path: '\\\\server\\Private\\C# minor.mid' },
+        { path: '/private/C# minor.mid' },
+        { path: 'http://example.test/music/track.mid?token=a/b', sourceKind: 'openhome', meta: { title: 'C# minor' } }
+    ]) {
+        assert.equal(owner.isMidiTrack(track), true);
+        const timeline = await owner.prepareMidiTrack(track, { byteLength: midi.byteLength }, () => false);
+        assert.equal(timeline.title, 'C# minor');
+    }
+});
+
 test('Web MIDI companions resolve the matching WRD without opening unrelated lyrics', async () => {
     const file = new File([midi], 'Song.mid'), lyrics = new File(['@START\nHello'], 'SONG.WRD');
     attachLyricsFiles([file], [new File(['wrong'], 'Other.wrd'), new File(['LRC'], 'Song.lrc'), lyrics]);

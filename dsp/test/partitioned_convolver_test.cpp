@@ -2,11 +2,15 @@
 #include "effetune/dsp/partitioned_convolver.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -712,6 +716,153 @@ void testControlStorageGeometry() {
   }
 }
 
+// Declines every post (tail computed inline at its deadline) or runs posts on
+// one worker thread, optionally held back so the audio thread claims them.
+class TestExecutor final : public effetune::dsp::ConvolverExecutor {
+public:
+  explicit TestExecutor(bool threaded) : threaded_(threaded) {
+    if (threaded_)
+      worker_ = std::thread([this] { work(); });
+  }
+  ~TestExecutor() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stopping_ = true;
+      paused_ = false;
+    }
+    ready_.notify_all();
+    if (worker_.joinable())
+      worker_.join();
+  }
+  TestExecutor(const TestExecutor &) = delete;
+  TestExecutor &operator=(const TestExecutor &) = delete;
+
+  void setPaused(bool paused) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      paused_ = paused;
+    }
+    ready_.notify_all();
+  }
+  std::uint32_t accepted() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return accepted_;
+  }
+
+  bool post(effetune::dsp::ConvolverTask &task) noexcept override {
+    if (!threaded_)
+      return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (count_ == queue_.size())
+      return false;
+    queue_[(head_ + count_) % queue_.size()] = &task;
+    ++count_;
+    ++accepted_;
+    ready_.notify_one();
+    return true;
+  }
+
+private:
+  void work() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    for (;;) {
+      ready_.wait(lock, [this] { return stopping_ || (!paused_ && count_ != 0u); });
+      if (count_ == 0u)
+        return;
+      effetune::dsp::ConvolverTask *task = queue_[head_];
+      head_ = (head_ + 1u) % queue_.size();
+      --count_;
+      lock.unlock();
+      task->run();
+      lock.lock();
+    }
+  }
+
+  bool threaded_;
+  std::mutex mutex_;
+  std::condition_variable ready_;
+  std::array<effetune::dsp::ConvolverTask *, 256> queue_{};
+  std::size_t head_ = 0u;
+  std::size_t count_ = 0u;
+  std::uint32_t accepted_ = 0u;
+  bool paused_ = false;
+  bool stopping_ = false;
+  std::thread worker_;
+};
+
+void testExecutorTailIsDeterministicAndLeavesDefaultPathUntouched() {
+  constexpr std::uint32_t irFrames = 70000u;
+  constexpr std::uint32_t renderFrames = 80000u;
+  const ConvolverConfig config = makeConfig(irFrames);
+  const std::vector<float> ir = makeSparseIr(irFrames);
+  const std::vector<float> input = makeSparseInput(renderFrames);
+  const std::vector<float> reference = directReference(config, ir, input, renderFrames);
+
+  PartitionedConvolver plain;
+  CONVOLVER_CHECK(plain.reserve(config));
+  const std::size_t plainBytes = plain.memoryBytes();
+  CONVOLVER_CHECK(plain.commit(ir.data(), 2u, irFrames));
+  prepareToActive(plain, 4u);
+  plain.reset();
+  const std::vector<float> plainOutput = render(plain, input, renderFrames);
+
+  std::vector<float> outputs[3];
+  for (int mode = 0; mode < 3; ++mode) {
+    TestExecutor executor(mode != 0);
+    executor.setPaused(mode == 2);
+    PartitionedConvolver::setExecutor(&executor);
+    {
+      PartitionedConvolver convolver;
+      CONVOLVER_CHECK(convolver.reserve(config));
+      effetune::dsp::ConvolverStorage storage;
+      CONVOLVER_CHECK(PartitionedConvolver::storageRequirements(config, storage));
+      CONVOLVER_CHECK(convolver.memoryBytes() == storage.persistentBytes);
+      CONVOLVER_CHECK(convolver.memoryBytes() <= plainBytes);
+      CONVOLVER_CHECK(convolver.commit(ir.data(), 2u, irFrames));
+      prepareToActive(convolver, 4u);
+      convolver.reset();
+      const std::uint32_t allocationBefore = effetune::allocation_guard::violationCount();
+      outputs[mode] = render(convolver, input, renderFrames);
+      // Reset and render again with tail jobs still queued or running.
+      convolver.reset();
+      CONVOLVER_CHECK(render(convolver, input, renderFrames) == outputs[mode]);
+      CONVOLVER_CHECK(effetune::allocation_guard::violationCount() == allocationBefore);
+      CONVOLVER_CHECK(convolver.deadlineRecoveryCountForTesting() == 0u);
+      CONVOLVER_CHECK(mode == 0 || executor.accepted() > 0u);
+
+      // Swapping, clearing and destroying with jobs in flight must not hang.
+      PartitionedConvolver other;
+      other.swap(convolver);
+      executor.setPaused(false);
+      render(other, input, 4096u);
+      convolver = std::move(other);
+      convolver.clear();
+      CONVOLVER_CHECK(convolver.reserve(config));
+      CONVOLVER_CHECK(convolver.commit(ir.data(), 2u, irFrames));
+      prepareToActive(convolver, 4u);
+      render(convolver, input, 8192u);
+    }
+    PartitionedConvolver::setExecutor(nullptr);
+  }
+  CONVOLVER_CHECK(outputs[1] == outputs[0]);
+  CONVOLVER_CHECK(outputs[2] == outputs[0]);
+
+  double executorError = 0.0;
+  double plainError = 0.0;
+  for (std::size_t index = 0u; index < reference.size(); ++index) {
+    const double error = std::abs(static_cast<double>(reference[index]) - outputs[0][index]);
+    executorError = error > executorError ? error : executorError;
+    const double plainDifference =
+        std::abs(static_cast<double>(reference[index]) - plainOutput[index]);
+    plainError = plainDifference > plainError ? plainDifference : plainError;
+    CONVOLVER_CHECK(std::isfinite(outputs[0][index]));
+  }
+  CONVOLVER_CHECK(executorError <= 2.0e-4);
+  CONVOLVER_CHECK(plainError <= 2.0e-4);
+  std::printf("partitioned convolver: executor tail max error %.3g (scheduled %.3g)\n",
+              executorError, plainError);
+}
+
 } // namespace
 
 int main() {
@@ -729,5 +880,6 @@ int main() {
   testPreparationPhaseStaggerPreservesActivationTiming();
   testStaggeredInstances();
   testMemoryAccountingScalesWithIrCapacity();
+  testExecutorTailIsDeterministicAndLeavesDefaultPathUntouched();
   return failures == 0 ? 0 : 1;
 }

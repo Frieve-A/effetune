@@ -17,6 +17,7 @@ import { WakeLockManager } from '../utils/wake-lock-manager.js';
 import { createRecentlyPlayedTracker } from '../library/playlists/recently-played-tracker.js';
 import { normalizeWebAudioPreferences } from '../electron/webSettingsStorage.js';
 import { computeAutoTarget, getLoudnessClient, replayGainSettings } from './audio-player/replay-gain.js';
+import { playbackLoudnessPolicy } from './audio-player/playback-loudness.js';
 
 export class AudioPlayer {
   constructor(audioManager, { playbackSession = null } = {}) {
@@ -115,8 +116,11 @@ export class AudioPlayer {
    * The factor stays out of the volume UI and the player state.
    */
   async applyReplayGainPreference(settings) {
+    const previousPolicy = playbackLoudnessPolicy(this.replayGain);
     this.replayGain = { ...settings };
-    await this.refreshReplayGainTarget();
+    const ready = this.refreshReplayGainTarget();
+    if (playbackLoudnessPolicy(settings) !== previousPolicy) this.contextManager.refreshActiveRegionTransportPlan();
+    await ready;
     return this.contextManager.applyReplayGainPreference();
   }
 

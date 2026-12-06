@@ -2387,7 +2387,8 @@ test('tag writing confirms the file count, forwards scan preferences and reports
       return { written: 1, skipped: 1, failed: 0, rescanFailed, reasons: { changed: 1 } };
     }
   };
-  await withGlobals({ window: { electronAPI: { libraryCatalogV1: api }, confirm(message) {
+  const audioPreferences = { replayGainTagTargetLufs: -14, replayGainPreventClipping: true, replayGainPeakCeilingDb: -1 };
+  await withGlobals({ window: { electronAPI: { libraryCatalogV1: api }, audioPreferences, confirm(message) {
     assert.match(message, /2 files/);
     assert.match(message, /changes the original files/);
     return confirmed;
@@ -2396,7 +2397,8 @@ test('tag writing confirms the file count, forwards scan preferences and reports
     assert.deepEqual(calls.splice(0), [['discard', 'batch']]);
     confirmed = true;
     await view.runLoudnessAction(() => view.writeLoudnessTags());
-    assert.deepEqual(calls, [{ snapshotId: 'batch', scanOptions: manager.getScanOptions() }, 'refresh']);
+    assert.deepEqual(calls, [{ snapshotId: 'batch', scanOptions: manager.getScanOptions(),
+      tagTarget: { targetLufs: -14, peakCeilingDb: -1 } }, 'refresh']);
     assert.match(messages.at(-1), /Files updated: 1 · Skipped: 1 · Failed: 0 · Changed since measurement: 1/);
     rescanFailed = 1;
     await view.runLoudnessAction(() => view.writeLoudnessTags());

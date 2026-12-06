@@ -781,15 +781,21 @@ function registerLibraryCatalogControlIpc({ ipcMain, runtime, repository, shell,
     },
     writeLoudnessTags: request => {
       if (!request || typeof request.snapshotId !== 'string' ||
-          Object.keys(request).some(key => !['snapshotId', 'scanOptions'].includes(key))) {
+          Object.keys(request).some(key => !['snapshotId', 'scanOptions', 'tagTarget'].includes(key))) {
         throw createHostError('invalidRequest', 'Tag writing requires a confirmed snapshot');
+      }
+      const tagTarget = request.tagTarget ?? {};
+      if (typeof tagTarget !== 'object' || Array.isArray(tagTarget) ||
+          Object.entries(tagTarget).some(([key, value]) => !['targetLufs', 'peakCeilingDb'].includes(key) ||
+            (value !== null && !Number.isFinite(value)))) {
+        throw createHostError('invalidRequest', 'Invalid ReplayGain tag target');
       }
       const options = request.scanOptions ?? {};
       if (typeof options !== 'object' || Array.isArray(options) ||
           Object.keys(options).some(key => !['includeVideo', 'includeMidi', 'includeMidiArchives', 'languageHints'].includes(key))) {
         throw createHostError('invalidRequest', 'Invalid tag rescan options');
       }
-      return tagJob.write({ snapshotId: request.snapshotId, scanOptions: {
+      return tagJob.write({ snapshotId: request.snapshotId, tagTarget, scanOptions: {
         languageHints: normalizeLanguageHints(options.languageHints),
         includeVideo: options.includeVideo === true, includeMidi: options.includeMidi === true, includeMidiArchives: options.includeMidiArchives === true
       } });

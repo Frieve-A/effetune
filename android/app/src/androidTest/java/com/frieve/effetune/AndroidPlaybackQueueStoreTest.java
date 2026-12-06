@@ -19,13 +19,39 @@ import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class AndroidPlaybackQueueStoreTest {
-    @Test public void insertionAndBulkUndoPreserveTransportOrderAndEntryIds() throws Exception {
-        Context context = new ContextWrapper(InstrumentationRegistry.getInstrumentation().getTargetContext()) {
+    private static PlaybackQueueStore memoryQueue() {
+        return new PlaybackQueueStore(new ContextWrapper(InstrumentationRegistry.getInstrumentation().getTargetContext()) {
             @Override public SQLiteDatabase openOrCreateDatabase(String name, int mode, SQLiteDatabase.CursorFactory factory) {
                 return SQLiteDatabase.create(factory);
             }
-        };
-        try (PlaybackQueueStore queue = new PlaybackQueueStore(context)) {
+        });
+    }
+
+    @Test public void moveKeepsThePlayingOccurrenceAndItsSavedPosition() throws Exception {
+        try (PlaybackQueueStore queue = memoryQueue()) {
+            queue.replace(tracks("A", "B", "A"));
+            int playing = queue.getJSONObject(2).getInt("queueEntryId");
+            JSONObject settings = new JSONObject().put("index", 2).put("positionUs", 4500000);
+            assertEquals(0, queue.move(2, 0, ordinal -> ordinal, settings));
+            assertEquals(playing, queue.getJSONObject(0).getInt("queueEntryId"));
+            assertEquals(0, queue.settings().getInt("index"));
+            assertEquals(4500000, queue.settings().getLong("positionUs"));
+            int[] permutation = {2, 0, 1};
+            queue.insert(3, 1, tracks("X"), ordinal -> permutation[ordinal]);
+            assertOrder(queue, "B", "X", "A", "A");
+            int current = queue.move(2, 0, queue::indexAtPlayOrdinal, settings);
+            assertOrder(queue, "A", "B", "X", "A");
+            assertEquals(playing, queue.getJSONObject(current).getInt("queueEntryId"));
+            assertEquals(0, queue.playOrdinalOf(current));
+            current = queue.move(0, 3, queue::indexAtPlayOrdinal, settings);
+            assertOrder(queue, "B", "X", "A", "A");
+            assertEquals(3, queue.playOrdinalOf(current));
+            assertEquals(playing, queue.getJSONObject(current).getInt("queueEntryId"));
+        }
+    }
+
+    @Test public void insertionAndBulkUndoPreserveTransportOrderAndEntryIds() throws Exception {
+        try (PlaybackQueueStore queue = memoryQueue()) {
             queue.replace(tracks("A", "B", "C"));
             int playingId = queue.getJSONObject(1).getInt("queueEntryId");
             int[] originalOrder = {1, 0, 2};

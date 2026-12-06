@@ -35,9 +35,9 @@
     {
       "name": "mingw-w64-ucrt-x86_64-crt",
       "base": "mingw-w64-crt",
-      "version": "14.0.0.r598.ge3d18511f-1",
-      "file": "mingw-w64-ucrt-x86_64-crt-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
-      "sha256": "e863d0d1c5cef1269738f23dcc155b9b0d161d198b93d9d5aa481cb3a2f2cf53",
+      "version": "14.0.0.r757.g7dceb7d77-1",
+      "file": "mingw-w64-ucrt-x86_64-crt-14.0.0.r757.g7dceb7d77-1-any.pkg.tar.zst",
+      "sha256": "bd0c82240ee7db0b6f22179ac06b89402d8361641f1e8691641e4bbaab757707",
       "license": "spdx:ZPL-2.1"
     },
     {
@@ -68,9 +68,9 @@
     {
       "name": "mingw-w64-ucrt-x86_64-glib2",
       "base": "mingw-w64-glib2",
-      "version": "2.90.1-1",
-      "file": "mingw-w64-ucrt-x86_64-glib2-2.90.1-1-any.pkg.tar.zst",
-      "sha256": "9a7826349279bcca0c935b01880d812be9de9609aef2205be68fd7a6128c1695",
+      "version": "2.90.2-1",
+      "file": "mingw-w64-ucrt-x86_64-glib2-2.90.2-1-any.pkg.tar.zst",
+      "sha256": "51720bfc2261b28e0a1477f679ffdf10fb3791cc06ba6198ab2dcc4bc2d2ff24",
       "license": "spdx:LGPL-2.1-or-later"
     },
     {
@@ -135,9 +135,9 @@
     {
       "name": "mingw-w64-ucrt-x86_64-headers",
       "base": "mingw-w64-headers",
-      "version": "14.0.0.r598.ge3d18511f-1",
-      "file": "mingw-w64-ucrt-x86_64-headers-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
-      "sha256": "b3cec87298555a7c6694bd4d421d586d08a1cb47bc5bc76e79602cbf4421d3c9",
+      "version": "14.0.0.r757.g7dceb7d77-1",
+      "file": "mingw-w64-ucrt-x86_64-headers-14.0.0.r757.g7dceb7d77-1-any.pkg.tar.zst",
+      "sha256": "cf5d90a396ccbbb54bf28031102f7682f3431f7410dacf66011fa36c5166a740",
       "license": "spdx:ZPL-2.1 AND LGPL-2.1-or-later"
     },
     {
@@ -151,9 +151,9 @@
     {
       "name": "mingw-w64-ucrt-x86_64-libffi",
       "base": "mingw-w64-libffi",
-      "version": "3.8.1-1",
-      "file": "mingw-w64-ucrt-x86_64-libffi-3.8.1-1-any.pkg.tar.zst",
-      "sha256": "8eeb770c91b7e51ddbcb34a9a991e5b417066270363c3026882149638a70d03d",
+      "version": "3.8.2-1",
+      "file": "mingw-w64-ucrt-x86_64-libffi-3.8.2-1-any.pkg.tar.zst",
+      "sha256": "98ed8f3a3b94bae0cd011bb8fbc640dc0549e5d3f42091c153850b218f4e1e96",
       "license": "spdx:MIT"
     },
     {
@@ -194,9 +194,9 @@
     {
       "name": "mingw-w64-ucrt-x86_64-libwinpthread",
       "base": "mingw-w64-winpthreads",
-      "version": "14.0.0.r598.ge3d18511f-1",
-      "file": "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
-      "sha256": "c35d6be83d141c8cfbb61f1637dd4b53aac8f5562d766aa26d0741c40bad4e4d",
+      "version": "14.0.0.r757.g7dceb7d77-1",
+      "file": "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r757.g7dceb7d77-1-any.pkg.tar.zst",
+      "sha256": "98b2130ef54b1ea4bddabd28e8764ae46f2f60b34997152c21ef88711bc191f4",
       "license": "spdx:MIT AND BSD-3-Clause"
     },
     {
@@ -258,9 +258,9 @@
     {
       "name": "mingw-w64-ucrt-x86_64-winpthreads",
       "base": "mingw-w64-winpthreads",
-      "version": "14.0.0.r598.ge3d18511f-1",
-      "file": "mingw-w64-ucrt-x86_64-winpthreads-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
-      "sha256": "282485a1e453e972b86639cedcf43686e0000dfe5eff0421e47a4405ecdd85ce",
+      "version": "14.0.0.r757.g7dceb7d77-1",
+      "file": "mingw-w64-ucrt-x86_64-winpthreads-14.0.0.r757.g7dceb7d77-1-any.pkg.tar.zst",
+      "sha256": "141213bbf6f2ea64da920a4325dff6aab0999329a28c425954768e5567ea935e",
       "license": "spdx:MIT AND BSD-3-Clause"
     },
     {
@@ -274,17 +274,17 @@
     {
       "name": "mingw-w64-ucrt-x86_64-zstd",
       "base": "mingw-w64-zstd",
-      "version": "1.5.7-2",
-      "file": "mingw-w64-ucrt-x86_64-zstd-1.5.7-2-any.pkg.tar.zst",
-      "sha256": "dbdb8427280046a2b41697780aa4c52983b708082b0da4755951dc3bea96ca89",
+      "version": "1.6.0-1",
+      "file": "mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+      "sha256": "d3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5",
       "license": "spdx:BSD-3-Clause OR GPL-2.0-or-later"
     },
     {
       "name": "mingw-w64-ucrt-x86_64-make",
       "base": "mingw-w64-make",
-      "version": "4.4.1-6",
-      "file": "mingw-w64-ucrt-x86_64-make-4.4.1-6-any.pkg.tar.zst",
-      "sha256": "15be75b9081ea2cf8f91bce1c0b9d2ab37c908ee22339e541355b0c76e282999",
+      "version": "4.4.1-7",
+      "file": "mingw-w64-ucrt-x86_64-make-4.4.1-7-any.pkg.tar.zst",
+      "sha256": "a8ffdb9a26f00276c809bf3e987068e3eb9fba588548e41fd9113b97ca6748a0",
       "license": "spdx:GPL-3.0-or-later"
     }
   ],
@@ -305,9 +305,9 @@
       "sha256": "cca0d0c8f60353faccc5ad40405240014e4a7ccc8b1c6ca9f4626aef3097d26e"
     },
     {
-      "name": "mingw-w64-glib2-2.90.1-1.src.tar.zst",
-      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-glib2-2.90.1-1.src.tar.zst",
-      "sha256": "ac3bc00e4079e6b51dd0a1fb9ccc420fff033b4e9095e4487dbf6cf01312cee6"
+      "name": "mingw-w64-glib2-2.90.2-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-glib2-2.90.2-1.src.tar.zst",
+      "sha256": "7278d2499669280a25257a86c8d15c62654b15dc9d6ea97e41ccd7d1114a7934"
     },
     {
       "name": "mingw-w64-gst-libav-1.28.9-1.src.tar.zst",
@@ -335,9 +335,9 @@
       "sha256": "d406876e95a88c85a6a8e20bd25bd987a28721a0d0979cc0e58c268c3e9e775a"
     },
     {
-      "name": "mingw-w64-libffi-3.8.1-1.src.tar.zst",
-      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libffi-3.8.1-1.src.tar.zst",
-      "sha256": "81d9655986c173c3bf4a37b87a85fb85c1d67a00550221b52f86ca5789585ee8"
+      "name": "mingw-w64-libffi-3.8.2-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libffi-3.8.2-1.src.tar.zst",
+      "sha256": "50461fd8250699079f5a18ba8fb86a2bfd4f0e131c6f31a1d55269501e951700"
     },
     {
       "name": "mingw-w64-libiconv-1.19.1-1.src.tar.zst",
@@ -365,9 +365,9 @@
       "sha256": "a0834cd8808867aaa3d0065eefcb12a2be09735a6c398c3da9301187e8517ead"
     },
     {
-      "name": "mingw-w64-winpthreads-14.0.0.r598.ge3d18511f-1.src.tar.zst",
-      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r598.ge3d18511f-1.src.tar.zst",
-      "sha256": "1da3dad4f6916d0c23e8fe76c38ed79946fb32078f94047c0475229b8112a1db"
+      "name": "mingw-w64-winpthreads-14.0.0.r757.g7dceb7d77-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r757.g7dceb7d77-1.src.tar.zst",
+      "sha256": "1391450dcf760664ff80cfcf648149634cf92dc36fab4a49fde97ee28cf64ae8"
     },
     {
       "name": "mingw-w64-zlib-1.4-2.src.tar.zst",

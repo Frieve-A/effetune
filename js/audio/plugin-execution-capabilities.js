@@ -35,6 +35,10 @@ export function getPluginExecutionCapabilities(plugin) {
 }
 
 export function getPluginExecutionChannelMode(channel, outputChannelCount) {
+    return getPluginExecutionChannelSelection(channel, outputChannelCount)?.mode ?? null;
+}
+
+export function getPluginExecutionChannelSelection(channel, outputChannelCount) {
     if (!Number.isInteger(outputChannelCount) || outputChannelCount < 1) return null;
     let mode;
     let firstChannel;
@@ -85,7 +89,8 @@ export function getPluginExecutionChannelMode(channel, outputChannelCount) {
             break;
         }
     }
-    return firstChannel + requiredChannels <= outputChannelCount ? mode : null;
+    return firstChannel + requiredChannels <= outputChannelCount ?
+        { mode, firstChannel, requiredChannels } : null;
 }
 
 export function getPluginExecutionUnsupportedReason(pluginOrCapabilities, {

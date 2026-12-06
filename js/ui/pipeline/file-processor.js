@@ -6,9 +6,10 @@ import {
     snapshotOfflineOutputSettings
 } from '../../audio/offline-output-settings.js';
 import { loadClassicScript } from '../../utils/classic-script-loader.js';
-import { isAndroidHost } from '../../android/bridge.js';
+import { isAndroidHost, withAndroidScreenOn } from '../../android/bridge.js';
 import { AndroidDocuments } from '../../android/documents.js';
 import { SCORE_EXTENSIONS } from '../../midi/score-file.js';
+import { pluginHostFormatsLabel } from '../../native/plugin-host-formats.js';
 
 const OFFLINE_AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', ...SCORE_EXTENSIONS];
 const OFFLINE_AUDIO_ACCEPT = OFFLINE_AUDIO_EXTENSIONS.map(ext => `.${ext}`).join(',');
@@ -159,6 +160,10 @@ export class FileProcessor {
                 window.uiManager.setError('error.selectAudioFiles', true);
                 return;
             }
+            if (!this._confirmPluginHostSkip()) {
+                fileInput.value = '';
+                return;
+            }
 
             try {
                 if (files.length === 1) {
@@ -181,6 +186,11 @@ export class FileProcessor {
         }));
     }
 
+    // The confirmation is synchronous so the gesture still opens the output picker.
+    _confirmPluginHostSkip() {
+        return window.HostedPlugin?.confirmFileProcessing(this.audioManager.pipeline) ?? true;
+    }
+
     _runSingleFlight(operation, onBusy = null) {
         if (this.processingPromise) {
             onBusy?.();
@@ -189,7 +199,7 @@ export class FileProcessor {
 
         const processingPromise = (async () => {
             try {
-                return await operation();
+                return await withAndroidScreenOn(operation);
             } finally {
                 if (this.processingPromise === processingPromise) {
                     this.processingPromise = null;
@@ -408,6 +418,7 @@ export class FileProcessor {
     showProgress() {
         this.offlineTailLimitReached = false;
         this.offlineTailLimitSeconds = null;
+        this.offlinePluginHostSkipped = false;
         // Reset cancellation flag
         this.isCancelled = false;
 
@@ -510,6 +521,7 @@ export class FileProcessor {
             this.offlineTailLimitReached = true;
             this.offlineTailLimitSeconds = output.tailLimitSeconds;
         }
+        if (output?.pluginHostSkipped) this.offlinePluginHostSkipped = true;
         const definition = getOfflineOutputFormat(outputSettings.format);
         if (!output || !(output.blob instanceof Blob) || output.blob.size === 0 ||
             output.format !== definition.id || output.extension !== definition.extension ||
@@ -596,7 +608,7 @@ export class FileProcessor {
         if (dropMessage) dropMessage.style.display = 'none';
 
         this.downloadContainer.appendChild(msg);
-        this.showTailLimitNotice();
+        this.showProcessingNotices();
         this.downloadContainer.style.display = 'block';
         this.dropArea.classList.add('file-processing-active');
     }
@@ -883,19 +895,28 @@ export class FileProcessor {
      * @param {string} originalName - The original file name
      * @param {boolean} isZip - Whether the blob is a zip file
      */
-    showTailLimitNotice() {
+    showProcessingNotices() {
+        if (this.offlinePluginHostSkipped) {
+            const format = pluginHostFormatsLabel(window, this.audioManager.pipeline);
+            this._appendProcessingNotice('pluginHost.processing.someSkipped',
+                `Some ${format} plug-ins could not be used and were skipped.`, { format });
+        }
         if (!this.offlineTailLimitReached) return;
-        const notice = document.createElement('div');
-        notice.className = 'processing-warning';
-        notice.setAttribute('role', 'status');
-        const key = 'sfzPlayer.offlineTailLimit';
-        const translated = window.uiManager?.t?.(key);
-        notice.textContent = translated && translated !== key ? translated :
-            'The maximum ending length was reached. Sound continuing beyond that limit was omitted.';
+        const notice = this._appendProcessingNotice('sfzPlayer.offlineTailLimit',
+            'The maximum ending length was reached. Sound continuing beyond that limit was omitted.');
         if (Number.isFinite(this.offlineTailLimitSeconds)) notice.textContent += ` (${new Intl.NumberFormat(
             window.uiManager?.userLanguage, { style: 'unit', unit: 'second', unitDisplay: 'long' }
         ).format(this.offlineTailLimitSeconds)})`;
+    }
+
+    _appendProcessingNotice(key, fallback, values) {
+        const notice = document.createElement('div');
+        notice.className = 'processing-warning';
+        notice.setAttribute('role', 'status');
+        const translated = window.uiManager?.t?.(key, values);
+        notice.textContent = translated && translated !== key ? translated : fallback;
         this.downloadContainer.appendChild(notice);
+        return notice;
     }
 
     showDownloadLink(output, originalName, isZip = false) {
@@ -1038,7 +1059,7 @@ export class FileProcessor {
 
         // Add to container
         this.downloadContainer.appendChild(downloadLink);
-        this.showTailLimitNotice();
+        this.showProcessingNotices();
         this.downloadContainer.style.display = 'block';
         this.dropArea.classList.add('file-processing-active');
     }
@@ -1063,6 +1084,7 @@ export class FileProcessor {
                     window.uiManager.setError('error.selectAudioFiles', true);
                     return;
                 }
+                if (!this._confirmPluginHostSkip()) return;
 
                 if (audioFiles.length === 1) {
                     this.showProgress();

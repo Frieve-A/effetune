@@ -31,6 +31,7 @@ function getEarlyStartupViewScript() {
 
 function runEarlyStartupViewScript({
   search = '',
+  hash = '',
   config = { startupView: 'library' },
   historyState = null,
   electron = false,
@@ -40,7 +41,7 @@ function runEarlyStartupViewScript({
   const calls = [];
   const stylesheets = [];
   const windowRef = {
-    location: { search },
+    location: { search, hash },
     history: { state: historyState },
     localStorage: {
       getItem(key) {
@@ -98,6 +99,11 @@ test('effetune.html opens Visualizer for a share link regardless of the startup 
 test('effetune.html distinguishes reflected reloads from explicit startup requests', () => {
   for (const startupView of ['visualizer', 'library']) {
     const config = { startupView };
+    for (const [reflected, expected] of [['local', false], ['incoming', true]]) {
+      assert.equal(runEarlyStartupViewScript({
+        config, search: '?p=local', hash: '#p=incoming', historyState: { effetuneReflectedPipeline: reflected }
+      }).classes.has(`view-${startupView}`), expected);
+    }
     for (const [search, historyState, expected] of [
       ['?p=local', { effetuneReflectedPipeline: 'local', effetuneVisualizer: 1 }, true],
       ['?p=shared', null, false],

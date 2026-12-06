@@ -13,6 +13,7 @@ import { drawPlaybackControl, playbackControlContains } from './visualizer-playb
 import { drawSeekBar } from './visualizer-seek-bar.js';
 
 const ANALYZER_TYPES = new Set(VISUAL_TYPES);
+const ARTWORK_FADE_SECONDS = .6;
 
 // Returns the [x, y, width, height] that places an image or video frame in a w x h box.
 function fitRect(image, w, h, fit) {
@@ -23,6 +24,41 @@ function fitRect(image, w, h, fit) {
     return [(w - iw) / 2, (h - ih) / 2, iw, ih];
 }
 
+function drawPictures(renderer, ctx, item, w, h, image, fade, mix) {
+    const drawPicture = (target, picture, alpha) => {
+        const [x, y, iw, ih] = fitRect(picture, w, h, item.type === 'video' ? item.style.fit : 'cover');
+        // Round the visible picture, which is smaller than the item when fitted inside.
+        const cx = Math.max(0, x), cy = Math.max(0, y), cw = Math.min(w, x + iw) - cx, ch = Math.min(h, y + ih) - cy;
+        target.save();
+        target.globalAlpha = alpha;
+        if (item.style.rounded) { target.beginPath(); target.roundRect(cx, cy, cw, ch, Math.min(cw, ch) * .06); target.clip(); }
+        target.drawImage(picture, x, y, iw, ih); target.restore();
+    };
+    // Additive blending of complementary alphas crossfades without a translucent midpoint.
+    ctx.save();
+    const snapshot = fade?.snapshots?.[item.id];
+    const blend = image && (snapshot || fade?.image) && mix > 0 && mix < 1;
+    if (renderer.hdrActive) ctx.globalHDRHeadroom = Infinity;
+    else if (blend) ctx.globalCompositeOperation = 'lighter';
+    if (snapshot) {
+        ctx.globalAlpha = 1 - mix;
+        ctx.drawImage(snapshot, 0, 0, w, h);
+    } else if (fade?.image) drawPicture(ctx, fade.image, 1 - mix);
+    if (blend && renderer.hdrActive) {
+        // Canvas2D lighter clips highlights. The glow compositor adds premultiplied layers in float16.
+        const incoming = renderer.artworkBlendLayer ||= createLayer(w, h, true);
+        if (incoming.width !== w) incoming.width = w;
+        if (incoming.height !== h) incoming.height = h;
+        const target = incoming.getContext('2d');
+        target.globalHDRHeadroom = Infinity;
+        target.clearRect(0, 0, w, h);
+        drawPicture(target, image, mix);
+        ctx.globalAlpha = 1;
+        renderer.hdrOutput.glow(ctx, renderer.transparentPixel ||= createLayer(1, 1, true), incoming);
+    } else if (image) drawPicture(ctx, image, mix);
+    ctx.restore();
+}
+
 export class VisualizerRenderer {
     constructor(canvas, { hdrCanvas = null } = {}) {
         this.canvas = canvas;
@@ -30,6 +66,7 @@ export class VisualizerRenderer {
         this.effects = new VisualizerEffects();
         this.images = new Map();
         this.artworkImage = null;
+        this.artworkFade = null;
         this.quality = 0;
         this.cost = 0;
         this.qualityFrames = 0;
@@ -67,7 +104,9 @@ export class VisualizerRenderer {
         this.layers.clear();
         this.effects.states.clear();
         this.artworkImage = null;
+        this.artworkFade = null;
         this.images.clear();
+        this.artworkBlendLayer = this.transparentPixel = null;
         this.hdrOutput?.dispose();
     }
 
@@ -97,12 +136,21 @@ export class VisualizerRenderer {
         this.hdrOutput?.show(false);
     }
 
+    copyArtworkFrom(renderer) {
+        this.artworkImage = renderer.artworkImage;
+        this.artworkFade = renderer.artworkFade;
+        for (const url of this.images.keys()) if (!renderer.images.has(url)) this.images.delete(url);
+        for (const [url, image] of renderer.images) this.images.set(url, image);
+    }
+
     copyFrom(renderer, { hdr = false } = {}) {
         const stage = this.prepareOutput(hdr);
         if (renderer.hdrActive !== this.hdrActive) return false;
         const ctx = stage.getContext('2d');
+        if (this.hdrActive) ctx.globalHDRHeadroom = Infinity;
         ctx.clearRect(0, 0, stage.width, stage.height);
         ctx.drawImage(renderer.hdrStage || renderer.canvas, 0, 0, stage.width, stage.height);
+        this.copyArtworkFrom(renderer);
         // Hit geometry belongs to the composited frame, including its effect transforms.
         this.hitRenderer = renderer;
         if (this.hdrActive) {
@@ -143,11 +191,19 @@ export class VisualizerRenderer {
         const alive = new Set(['background']);
         const background = { id: 'background', type: 'background', rect: { x: 0, y: 0, w: 1, h: 1 }, ...layout.background };
         const artworkUrl = metadata?.artwork?.[0]?.src;
-        const nextArtwork = this.image(artworkUrl);
+        const nextArtwork = this.image(artworkUrl), previousArtwork = this.artworkImage;
         // Track changes can clear the URL and then recreate it for identical bytes.
         // Keep decoded pixels until metadata settles and the replacement loads.
         if (nextArtwork) this.artworkImage = nextArtwork;
         else if (artworkUrl ? this.images.get(artworkUrl)?.complete : !metadata?.artworkPending) this.artworkImage = null;
+        let artworkMix = this.artworkFade ? (time - this.artworkFade.start) / ARTWORK_FADE_SECONDS : 1;
+        if (artworkMix >= 1) this.artworkFade = null;
+        const interrupted = this.artworkImage !== previousArtwork && this.artworkFade;
+        const previousMix = artworkMix;
+        if (this.artworkImage !== previousArtwork) {
+            this.artworkFade = { image: previousArtwork, start: time, snapshots: interrupted ? Object.create(null) : null };
+            artworkMix = 0;
+        }
         const imageUrls = new Set([layout.background.image, artworkUrl]);
         for (const url of this.images.keys()) if (!imageUrls.has(url)) this.images.delete(url);
         for (const item of [background, ...layout.items]) {
@@ -155,8 +211,18 @@ export class VisualizerRenderer {
             const artwork = item.type === 'artwork' || (item.type === 'video' && !video && item.style.artworkFallback);
             const image = item.type === 'video' && video ? video
                 : artwork ? this.artworkImage : this.image(item.type === 'background' ? item.image : null);
+            const fade = artwork ? this.artworkFade : null, mix = fade ? artworkMix : 1;
+            const width = Math.max(1, Math.round(stage.width * item.rect.w));
+            const height = Math.max(1, Math.round(stage.height * item.rect.h));
+            if (artwork && interrupted) {
+                // Flatten the visible blend once at this item's fit and size. Repeated changes
+                // retain one source bitmap per artwork layer, including during a fade to transparent.
+                const snapshot = createLayer(width, height, this.hdrActive);
+                drawPictures(this, snapshot.getContext('2d'), item, width, height, previousArtwork, interrupted, previousMix);
+                fade.snapshots[item.id] = snapshot;
+            }
             // An absent picture has no visual layer or effect history, even while editing.
-            if ((item.type === 'artwork' || item.type === 'video') && !image) continue;
+            if ((item.type === 'artwork' || item.type === 'video') && !image && !fade?.image && !fade?.snapshots?.[item.id]) continue;
             // currentTime changes before a seek's pixels are decoded. Only cache
             // that timestamp once its picture is available so paused seeks repaint.
             const videoTime = video && image === video && !video.seeking ? video.currentTime : null;
@@ -167,8 +233,6 @@ export class VisualizerRenderer {
             const lyricOpacity = lyricFrame ? lyricsOpacity(item, itemLyrics, editing) : 1;
             if (lyricFrame && (!lyricOpacity || (!lyricFrame.rows.length && !lyricFrame.placeholder))) continue;
             alive.add(item.id);
-            const width = Math.max(1, Math.round(stage.width * item.rect.w));
-            const height = Math.max(1, Math.round(stage.height * item.rect.h));
             let state = this.layers.get(item.id);
             if (!state || state.type !== item.type) {
                 state?.display?.dispose();
@@ -195,7 +259,7 @@ export class VisualizerRenderer {
                 ['counter', 'playback-control', 'seek-bar'].includes(item.type) ? item.params : null,
                 ['playback-control', 'seek-bar'].includes(item.type) ? playback : null]);
             let changed = state.signature !== signature || state.frame !== frame || state.image !== image || state.videoTime !== videoTime ||
-                Boolean(item.palette?.mode === 'gradient' && item.palette.motion.mode !== 'none');
+                state.mix !== mix || state.fade !== fade || Boolean(item.palette?.mode === 'gradient' && item.palette.motion.mode !== 'none');
             if (ANALYZER_TYPES.has(item.type)) {
                 state.display ||= item.type === 'midi' ? new MidiMixerDisplay(state.canvas, sources)
                     : item.type === 'midi-event-list' ? new MidiEventListDisplay(state.canvas, sources)
@@ -204,8 +268,8 @@ export class VisualizerRenderer {
                 changed = state.signature !== signature || state.image !== image || rendered !== false;
                 state.signature = signature; state.frame = frame; state.image = image;
             } else if (changed) {
-                this.drawItem(state, item, metadata, image, time, editing, lyricFrame, counterDisplay, playback);
-                state.signature = signature; state.frame = frame; state.image = image; state.videoTime = videoTime;
+                this.drawItem(state, item, metadata, image, time, editing, lyricFrame, counterDisplay, playback, fade, mix);
+                state.signature = signature; state.frame = frame; state.image = image; state.videoTime = videoTime; state.mix = mix; state.fade = fade;
             }
             const signal = state.display?.signalCanvas;
             const flipCanvas = !ANALYZER_TYPES.has(item.type);
@@ -383,7 +447,7 @@ export class VisualizerRenderer {
         return null;
     }
 
-    drawItem(state, item, metadata, image, time, editing, lyricFrame, counterDisplay, playback) {
+    drawItem(state, item, metadata, image, time, editing, lyricFrame, counterDisplay, playback, fade = null, mix = 1) {
         const canvas = state.canvas, ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
         if (this.hdrActive) ctx.globalHDRHeadroom = Infinity;
         ctx.clearRect(0, 0, w, h);
@@ -391,14 +455,7 @@ export class VisualizerRenderer {
             ctx.fillStyle = item.color; ctx.fillRect(0, 0, w, h);
             if (image) ctx.drawImage(image, ...fitRect(image, w, h, 'cover'));
         } else if (item.type === 'artwork' || item.type === 'video') {
-            if (image) {
-                const [x, y, iw, ih] = fitRect(image, w, h, item.type === 'video' ? item.style.fit : 'cover');
-                // Round the visible picture, which is smaller than the item when fitted inside.
-                const cx = Math.max(0, x), cy = Math.max(0, y), cw = Math.min(w, x + iw) - cx, ch = Math.min(h, y + ih) - cy;
-                ctx.save();
-                if (item.style.rounded) { ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, Math.min(cw, ch) * .06); ctx.clip(); }
-                ctx.drawImage(image, x, y, iw, ih); ctx.restore();
-            }
+            drawPictures(this, ctx, item, w, h, image, fade, mix);
         } else if (META_TEXT_TYPES.includes(item.type) || item.type === 'text') {
             const raw = item.type === 'text' ? item.params.text
                 : metadata?.[item.type] || (editing ? { title: 'Track title', album: 'Album', artist: 'Artist', 'track-info': 'Track information' }[item.type] : '');

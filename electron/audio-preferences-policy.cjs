@@ -21,6 +21,9 @@ const AUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   replayGainAutoCoverage: 95,
   replayGainPreventClipping: true,
   replayGainPeakCeilingDb: 0,
+  replayGainSource: 'library',
+  replayGainAnalyzeBeforePlay: false,
+  replayGainTagTargetLufs: -18,
   outputChannels: 2,
   latencyHint: 'interactive'
 });
@@ -33,11 +36,18 @@ const PLAYER_PREFERENCE_KEYS = Object.freeze([
   'replayGainPreampDb',
   'replayGainAutoCoverage',
   'replayGainPreventClipping',
-  'replayGainPeakCeilingDb'
+  'replayGainPeakCeilingDb',
+  'replayGainSource',
+  'replayGainAnalyzeBeforePlay',
+  'replayGainTagTargetLufs'
 ]);
 
 const REPLAY_GAIN_MODES = Object.freeze(['off', 'track', 'album']);
 const REPLAY_GAIN_PREAMP_LIMIT_DB = 15;
+const REPLAY_GAIN_TAG_TARGET_MIN = -60;
+const REPLAY_GAIN_TAG_TARGET_MAX = 0;
+
+const { desktopBufferSettings } = require('../js/audio/native-buffer-settings.js');
 
 const AUDIO_PIPELINE_DEFAULTS = Object.freeze({
   audioDriver: AUDIO_PREFERENCE_DEFAULTS.audioDriver,
@@ -46,7 +56,8 @@ const AUDIO_PIPELINE_DEFAULTS = Object.freeze({
   useInputWithPlayer: AUDIO_PREFERENCE_DEFAULTS.useInputWithPlayer,
   useWasmDsp: AUDIO_PREFERENCE_DEFAULTS.useWasmDsp,
   outputChannels: AUDIO_PREFERENCE_DEFAULTS.outputChannels,
-  latencyHint: AUDIO_PREFERENCE_DEFAULTS.latencyHint
+  latencyHint: AUDIO_PREFERENCE_DEFAULTS.latencyHint,
+  ...desktopBufferSettings()
 });
 
 function initializeAudioPreferences(configPath, preferencesPath, nativeDriver) {
@@ -91,6 +102,15 @@ function normalizeReplayGainPreferences(preferences) {
   if (typeof preferences.replayGainPreventClipping !== 'boolean') {
     preferences.replayGainPreventClipping = AUDIO_PREFERENCE_DEFAULTS.replayGainPreventClipping;
   }
+  preferences.replayGainSource = preferences.replayGainSource === 'tags' ? 'tags' : 'library';
+  if (typeof preferences.replayGainAnalyzeBeforePlay !== 'boolean') {
+    preferences.replayGainAnalyzeBeforePlay = AUDIO_PREFERENCE_DEFAULTS.replayGainAnalyzeBeforePlay;
+  }
+  const tagTarget = Math.round(Number(preferences.replayGainTagTargetLufs) * 10) / 10 + 0;
+  preferences.replayGainTagTargetLufs = Number.isFinite(tagTarget)
+    ? (tagTarget > REPLAY_GAIN_TAG_TARGET_MAX ? REPLAY_GAIN_TAG_TARGET_MAX
+      : tagTarget < REPLAY_GAIN_TAG_TARGET_MIN ? REPLAY_GAIN_TAG_TARGET_MIN : tagTarget)
+    : AUDIO_PREFERENCE_DEFAULTS.replayGainTagTargetLufs;
 }
 
 function mergeAudioPreferences(previousPreferences, nextPreferences) {
@@ -147,6 +167,13 @@ function canPersistAudioPreferencesWithoutReload(
   const previous = normalizeAudioPreferences(previousPreferences);
   const next = mergeAudioPreferences(previousPreferences, nextPreferences);
   const applyInPlace = options?.applyInPlace;
+  if (applyInPlace === 'app-audio') {
+    const appInput = 'app-audio';
+    return next.audioDriver === 'miniaudio' && next.inputDeviceLabel === '' &&
+      (next.inputDeviceId === appInput || previous.inputDeviceId === appInput && next.inputDeviceId === noAudioInputDeviceId) &&
+      [...new Set([...Object.keys(previous), ...Object.keys(next)])].every(key =>
+        key === 'inputDeviceId' || key === 'inputDeviceLabel' || Object.is(previous[key], next[key]));
+  }
   if (applyInPlace === 'midi-devices') {
     return MIDI_DEVICE_KEYS.every(key => typeof next[key] === 'string') &&
       isMidiDeviceOnlyChange(previous, next);
