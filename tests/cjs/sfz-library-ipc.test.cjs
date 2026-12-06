@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6,6 +7,21 @@ const test = require('node:test');
 const { loadFreshModule, withModuleLoadStub } = require('../helpers/cjs-module-utils.cjs');
 const { registerSfzLibraryIpc, SFZ_LIBRARY_CHANNELS: channels, SFZ_SOURCE_MAX_BYTES,
   SFZ_RANGE_MAX_BYTES } = require('../../electron/sfz-library-ipc.js');
+
+const fakePort = () => {
+  const port = { listeners: [], onmessage: null, peer: null, closed: false,
+    on(event, callback) { if (event === 'message') port.listeners.push(callback); },
+    start() {}, close() { port.closed = true; },
+    postMessage(data) {
+      const peer = port.peer;
+      queueMicrotask(() => {
+        if (peer.closed) return;
+        peer.onmessage?.({ data });
+        for (const callback of peer.listeners) callback({ data });
+      });
+    } };
+  return port;
+};
 
 async function fixture(t) {
   const root = await fs.promises.realpath(await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sfz-reference-')));
@@ -18,20 +34,48 @@ async function fixture(t) {
   await fs.promises.writeFile(selected, '<region> sample=tone.wav');
   await fs.promises.writeFile(path.join(source, 'tone.wav'), 'audio');
   const handlers = new Map();
+  const portDeliveries = [];
+  const mainWindow = { webContents: {
+    mainFrame: {},
+    postMessage(channel, token, ports) { portDeliveries.push({ channel, token, port: ports[0] }); },
+    once() {}, on() {}, removeListener() {}
+  } };
   let selection = { canceled: false, filePaths: [source] };
   const install = () => registerSfzLibraryIpc({
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), removeHandler: channel => handlers.delete(channel) },
     getUserDataPath: () => data, showOpenDialog: async options => {
       assert.deepEqual(options.properties, ['openDirectory']);
       return selection;
-    }, logger: { error() {} }
+    },
+    MessageChannelMain: class { constructor() { this.port1 = fakePort(); this.port2 = fakePort();
+      this.port1.peer = this.port2; this.port2.peer = this.port1; } },
+    getMainWindow: () => mainWindow,
+    logger: { error() {} }
   });
   let dispose = install();
   t.after(() => dispose());
   return { root, data, source, selected,
     call: (method, request) => handlers.get(channels[method])({}, request),
     selection: next => { selection = next; },
-    restart: () => { dispose(); dispose = install(); } };
+    restart: () => { dispose(); dispose = install(); },
+    openPort: async id => {
+      const token = crypto.randomUUID();
+      const owner = mainWindow.webContents;
+      const result = await handlers.get('sfz-library-v1:open-range-port')(
+        { sender: owner, senderFrame: owner.mainFrame }, { id, token });
+      assert.equal(result.ok, true);
+      const delivery = portDeliveries.find(item => item.token === token);
+      assert.ok(delivery, 'the range port must be delivered to the owner');
+      const pending = new Map();
+      delivery.port.onmessage = ({ data }) => {
+        const waiter = pending.get(data?.requestId);
+        if (waiter) { pending.delete(data.requestId); waiter(data); }
+      };
+      return request => new Promise(resolve => {
+        pending.set(request.requestId, resolve);
+        delivery.port.postMessage(request);
+      });
+    } };
 }
 
 test('SFZ selection persists references only and reads current source bytes after restart', async t => {
@@ -284,6 +328,33 @@ test('SFZ range reads reject a source modified during the admitted read', async 
   };
   assert.deepEqual(await f.call('readRelativeRange', { ...request, revision, offset: 0, length: 5 }),
     { ok: false, code: 'source-changed' });
+});
+
+test('SFZ range port reuses the granted handle and still detects source changes', async t => {
+  const f = await fixture(t);
+  const { id } = (await f.call('select')).data.banks[0];
+  const request = { id, relativePath: 'tone.wav' };
+  const { revision } = (await f.call('statRelative', request)).data;
+  const send = await f.openPort(id);
+  const open = fs.promises.open;
+  let opens = 0;
+  fs.promises.open = async (...args) => { opens++; return open(...args); };
+  t.after(() => { fs.promises.open = open; });
+  for (let requestId = 1; requestId <= 20; requestId++) {
+    const response = await send({ requestId, relativePath: 'tone.wav', revision, offset: 1, length: 3 });
+    assert.equal(response.ok, true);
+    assert.equal(Buffer.from(response.data.bytes).toString(), 'udi');
+    assert.equal(response.data.revision, revision);
+  }
+  assert.equal(opens, 1, 'streamed pages must reuse the granted handle');
+  await fs.promises.writeFile(path.join(f.source, 'tone.wav'), 'changed');
+  const changed = await send({ requestId: 21, relativePath: 'tone.wav', revision, offset: 0, length: 3 });
+  assert.equal(changed.ok, false);
+  assert.equal(changed.code, 'source-changed');
+  const updated = (await f.call('statRelative', request)).data;
+  const recovered = await send({ requestId: 22, relativePath: 'tone.wav', revision: updated.revision, offset: 0, length: 3 });
+  assert.equal(recovered.ok, true);
+  assert.equal(Buffer.from(recovered.data.bytes).toString(), 'cha');
 });
 
 test('SFZ chooser cancellation changes no references and missing dependencies stay missing', async t => {
