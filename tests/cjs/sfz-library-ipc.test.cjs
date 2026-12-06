@@ -357,6 +357,43 @@ test('SFZ range port reuses the granted handle and still detects source changes'
   assert.equal(Buffer.from(recovered.data.bytes).toString(), 'cha');
 });
 
+test('SFZ range port bounds open handles, retries failed opens, and rejects bad requests', async t => {
+  const f = await fixture(t);
+  const { id } = (await f.call('select')).data.banks[0];
+  for (let i = 0; i < 9; i++) await fs.promises.writeFile(path.join(f.source, `s${i}.wav`), `sample-${i}`);
+  const send = await f.openPort(id);
+  const revisionOf = async relativePath => (await f.call('statRelative', { id, relativePath })).data.revision;
+  const revisions = {};
+  for (let i = 0; i < 9; i++) revisions[`s${i}.wav`] = await revisionOf(`s${i}.wav`);
+  await fs.promises.writeFile(path.join(f.source, 'unreadable.wav'), 'locked');
+  const open = fs.promises.open;
+  let opens = 0;
+  fs.promises.open = async (target, ...args) => {
+    opens++;
+    if (String(target).endsWith('unreadable.wav')) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+    return open(target, ...args);
+  };
+  t.after(() => { fs.promises.open = open; });
+  for (let i = 0; i < 9; i++) {
+    const response = await send({ requestId: i + 1, relativePath: `s${i}.wav`, revision: revisions[`s${i}.wav`], offset: 0, length: 3 });
+    assert.equal(response.ok, true);
+    assert.equal(Buffer.from(response.data.bytes).toString(), `sam`);
+  }
+  assert.equal(opens, 9);
+  const again = await send({ requestId: 10, relativePath: 's0.wav', revision: revisions['s0.wav'], offset: 0, length: 3 });
+  assert.equal(again.ok, true);
+  assert.equal(opens, 10, 'reading past the handle limit evicts the least recently opened file');
+  assert.equal((await send({ requestId: 11, relativePath: 's0.wav', revision: 'bad', offset: 0, length: 1 })).ok, false);
+  assert.equal((await send({ requestId: 12, relativePath: 's0.wav', revision: revisions['s0.wav'], offset: 999, length: 10 })).ok, false);
+  const capacity = await send({ requestId: 0, relativePath: 's0.wav', revision: revisions['s0.wav'], offset: 0, length: 1 });
+  assert.equal(capacity.ok, false);
+  assert.equal(capacity.code, 'sample-capacity');
+  const beforeUnreadable = opens;
+  assert.equal((await send({ requestId: 13, relativePath: 'unreadable.wav', revision: 'a'.repeat(64), offset: 0, length: 1 })).ok, false);
+  assert.equal((await send({ requestId: 14, relativePath: 'unreadable.wav', revision: 'a'.repeat(64), offset: 0, length: 1 })).ok, false);
+  assert.equal(opens, beforeUnreadable + 2, 'a failed open is retried on the next page, not pinned');
+});
+
 test('SFZ chooser cancellation changes no references and missing dependencies stay missing', async t => {
   const f = await fixture(t);
   f.selection({ canceled: true, filePaths: [] });
