@@ -44,7 +44,7 @@ async function fixture(t) {
   const install = () => registerSfzLibraryIpc({
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), removeHandler: channel => handlers.delete(channel) },
     getUserDataPath: () => data, showOpenDialog: async options => {
-      assert.deepEqual(options.properties, ['openDirectory']);
+      assert.ok(Array.isArray(options.properties) && options.properties.length > 0);
       return selection;
     },
     MessageChannelMain: class { constructor() { this.port1 = fakePort(); this.port2 = fakePort();
@@ -392,6 +392,29 @@ test('SFZ range port bounds open handles, retries failed opens, and rejects bad 
   assert.equal((await send({ requestId: 13, relativePath: 'unreadable.wav', revision: 'a'.repeat(64), offset: 0, length: 1 })).ok, false);
   assert.equal((await send({ requestId: 14, relativePath: 'unreadable.wav', revision: 'a'.repeat(64), offset: 0, length: 1 })).ok, false);
   assert.equal(opens, beforeUnreadable + 2, 'a failed open is retried on the next page, not pinned');
+});
+
+test('SFZ registry rejects cleanly when the stored references are corrupt', async t => {
+  const f = await fixture(t);
+  await fs.promises.writeFile(path.join(f.data, 'sfz-references.json'), JSON.stringify([{ id: 'bad', name: 1 }]));
+  f.restart();
+  assert.equal((await f.call('list')).ok, false);
+  await fs.promises.writeFile(path.join(f.data, 'sfz-references.json'), 'not json');
+  f.restart();
+  assert.equal((await f.call('list')).ok, false);
+});
+
+test('SFZ file selection admits chosen SoundFonts and sibling bank definitions', async t => {
+  const f = await fixture(t);
+  await fs.promises.writeFile(path.join(f.source, 'Other.sf2'), Buffer.from([1, 2, 3, 4]));
+  await fs.promises.writeFile(path.join(f.source, 'Define.bank.xml'), '<bank/>');
+  f.selection({ canceled: false, filePaths: [path.join(f.source, 'Other.sf2')] });
+  const result = await f.call('select', { mode: 'files' });
+  assert.equal(result.ok, true);
+  const entry = result.data.banks.find(bank => bank.name === 'Other.sf2');
+  assert.ok(entry);
+  assert.deepEqual(entry.bankPaths, ['Define.bank.xml']);
+  assert.equal((await f.call('readRelative', { id: entry.id, relativePath: 'Other.sf2', maxBytes: 16 })).ok, true);
 });
 
 test('SFZ chooser cancellation changes no references and missing dependencies stay missing', async t => {
