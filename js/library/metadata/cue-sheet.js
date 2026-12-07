@@ -56,7 +56,9 @@ export function parseCueSheet(text, { cueRelativePath = '' } = {}) {
         if (!isSafeCueFileReference(reference)) throw cueError('cue-unsafe-file');
         currentFile = { reference, tracks: [], resolvedRelativePath: null };
         files.push(currentFile);
-        currentTrack = null;
+        // A track without INDEX 01 continues into this FILE: EAC "gaps appended" sheets keep the
+        // pregap (INDEX 00) at the end of the previous file and start the track here.
+        if (currentTrack?.indexes.has(1)) currentTrack = null;
         continue;
       }
       if (command === 'TRACK') {
@@ -81,6 +83,13 @@ export function parseCueSheet(text, { cueRelativePath = '' } = {}) {
         const indexNo = Number(indexMatch[1]);
         const frame = cueTimeToFrame(indexMatch[2], indexMatch[3], indexMatch[4]);
         if (currentTrack.indexes.has(indexNo)) throw cueError('cue-duplicate-index');
+        if (indexNo === 1 && currentTrack.file !== currentFile) {
+          // The track starts in a later FILE; frames recorded for the previous file do not apply here.
+          currentTrack.file.tracks.splice(currentTrack.file.tracks.indexOf(currentTrack), 1);
+          currentTrack.file = currentFile;
+          currentFile.tracks.push(currentTrack);
+          currentTrack.indexes.clear();
+        }
         currentTrack.indexes.set(indexNo, frame);
         continue;
       }
