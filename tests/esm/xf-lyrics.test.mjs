@@ -103,6 +103,46 @@ test('Yamaha XF information headers, lyrics and $Lyrc offset reach the display t
     assert.equal(getMidiLyricsData(shifted).lines.find(line => line.text === '他人に 見えぬ')?.time, 1.25);
 });
 
+test('unreadable XF information or karaoke chunks fall back to plain MIDI playback', () => {
+    const track = [
+        0, 255, 81, 3, 7, 161, 32,
+        0, 144, 60, 100, ...vlq(960), 128, 60, 0,
+        0, 255, 47, 0
+    ];
+    // Each XF chunk carries a channel event, which is invalid inside an XF stream.
+    const badHeader = chunk('XFIH', [0, 0x90, 0x40, 0x64]);
+    const badKaraoke = chunk('XFKM', [0, 0x90, 0x40, 0x64]);
+    const file = Buffer.concat([
+        Buffer.from('4d546864000000060000000101e0', 'hex'),
+        chunk('MTrk', track), badHeader, badKaraoke
+    ]);
+    const song = parseSmf(file, { fileName: 'fallback.mid' });
+    assert.equal(song.durationTicks, 960);
+    assert.ok(Math.abs(song.duration - 1) < 0.01);
+    assert.equal(song.xf, undefined, 'unreadable XF metadata must not surface');
+    assert.equal(song.lyrics, undefined, 'unreadable XF lyrics must not surface');
+});
+
+test('playback duration follows the MTrk tracks, not a trailing XF karaoke end marker', () => {
+    const track = [
+        0, 255, 81, 3, 7, 161, 32,
+        0, 144, 60, 100, ...vlq(960), 128, 60, 0,
+        0, 255, 47, 0
+    ];
+    const messages = [
+        ...lyric(0, 'A'),
+        ...meta(50000, 0x2f, [])
+    ];
+    const file = Buffer.concat([
+        Buffer.from('4d546864000000060000000101e0', 'hex'),
+        chunk('MTrk', track), chunk('XFKM', messages)
+    ]);
+    const song = parseSmf(file, { fileName: 'late.mid' });
+    assert.equal(song.durationTicks, 960, 'a late XF end marker must not extend playback');
+    assert.ok(Math.abs(song.duration - 1) < 0.01);
+    assert.equal(song.lyrics?.source, 'xf', 'the XF lyric is still available');
+});
+
 test('inline XF lyric tags select the encoding, supply song information and stay out of the text', () => {
     const song = parseSmf(tagged(), { fileName: 'tagged.mid' });
     assert.equal(song.title, '曲名');

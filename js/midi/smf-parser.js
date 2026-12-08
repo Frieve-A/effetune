@@ -155,18 +155,31 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
             throw error;
         }
         if (chunk === 'XFIH') {
-            for (const event of readXfEvents(end)) {
-                if (event.meta === 1 && event.data.length) xfHeaderBytes.push({ data: event.data, priority: 2 });
-            }
+            // An unreadable XF chunk must not fail an otherwise playable file.
+            // Parse into a scratch list and only commit it on success so bad
+            // XF data falls back to plain MIDI playback.
+            const headers = [];
+            try {
+                for (const event of readXfEvents(end)) {
+                    if (event.meta === 1 && event.data.length) headers.push({ data: event.data, priority: 2 });
+                }
+                xfHeaderBytes.push(...headers);
+            } catch (error) { /* Unreadable XFIH: ignore the header and keep parsing. */ }
             position = end;
             continue;
         }
         if (chunk === 'XFKM') {
-            for (const event of readXfEvents(end)) {
-                durationTicks = Math.max(durationTicks, event.tick);
-                if (event.meta === 5 && event.data.length) xfLyricEvents.push({ ...event, order: xfOrder++ });
-                else if (event.meta === 7 && event.data.length) xfCueEvents.push({ ...event, order: xfOrder++ });
-            }
+            // Playback length comes from the MTrk tracks, not the XF karaoke
+            // stream, so a trailing XF end marker cannot extend the duration.
+            const lyrics = [], cues = [], order = xfOrder;
+            try {
+                for (const event of readXfEvents(end)) {
+                    if (event.meta === 5 && event.data.length) lyrics.push({ ...event, order: xfOrder++ });
+                    else if (event.meta === 7 && event.data.length) cues.push({ ...event, order: xfOrder++ });
+                }
+                xfLyricEvents.push(...lyrics);
+                xfCueEvents.push(...cues);
+            } catch (error) { xfOrder = order; /* Unreadable XFKM: ignore the stream and keep parsing. */ }
             position = end;
             continue;
         }
