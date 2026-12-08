@@ -189,6 +189,7 @@ export class AndroidPlayerContext extends AudioContextManager {
             if (this.trackPresentationRequest !== request) return;
             this.midiTimeline = timeline;
             track.meta = { ...track.meta, title: timeline.title || track.meta?.title || track.name,
+                artist: timeline.artist || track.meta?.artist,
                 picture: track.meta?.picture || timeline.picture };
         } else if (!track.meta?.title && track.file) {
             const { parseBlob } = await import('../vendor/music-metadata-browser.mjs');
@@ -328,7 +329,7 @@ export class AndroidPlayerContext extends AudioContextManager {
                 await this.documents.write(file.uri, packAndroidScore(timeline));
                 source.scoreUri = file.uri;
                 source.metadata = { ...source.metadata, title: timeline.title || source.metadata?.title || source.title,
-                    duration: timeline.duration };
+                    artist: timeline.artist || source.metadata?.artist, duration: timeline.duration };
             }
         }
         if (uri.startsWith('content:') || source.scoreUri) this.sourceCache.set(track, source);

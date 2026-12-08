@@ -1697,6 +1697,7 @@
   "visualizer.param.lyricsVerse": "Couplet",
   "visualizer.param.lyricsView": "Vue",
   "visualizer.param.lyricsNext": "Afficher la ligne suivante",
+  "visualizer.param.lyricsRuby": "Lectures",
   "visualizer.param.lyricsMotion": "Défilement",
   "visualizer.param.lyricsStepDuration": "Durée de transition par étapes",
   "visualizer.param.lyricsWordFill": "Surlignage des mots",

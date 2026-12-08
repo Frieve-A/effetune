@@ -1715,6 +1715,7 @@
   "visualizer.param.lyricsVerse": "Verse",
   "visualizer.param.lyricsView": "View",
   "visualizer.param.lyricsNext": "Show next line",
+  "visualizer.param.lyricsRuby": "Readings",
   "visualizer.param.lyricsMotion": "Scroll",
   "visualizer.param.lyricsStepDuration": "Step transition time",
   "visualizer.param.lyricsWordFill": "Word highlight",

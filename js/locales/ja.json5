@@ -1713,6 +1713,7 @@
   "visualizer.param.lyricsVerse": "番",
   "visualizer.param.lyricsView": "表示",
   "visualizer.param.lyricsNext": "次の行を表示",
+  "visualizer.param.lyricsRuby": "読み（ルビ）",
   "visualizer.param.lyricsMotion": "スクロール",
   "visualizer.param.lyricsStepDuration": "ステップ遷移時間",
   "visualizer.param.lyricsWordFill": "単語のハイライト",
