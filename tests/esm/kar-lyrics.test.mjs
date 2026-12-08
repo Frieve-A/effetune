@@ -83,6 +83,51 @@ test('ordinary MIDI Text stays metadata, marked MIDI is recognized, and standard
     assert.equal(parseSmf(smf([text(0, '@THeader only'), text(0, '\\')]), { fileName: 'empty.kar' }).lyrics, undefined);
 });
 
+test('Tune1000 @L headers mark karaoke text without a .kar extension', () => {
+    const song = parseSmf(smf([text(0, '@LENGL'), text(0, '@TAuthored Karaoke'), text(0, '\\Hel'),
+        text(480, 'lo '), text(480, '/Next'), text(480, 'End')]), { fileName: 'tune.mid' });
+    assert.equal(song.title, 'Authored Karaoke');
+    assert.equal(song.lyrics.source, 'kar');
+    assert.deepEqual(getMidiLyricsData(song).lines.filter(line => line.text).map(line => line.text),
+        ['Hello ', 'NextEnd']);
+});
+
+test('Tune1000 Lyric events use slash and backslash controls on Roland arrangers', () => {
+    const song = parseSmf(smf([
+        text(0, '@LENGL'), text(0, '@TTune 1000'),
+        text(0, 'Hello ', 5), text(480, 'world', 5),
+        text(0, '/Next', 5), text(480, ' line', 5),
+        text(0, '\\Page', 5), text(480, ' two', 5)
+    ]), { fileName: 'tune1000.mid' });
+    assert.equal(song.lyrics.source, 'midi');
+    assert.equal(song.lyrics.karControls, true);
+    assert.deepEqual(getMidiLyricsData(song).lines.filter(line => line.text).map(line => line.text),
+        ['Hello world', 'Next line', 'Page two']);
+});
+
+test('standard KAR with Lyric events does not apply Tune1000 line controls', () => {
+    const song = parseSmf(smf([
+        text(0, '@KMIDI KARAOKE FILE'), text(0, '@LENGL'), text(0, '@TStandard'),
+        text(0, 'One ', 5), text(480, '/Two ', 5), text(480, 'three', 5)
+    ]), { fileName: 'standard.kar' });
+    assert.equal(song.lyrics.source, 'midi');
+    assert.equal(song.lyrics.karControls, undefined);
+    assert.deepEqual(getMidiLyricsData(song).lines.filter(line => line.text).map(line => line.text),
+        ['One /Two three']);
+});
+
+test('SMF ignores trailing junk and extra tracks after the declared tracks', () => {
+    const base = smf([text(0, 'Trailing lyric', 5)]);
+    assert.equal(parseSmf(Buffer.concat([base, Buffer.from('JUNKJUNK')]), { fileName: 'trailing.mid' }).lyrics.cues[0].text,
+        'Trailing lyric');
+    const extra = Buffer.from('4d54726b000000040000ff2f00', 'hex');
+    assert.equal(parseSmf(Buffer.concat([base, extra]), { fileName: 'extra.mid' }).lyrics.cues[0].text,
+        'Trailing lyric');
+    const missing = Buffer.from(base);
+    missing.writeUInt16BE(3, 10);
+    assert.throws(() => parseSmf(missing, { fileName: 'missing.mid' }), { code: 'midi-corrupt' });
+});
+
 test('KAR decodes UTF-8 and legacy lyric bytes without trimming syllable spaces or truncating Text', () => {
     const song = parseSmf(smf([text(0, '@KMIDI KARAOKE FILE'), text(0, [0x5c, 0x82, 0xa0]),
         text(480, [0x20, 0x82, 0xa2, 0x20]), text(480, '/' + 'long '.repeat(60))]), { fileName: 'test.kar' });

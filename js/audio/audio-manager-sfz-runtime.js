@@ -438,8 +438,11 @@ export const audioManagerSfzRuntimeMethods = {
             this._stopSfzSampleStream(node, data.pluginId, data.generation);
             plugin.onWasmAssetRejected?.(0, 'sample-read', data.operationRevision);
         };
+        // A loaded bank can keep the audio worklet busy with page decoding far
+        // longer than an ordinary control round trip. The old five-second
+        // deadline turned that backlog into a fatal sample-read error.
         const request = async (type, replyType, payload, transfer) => {
-            const pending = this._requestDspControl(node, type, replyType, payload, 5000, transfer);
+            const pending = this._requestDspControl(node, type, replyType, payload, 15000, transfer);
             const id = this._dspControlRequestSequence;
             stream.requests.add(id);
             try { return await pending; } finally { stream.requests.delete(id); }

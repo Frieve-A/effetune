@@ -993,6 +993,7 @@ export class VisualizerEditor {
                         : this.t('visualizer.hint.lyricsPosition', '0%: top; 50%: center; 100%: bottom. Move up to see more upcoming lines or down to see more previous lines.'));
             }
             range('lyricsLineSpacing', 'Line spacing', 0.5, 3, 0.05, '%', 100);
+            check('lyricsRuby', 'Readings');
             check('lyricsWordFill', 'Word highlight');
             range('lyricsOffset', 'Offset', -10, 10, 0.05, 's');
             range('lyricsFadeIn', 'Fade-in time', 0, 10, 0.1, 's');

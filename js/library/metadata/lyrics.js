@@ -7,6 +7,13 @@ const MAX_LINES = 2048;
 const MAX_CHARACTERS = 32768;
 const MAX_LINE_CHARACTERS = 4096;
 const MAX_WORDS = 2048;
+const MAX_RUBY = 2048;
+const LRC_KANA_READING = /^[\p{Script=Hiragana}\p{Script=Katakana}ー\s'’・.-]+$/u;
+const LRC_LATIN_READING = /^[\p{Script=Hiragana}\p{Script=Katakana}ーA-Za-z0-9\s'’・.-]+$/u;
+const LRC_KANA_CONTENT = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const LRC_READING_CONTENT = /[\p{Script=Hiragana}\p{Script=Katakana}A-Za-z]/u;
+const LRC_RUBY_BASE = /([\p{Script=Han}\p{Script=Katakana}]+)$/u;
+const LRC_HAN = /\p{Script=Han}/u;
 
 function tagTime(value) {
   const match = TIME_TAG.exec(value);
@@ -27,6 +34,52 @@ function enhancedWords(text, lineTime) {
     if (word || index === tags.length - 1) words.push({ time: tag.time, text: word });
   }
   return words;
+}
+
+const isLrcReading = (value, allowLatin) => value.length <= 32 &&
+  (allowLatin ? LRC_LATIN_READING : LRC_KANA_READING).test(value) &&
+  (allowLatin ? LRC_READING_CONTENT : LRC_KANA_CONTENT).test(value);
+
+// LRC has no single ruby standard. "(...)" and "[...]" are readings only when
+// they contain kana, so ordinary Chinese lyrics and Latin annotations stay
+// literal. The unambiguous Japanese "《...》" form may also carry a Latin
+// reading.
+function parseLrcRuby(text) {
+  let base = '';
+  const ruby = [];
+  for (let index = 0; index < text.length;) {
+    const character = text[index];
+    const close = character === '(' ? ')' : character === '[' ? ']' : character === '《' ? '》' : '';
+    if (close) {
+      const end = text.indexOf(close, index + 1);
+      const reading = end > index + 1 ? text.slice(index + 1, end) : '';
+      const match = LRC_RUBY_BASE.exec(base);
+      if (match && LRC_HAN.test(match[1]) && isLrcReading(reading, character === '《')) {
+        ruby.push({ start: base.length - match[1].length, end: base.length, text: reading });
+        index = end + 1;
+        continue;
+      }
+    }
+    base += character;
+    index++;
+  }
+  return { text: base, ...(ruby.length ? { ruby } : {}) };
+}
+
+function parseLrcLine(text, lineTime) {
+  const words = enhancedWords(text, lineTime);
+  if (!words) return parseLrcRuby(text);
+  let base = '';
+  const timed = [], ruby = [];
+  for (const word of words) {
+    const parsed = parseLrcRuby(word.text);
+    timed.push({ time: word.time, text: parsed.text });
+    for (const span of parsed.ruby ?? []) {
+      ruby.push({ ...span, start: span.start + base.length, end: span.end + base.length });
+    }
+    base += parsed.text;
+  }
+  return { text: base, words: timed, ...(ruby.length ? { ruby } : {}) };
 }
 
 export function parseLrc(text) {
@@ -55,18 +108,22 @@ export function parseLrc(text) {
       remaining = remaining.slice(end + 1);
     }
     if (times.length) {
-      const words = enhancedWords(remaining, times[0]);
-      const lineText = words ? words.map(word => word.text).join('') : remaining;
+      const parsed = parseLrcLine(remaining, times[0]);
+      const lineText = parsed.text;
       // Keep every line for later CUE selection without multiplying optional word timing.
-      const keepWords = words?.length && words.length * times.length <= MAX_WORDS;
+      const keepWords = parsed.words?.length && parsed.words.length * times.length <= MAX_WORDS;
+      const keepRuby = parsed.ruby?.length && parsed.ruby.length * times.length <= MAX_RUBY;
       for (const time of times) {
-        const line = { time, text: lineText };
-        if (keepWords) line.words = words.map(word => ({
+        const line = { time, text: lineText, ...(keepRuby ? { ruby: parsed.ruby } : {}) };
+        if (keepWords) line.words = parsed.words.map(word => ({
           time: word.time + time - times[0], text: word.text
         }));
         lines.push(line);
       }
-    } else if (!metadata && remaining.trim()) plain.push({ text: remaining });
+    } else if (!metadata && remaining.trim()) {
+      const parsed = parseLrcRuby(remaining);
+      plain.push({ text: parsed.text, ...(parsed.ruby ? { ruby: parsed.ruby } : {}) });
+    }
   }
   if (!timed) return plain.length ? { synced: false, lines: plain } : null;
   for (const line of lines) {
@@ -198,6 +255,7 @@ export function boundLyrics(model) {
   const lines = [];
   let characters = MAX_CHARACTERS;
   let wordsLeft = MAX_WORDS;
+  let rubyLeft = MAX_RUBY;
   for (const source of model.lines) {
     if (lines.length >= MAX_LINES || characters <= 0) break;
     if (typeof source?.text !== 'string' || (synced && !Number.isFinite(source.time))) continue;
@@ -215,6 +273,19 @@ export function boundLyrics(model) {
         words.push({ time: word.time, text: wordText });
       }
       if (words.length) line.words = words;
+    }
+    if (Array.isArray(source.ruby) && rubyLeft > 0) {
+      const ruby = [];
+      for (const span of source.ruby) {
+        if (rubyLeft <= 0) break;
+        if (!Number.isFinite(span?.start) || !Number.isFinite(span?.end) || typeof span.text !== 'string') continue;
+        const start = Math.max(0, Math.floor(span.start));
+        const end = Math.min(text.length, Math.floor(span.end));
+        if (start >= end || !span.text) continue;
+        ruby.push({ start, end, text: span.text.slice(0, MAX_LINE_CHARACTERS) });
+        rubyLeft--;
+      }
+      if (ruby.length) line.ruby = ruby;
     }
     lines.push(line);
   }

@@ -41,7 +41,8 @@ test('Drums retains its view and material controls in shared layouts', () => {
 
 test('Lyrics parameters normalize and persist with text styling in layout shares', () => {
     const item = createItem('lyrics', 'lyrics');
-    assert.deepEqual(item.params, { lyricsPart: '', lyricsVerse: '', lyricsView: 'list', lyricsNext: true, lyricsMotion: 'step', lyricsStepDuration: 0.18,
+    assert.deepEqual(item.params, { lyricsPart: '', lyricsVerse: '', lyricsView: 'list', lyricsNext: true, lyricsRuby: true,
+        lyricsMotion: 'step', lyricsStepDuration: 0.18,
         lyricsPosition: 50, lyricsLineSpacing: 1, lyricsWordFill: true, lyricsOffset: 0, lyricsFadeIn: 1, lyricsFadeOut: 3 });
     assert.equal(item.style.fontSize, 36);
     assert.equal(item.style.align, 'center');
@@ -60,6 +61,7 @@ test('Lyrics parameters normalize and persist with text styling in layout shares
     assert.equal(normalizeParams('lyrics', { lyricsStepDuration: 3 }).lyricsStepDuration, 2);
     assert.equal(normalizeParams('lyrics', { lyricsFadeIn: -1 }).lyricsFadeIn, 0);
     assert.equal(normalizeParams('lyrics', { lyricsFadeOut: 11 }).lyricsFadeOut, 10);
+    assert.equal(normalizeParams('lyrics', { lyricsRuby: false }).lyricsRuby, false);
     const disabledFades = normalizeParams('lyrics', { lyricsFadeIn: 0, lyricsFadeOut: 0 });
     assert.deepEqual([disabledFades.lyricsFadeIn, disabledFades.lyricsFadeOut], [0, 0]);
     item.params = normalizeParams('lyrics', { lyricsView: 'line', lyricsNext: false, lyricsMotion: 'smooth',

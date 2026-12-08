@@ -1739,6 +1739,7 @@
   "visualizer.param.lyricsVerse": "المقطع",
   "visualizer.param.lyricsView": "العرض",
   "visualizer.param.lyricsNext": "إظهار السطر التالي",
+  "visualizer.param.lyricsRuby": "قراءات",
   "visualizer.param.lyricsMotion": "التمرير",
   "visualizer.param.lyricsStepDuration": "مدة الانتقال المتدرج",
   "visualizer.param.lyricsWordFill": "تمييز الكلمات",

@@ -1733,6 +1733,7 @@
   "visualizer.param.lyricsVerse": "Estrofa",
   "visualizer.param.lyricsView": "Vista",
   "visualizer.param.lyricsNext": "Mostrar siguiente línea",
+  "visualizer.param.lyricsRuby": "Lecturas",
   "visualizer.param.lyricsMotion": "Desplazamiento",
   "visualizer.param.lyricsStepDuration": "Tiempo de transición por pasos",
   "visualizer.param.lyricsWordFill": "Resaltado de palabras",

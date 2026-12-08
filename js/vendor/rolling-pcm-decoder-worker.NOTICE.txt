@@ -3,7 +3,7 @@ EffeTune Rolling PCM Decoder Worker
 Generated from mediabunny 1.66.5.
 Source: https://github.com/Vanilagy/mediabunny/tree/v1.66.5
 The unmodified Mediabunny source for this bundle is available at the URL above under MPL-2.0.
-Bundle SHA-256: 2d28e7c3355d9720fd557f2a6172106f22e6b94920d6d231197a0d5248ae1843
+Bundle SHA-256: 88d486e0cc61bd1261d07ec3df73835a0a3b5a2d52cae77200e4c780e1da12b0
 
 mediabunny license:
 

@@ -1,3 +1,5 @@
+import { parseXfSongTags } from './xf.js';
+
 // Lyrics use the song's seconds clock; they never create a second transport.
 const dataCache = new WeakMap();
 
@@ -10,6 +12,89 @@ export function quarterToSeconds(timeline, quarter) {
     }
     const tempo = map[Math.max(0, low - 1)];
     return tempo.seconds + (quarter - tempo.quarter) * tempo.microsecondsPerQuarter / 1000000;
+}
+
+const lastCharacterLength = value => {
+    const code = value.charCodeAt(value.length - 1);
+    return code >= 0xdc00 && code <= 0xdfff && value.length > 1 ? 2 : 1;
+};
+
+// XF lyrics are a timed stream of syllables with display controls. Reading
+// "(...)" and ruby "[...]" may span events, so they are resolved here rather
+// than in the parser, keeping the raw cues available for other consumers.
+function buildXfLines(cues, duration, lines) {
+    let paragraph = 0, line = null, singer = '', targetStart = 0, eventStart = 0, ruby = null, escaped = false;
+    const finish = () => {
+        if (line) lines.push(line);
+        line = null; targetStart = 0; eventStart = 0; ruby = null;
+    };
+    const clear = time => { finish(); lines.push({ time, text: '', paragraph: ++paragraph }); };
+    const ensureLine = time => line ??= { time, text: '', words: [], paragraph, ...(singer ? { singer } : {}) };
+    for (const cue of cues) {
+        if (cue.singer && cue.singer !== singer) {
+            if (line && !line.text) line.singer = cue.singer;
+            singer = cue.singer;
+        }
+        // "[...]" covers the base text immediately before it. When a cue starts
+        // with "[", the base run began in an earlier cue, so keep targetStart.
+        if (!ruby) eventStart = line?.text.length ?? 0;
+        let word = '', wordTime = cue.seconds;
+        const flushWord = () => {
+            if (!word) return;
+            ensureLine(wordTime);
+            line.words.push({ time: wordTime, text: word });
+            word = '';
+        };
+        const append = value => {
+            ensureLine(cue.seconds);
+            line.text += value;
+            word += value;
+        };
+        const text = parseXfSongTags(cue.text ?? '').text;
+        const literal = singer === 'w' || singer === 'x';
+        for (let index = 0; index < text.length; index++) {
+            const character = text[index];
+            if (escaped) {
+                escaped = false;
+                if (character === 'r') { flushWord(); finish(); }
+                else if (character === 'n') { flushWord(); clear(cue.seconds); }
+                else if (character === 't') append(line?.text ? ' ' : '    ');
+                else append(character);
+                continue;
+            }
+            if (character === '\\') { escaped = true; continue; }
+            if (ruby) {
+                if (character === ruby.close) {
+                    if (ruby.text && ruby.start < line.text.length) {
+                        (line.ruby ??= []).push({ start: ruby.start, end: line.text.length, text: ruby.text });
+                    }
+                    ruby = null;
+                    targetStart = line.text.length;
+                    eventStart = line.text.length;
+                } else ruby.text += character;
+                continue;
+            }
+            if (character === '[') {
+                flushWord(); ensureLine(cue.seconds);
+                const start = line.text.length > eventStart ? eventStart : targetStart;
+                ruby = { start, close: ']', text: '' };
+            } else if (!literal && character === '(') {
+                flushWord(); ensureLine(cue.seconds);
+                ruby = { start: Math.max(0, line.text.length - lastCharacterLength(line.text)), close: ')', text: '' };
+            } else if (character === '^') append(' ');
+            else if (character === '>') append(line?.text ? ' ' : '    ');
+            else if (character === '/' || character === '%') { flushWord(); finish(); }
+            else if (character === '<') { flushWord(); clear(cue.seconds); }
+            else if (character === '\t') append(line?.text ? ' ' : '    ');
+            else if (character === '\r') { flushWord(); finish(); }
+            else if (character === '\n') { flushWord(); clear(cue.seconds); }
+            else append(character);
+        }
+        flushWord();
+    }
+    finish();
+    if (lines.length && duration > lines.at(-1).time) lines.push({ time: duration, text: '', paragraph });
+    return paragraph;
 }
 
 /** Convert score syllables into the existing Lyrics line/word display contract. */
@@ -28,10 +113,13 @@ export function getMidiLyricsData(timeline, { part = '', verse = '' } = {}) {
         cues = cues.filter(cue => cue.verse === verse);
     }
     const lines = [];
-    const midiText = lyrics.source === 'midi' || lyrics.source === 'kar';
+    const midiText = ['midi', 'kar', 'xf'].includes(lyrics.source);
+    const karControls = lyrics.source === 'kar' || lyrics.karControls === true;
     let paragraph = 0;
     if (lyrics.source === 'wrd') {
         for (const cue of cues) lines.push({ time: cue.seconds, text: cue.text });
+    } else if (lyrics.source === 'xf') {
+        paragraph = buildXfLines(cues, timeline.duration, lines);
     } else {
         let line = null, previous = null;
         const finish = () => { if (line) lines.push(line); line = null; previous = null; };
@@ -46,18 +134,21 @@ export function getMidiLyricsData(timeline, { part = '', verse = '' } = {}) {
                     finish();
                     lines.push({ time: cue.seconds, text: '', paragraph: ++paragraph });
                 };
-                let text = cue.text;
-                if (lyrics.source === 'kar' && (text.startsWith('/') || text.startsWith('\\'))) {
-                    if (text[0] === '\\') clear(); else finish();
-                    text = text.slice(1);
-                }
+                const text = cue.text;
                 // MIDI CR starts a line; LF starts a paragraph. CRLF is one line break.
                 for (const piece of text.split(/(\r\n|\r|\n)/)) {
                     if (piece === '\n') clear();
                     else if (piece === '\r' || piece === '\r\n') finish();
                     else if (piece) {
-                        line ??= { time: cue.seconds, text: '', words: [], paragraph };
-                        line.text += piece; line.words.push({ time: cue.seconds, text: piece });
+                        let value = piece;
+                        if (karControls && (value.startsWith('/') || value.startsWith('\\'))) {
+                            if (value[0] === '\\') clear(); else finish();
+                            value = value.slice(1);
+                        }
+                        if (value) {
+                            line ??= { time: cue.seconds, text: '', words: [], paragraph };
+                            line.text += value; line.words.push({ time: cue.seconds, text: value });
+                        }
                     }
                 }
             } else if (cue.text) {
