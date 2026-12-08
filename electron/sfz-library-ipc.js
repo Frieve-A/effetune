@@ -301,18 +301,27 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
     // replacement or an in-place write before any bytes leave the process.
     const streamHandles = new Map();
     const STREAM_HANDLE_LIMIT = 8;
-    const closeStreamHandle = async key => {
+    // A cached handle may still be serving reads when the LRU evicts it or the
+    // port closes; defer the close until those reads finish so a read never
+    // touches a handle that close() already released.
+    const closeStreamEntry = async cached => {
+      if (cached.closed || cached.active > 0) return;
+      cached.closed = true;
+      const stream = await cached.handle.catch(() => null);
+      if (stream) await stream.handle.close().catch(() => {});
+    };
+    const closeStreamHandle = key => {
       const cached = streamHandles.get(key);
       if (!cached) return;
       streamHandles.delete(key);
-      const stream = await cached.handle.catch(() => null);
-      if (stream) await stream.handle.close().catch(() => {});
+      cached.closing = true;
+      return closeStreamEntry(cached);
     };
     const closeStreamHandles = () => { for (const key of [...streamHandles.keys()]) void closeStreamHandle(key); };
     const openStreamHandle = relativePath => {
       let cached = streamHandles.get(relativePath);
       if (!cached) {
-        cached = { handle: (async () => {
+        cached = { active: 0, closing: false, closed: false, handle: (async () => {
           const target = await resolve({ id: request.id, relativePath });
           const handle = await fs.promises.open(target, 'r');
           return { target, handle, identity: await fileIdentity(handle) };
@@ -325,7 +334,7 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
           if (oldest !== relativePath) void closeStreamHandle(oldest);
         }
       }
-      return cached.handle;
+      return cached;
     };
     const readStreamRange = async data => {
       const { offset, length, revision } = data || {};
@@ -333,8 +342,10 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
           length > RANGE_MAX_BYTES || !Number.isSafeInteger(offset + length) ||
           typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
           typeof data?.relativePath !== 'string' || !data.relativePath) throw new Error('Invalid SFZ range request');
-      const stream = await openStreamHandle(data.relativePath);
+      const entry = openStreamHandle(data.relativePath);
+      entry.active++;
       try {
+        const stream = await entry.handle;
         if (stream.identity.revision !== revision) throw changedSource();
         if (offset + length > stream.identity.size) throw new Error('SFZ range exceeds the file');
         const bytes = Buffer.alloc(length);
@@ -347,6 +358,10 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
         if (identityFromStats(await fs.promises.stat(stream.target, { bigint: true })).revision !== revision) throw changedSource();
         return { bytes, revision };
       } catch (error) { await closeStreamHandle(data.relativePath); throw error; }
+      finally {
+        entry.active--;
+        if (entry.closing && entry.active === 0) await closeStreamEntry(entry);
+      }
     };
     const close = () => {
       if (closed) return;
