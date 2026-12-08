@@ -6,7 +6,12 @@ import { AudioManager } from './audio-manager.js';
 import { NetworkOutputIntegration } from './electron/networkOutputIntegration.js';
 import { AndroidAudioManager } from './android/audio-manager.js';
 import { NativeAudioManager } from './native/audio-manager.js';
+import { IOSAudioManager } from './ios/audio-manager.js';
+import { iosAudioDriver } from './ios/audio-engine.js';
 import { isAndroidHost } from './android/bridge.js';
+import { getIOSBridge, isIOSHost } from './ios/bridge.js';
+import { listenForIOSAudioInterruptions } from './ios/audio-session.js';
+import { getBrowserAPI } from './browser/platform.js';
 import { UIManager } from './ui-manager.js';
 import { isArchivePlaybackInput } from './ui/audio-player/archive-playback-selection.js';
 import { electronIntegration } from './electron-integration.js';
@@ -19,6 +24,7 @@ import {
 } from './app-bootstrap.js';
 import { normalizeMusicLibraryStartupView } from './library/constants.js';
 import { MIC_DENIED_PREFIX } from './audio/audio-io-manager.js';
+import { findPreferredOutputDevice } from './audio/output-device-selection.js';
 import { installSpaceKeyGuard } from './utils/space-key-guard.js';
 import { loadStylesheet, waitForStylesheets } from './utils/classic-script-loader.js';
 import { shouldAutoStart } from './ui/onboarding-tour.js';
@@ -331,7 +337,7 @@ function addDocumentBodyClass(documentRef, className) {
 }
 
 function applyInitialStartupViewClass(config, windowRef = window) {
-    if (config?.startupView === 'browser' && windowRef.electronAPI?.browser && !hasExplicitStartupViewRequest(windowRef)) {
+    if (config?.startupView === 'browser' && getBrowserAPI(windowRef) && !hasExplicitStartupViewRequest(windowRef)) {
         addDocumentBodyClass(getStartupDocument(windowRef), 'view-browser');
         return;
     }
@@ -381,7 +387,7 @@ class App {
     constructor(dependencies = {}) {
         const PluginManagerClass = dependencies.PluginManagerClass || PluginManager;
         const AudioManagerClass = dependencies.AudioManagerClass ||
-            (isAndroidHost() ? AndroidAudioManager :
+            (isAndroidHost() ? AndroidAudioManager : isIOSHost() && iosAudioDriver() === 'coreaudio' ? IOSAudioManager :
                 ['wasapi','miniaudio'].includes(window.electronAPI?.audioEngine?.startupDriver?.()) ? NativeAudioManager : AudioManager);
         const UIManagerClass = dependencies.UIManagerClass || UIManager;
         // Freeze the launch-time query string before the pipeline starts reflecting itself into it
@@ -440,7 +446,8 @@ class App {
         window.pipelineManager = this.uiManager.pipelineManager;
 
         window.electronAPI?.onOpenFrequencyResponseMeasurement?.(
-            () => this.openFeaturePage('features/measurement/measurement.html')
+            page => this.openFeaturePage(page === 'room-tuning'
+                ? 'features/room-tuning/room-tuning.html' : 'features/measurement/measurement.html')
         );
         // Entry point of the Distortion Correction effect; the request reaches
         // Acoustic Measurement through the pipeline hand-off.
@@ -468,11 +475,17 @@ class App {
         const rememberTab = () => {
             if (tab) saveFeatureReturnTab(tab === 'visualizer' ? 'effects' : tab);
         };
-        const isMeasurementPage = /(?:^|\/)measurement\/measurement\.html$/.test(path);
-        if (!isMeasurementPage) {
-            await this.audioManager.fadeOutOutputForTeardown?.();
+        const navigate = async () => {
             rememberTab();
+            // WebKit can freeze the old page before its pagehide cleanup releases the OPFS catalog.
+            if (isIOSHost()) await this.uiManager.disposeLibraryManager();
             window.location.href = path;
+        };
+        const isMeasurementPage = /(?:^|\/)measurement\/measurement\.html$/.test(path);
+        const isRoomTuningPage = path === 'features/room-tuning/room-tuning.html';
+        if (!isMeasurementPage && !isRoomTuningPage) {
+            await this.audioManager.fadeOutOutputForTeardown?.();
+            await navigate();
             return;
         }
 
@@ -487,18 +500,19 @@ class App {
             window.electronIntegration?.isElectronEnvironment?.() === true;
 
         if (isElectron && window.electronAPI?.openFrequencyResponseMeasurement) {
-            await this.handOffPipelineToMeasurement(speakerDistortion);
+            if (isMeasurementPage) await this.handOffPipelineToMeasurement(speakerDistortion);
             const fadeToken = await this.audioManager.fadeOutOutputForTeardown?.();
             let opened = false;
             try {
                 rememberTab();
-                const result = await window.electronAPI.openFrequencyResponseMeasurement(pipelineState);
+                const result = await window.electronAPI.openFrequencyResponseMeasurement(pipelineState,
+                    isMeasurementPage ? 'measurement' : 'room-tuning');
                 opened = result?.success === true;
                 if (!opened) {
-                    console.error('Failed to open Frequency Response Measurement:', result?.error);
+                    console.error('Failed to open feature page:', result?.error);
                 }
             } catch (error) {
-                console.error('Failed to open Frequency Response Measurement:', error);
+                console.error('Failed to open feature page:', error);
             }
             if (!opened) {
                 saveFeatureReturnTab(null);
@@ -532,10 +546,9 @@ class App {
             this.uiManager.setError('error.featureNavigationFailed', true);
             return;
         }
-        await this.handOffPipelineToMeasurement(speakerDistortion);
+        if (isMeasurementPage) await this.handOffPipelineToMeasurement(speakerDistortion);
         await this.audioManager.fadeOutOutputForTeardown?.();
-        rememberTab();
-        window.location.href = path;
+        await navigate();
     }
 
     // Runs while the live pipeline is still intact. A failure only leaves the measurement
@@ -580,6 +593,12 @@ class App {
     }
 
     async reloadWithPipelineState() {
+        if (isIOSHost()) {
+            const restore = await this.prepareWebUpdate();
+            try { window.location.reload(); }
+            catch (error) { restore(); throw error; }
+            return;
+        }
         let pipelineState = null;
         try {
             await this.refreshPluginHostStateBodies();
@@ -689,6 +708,7 @@ class App {
 
             if (audioRuntimeReady && audioWorkletReady && audioGraphReady && powerRuntimeReady) {
                 if (isAndroidHost()) await import('./android/openhome.js');
+                else if (isIOSHost()) await import('./ios/openhome.js');
                 await this.uiManager.setOpenHomeRemoteRuntimeReady?.();
             }
 
@@ -737,6 +757,8 @@ class App {
                 const { reportAndroidPlaybackRestore } = await import('./android/playback-queue.js');
                 void reportAndroidPlaybackRestore(this.uiManager, this.audioManager.bridge).catch(error =>
                     console.warn('Could not report Android playback session restore:', error));
+            }
+            if (isAndroidHost() || isIOSHost()) {
                 const { installAndroidSharedFiles } = await import('./android/shared-files.js');
                 installAndroidSharedFiles(this.uiManager);
             }
@@ -968,7 +990,7 @@ class App {
             }
         }
 
-        if (startupConfig.startupView === 'browser' && window.electronAPI?.browser && !hasExplicitStartupViewRequest(window)) {
+        if (startupConfig.startupView === 'browser' && getBrowserAPI() && !hasExplicitStartupViewRequest(window)) {
             this.browserStartupRequested = true;
             applyInitialStartupViewClass(startupConfig, window);
             return;
@@ -1465,8 +1487,8 @@ class App {
             console.warn('Audio recovery after system resume failed:', error);
             this.uiManager.setError('error.audioResetFailed', true);
         };
-        const resumeAudioFromInteraction = trigger => {
-            if (document.hidden) return;
+        const resumeAudioFromInteraction = (trigger, allowWhileHidden = false) => {
+            if (document.hidden && !allowWhileHidden) return;
             if (powerController?.enabled) {
                 try {
                     Promise.resolve(
@@ -1517,6 +1539,11 @@ class App {
                 resumeAudioFromInteraction(eventType === 'visibilitychange' ? 'visible' : 'resume');
             }
         };
+        if (isIOSHost()) {
+            listenForIOSAudioInterruptions(getIOSBridge(),
+                () => this.uiManager.audioPlayer?.stateManager?.getStateSnapshot?.(),
+                () => document.hidden, background => resumeAudioFromInteraction('systemResume', background));
+        }
         document.addEventListener(
             'visibilitychange',
             event => handleDocumentLifecycle(event, 'visibilitychange'),
@@ -1717,15 +1744,7 @@ class App {
             return;
         }
 
-        const outputs = devices.filter(d => d.kind === 'audiooutput');
-
-        // Try exact ID match; fall back to label match (HDMI may get new ID on reconnect)
-        let foundDevice = outputs.find(d => d.deviceId === prefs.outputDeviceId);
-        let foundByLabel = false;
-        if (!foundDevice && prefs.outputDeviceLabel) {
-            foundDevice = outputs.find(d => d.label === prefs.outputDeviceLabel);
-            foundByLabel = !!foundDevice;
-        }
+        const foundDevice = findPreferredOutputDevice(devices, prefs);
 
         const wasAbsent = this._preferredDeviceWasAbsent;
         this._preferredDeviceWasAbsent = !foundDevice;
@@ -1753,10 +1772,7 @@ class App {
                 this._disconnectDebounceTimer = null;
                 let devices2;
                 try { devices2 = await navigator.mediaDevices.enumerateDevices(); } catch (e) { return; }
-                const stillAbsent = !devices2.some(d =>
-                    d.kind === 'audiooutput' &&
-                    (d.deviceId === prefs.outputDeviceId ||
-                     (prefs.outputDeviceLabel && d.label === prefs.outputDeviceLabel)));
+                const stillAbsent = !findPreferredOutputDevice(devices2, prefs);
                 if (!stillAbsent) return;
                 // Confirmed long disconnect: reset to fallback.
                 // Save pipeline state first so a watchdog-triggered force-relaunch
@@ -1779,7 +1795,10 @@ class App {
             this._disconnectDebounceTimer = null;
         }
 
-        if (wasAbsent || foundByLabel) {
+        // The output poll retries the saved device while playback uses the system default.
+        if (useCtxSink && ioMgr.currentOutputDeviceId === 'default' && activeDeviceId !== 'default') return;
+
+        if (wasAbsent || (foundDevice.deviceId !== prefs.outputDeviceId && currentSink !== activeDeviceId)) {
             // The full app-relaunch path is a macOS-specific workaround for
             // CoreAudio HDMI reconnect — Chromium's renderer must be killed
             // before audio can be restored.  On Windows/Linux, sinkId reapply

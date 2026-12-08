@@ -16,6 +16,8 @@ Open a music file in EffeTune to listen through the current effect chain. Use th
 
 For player-only use, set **Input Device:** to **None (music file player only)** in **Audio Configuration** so EffeTune does not use a live audio input.
 
+**Native iOS development build.** Start playback before locking your screen to use the system playback controls. An interruption, such as a call, can pause the track. Resume from the lock screen or return to EffeTune.
+
 ## DSD files {#dsd-files}
 
 Open `.dsf` (DSF) or `.dff` (DSDIFF) files like other music files. Both uncompressed and DST-compressed DFF are supported. EffeTune converts DSD64, DSD128, and DSD256 with up to six channels (5.1) to PCM for playback through the current effects. The audio device receives PCM, not native DSD or DoP.
@@ -63,6 +65,7 @@ Notes, rests, chords, voices, ties, tempo changes, and standard repeats with alt
 - To change the playback order, expand the Player and drag a track to the insertion line. You can also right-click a track (or touch and hold) and choose **Move Up** or **Move Down** to move it one place, or **Move to Top** or **Move to Bottom** to make it the first or last track in the queue. The current track keeps playing.
 - Pausing, resuming, or closing the player with **×** uses a short fade to avoid clicks.
 - Click the playback speed button next to **Shuffle** to choose one of nine presets or set any speed from `0.25x` to `4x` in `0.01x` steps. **Preserve Pitch** is on by default so pitch stays constant as speed changes; turn it off to let pitch rise and fall with speed like a tape or record.
+  With **Core Audio** on iOS, non-DSD files streamed from UPnP or Subsonic play only at normal speed (`1x`).
 - In the desktop app, choose **View > Mini Player** (`Ctrl/Cmd+Shift+M`) or click the player's mini-player button to switch to a compact window. Click the pin button to keep it always on top.
 
 The Player also displays [network music](openhome.md) and, in the desktop app, AirPlay. During AirPlay, track details, artwork, and time appear when supplied by the sender; hover over the title for more information. Control playback and volume on the sending device. Closing the Player with **×**, or using **Stop**, ends that AirPlay session while leaving the enabled receiver available for another connection.

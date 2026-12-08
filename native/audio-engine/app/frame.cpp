@@ -1,4 +1,7 @@
 #include "frame.h"
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+#include "EmbeddedEngine.h"
+#endif
 #include <algorithm>
 #include <array>
 #include <istream>
@@ -79,6 +82,10 @@ bool isFileControl(const JsonValue &message) {
 }
 
 bool readFrame(std::istream &input, Frame &frame, const std::function<void(Frame &)> &onFeed) {
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+  if (embeddedEnginePort)
+    return embeddedEnginePort->read(frame);
+#endif
   if (!readWire(input, frame))
     return false;
   if (frame.message.GetString("type") != "attachmentPart")
@@ -115,6 +122,12 @@ bool readFrame(std::istream &input, Frame &frame, const std::function<void(Frame
 }
 
 void writeFrame(std::ostream &output, const Frame &frame) {
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+  if (embeddedEnginePort) {
+    embeddedEnginePort->write(frame);
+    return;
+  }
+#endif
   // File acknowledgements and control replies share one framed output pipe.
   // Keep every wire part of a logical message together.
   static std::mutex writer;

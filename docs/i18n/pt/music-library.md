@@ -8,11 +8,12 @@ lang: pt
 
 A Biblioteca de música indexa as pastas de música selecionadas para que você possa navegar pela sua coleção local por faixas, arquivos, álbuns, artistas, gêneros, subpastas, pastas, faixas adicionadas recentemente ou playlists. A reprodução continua passando pela cadeia de efeitos atual do EffeTune, então você ouve com os mesmos efeitos usados na reprodução normal de arquivos de música.
 
-A Biblioteca de música armazena o catálogo, o cache de capas e as playlists dentro do aplicativo. Ela não edita, renomeia, move nem exclui seus arquivos de áudio.
+A Biblioteca de músicas mantém o catálogo, o cache de capas e as listas de reprodução no aplicativo. A varredura mantém os arquivos de áudio intactos. A gravação de tags ReplayGain é uma operação separada que pede confirmação.
 
 ## Ambientes disponíveis {#availability}
 
 - **Aplicativo desktop:** Usa o scanner de pastas completo e pode manter as pastas selecionadas disponíveis entre inicializações. As versões desktop também podem mostrar uma faixa na pasta onde o arquivo está.
+- **Versão nativa do iOS em desenvolvimento:** selecione uma pasta em Arquivos para permitir o acesso. O EffeTune mantém a permissão entre sessões. Se a pasta mudar de lugar ou o provedor revogar o acesso, selecione-a novamente.
 - **Navegadores Chromium em PC com File System Access:** Podem manter o acesso às pastas selecionadas após recarregar, embora o navegador possa pedir permissão novamente.
 - **Navegadores móveis, Safari, Firefox e outros sem File System Access:** Mantêm acesso aos arquivos selecionados apenas durante a sessão atual da página. O catálogo permanece salvo, mas selecione novamente a pasta ou os arquivos após cada recarregamento para que o EffeTune os reconecte.
 
@@ -62,7 +63,13 @@ Use as abas de navegação para explorar sua coleção:
 
 Em **Pastas**, abra uma raiz registrada para navegar por suas pastas na **Visualização em árvore** ou mude para a **Visualização plana** para listar todas as faixas dessa raiz de uma só vez. Na **Visualização em árvore**, pastas com apenas uma subpasta e sem faixas diretas são combinadas em uma única linha (como `Artist / Album`) para ir direto à pasta do álbum, enquanto o caminho de navegação permite abrir qualquer pasta intermediária.
 
-Use **Pesquisar na biblioteca** para filtrar faixas, álbuns, artistas e playlists. Termos com três ou mais caracteres correspondem a qualquer parte do título, artista, álbum, gênero, nome do arquivo ou caminho; termos de um ou dois caracteres correspondem ao início de uma palavra. No PC, clique nos cabeçalhos da tabela de faixas (**N.º da faixa**, **Título**, **Artista**, **Álbum**, **Gênero** ou **Tempo**) ou use a lista **Ordenar** nas outras visualizações. No celular, use a lista **Ordenar** para mudar a ordem em qualquer visualização fora das playlists salvas.
+Use **Pesquisar na biblioteca** para filtrar a visualização atual. As listas de faixas mostram apenas as que correspondem à busca. Visualizações como **Álbuns** e **Artistas** mostram os itens que incluem pelo menos uma faixa correspondente. Abra um item para ver as faixas que correspondem à busca. Você também pode encontrar uma playlist pelo nome. Se o nome contiver todos os termos da busca, a playlist mostra todas as faixas ao ser aberta.
+
+Em **Pastas**, a busca na **Visualização em árvore** reúne em uma só lista as faixas da pasta atual e de suas subpastas que correspondem à busca. O filtro continua ativo ao trocar de visualização. Limpe o campo de busca ou pressione **Esc** para voltar a ver a lista completa na visualização atual.
+
+Termos com três ou mais caracteres correspondem a qualquer parte do título, artista, álbum, gênero, nome do arquivo ou caminho; termos de um ou dois caracteres correspondem ao início de uma palavra.
+
+No PC, clique nos cabeçalhos da tabela de faixas (**N.º da faixa**, **Título**, **Artista**, **Álbum**, **Gênero** ou **Tempo**) ou use a lista **Ordenar** nas outras visualizações. No celular, use a lista **Ordenar** para mudar a ordem em qualquer visualização fora das playlists salvas.
 
 Quando um resultado de pesquisa, nível de pasta, álbum, artista, gênero, subpasta ou playlist contém 300 faixas ou menos, todas as faixas são selecionadas por padrão para que você possa iniciar a reprodução imediatamente. Resultados com 301 faixas ou mais não são selecionados automaticamente; use as caixas de seleção das linhas, **Selecionar tudo** ou **Desmarcar tudo** para alterar a seleção. No celular, toque e segure qualquer linha de faixa para mostrar as caixas e os controles de seleção.
 
@@ -115,7 +122,7 @@ Selecione **Analisar sonoridade** na parte superior da biblioteca para medir as 
 
 O EffeTune pode medir MP3, AAC, FLAC, WAV, Vorbis e Opus, além de trilhas de áudio de vídeos compatíveis e faixas individuais de folhas CUE. A compatibilidade depende do decodificador. O aplicativo para macOS também mede ALAC. A análise aceita áudio mono, estéreo e 5.1. DSD, MIDI, MusicXML e músicas da rede ficam de fora. Se algum arquivo estiver indisponível, reconecte a pasta e execute a análise novamente.
 
-Nos aplicativos de desktop e Android, **Gravar tags ReplayGain** salva as medições nos arquivos FLAC, MP3 e M4A compatíveis para uso em outros players. No aplicativo Android, os arquivos precisam estar em uma pasta na qual o EffeTune possa renomear e excluir arquivos. Ao confirmar, você altera os arquivos originais e substitui as tags ReplayGain existentes. As tags são gravadas para atingir o **Alvo das tags (LUFS)** de **Configuração de Áudio** (padrão −18 LUFS, a referência do ReplayGain), independentemente do alvo de reprodução. Com outro alvo e **Evitar clipping** ativado, os ganhos gravados mantêm o pico verdadeiro dentro do **Limite de pico (dB)**. Faixas CUE são ignoradas. Até você gravar as tags, as medições ficam na biblioteca.
+Nos aplicativos de desktop, Android e iOS (versão nativa em desenvolvimento), **Gravar tags ReplayGain** salva as medições nos arquivos FLAC, MP3 e M4A compatíveis para uso em outros players. No aplicativo Android, os arquivos precisam estar em uma pasta na qual o EffeTune possa renomear e excluir arquivos. Ao confirmar, você altera os arquivos originais e substitui as tags ReplayGain existentes. As tags são gravadas para atingir o **Alvo das tags (LUFS)** de **Configuração de Áudio** (padrão −18 LUFS, a referência do ReplayGain), independentemente do alvo de reprodução. Com outro alvo e **Evitar clipping** ativado, os ganhos gravados mantêm o pico verdadeiro dentro do **Limite de pico (dB)**. Faixas CUE são ignoradas. Até você gravar as tags, as medições ficam na biblioteca. Na versão de iOS em desenvolvimento, selecione a pasta das faixas em Arquivos. O provedor de armazenamento precisa permitir a criação de um arquivo temporário e a substituição do original. Se o acesso for somente para leitura, use as medições na biblioteca. A substituição das tags em dispositivos iOS ainda precisa ser verificada.
 
 ## Playlists
 
@@ -146,7 +153,7 @@ Ao exportar uma playlist, ative **Caminhos relativos** se quiser mover o arquivo
 - Limpar os dados do site no navegador remove o catálogo e as playlists do aplicativo web; exporte as playlists importantes para mantê-las.
 - Coleções grandes são carregadas progressivamente conforme você rola a tela. Use a Biblioteca de música em uma única janela do EffeTune por vez.
 
-## Música na sua rede (aplicativo de desktop e Android)
+## Música na sua rede
 
 Use **Library** para explorar este dispositivo ou um servidor detectado e o seletor de dispositivos no topo da janela para escolher onde ouvir. Trocar a biblioteca muda apenas a navegação e a busca. Adicionar pastas, refazer a varredura e outras tarefas locais ficam disponíveis com **Este dispositivo** selecionado.
 
@@ -156,11 +163,13 @@ Outros servidores de música mostram as categorias e a estrutura de pastas que d
 
 <a id="subsonic"></a>
 
+Ao usar este iPhone ou iPad para reproduzir música de um servidor que só envia faixas completas, a reprodução começa depois que a faixa termina de baixar.
+
 ### Servidores Subsonic / OpenSubsonic
 
-No aplicativo de desktop ou no Android, abra **Configurações > Configuração... > Rede > Subsonic / OpenSubsonic**. Preencha **Nome**, **URL do servidor**, **Usuário** e **Senha**, e escolha **Adicionar**. No Android, a URL do servidor precisa começar com `https://`. Selecione o servidor em **Library** para explorar álbuns, faixas e playlists do servidor, pesquisar e reproduzir ou adicionar músicas à fila do destino escolhido. A ordem e as faixas repetidas são preservadas; edite playlists no servidor. **Testar conexão** verifica uma conexão salva e **Remover** a desconecta.
+No aplicativo de desktop, no Android ou na versão nativa do iOS em desenvolvimento, abra **Configurações > Configuração... > Rede > Subsonic / OpenSubsonic**. Preencha **Nome**, **URL do servidor**, **Usuário** e **Senha**, e escolha **Adicionar**. No Android e na versão de iOS em desenvolvimento, a URL do servidor precisa começar com `https://`. Selecione o servidor em **Library** para explorar álbuns, faixas e playlists do servidor, pesquisar e reproduzir ou adicionar músicas à fila do destino escolhido. A ordem e as faixas repetidas são preservadas; edite playlists no servidor. **Testar conexão** verifica uma conexão salva e **Remover** a desconecta.
 
-Na PWA, escolha **Library > Adicionar servidor de música…** para conectar diretamente por HTTPS. O servidor deve permitir acesso pelo navegador (CORS); conexão e login duram apenas durante a sessão. Para reproduzir em outro dispositivo, ou se o acesso direto falhar, adicione o servidor em um aplicativo desktop ou Android do EffeTune cadastrado e permita acessar outros servidores nele. Escolha a biblioteca oferecida por esse dispositivo; veja a [configuração da PWA](openhome.md#pwa).
+Na PWA, escolha **Library > Adicionar servidor de música…** para conectar diretamente por HTTPS. O servidor deve permitir acesso pelo navegador (CORS); conexão e login duram apenas durante a sessão. Para reproduzir em outro dispositivo, ou se o acesso direto falhar, adicione o servidor em um aplicativo EffeTune cadastrado (desktop, Android ou versão nativa do iOS em desenvolvimento) e permita acessar outros servidores nele. Escolha a biblioteca oferecida por esse dispositivo; veja a [configuração da PWA](openhome.md#pwa).
 
 O áudio original tem preferência. Quando necessário para o destino, pode ser usado um fluxo convertido pelo servidor, cujo formato e qualidade podem diferir do arquivo armazenado. O EffeTune não adiciona codecs nem converte o áudio. Os formatos e a busca dentro da faixa dependem do servidor e do reprodutor.
 
@@ -170,6 +179,6 @@ Para reproduzir arquivos locais individuais sem ativar o compartilhamento da bib
 
 ## Música compartilhada na PWA
 
-Na PWA, você pode explorar a biblioteca compartilhada por um aplicativo EffeTune cadastrado, seja ele desktop ou Android, e os outros servidores de música aos quais esse aplicativo permite acesso. Você pode ouvir a música com os efeitos deste dispositivo ou reproduzi-la em um reprodutor de rede autorizado. Arquivos locais da PWA não podem ser enviados a outro reprodutor. Consulte [configuração e reprodução pela PWA](openhome.md#pwa) para adicionar dispositivos e conhecer as permissões do navegador e os requisitos de conexão.
+Na PWA, você pode explorar a biblioteca compartilhada por um aplicativo EffeTune cadastrado, seja ele desktop, Android ou iOS nativo em desenvolvimento, e os outros servidores de música aos quais esse aplicativo permite acesso. Você pode ouvir a música com os efeitos deste dispositivo ou reproduzi-la em um reprodutor de rede autorizado. Arquivos locais da PWA não podem ser enviados a outro reprodutor. Consulte [configuração e reprodução pela PWA](openhome.md#pwa) para adicionar dispositivos e conhecer as permissões do navegador e os requisitos de conexão.
 
 [← Voltar para o README](README.md)

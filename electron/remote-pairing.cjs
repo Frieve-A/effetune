@@ -115,8 +115,8 @@ class RemotePairingHost {
       const allowed = await this.approve({ address, clientName, signal: controller.signal });
       if (completed) return;
       const current = this.getInfo();
-      if (!current.running || current.playerId !== info.playerId || current.token !== info.token) { pending.finish('unavailable'); return; }
-      pending.finish(allowed === true ? 'approved' : 'denied', allowed === true ? info.token : null);
+      if (!current.running || current.playerId !== info.playerId || current.effectsToken !== info.effectsToken) { pending.finish('unavailable'); return; }
+      pending.finish(allowed === true ? 'approved' : 'denied', allowed === true ? info.effectsToken : null);
     } catch (error) {
       if (!completed) { this.onDiagnostic(error); pending.finish('error'); }
     }

@@ -6124,6 +6124,58 @@
       "sourceGenerating": false
     },
     {
+      "type": "JustIntonation",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "string",
+          "count": 1,
+          "default": "C",
+          "values": [
+            "C",
+            "C#",
+            "D",
+            "D#",
+            "E",
+            "F",
+            "F#",
+            "G",
+            "G#",
+            "A",
+            "A#",
+            "B"
+          ]
+        },
+        {
+          "name": "mode",
+          "type": "string",
+          "count": 1,
+          "default": "Major",
+          "values": [
+            "Major",
+            "Minor"
+          ]
+        }
+      ],
+      "seeded": false,
+      "sampleRates": [
+        48000,
+        96000
+      ],
+      "telemetry": [],
+      "latency": {
+        "kind": "sampleRateDependent",
+        "dependsOn": [
+          "sampleRate"
+        ]
+      },
+      "assets": [],
+      "displayName": "Just Intonation",
+      "category": "modulation",
+      "summary": "Retunes notes in audio toward just intonation for a selected key and mode.",
+      "sourceGenerating": false
+    },
+    {
       "type": "Phaser",
       "parameters": [
         {
@@ -10047,7 +10099,7 @@
     }
   ],
   "contractDigests": {
-    "publicCatalogSha256": "148cf5c15c3b1c2f3a7c471239694ef9484bb1114e3a22576f9333309d430740",
-    "privateLayoutSha256": "fd1de8e9945a1967a1f4ade46bdeee62dd20aa55c37e3516d82578cec27cf5f9"
+    "publicCatalogSha256": "1b834a6363cf53e83bcb94b15efd90290a255e8934016ad84e10a4ff62e7e680",
+    "privateLayoutSha256": "a63f2e84cad05695463824d0b02b6a0e6db110f1a25a4aaa91748dff7154f15e"
   }
 }

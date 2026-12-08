@@ -90,6 +90,38 @@ test('named settings persist separately while measurements and presets remain sh
   }
 });
 
+test('Room Tuning opens from Settings and restores an unsaved pipeline edit in the same desktop window', { timeout: 60000 }, async () => {
+  const profile = await realpath(await mkdtemp(path.join(os.tmpdir(), 'effetune-room-settings-')));
+  const applications = [];
+  try {
+    await writeFile(path.join(profile, 'config.json'), JSON.stringify({
+      language: 'en', pipelineStartup: 'last', checkForUpdatesOnStartup: false, onboardingTourShown: true
+    }));
+    await writeFile(path.join(profile, 'audio-preferences.json'), JSON.stringify({
+      inputDeviceId: '__effetune_no_audio_input__', outputDeviceId: 'default', sampleRate: 48000
+    }));
+    await writeFile(path.join(profile, 'pipeline-state.json'), JSON.stringify([
+      { name: 'Volume', enabled: true, parameters: { vl: -9 } }
+    ]));
+    const page = await launchInitializedApp(profile, applications);
+    const getVolume = () => page.evaluate(() => window.audioManager.pipeline[0]?.getParameters().vl);
+    assert.equal(await getVolume(), -9);
+    await page.evaluate(() => window.audioManager.pipeline[0].setParameters({ vl: -17 }));
+    const app = applications[0];
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('settings.roomTuning').click());
+    await page.waitForURL('**/features/room-tuning/room-tuning.html');
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('#back').click();
+    await page.waitForURL('**/effetune.html*');
+    await page.waitForFunction(() => window.app?.initialized);
+    assert.equal(await getVolume(), -17);
+    assert.equal(await app.evaluate(({ Menu }) => Boolean(Menu.getApplicationMenu().getMenuItemById('settings.roomTuning'))), true);
+  } finally {
+    for (const app of applications) await app.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test('omitting the settings name restores existing desktop configuration and browser preferences', { timeout: 90_000 }, async () => {
   const profile = await realpath(await mkdtemp(path.join(os.tmpdir(), 'effetune-existing-settings-')));
   const applications = [];

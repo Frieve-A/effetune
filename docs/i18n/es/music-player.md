@@ -16,6 +16,8 @@ Abre un archivo de música en EffeTune para escucharlo con la cadena de efectos 
 
 Si solo vas a usar el reproductor, ajusta **Dispositivo de entrada:** en **Ninguno (solo reproductor de archivos de música)** en **Configuración de audio** para que EffeTune no use una entrada de audio en directo.
 
+**Versión nativa de iOS en desarrollo.** Inicia la reproducción antes de bloquear la pantalla para usar los controles del sistema. Si una llamada interrumpe la pista, reanúdala desde la pantalla de bloqueo o desde EffeTune.
+
 ## Archivos DSD {#dsd-files}
 
 Abre archivos `.dsf` (DSF) o `.dff` (DSDIFF) como cualquier otro archivo de música. Se admiten archivos DFF sin comprimir y comprimidos con DST. EffeTune convierte DSD64, DSD128 y DSD256 de hasta seis canales (5.1) a PCM para reproducirlos con los efectos actuales. El dispositivo de audio recibe PCM, no DSD nativo ni DoP.
@@ -63,6 +65,7 @@ Se reproducen notas, silencios, acordes, voces, ligaduras, cambios de tempo y re
 - Para cambiar el orden de reproducción, expande el reproductor y arrastra la pista hasta la línea que indica dónde quieres colocarla. También puedes hacer clic derecho en la pista (o mantenerla pulsada en una pantalla táctil) y elegir **Subir** o **Bajar** para moverla una posición, o **Mover al principio** o **Mover al final** para colocarla en uno de los extremos de la cola. La pista que estás escuchando sigue sonando.
 - Al pausar, reanudar o cerrar el reproductor con **×**, se aplica un breve fundido para evitar chasquidos.
 - Haz clic en el botón de velocidad situado junto a **Aleatorio** para elegir uno de los nueve ajustes predefinidos o fijar cualquier velocidad entre `0.25x` y `4x` en pasos de `0.01x`. **Mantener el tono** está activado de forma predeterminada, así que el tono no cambia al variar la velocidad; desactívalo para que el tono suba y baje con la velocidad, como en una cinta o un disco.
+  En iOS, con **Core Audio**, los archivos de UPnP o Subsonic se reproducen únicamente a velocidad normal (`1x`), salvo los archivos DSD.
 - En la aplicación de escritorio, elige **Ver > Reproductor mini** (`Ctrl/Cmd+Shift+M`) o haz clic en el botón de reproductor mini del reproductor para cambiar a una ventana compacta. Haz clic en el botón de chincheta para mantenerla siempre visible por encima de las demás ventanas.
 
 El reproductor también muestra [música en red](openhome.md) y, en la aplicación de escritorio, AirPlay. Durante AirPlay, los detalles de la pista, la carátula y el tiempo aparecen cuando los envía el emisor; pasa el puntero por el título para ver más información. Controla la reproducción y el volumen en el dispositivo emisor. Cerrar el reproductor con **×**, o usar **Detener**, finaliza esa sesión, pero el receptor sigue habilitado y disponible para otra conexión.

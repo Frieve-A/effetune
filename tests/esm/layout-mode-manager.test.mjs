@@ -136,7 +136,7 @@ test('LayoutModeManager treats iOS standalone launches as installed', () => {
   assert.equal(manager.mode, 'desktop');
 });
 
-test('LayoutModeManager keeps Electron in desktop mode', () => {
+test('Electron defaults to desktop and honors fixed and automatic layouts', () => {
   const classList = createClassList();
   const query = createMatchMedia(true);
   const manager = new LayoutModeManager({
@@ -151,4 +151,16 @@ test('LayoutModeManager keeps Electron in desktop mode', () => {
   assert.equal(manager.isMobile, false);
   assert.equal(classList.contains('layout-desktop'), true);
   assert.equal(classList.contains('layout-mobile'), false);
+  manager.setPreference('auto');
+  assert.equal(manager.mode, 'mobile');
+  query.setMatches(false);
+  assert.equal(manager.mode, 'desktop');
+  manager.setPreference('mobile');
+  assert.equal(manager.mode, 'mobile');
+  assert.equal(classList.contains('layout-mobile'), true);
+  assert.equal(classList.contains('layout-desktop'), false);
+  manager.setPreference('desktop');
+  query.setMatches(true);
+  assert.equal(manager.mode, 'desktop');
+  manager.dispose();
 });

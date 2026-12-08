@@ -569,7 +569,9 @@
 "label:audioInput": "Dispositivo de entrada de audio:", // Label for audio input device selection
 "label:inputChannel": "Canal de entrada:", // Label for input channel selection
 "help:inputChannel": "Selecciona el canal al que está conectado el micrófono de calibración para el dispositivo de entrada de audio seleccionado.", // Help text for input channel
+"label:systemDefaultAudioDevice": "Predeterminado del sistema",
 "label:audioOutput": "Dispositivo de salida de audio:", // Label for audio output device selection
+"label:showSystemAudioRoutes": "Elegir salida",
 "help:audioOutput": "Selecciona el dispositivo de audio que emite la señal de medición.", // Help text for audio output
 "label:effectPipeline": "Pipeline de Efectos:",
 "option:effectPipelineNone": "Ninguno",
@@ -700,6 +702,7 @@
 "error:pipelineRenderFailed": "El Pipeline de Efectos no pudo procesar la señal de prueba. Vuelve a la aplicación principal, abre de nuevo esta página e inténtalo otra vez.",
 "error:vst3ProcessingFailed": "El procesamiento se detuvo porque un plugin externo no funcionó. No se guardó ningún resultado.",
 "error:measurementSetupFailed": "No se pudo preparar la medición. Comprueba los dispositivos de audio y vuelve a intentarlo.",
+"error:iosMicrophoneAccess": "Permite que EffeTune use el micrófono en Ajustes y vuelve a intentarlo.",
 "error:measurementDevicesUnavailable": "No se pudieron abrir los dispositivos de audio seleccionados para la medición. Comprueba que estén conectados y disponibles y vuelve a intentarlo.",
 "error:measurementRateUnavailable": "Los dispositivos de audio seleccionados no admiten esta frecuencia de muestreo. Elige otra frecuencia u otro dispositivo.",
 "error:measurementInputChannelUnavailable": "El canal de entrada seleccionado no está disponible. Elige un canal compatible con el micrófono o la interfaz de audio.",

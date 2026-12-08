@@ -18,7 +18,7 @@ export function prepareAndroidMidiConfiguration(store, adapter, learning = false
     }) };
 }
 
-export async function requestAndroidMidiAccess(bridge = getAndroidBridge()) {
+export async function requestAndroidMidiAccess(bridge = getAndroidBridge(), { closeInputs = false } = {}) {
     const listeners = new Set();
     const inputs = new Map();
     const access = {
@@ -50,7 +50,7 @@ export async function requestAndroidMidiAccess(bridge = getAndroidBridge()) {
         try { await bridge.request('midi.open', { id: record.id }); }
         catch (error) {
             if (inputs.get(record.id) === port) inputs.delete(record.id);
-            console.error('Android MIDI input could not be opened:', error); return;
+            console.error('Native MIDI input could not be opened:', error); return;
         }
         if (port.state !== 'connected') return;
         for (const listener of listeners) listener({ port });
@@ -75,8 +75,11 @@ export async function requestAndroidMidiAccess(bridge = getAndroidBridge()) {
     });
     access.close = () => {
         offMessage(); offDisconnect(); offConnect();
-        // Configured ports belong to the Service and continue while the renderer is absent.
-        for (const port of inputs.values()) port.onmidimessage = null;
+        // Android's configured input ports continue in its background service.
+        for (const port of inputs.values()) {
+            port.onmidimessage = null;
+            if (closeInputs && port.connection === 'open') void port.close().catch(console.warn);
+        }
         for (const port of access.outputs.values()) if (port.connection === 'open') void port.close().catch(console.warn);
         listeners.clear();
     };

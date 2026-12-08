@@ -3,6 +3,10 @@ import {
   MaterializedSequence,
   MAX_MATERIALIZED_SEQUENCE_ITEMS
 } from './playback-sequence.js';
+import { AndroidDocumentFile } from '../../android/library-io.js';
+import { isIOSHost } from '../../ios/bridge.js';
+import { isIOSDocumentUri } from '../../ios/documents.js';
+import { recycleBrowserDownloads } from '../../ios/browser-downloads.js';
 
 const MAX_SESSION_BATCH_BYTES = 512 * 1024;
 const MAX_SESSION_COPY_ORDINALS = 4096;
@@ -18,12 +22,15 @@ export class PlaybackSessionStore {
     this.wasScheduled = false;
     this.queueVersion = 1;
     this.savedQueueVersion = 0;
+    this.browserQueueVersion = 0;
+    this.browserImportTokens = new Set();
   }
 
   request(player, { full = false } = {}) {
     this.wasScheduled = true;
     if (full) this.queueVersion += 1;
     this.pendingPlayer = player;
+    if (this.browserDownloadsBridge || isIOSHost()) this.browserDownloadOwner = player.playbackManager;
     this.resume();
   }
 
@@ -47,9 +54,11 @@ export class PlaybackSessionStore {
       if (full) {
         await this.writeMarker(true);
         await request({ action: 'begin', state: snapshot.state });
-        await writeSessionQueue(request, snapshot, bridge.runtime === 'electron');
+        await writeSessionQueue(request, snapshot, bridge.runtime === 'electron' || isIOSHost());
         await request({ action: 'commit' });
         this.savedQueueVersion = version;
+        this.browserQueueVersion = version;
+        await this.cleanBrowserDownloads(bridge);
       } else {
         await request({ action: 'update', state: snapshot.state });
       }
@@ -68,12 +77,47 @@ export class PlaybackSessionStore {
     return prepareSession(bridge, session);
   }
 
+  finishBrowserDownloadImports(bridge, tokens, playbackManager) {
+    this.browserDownloadsBridge = bridge;
+    if (playbackManager) this.browserDownloadOwner = playbackManager;
+    for (const token of tokens) this.browserImportTokens.add(token);
+    return this.enqueue(() => this.cleanBrowserDownloads());
+  }
+
+  recycleReleasedBrowserDownloads(playbackManager, { disposed = false } = {}) {
+    if (this.browserDownloadOwner !== playbackManager) return;
+    if (disposed) this.browserDownloadOwner = null;
+    if (this.browserDownloadsBridge) void this.enqueue(() => this.cleanBrowserDownloads());
+  }
+
+  async cleanBrowserDownloads(catalog = null) {
+    const bridge = this.browserDownloadsBridge;
+    const version = this.queueVersion;
+    const isCurrent = () => version === this.queueVersion && !this.pendingPlayer;
+    if (!bridge || !isCurrent() || (this.wasScheduled && version !== this.browserQueueVersion)) return;
+    try {
+      const tokens = [...this.browserImportTokens];
+      for (let i = 0; i < tokens.length; i += 128) {
+        const batch = tokens.slice(i, i + 128);
+        await bridge.request('documents.finishBrowserDownloadImports', { tokens: batch });
+        for (const token of batch) this.browserImportTokens.delete(token);
+      }
+      let activeCatalog = catalog;
+      await recycleBrowserDownloads(bridge, async options => {
+        activeCatalog ??= await this.getBridge();
+        if (!activeCatalog) throw new Error('The playback queue is unavailable');
+        return activeCatalog.requestPlaybackSession(options);
+      }, isCurrent, () => this.browserDownloadOwner?.getBrowserDownloadPaths?.());
+    } catch (error) { console.warn('Browser downloads could not be recycled:', error); }
+  }
+
   remove({ onlyIfUnscheduled = false, markerOnly = false, isCurrent = () => true } = {}) {
     if (!onlyIfUnscheduled) {
       this.pendingPlayer = null;
       this.writeTicket = null;
       this.queueVersion += 1;
     }
+    const version = this.queueVersion;
     const canDelete = () => (!onlyIfUnscheduled || !this.wasScheduled) && isCurrent();
     return this.enqueue(async () => {
       if (!canDelete()) return false;
@@ -81,6 +125,8 @@ export class PlaybackSessionStore {
         const bridge = await this.getBridge();
         if (!bridge || !canDelete()) return false;
         await bridge.requestPlaybackSession({ action: 'delete' });
+        this.browserQueueVersion = version;
+        await this.cleanBrowserDownloads(bridge);
       }
       await this.writeMarker(false);
       return true;
@@ -133,10 +179,16 @@ function sessionRow(track, ordinal, originalOrdinal) {
   const row = { ordinal, ...(originalOrdinal !== undefined ? { originalOrdinal } : {}) };
   const uid = track.libraryTrackId ?? track.trackUid;
   if (uid) return { ...row, trackUid: uid };
-  const path = track.path || track.droppedFilePath;
-  if (!path || track.uri || !isLocalPath(path)) return row;
+  const nativeUri = isIOSHost() && isIOSDocumentUri(track.file?.androidUri) ? track.file.androidUri : null;
+  const path = nativeUri || track.path || track.droppedFilePath;
+  if (!nativeUri && (!path || track.uri || !isLocalPath(path))) return row;
   const { meta } = track;
   const fileTrack = { path, name: track.name };
+  if (nativeUri) {
+    fileTrack.fileName = track.file.name;
+    fileTrack.mimeType = track.file.type;
+    fileTrack.lastModified = track.file.lastModified;
+  }
   for (const key of ['sourceKind', 'physicalSourceKey', 'canonicalSourceKey', 'sourceKey']) {
     if (typeof track[key] === 'string') fileTrack[key] = track[key];
   }
@@ -349,6 +401,12 @@ async function prepareSession(bridge, {
 }
 
 function sessionTrack(bridge, row) {
+  if (isIOSHost() && isIOSDocumentUri(row.track?.path)) {
+    const { path, fileName, mimeType, lastModified, byteLength, ...track } = row.track;
+    return { ...track, entryInstanceId: `restored-file:${row.ordinal}`, file: new AndroidDocumentFile({
+      uri: path, name: fileName, mimeType, lastModified, size: byteLength
+    }) };
+  }
   if (row.track) return { ...row.track, entryInstanceId: `restored-file:${row.ordinal}` };
   return {
     libraryTrackId: row.trackUid,

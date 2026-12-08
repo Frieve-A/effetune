@@ -235,7 +235,7 @@ export class NetworkMusicView {
     this.playbackAdapter?.sync();
     if (this.libraryView) {
       const external = controller.selectedLibraryId !== 'local';
-      const localPlaybackUnavailable = controller.api.isPwa === true && remote;
+      const localPlaybackUnavailable = controller.api.isPwa === true && remote && !controller.api.acceptsLocalLibrary?.(controller.selectedPlayerId);
       if (this.libraryView.localPlaybackUnavailable !== localPlaybackUnavailable) {
         this.libraryView.localPlaybackUnavailable = localPlaybackUnavailable;
         this.libraryView.closeContextMenu();
@@ -249,7 +249,8 @@ export class NetworkMusicView {
       this.libraryNav.hidden = !external;
       const source = controller.state.libraries.find(server => server.id === controller.selectedLibraryId);
       if (this.sourcePlaybackNotice) {
-        this.sourcePlaybackNotice.hidden = !remote || source?.externalPlayback !== false;
+        this.sourcePlaybackNotice.hidden = !remote || source?.externalPlayback !== false ||
+          controller.api?.canPlayItem?.({ serverId: source.id }, controller.selectedPlayerId) === true;
         this.sourcePlaybackNotice.textContent = this.t('networkMusic.settings.gatewayRequired');
       }
       const capabilities = JSON.stringify([source?.browseViews, source?.searchSupported, source?.sortCaps, source?.available]);

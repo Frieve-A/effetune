@@ -266,6 +266,7 @@ test('direct localized docs pages follow their URL before stored or browser pref
 
 test('standalone listening guides preserve their page when switching languages', () => {
   for (const guide of [
+    'platform-comparison',
     'music-player',
     'music-library',
     'visualizer',

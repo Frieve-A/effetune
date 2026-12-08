@@ -29,7 +29,8 @@ await esbuild.build({
         AudioSampleSource,
         BufferTarget,
         FlacOutputFormat,
-        Output
+        Output,
+        StreamTarget
       } from 'mediabunny';
       import { registerFlacEncoder } from '@mediabunny/flac-encoder';
       registerFlacEncoder();
@@ -39,7 +40,8 @@ await esbuild.build({
         AudioSampleSource,
         BufferTarget,
         FlacOutputFormat,
-        Output
+        Output,
+        StreamTarget
       };
     `,
     resolveDir: root,

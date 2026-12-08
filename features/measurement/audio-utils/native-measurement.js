@@ -49,6 +49,12 @@ export class NativeMeasurement {
         return operation;
     }
 
+    async connectClient() {
+        const { ports: [control, ...unusedPorts] } = await this.connect(this.driver, { bridge: this.bridge });
+        for (const port of unusedPorts) port.close();
+        return new NativeControlClient(control);
+    }
+
     open(options, signal) {
         return this.enqueue(async () => {
             const session = await this.openDevices(options, signal);
@@ -61,9 +67,7 @@ export class NativeMeasurement {
         signal.throwIfAborted();
         try {
             if (!this.client || this.client.lifetime.signal.aborted) {
-                const { ports: [control, ...unusedPorts] } = await this.connect(this.driver, { bridge: this.bridge });
-                for (const port of unusedPorts) port.close();
-                this.client = new NativeControlClient(control);
+                this.client = await this.connectClient();
             }
             const preferences = globalThis.window?.electronAPI?.loadAudioPreferences ? await loadAudioPreferences(true) : null;
             signal.throwIfAborted();
@@ -78,6 +82,7 @@ export class NativeMeasurement {
         } catch (error) {
             signal.throwIfAborted();
             console.error('Could not open the native measurement devices:', error);
+            if (error.code === 'microphone-denied') throw new DOMException('Microphone access denied', 'NotAllowedError');
             throw deviceError();
         }
     }
@@ -163,7 +168,7 @@ export class NativeMeasurement {
             const checkChunkError = ({ data }) => {
                 if (data.type === 'commandRejected' && data.command === 'measurementChunk') chunkFailure = data.reason;
             };
-            this.client.port.addEventListener('message', checkChunkError);
+            this.client.port?.addEventListener('message', checkChunkError);
             try {
                 if (this.loopActive) await this.cancelPlayback();
                 await this.client.request({ type: 'measurementBegin', excitationFrames, captureFrames, loop,
@@ -181,7 +186,7 @@ export class NativeMeasurement {
                             samples[frame * outputChannels + channel] = source[offset + frame] * gain;
                         }
                     }
-                    this.client.send({ type: 'measurementChunk', offset, attachment: samples.buffer });
+                    await this.client.send({ type: 'measurementChunk', offset, attachment: samples.buffer });
                     // Stay below the host's pending control budget for long, wide excitations.
                     if (++chunks % 8 === 0) await this.status();
                     if (chunkFailure !== undefined) throw new Error(`Native measurement upload failed: ${chunkFailure}`);
@@ -195,7 +200,7 @@ export class NativeMeasurement {
                 await release.catch(cleanup => console.error('Could not release native measurement playback:', cleanup));
                 throw error;
             } finally {
-                this.client.port.removeEventListener('message', checkChunkError);
+                this.client.port?.removeEventListener('message', checkChunkError);
             }
         });
     }

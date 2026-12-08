@@ -394,6 +394,10 @@ test('legacy importer keeps malformed app presets inside the error taxonomy', ()
       `name ${JSON.stringify(name) ?? String(name)}`
     );
   }
+  assert.throws(
+    () => importLegacyPreset({ pipeline: [{ name: 'Just Intonation', channel: 'A', enabled: 0 }] }),
+    error => error instanceof ValidationError && error.message === 'Chain entry 0 enabled must be boolean.'
+  );
   // A packed parameter whose inverse transform is arithmetic rejects any value that is
   // not a finite number. Coercion is what makes the guard necessary rather than optional:
   // null and [] become 0 and true becomes 1, and for Simple Jitter's reference transform

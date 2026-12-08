@@ -1230,7 +1230,7 @@ test('IPC handlers manage stable-ID menu state, tray presets, and default menu c
           id: 'menu.settings',
           submenu: [
             'settings.config', 'settings.remoteControl', 'settings.audioDevices', 'settings.pluginHost',
-            'settings.performanceBenchmark', 'settings.frequencyResponseMeasurement'
+            'settings.performanceBenchmark', 'settings.frequencyResponseMeasurement', 'settings.roomTuning'
           ]
         },
         {
@@ -1271,12 +1271,19 @@ test('IPC handlers manage stable-ID menu state, tray presets, and default menu c
       'toggle-fullscreen', 'view.miniPlayer',
       'menu.settings',
       'settings.config', 'settings.remoteControl', 'settings.audioDevices', 'settings.pluginHost', 'settings.performanceBenchmark',
-      'settings.frequencyResponseMeasurement',
+      'settings.frequencyResponseMeasurement', 'settings.roomTuning',
       'menu.help',
       'help.help', 'help.tour', 'help.discord', 'help.support', 'help.diagnostics', 'help.about'
     ]);
     clickMenu(translatedMenu);
     await Promise.resolve();
+    assert.deepEqual(
+      calls.filter(call => call[0] === 'webContents.send' && call[1] === 'open-frequency-response-measurement'),
+      [
+        ['webContents.send', 'open-frequency-response-measurement', 'measurement'],
+        ['webContents.send', 'open-frequency-response-measurement', 'room-tuning']
+      ]
+    );
     assert.deepEqual(
       calls.find(call => call[0] === 'webContents.send' && call[1] === 'set-pipeline-analyzer-open'),
       ['webContents.send', 'set-pipeline-analyzer-open', true]
@@ -1346,6 +1353,23 @@ test('IPC handlers manage stable-ID menu state, tray presets, and default menu c
       ),
       true
     );
+  });
+});
+
+test('Room Tuning accepts its menu identifier, saves before opening, and restores on return', async () => {
+  await withHarness({}, async ({ calls, ipcMain, moduleUnderTest }) => {
+    moduleUnderTest.registerIpcHandlers();
+    const open = ipcMain.handlers.get('open-frequency-response-measurement');
+    const state = { pipelineA: [], pipelineB: [{ name: 'B' }], currentPipeline: 'B' };
+    assert.equal((await open({}, state, 'unknown')).success, false);
+    assert.equal(calls.some(c => c[0] === 'window.loadFile' || c[0] === 'fileHandlers.savePipelineStateToFile'), false);
+    assert.deepEqual(await open({}, state, 'room-tuning'), { success: true });
+    assert.deepEqual(await ipcMain.handlers.get('navigate-to-main')(), { success: true });
+    assert.deepEqual(calls.filter(c => ['fileHandlers.savePipelineStateToFile', 'window.loadFile'].includes(c[0])), [
+      ['fileHandlers.savePipelineStateToFile', state, { allowEmpty: true }],
+      ['window.loadFile', 'features/room-tuning/room-tuning.html'],
+      ['window.loadFile', 'effetune.html', { query: { restorePipeline: 'transient' } }]
+    ]);
   });
 });
 
@@ -1762,7 +1786,7 @@ test('audio preference IPC skips reload only for a verified renderer-managed sil
   });
 });
 
-test('audio preference IPC persists a verified output-device fallback without reload', async () => {
+test('audio preference IPC persists an explicitly selected default output and requests reload', async () => {
   await withHarness({}, async ({ calls, ipcMain, moduleUnderTest, tempDir }) => {
     moduleUnderTest.registerIpcHandlers();
     const savePreferences = ipcMain.handlers.get('save-audio-preferences');
@@ -1784,14 +1808,7 @@ test('audio preference IPC persists a verified output-device fallback without re
     const preferencesPath = path.join(tempDir, 'audio-preferences.json');
 
     fs.writeFileSync(preferencesPath, JSON.stringify(explicitOutputPreferences));
-    assert.deepEqual(await savePreferences({}, defaultOutputPreferences, {
-      applyInPlace: 'output-device-fallback'
-    }), { success: true });
-    assert.deepEqual(calls.filter(call => [
-      'webContents.send',
-      'setTimeout',
-      'window.reload'
-    ].includes(call[0])), []);
+    assert.deepEqual(await savePreferences({}, defaultOutputPreferences), { success: true });
     assert.deepEqual(
       JSON.parse(fs.readFileSync(preferencesPath, 'utf8')),
       {
@@ -1813,14 +1830,6 @@ test('audio preference IPC persists a verified output-device fallback without re
       }
     );
 
-    fs.writeFileSync(preferencesPath, JSON.stringify(explicitOutputPreferences));
-    calls.length = 0;
-    assert.deepEqual(await savePreferences({}, {
-      ...defaultOutputPreferences,
-      sampleRate: 48000
-    }, {
-      applyInPlace: 'output-device-fallback'
-    }), { success: true });
     assert.equal(calls.some(call =>
       call[0] === 'webContents.send' && call[1] === 'show-message'
     ), true);

@@ -5,8 +5,10 @@ import test from 'node:test';
 import {
   Graph,
   IRReverb,
+  ValidationError,
   createChain,
   createGraph,
+  createJustIntonation,
   createSendReturnGraphDocument,
   createVolume,
   createWetDryGraphDocument,
@@ -164,6 +166,41 @@ test('Graph stream channel errors identify the original node', async t => {
         graph.close();
       }
     });
+  }
+});
+
+test('Just Intonation preserves Graph parameters and delays mono audio', async () => {
+  const parameters = { key: 'F#', mode: 'Minor' };
+  const effect = createJustIntonation({ id: 'tuning', ...parameters });
+  const graph = await Graph.fromChain([effect], { variant: 'baseline' });
+  let stream;
+  try {
+    assert.deepEqual(JSON.parse(graph.serialize()).nodes[0].parameters, parameters);
+    assert.deepEqual(graph.toChain().chain[0].parameters, parameters);
+    await assert.rejects(graph.stream({ sampleRate: 44100, channels: 2 }), ValidationError);
+    await assert.rejects(graph.stream({ sampleRate: 48000, channels: 4 }), ValidationError);
+
+    assert.equal(await graph.latencySamples({ sampleRate: 48000, channels: 2 }), 5963);
+    stream = await graph.stream({ sampleRate: 48000, channels: 1 });
+    const latency = stream.latencySamples;
+    assert.equal(latency, 5963);
+    for (const [parameter, value] of [['key', 'A'], ['mode', 'Major']]) {
+      assert.throws(
+        () => stream.setParam('tuning', parameter, value),
+        error => error.code === 'GRAPH_RECONFIGURATION_REQUIRED' &&
+          error.path === `/nodes/0/parameters/${parameter}`
+      );
+    }
+    const amplitude = 0.25;
+    const impulse = new Float32Array(latency + 64);
+    impulse[0] = amplitude;
+    const [output] = await stream.process([impulse]);
+    assert.ok(output.every(Number.isFinite));
+    assert.ok(output.subarray(0, latency).every(sample => Math.abs(sample) < 1e-6));
+    assert.ok(Math.abs(output[latency] - amplitude) < 1e-6);
+  } finally {
+    stream?.close();
+    graph.close();
   }
 });
 

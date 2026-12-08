@@ -29,20 +29,41 @@ test('folder-tree scale fixtures keep more than 100000 deterministic first-level
 
 test('reference fixture loader writes bounded batches through the production repository contract', async () => {
   const folders = [];
-  const batches = [];
+  const claims = [];
+  const completions = [];
+  let finished = 0;
   const load = createReferenceFixtureLoader({
     async upsertFolders(rows) { folders.push(...rows); },
-    async upsertTracks(rows) { batches.push(rows); }
+    async beginScanFolder() {
+      return { generation: 1, lifecycleVersion: 1, parserVersion: 'reference' };
+    },
+    async claimMetadataParseBatch({ requests }) {
+      claims.push(requests);
+      return { results: requests.map(claim => ({ claim })) };
+    },
+    async completeMetadataParseBatch({ completions: batch }) {
+      completions.push(batch);
+      return { results: batch.map(() => ({ committed: true })) };
+    },
+    async completeScanFolderNoSweep() { finished += 1; },
+    async resumeFolderDeletionJobs() { return { hasMore: false }; }
   });
 
   assert.deepEqual(await load({ count: 7, seed: 123 }), { folders: 1, tracks: 7 });
   assert.equal(folders.length, 1);
   assert.equal(folders[0].id, 'reference-folder');
-  assert.deepEqual(batches.map(batch => batch.length), [7]);
-  assert.ok(batches.flat().every(track => track.folderId === 'reference-folder'));
+  assert.deepEqual(claims.map(batch => batch.length), [7]);
+  assert.ok(claims.flat().every(track => track.folderId === 'reference-folder'));
+  assert.deepEqual(completions.map(batch => batch.length), [7]);
+  assert.ok(completions.flat().every(({ request }) =>
+    request.metadata.album && request.metadata.artist && request.updateDerivedData &&
+    request.deferAggregateRecompute
+  ));
 
   assert.deepEqual(await load({ count: 501, seed: 123 }), { folders: 1, tracks: 501 });
-  assert.deepEqual(batches.slice(1).map(batch => batch.length), [500, 1]);
+  assert.deepEqual(claims.slice(1).map(batch => batch.length), [500, 1]);
+  assert.deepEqual(completions.slice(1).map(batch => batch.length), [500, 1]);
+  assert.equal(finished, 2);
 
   await assert.rejects(
     load({ count: REFERENCE_FIXTURE_MAX_COUNT + 1, seed: 123 }),

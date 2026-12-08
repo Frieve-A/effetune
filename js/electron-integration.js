@@ -12,6 +12,7 @@ import {
   saveAudioPreferences
 } from './electron/audio-preference-store.js';
 import { loadConfig, saveConfig } from './electron/config-store.js';
+import { LAYOUT_MODES } from './ui/layout-mode-manager.js';
 
 export class ElectronIntegration {
   constructor() {
@@ -639,6 +640,9 @@ export class ElectronIntegration {
     const cfg = await loadConfig(this.isElectron);
     this.config = cfg;
     window.appConfig = cfg;
+    if (LAYOUT_MODES.includes(cfg.layoutMode)) {
+      window.uiManager?.layoutMode?.setPreference(cfg.layoutMode);
+    }
     window.uiManager?.syncThemeWithConfig?.(cfg);
     if (window.uiManager && typeof window.uiManager.syncLanguageWithConfig === 'function') {
       await window.uiManager.syncLanguageWithConfig(cfg);

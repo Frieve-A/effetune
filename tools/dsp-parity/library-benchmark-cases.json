@@ -1,0 +1,18 @@
+{
+  "sampleRate": 48000,
+  "frames": 393216,
+  "streamBlockSize": 128,
+  "offlineBlockSize": 4096,
+  "warmups": 2,
+  "repetitions": 7,
+  "chains": {
+    "Volume": [
+      { "id": "volume", "type": "Volume", "parameters": { "volume": -6 } }
+    ],
+    "Volume + Compressor + RSReverb": [
+      { "id": "volume", "type": "Volume", "parameters": { "volume": -6 } },
+      { "id": "compressor", "type": "Compressor", "parameters": { "threshold": -24, "ratio": 4 } },
+      { "id": "reverb", "type": "RSReverb", "parameters": { "mix": 25 } }
+    ]
+  }
+}

@@ -6,6 +6,7 @@ import { isPluginHostType, pluginHostFormatsLabel } from './plugin-host-formats.
 import { encodeDspPipelineDescriptor } from '../audio/dsp-pipeline-descriptor.js';
 import { packInstrumentMessage } from './instrument-transport.js';
 import { sampleStreamSupply } from '../sfz/sample-stream-supply.js';
+import { isIOSOfflineAudioUnit } from '../ios/plugin-host.js';
 
 export const ENGINE_BLOCK_FRAMES = 4096;
 // getTailSamples() reports an endless tail with kInfiniteTail.
@@ -37,6 +38,7 @@ function isHostedBypassed(node) {
 
 // The path is chosen once when a job starts.
 export function selectOfflineEngine(plugins, Hosted = globalThis.window?.HostedPlugin) {
+    if (globalThis.window?.effetuneIOSPluginHost) return false;
     if (!Hosted || Hosted.hostUnavailableReason() !== null) return false;
     return plugins.some(plugin => isHosted(plugin, Hosted) && plugin.staticUnavailableReason() === null);
 }
@@ -52,6 +54,7 @@ export function collectPluginHostStates(plugins, Hosted = globalThis.window?.Hos
 // answer does not depend on the chosen path (plan 1.3).
 export function predictPluginHostSkipped(plugins, Hosted = globalThis.window?.HostedPlugin) {
     if (!Hosted || Hosted.hostUnavailableReason() !== null) return false;
+    if (globalThis.window?.effetuneIOSPluginHost) return plugins.some(plugin => isHosted(plugin, Hosted) && !isIOSOfflineAudioUnit(plugin));
     return plugins.some(plugin => isHosted(plugin, Hosted) &&
         (plugin.staticUnavailableReason() !== null || plugin._runtimeState === 'channels'));
 }

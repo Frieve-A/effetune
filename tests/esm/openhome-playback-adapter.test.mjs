@@ -18,6 +18,8 @@ import { playPwaNetworkItems } from '../../js/network-music/pwa-playback-provide
 import { getTrackInformation, formatTrackInformation } from '../../js/ui/audio-player/track-information.js';
 import { NetworkMusicHost } from '../../electron/network-music-host.cjs';
 import { SubsonicSource } from '../../electron/subsonic-source.cjs';
+import musicProtocol from '../../electron/remote-music-dispatcher.cjs';
+import { createIOSRemoteApi } from '../../js/ios/remote-player.js';
 
 test('OpenHome gateway artwork is allowed by the renderer image policy', async () => {
   const html = await readFile(new URL('../../effetune.html', import.meta.url), 'utf8');
@@ -347,6 +349,63 @@ function networkTrack(name) {
     title: name, artist: 'Artist', album: 'Album'
   };
 }
+
+test('iOS remote-v1 plays and queues mixed private providers through Catalog with atomic resolution and revocable grants', async t => {
+  const sub = 'subsonic:music', paired = 'paired-library', handlers = new Map(), replies = [];
+  const local = { serverId: 'local', trackId: 'file' };
+  const remote = id => ({ serverId: id, trackId: id + '-song' });
+  let allowed = true, generation = 0, finished;
+  const network = {
+    networkMusicGetState: () => ({ gatewayPermissions: { libraries: allowed }, libraries: [sub, paired].map(id => ({ id, available: true })) }),
+    async networkMusicResolveTrack({ serverId, trackId, localPlayback }) {
+      assert.equal(localPlayback, true);
+      if (trackId === 'missing') throw new Error('Track unavailable');
+      const uri = serverId === sub ? '/subsonic/stream?id=' + ++generation : 'https://paired.local/pwa/v1/media/' + String(++generation).padStart(32, '0');
+      return { serverId, trackId, title: serverId, duration: 30, uri, playable: true };
+    }
+  };
+  const h = createHarness({}, { resolveNetworkTrack: request => network.networkMusicResolveTrack(request),
+    getLibraryManager: async () => ({ getTrack: async () => ({ title: 'Files', durationSec: 25 }),
+      resolvePlaybackSource: async () => ({ mediaSource: '/media?uri=private_document' }) }) });
+  const win = { uiManager: { audioPlayer: { activateOpenHomePlaybackAdapter: () => h.adapter }, networkMusic: { api: network } } };
+  const host = createIOSRemoteApi(win, { on(name, handler) { handlers.set(name, handler); return () => handlers.delete(name); },
+    async request(name, args) {
+      if (name === 'remoteSocket.send') replies.push(JSON.parse(args.text));
+      if (name === 'remoteSocket.finish') finished();
+      return {};
+    } }, () => musicProtocol);
+  handlers.get('ios-remote-connected')({ clientId: 'client', effectsOnly: false });
+  t.after(async () => { await host.rendererUnavailable(); h.adapter.dispose(); });
+  async function command(op, args = {}) {
+    const done = new Promise(resolve => { finished = resolve; });
+    handlers.get('ios-remote-frame')({ clientId: 'client', requestId: crypto.randomUUID(), text: JSON.stringify({ op, seq: 1, ...args }) });
+    await done;
+    return replies.at(-1);
+  }
+  const played = await command('playMusic', { items: [local, remote(sub), remote(paired)] });
+  assert.equal(played.ok, true);
+  assert.deepEqual(h.adapter.queue.map(entry => entry.meta.title), ['Files', sub, paired]);
+  assert.equal(h.adapter.getSnapshot().avTransport.seekable, false);
+  assert.equal(played.result.capabilities.seek, true);
+  h.stateManager.state.isTransitioning = true;
+  assert.equal((await command('getPlayback')).result.capabilities.seek, false);
+  h.stateManager.state.isTransitioning = false;
+  assert.doesNotMatch(JSON.stringify(played.result), /private_document|\/pwa\/v1\/media\/|\/subsonic\/stream/);
+  const subProvider = h.adapter.queue[1].playerTrack.provider, pairedProvider = h.adapter.queue[2].playerTrack.provider;
+  assert.match((await subProvider()).mediaSource, /^\/subsonic\/stream/);
+  assert.notEqual((await pairedProvider()).mediaSource, (await pairedProvider()).mediaSource);
+  assert.equal((await command('queueMusic', { items: [remote(paired), local], position: 'afterCurrent' })).ok, true);
+  assert.deepEqual(h.adapter.queue.map(entry => entry.meta.title), ['Files', paired, 'Files', sub, paired]);
+  const ids = h.adapter.queue.map(entry => entry.id);
+  const missing = await command('playMusic', { items: [remote(paired), { serverId: sub, trackId: 'missing' }] });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.outcome, undefined);
+  assert.deepEqual(h.adapter.queue.map(entry => entry.id), ids);
+  allowed = false;
+  assert.equal((await command('queueMusic', { items: [remote(sub)] })).ok, false);
+  await assert.rejects(subProvider(), { code: 'unavailable' });
+  assert.deepEqual(h.adapter.queue.map(entry => entry.id), ids);
+});
 
 test('desktop Subsonic resolution enters the local playback queue through the renderer media contract', async t => {
   const discovery = new EventEmitter(); discovery.devices = new Map(); discovery.close = () => {};

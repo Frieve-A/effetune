@@ -1,3 +1,5 @@
+import { forwardAbort } from '../utils/forward-abort.js';
+
 export const DRIVER_RESPONSE_TIMEOUT_MS = 15000;
 
 export function waitForEvent(target, type, accept, timeoutMs = DRIVER_RESPONSE_TIMEOUT_MS, signal) {
@@ -18,11 +20,12 @@ export function waitForEvent(target, type, accept, timeoutMs = DRIVER_RESPONSE_T
 
 export async function connectAudioEngine(driver, {target = window, bridge = target.electronAPI.audioEngine, signal, previousToken} = {}) {
   const connection = new AbortController();
+  const detach = forwardAbort(signal,connection);
   const token = crypto.randomUUID();
   let ports;
   const received = waitForEvent(target,'message',event => event.source === target &&
     event.data?.type === 'effetune-audio-engine-ports' && event.data.token === token && event.ports.length === 3,
-    DRIVER_RESPONSE_TIMEOUT_MS,signal ? AbortSignal.any([connection.signal,signal]) : connection.signal).then(event => {
+    DRIVER_RESPONSE_TIMEOUT_MS,connection.signal).then(event => {
     ports = event.ports;
     return {variant:event.data.variant,...(event.data.processTap === true && {appAudioConnection:token})};
   });
@@ -40,6 +43,8 @@ export async function connectAudioEngine(driver, {target = window, bridge = targ
     connection.abort(error);
     ports?.forEach(port => port.close());
     throw error;
+  } finally {
+    detach();
   }
 }
 
@@ -58,15 +63,16 @@ export class NativeControlClient {
 
   async request(message, type, accept = () => true) {
     const request = new AbortController();
+    const detach = forwardAbort(this.lifetime.signal,request);
     const reply = waitForEvent(this.port,'message',({data}) =>
       data.type === 'commandRejected' && data.command === message.type || data.type === type && accept(data),
-      DRIVER_RESPONSE_TIMEOUT_MS,AbortSignal.any([request.signal,this.lifetime.signal]));
+      DRIVER_RESPONSE_TIMEOUT_MS,request.signal);
     try {
       this.send(message);
     } catch (error) {
       request.abort(error);
     }
-    const {data} = await reply;
+    const {data} = await reply.finally(detach);
     if (data.type === 'commandRejected') throw new Error(`Audio engine rejected ${data.command}: ${data.reason}`);
     return data;
   }

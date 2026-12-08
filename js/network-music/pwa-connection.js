@@ -1,3 +1,5 @@
+import { isIOSHost } from '../ios/bridge.js';
+
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{4,64}$/;
 const directMedia = new Set();
 
@@ -48,10 +50,21 @@ export function validatePwaMediaUrl(value, origin = null) {
 }
 
 export function isPwaNetworkMediaUrl(value) {
-  if (directMedia.has(value)) return true;
+  if (directMedia.has(value) || isIOSMusicResource(value, 'stream')) return true;
   try { return validatePwaMediaUrl(value).includes('/pwa/v1/media/'); } catch { return false; }
 }
 
 export function isPwaNetworkArtworkUrl(value) {
+  if (isIOSMusicResource(value, 'artwork')) return true;
   try { return validatePwaMediaUrl(value).includes('/pwa/v1/artwork/'); } catch { return false; }
+}
+
+function isIOSMusicResource(value, method) {
+  if (!isIOSHost()) return false;
+  try {
+    const url = new URL(value);
+    return url.origin === window.location.origin && !url.username && !url.password && !url.hash &&
+      url.pathname === `/subsonic/${method}` && url.searchParams.get('source')?.startsWith('subsonic:') === true &&
+      Boolean(url.searchParams.get('id'));
+  } catch { return false; }
 }

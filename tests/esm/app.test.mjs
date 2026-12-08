@@ -1718,6 +1718,32 @@ test('feature navigation snapshots and restores both pipelines before startup po
   });
 });
 
+test('Room Tuning saves both live pipelines on web and desktop without measurement hand-off', async () => {
+  const roomPath = 'features/room-tuning/room-tuning.html';
+  for (const desktop of [true, false]) {
+    let requested, open;
+    await withAppModule({ href: '/effetune.html', electronAPI: desktop ? {
+      onOpenFrequencyResponseMeasurement(fn) { open = fn; },
+      async openFrequencyResponseMeasurement(state, id) { requested = { state, id }; return { success: true }; }
+    } : undefined }, async ({ calls, mod, window }) => {
+      window.electronIntegration = { isElectron: desktop };
+      const deps = createDependencies(calls, {
+        pipelineA: [createPlugin('Unsaved A')], pipelineB: [createPlugin('Unsaved B')]
+      });
+      deps.audioManager.currentPipeline = 'B';
+      const app = new mod.App(deps);
+      if (desktop) await open('room-tuning');
+      else await app.openFeaturePage(roomPath);
+      assert.equal(calls.some(call => call[0] === 'pipelineHandoff.save'), false);
+      const state = desktop ? requested.state :
+        JSON.parse(window.sessionStorage.getItem('effetune_transient_pipeline_state'));
+      assert.deepEqual(state, { pipelineA: [{ name: 'Unsaved A' }], pipelineB: [{ name: 'Unsaved B' }], currentPipeline: 'B' });
+      if (desktop) assert.equal(requested.id, 'room-tuning');
+      else assert.equal(window.location.href, roomPath);
+    });
+  }
+});
+
 test('measurement navigation hands off the pipeline before fade-out and navigates even when it fails', async () => {
   for (const pipelineHandoffReject of [false, true]) {
     await withAppModule({ href: '/effetune.html' }, async ({ calls, mod, window }) => {

@@ -21,13 +21,22 @@ enum class DeviceResetReason {
   StreamError,
   Stalled,
 };
-enum class DeviceError { None, Unavailable, Busy, UnsupportedFormat, Permission, Internal };
+enum class DeviceError {
+  None,
+  Unavailable,
+  Busy,
+  UnsupportedFormat,
+  Permission,
+  Internal,
+  ExclusiveNotAllowed,
+};
 struct DeviceBufferSettings {
   std::uint32_t wasapiBufferMs{50};
   std::uint32_t coreAudioBufferFrames{512};
   std::uint32_t pulseBufferMs{40};
   std::uint32_t alsaPeriodFrames{512};
   std::uint32_t alsaPeriods{3};
+  bool wasapiExclusive{};
 };
 inline constexpr char systemAudioId[] = "system-audio";
 
@@ -39,6 +48,8 @@ inline std::string_view deviceErrorName(DeviceError value) {
     return "permission";
   case DeviceError::Busy:
     return "busy";
+  case DeviceError::ExclusiveNotAllowed:
+    return "exclusiveNotAllowed";
   case DeviceError::UnsupportedFormat:
     return "unsupportedFormat";
   default:

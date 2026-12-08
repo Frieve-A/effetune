@@ -438,7 +438,10 @@
         import { PluginManager } from '../js/plugin-manager.js';
         import { PLUGIN_SUPPORT_SCRIPTS } from '../js/plugin-support-scripts.js';
         import { isPluginHostName } from '../js/native/plugin-host-formats.js';
-        import { isAndroidHost, withAndroidScreenOn } from '../js/android/bridge.js';
+        import { isAndroidHost } from '../js/android/bridge.js';
+        import { iosAudioDriver } from '../js/ios/audio-engine.js';
+        import { isIOSHost } from '../js/ios/bridge.js';
+        import { withMobileScreenOn } from '../js/mobile/host.js';
         import { loadClassicScript, loadStylesheet, waitForStylesheets } from '../js/utils/classic-script-loader.js';
         import { startRendererWatchdogHeartbeat } from '../js/electron-watchdog.js';
         import { loadAudioPreferences } from '../js/electron/audioIntegration.js';
@@ -1334,7 +1337,7 @@
 
         async function addNativeBenchmarkOption(select) {
             try {
-                if (await window.electronAPI?.audioEngine?.available?.() !== true) return false;
+                if (!isIOSHost(window) && await window.electronAPI?.audioEngine?.available?.() !== true) return false;
                 select.appendChild(createNativeBenchmarkOption());
                 return true;
             } catch (error) {
@@ -1344,7 +1347,8 @@
         }
 
         function initialBenchmarkDspMode(preferences, nativeAvailable) {
-            if (nativeAvailable && (preferences.audioDriver ?? 'standard') !== 'standard') {
+            const driver = isIOSHost(window) ? iosAudioDriver(preferences) : preferences.audioDriver ?? 'standard';
+            if (nativeAvailable && driver !== 'standard') {
                 return BENCHMARK_DSP_MODES.NATIVE;
             }
             return preferences.useWasmDsp === false
@@ -1365,8 +1369,8 @@
 
         window.addEventListener('load', async () => {
             const runButton = document.getElementById('run-benchmarks');
-            runButton.addEventListener('click', () => withAndroidScreenOn(runBenchmarks));
-            document.getElementById('run-score').addEventListener('click', () => withAndroidScreenOn(runScoreOnly));
+            runButton.addEventListener('click', () => withMobileScreenOn(runBenchmarks));
+            document.getElementById('run-score').addEventListener('click', () => withMobileScreenOn(runScoreOnly));
 
             const dspModeSelect = document.getElementById('dsp-mode');
             const androidHost = Boolean(window.effetuneAndroid && isAndroidHost(window));

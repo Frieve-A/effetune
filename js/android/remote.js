@@ -62,7 +62,7 @@ export function getAndroidRemoteSettings(bridge = getAndroidBridge()) {
     return settingsByBridge.get(bridge);
 }
 
-function registerPairingDialogs(bridge, win) {
+export function registerPairingDialogs(bridge, win) {
     const doc = win.document;
     let current;
     const t = key => win.uiManager.t(`dialog.remoteControl.${key}`);
@@ -78,7 +78,7 @@ function registerPairingDialogs(bridge, win) {
         dialog.remove();
     }
 
-    bridge.on('pairing-request', ({ requestId, clientName, address }) => {
+    const offRequest = bridge.on('pairing-request', ({ requestId, clientName, address }) => {
         if (current) close(current.requestId);
         const dialog = doc.createElement('dialog');
         dialog.className = 'pwa-device-dialog';
@@ -138,7 +138,8 @@ function registerPairingDialogs(bridge, win) {
         deny.focus();
         win.addEventListener('keydown', handleKey, true);
     });
-    bridge.on('pairing-ended', ({ requestId }) => close(requestId));
+    const offEnd = bridge.on('pairing-ended', ({ requestId }) => close(requestId));
+    return () => { offRequest(); offEnd(); if (current) close(current.requestId); };
 }
 
 export function createAndroidRemoteApi(bridge = getAndroidBridge()) {

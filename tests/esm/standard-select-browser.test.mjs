@@ -246,6 +246,36 @@ test('an open dropdown follows replaced options and commits the clicked row opti
   }
 });
 
+test('ordinary controls share a field height and the dropdown fits its container', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<!doctype html><main><select><option>One</option></select>' +
+      '<input type="text"><input type="number"><button>Apply</button></main>');
+    await page.addStyleTag({ content: css.replace(/^@import .*\r?\n/gm, '') +
+      read('../../css/parameter-controls.css') + read('../../css/effetune-mobile.css') });
+    await page.evaluate(async url => (await import(url)).enableStandardSelects(document), selectUrl);
+    const select = page.locator('select');
+    for (const [mobile, height] of [[false, 26], [true, 40]]) {
+      await page.evaluate(active => document.body.classList.toggle('layout-mobile', active), mobile);
+      assert.deepEqual(await page.locator('main > *').evaluateAll(fields =>
+        fields.map(field => field.getBoundingClientRect().height)), Array(4).fill(height));
+      assert.equal((await select.boundingBox()).width, 200);
+      await select.evaluate(field => field.add(new Option('A translated option longer than the standard field')));
+      assert.equal((await select.boundingBox()).width, 200);
+    }
+    await page.evaluate(() => {
+      document.body.classList.remove('layout-mobile');
+      document.querySelector('main').style.width = '110px';
+    });
+    assert.equal((await select.boundingBox()).width, 110);
+    await select.press('Enter');
+    assert.equal((await page.getByRole('listbox').boundingBox()).width, 110);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('rebuilding options while open keeps the keyboard-highlighted candidate', async () => {
   const browser = await chromium.launch({ headless: true });
   try {

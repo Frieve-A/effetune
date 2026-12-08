@@ -1,4 +1,5 @@
-import { isAndroidHost } from './android/bridge.js';
+import { isMobileHost } from './mobile/host.js';
+import { getIOSPluginHost } from './ios/plugin-host.js';
 import { installAndroidFileDownloads } from './android/file-downloads.js';
 import { WebUpdateManager } from './web-update-manager.js';
 import { startDiagnosticRecording } from './diagnostics/diagnostic-log.js';
@@ -103,6 +104,7 @@ export function startApplication({
 } = {}) {
     startDiagnosticRecording(windowRef);
     startHeartbeat('main-page');
+    getIOSPluginHost(windowRef);
     installAndroidFileDownloads(windowRef);
     registerTrayPresetListenerFn({
         electronAPI: windowRef.electronAPI,
@@ -144,7 +146,7 @@ export function registerServiceWorker(
 ) {
     const isElectron = windowRef.electronIntegration?.isElectronEnvironment?.() ||
         windowRef.electronIntegration?.isElectron;
-    if (isElectron || isAndroidHost(windowRef) || !windowRef.navigator?.serviceWorker) return;
+    if (isElectron || isMobileHost(windowRef) || !windowRef.navigator?.serviceWorker) return;
     if (isDevelopmentServer(windowRef)) {
         unregisterDevelopmentServiceWorkers(windowRef, logger);
         return;

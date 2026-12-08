@@ -130,7 +130,7 @@ test('PWA effects sockets deny music1 before dispatch when gateway access is abs
     assert.ok(networkMusic.calls.some(call => call[0] === 'browse' && call[1].serverId === 'third-party-library'));
     assert.ok(networkMusic.calls.some(call => call[0] === 'playerCommand' && call[1].playerId === 'third-party-player' && call[1].action === 'stop'));
     host.token = 'rotated-token';
-    assert.equal(pwa.ws.isCurrentPwaSession(), false);
+    assert.equal(pwa.ws.isCurrentEffectsSession(), false);
     const frameCount = pwa.sent.length; const callCount = networkMusic.calls.length;
     pwa.ws.emit('message', Buffer.from(JSON.stringify({ ...operations[5], seq: 40 })), false);
     assert.equal(pwa.sent.length, frameCount, 'The existing stale-session frame guard drops the message');

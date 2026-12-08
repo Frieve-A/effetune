@@ -62,7 +62,7 @@ export class NetworkMusicController {
     this.selectedPlayerId = id;
     this.lastSelectedPlayer = id === 'local' ? null : this.state.players.find(player => player.id === id);
     this.playerGeneration += 1;
-    if (this.api.isPwa && id !== 'local' && this.selectedLibraryId === 'local') {
+    if (this.api.isPwa && id !== 'local' && this.selectedLibraryId === 'local' && !this.api.acceptsLocalLibrary?.(id)) {
       const library = this.state.libraries.find(source => source.available !== false &&
         (this.api.canPlayItem?.({ serverId: source.id }, id) ?? true));
       if (library) {
@@ -213,7 +213,7 @@ export class NetworkMusicController {
 
   unavailableItemKey(item) {
     if (item.sourceKind === 'cue-track' || item.startFrame != null || item.endFrame != null) return 'networkMusic.cueUnsupported';
-    if (item.requiresGateway && this.selectedPlayerId !== 'local') return 'networkMusic.settings.gatewayRequired';
+    if (item.requiresGateway && this.selectedPlayerId !== 'local' && !this.api.canPlayItem?.({ serverId: item.serverId }, this.selectedPlayerId)) return 'networkMusic.settings.gatewayRequired';
     if (item.playable === false && item.resources?.length === 0) return 'networkMusic.noPlayableResource';
     return 'networkMusic.unsupported';
   }

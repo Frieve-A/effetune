@@ -6,7 +6,8 @@
  * Clipboard API because permission-denied async writes can consume the user
  * activation that the synchronous copy path needs.
  */
-import { isAndroidHost, getAndroidBridge } from '../android/bridge.js';
+import { isMobileHost, getMobileBridge } from '../mobile/host.js';
+import { getIOSBridge, isIOSHost } from '../ios/bridge.js';
 
 function copyTextWithSelection(text) {
     if (typeof document === 'undefined') {
@@ -83,6 +84,7 @@ function copyTextWithSelection(text) {
  */
 export async function copyTextToClipboard(text) {
     try {
+        if (isIOSHost() && (await getIOSBridge().request('clipboard.writeText', { text }))?.copied) return true;
         const electronAPI = typeof window !== 'undefined' ? window.electronAPI : null;
         if (electronAPI && typeof electronAPI.writeClipboardText === 'function') {
             if (await electronAPI.writeClipboardText(text)) {
@@ -112,15 +114,14 @@ export async function copyTextToClipboard(text) {
  * Read text from the clipboard.
  *
  * In Electron, navigator.clipboard.readText is denied on file:// pages, so we
- * prefer Electron's native clipboard exposed via the preload bridge. Android
- * WebView always denies clipboard read permission, so Android reads through
- * its host bridge. The web Clipboard API is used for the browser build.
+ * prefer Electron's native clipboard exposed via the preload bridge. The mobile
+ * apps read through their host bridge. Browsers use the web Clipboard API.
  * @returns {Promise<string>} The clipboard text, or '' if it could not be read
  */
 export async function readTextFromClipboard() {
-    if (isAndroidHost()) {
+    if (isMobileHost()) {
         try {
-            const { text } = await getAndroidBridge().request('clipboard.readText');
+            const { text } = await getMobileBridge().request('clipboard.readText');
             return typeof text === 'string' ? text : '';
         } catch (err) {
             console.error('[clipboard] read failed:', err);

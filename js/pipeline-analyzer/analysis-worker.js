@@ -23,6 +23,7 @@ import {
 import { generateTspSequence } from './tsp.js';
 import { createEssSignal, createEssCapturePlan, analyzeEssRecording } from '../utils/measurement-dsp/ess.js';
 import { analyzeDistortion, analyzeWaterfall } from '../utils/measurement-dsp/analysis.js';
+import { limitTail } from '../audio/midi-offline.js';
 import '../../plugins/multires-spectrum.js';
 
 const PREPARATION_TIMEOUT_MS = 10000;
@@ -88,6 +89,21 @@ export class PluginProcessorHost {
     constructor(ProcessorClass, options = {}) {
         this.messages = [];
         this.waiters = new Set();
+        this.audioUnitPort = options.audioUnitPort;
+        this.audioUnitPending = new Map();
+        this.audioUnitTails = new Map();
+        if (this.audioUnitPort) this.audioUnitPort.onmessage = ({ data }) => this.receiveAudioUnit(data);
+        this.samplePort = options.samplePort;
+        this.samplePending = new Map();
+        if (this.samplePort) this.samplePort.onmessage = ({ data }) => {
+            if (data.type === 'sampleSupplyDone') {
+                const pending = this.samplePending.get(data.pluginId);
+                if (pending?.generation !== data.generation) return;
+                this.samplePending.delete(data.pluginId);
+                if (data.ok !== true) this.sampleError = new AnalysisWorkerError('asset-unavailable', 'Instrument sample supply failed');
+                pending.complete(data.ok === true);
+            } else this.send(data);
+        };
         activePortFactory = () => new AnalyzerWorkletPort(
             (message, transfer) => this.handleProcessorMessage(message, transfer)
         );
@@ -95,7 +111,8 @@ export class PluginProcessorHost {
             this.processor = new ProcessorClass({
                 processorOptions: {
                     initialOutputChannelCount: options.channelCount,
-                    lowLatencyMode: true
+                    lowLatencyMode: true,
+                    offlineAudioUnits: Boolean(this.audioUnitPort)
                 }
             });
             this.processor.audioLevelMonitoring.SILENCE_DURATION = Number.POSITIVE_INFINITY;
@@ -106,6 +123,30 @@ export class PluginProcessorHost {
     }
 
     handleProcessorMessage(message, transfer = []) {
+        if (this.samplePort) {
+            if (message.type === 'sfzStreamRequests' || message.type === 'sfzStreamPagesPublished') {
+                this.samplePort.postMessage(message);
+                return;
+            }
+            if (message.type === 'sfzStreamReady' || message.type === 'sfzStreamPollNeeded') {
+                if (this.samplePending.has(message.pluginId)) return;
+                let complete;
+                const promise = new Promise(resolve => { complete = resolve; });
+                this.samplePending.set(message.pluginId, { generation: message.generation, complete, promise });
+                this.samplePort.postMessage(message);
+                return;
+            }
+        }
+        if (this.audioUnitPort && ['iosAudioUnitPrepare', 'iosAudioUnitRender', 'iosAudioUnitRetire'].includes(message?.type)) {
+            if (message.type !== 'iosAudioUnitRetire') {
+                const key = audioUnitRequestKey(message);
+                let complete;
+                const promise = new Promise(resolve => { complete = resolve; });
+                this.audioUnitPending.set(key, { promise, complete });
+            }
+            this.audioUnitPort.postMessage(message, transfer);
+            return;
+        }
         this.messages.push(message);
         if (message?.type === 'dspTelemetry' && message.packet instanceof ArrayBuffer) {
             queueMicrotask(() => this.send({ type: 'dspTelemetryReturn', packet: message.packet }));
@@ -117,6 +158,32 @@ export class PluginProcessorHost {
             waiter.resolve(message);
         }
         return transfer;
+    }
+
+    receiveAudioUnit(data) {
+        const key = audioUnitRequestKey(data);
+        const pending = this.audioUnitPending.get(key);
+        if (pending && data.type === 'iosAudioUnitPrepared') this.audioUnitTails.set(data.id, data.nativeTail ?? null);
+        if (data.type === 'iosAudioUnitPrepared' && !Number.isInteger(data.nativeLatency)) {
+            this.audioUnitError = new AnalysisWorkerError('plugin-host-failed', 'An Audio Unit could not be rendered');
+            // A failed native session also retires any batch that was rendering.
+            const prefix = `${data.id}:${data.generation}:`;
+            for (const [key, entry] of this.audioUnitPending) if (key.startsWith(prefix)) {
+                this.audioUnitPending.delete(key);
+                entry.complete();
+            }
+        }
+        if (!pending && !this.audioUnitError) return;
+        this.audioUnitPending.delete(key);
+        this.send(data);
+        pending?.complete();
+    }
+
+    async waitForAudioUnits() {
+        while (this.audioUnitPending.size && !this.audioUnitError) {
+            await Promise.all([...this.audioUnitPending.values()].map(entry => entry.promise));
+        }
+        if (this.audioUnitError) throw this.audioUnitError;
     }
 
     send(message) {
@@ -147,7 +214,20 @@ export class PluginProcessorHost {
         );
         const keepAlive = this.processor.process([[...inputChannels]], [[...outputChannels]], {});
         if (keepAlive !== true) throw new Error('Shared processor stopped during analysis');
-        return outputChannels;
+        if (!this.audioUnitPort && !this.samplePort) return outputChannels;
+        return this.waitForAudioUnits().then(async () => {
+            if (this.sampleError) throw this.sampleError;
+            const pending = [...this.samplePending.values()];
+            if (pending.length) {
+                let timeout;
+                try {
+                    const results = await Promise.race([Promise.all(pending.map(item => item.promise)),
+                        new Promise(resolve => { timeout = setTimeout(() => resolve([false]), 30000); })]);
+                    if (results.some(ok => !ok)) throw new AnalysisWorkerError('asset-unavailable', 'Instrument sample supply failed');
+                } finally { clearTimeout(timeout); }
+            }
+            return outputChannels;
+        });
     }
 
     processZeroBlock(channelCount) {
@@ -165,6 +245,10 @@ export class PluginProcessorHost {
         );
         return Number.isSafeInteger(response.samples) && response.samples > 0 ? response.samples : 0;
     }
+}
+
+function audioUnitRequestKey({ id, generation, sequence }) {
+    return `${id}:${generation}:${sequence ?? 'prepare'}`;
 }
 
 // Processes blocks in the offline audio engine through the renderer that owns it (H-22).
@@ -213,14 +297,15 @@ class EngineRelayHost {
     }
 }
 
-export async function createPluginProcessorHost(sampleRate, channelCount) {
+export async function createPluginProcessorHost(sampleRate, channelCount, audioUnitPort = null, samplePort = null) {
     if (!Number.isInteger(channelCount) || channelCount < 1 || channelCount > 16) {
         throw new TypeError('Analyzer channel count must be between one and sixteen');
     }
     installWorkletGlobals(sampleRate);
+    if (audioUnitPort) await import('../../plugins/ios-au-renderer.js');
     if (!capturedProcessorClass) await import(WORKLET_PROCESSOR_URL);
     if (!capturedProcessorClass) throw new Error('Shared plugin processor did not register');
-    return new PluginProcessorHost(capturedProcessorClass, { channelCount });
+    return new PluginProcessorHost(capturedProcessorClass, { channelCount, audioUnitPort, samplePort });
 }
 
 // Validates the offline-processing part shared by 'analyze' and 'render' requests.
@@ -391,8 +476,7 @@ async function prepareProcessor(host, snapshot) {
                 `dsp=${host.processor.dspLive})`
             );
         }
-        host.processZeroBlock(channelCount);
-        await Promise.resolve();
+        await host.processZeroBlock(channelCount);
         const failed = latestMessage(host.messages, message =>
             (message?.type === 'dspExecutionState' && requiredWasmPluginIds.has(message.pluginId) &&
                 message.state === 'bypassed') ||
@@ -444,9 +528,10 @@ async function resetProcessorState(host) {
 }
 
 // Shared by 'analyze' and 'render': a host loaded with the snapshot pipeline in a reset state.
-async function preparePipelineHost(snapshot) {
-    const host = await createPluginProcessorHost(snapshot.sampleRate, snapshot.channelCount);
+async function preparePipelineHost(snapshot, audioUnitPort, samplePort) {
+    const host = await createPluginProcessorHost(snapshot.sampleRate, snapshot.channelCount, audioUnitPort, samplePort);
     const warnings = await prepareProcessor(host, snapshot);
+    if (audioUnitPort) await host.waitForAudioUnits();
     await resetProcessorState(host);
     return { host, warnings };
 }
@@ -835,7 +920,7 @@ export async function runAnalysisRequest(request, post = () => {}) {
     postProgress(post, token, 'preparing');
     const { host, warnings: preparationWarnings } = request.enginePort
         ? { host: new EngineRelayHost(request.enginePort), warnings: [] }
-        : await preparePipelineHost(snapshot);
+        : await preparePipelineHost(snapshot, request.audioUnitPort);
 
     for (let processed = 0; processed < (snapshot.warmupSamples || 0);
         processed += ANALYSIS_QUANTUM_SIZE) {
@@ -868,30 +953,60 @@ export async function runAnalysisRequest(request, post = () => {}) {
 // Renders N-channel input through the snapshot pipeline. The reported latency is
 // compensated by processing extra zeros after the input and dropping that many leading
 // output samples, so the output is time-aligned with the input and has the same length.
-export async function runRenderRequest(request) {
+export async function runRenderRequest(request, reportProgress) {
     const snapshot = request?.snapshot;
     validateProcessingSnapshot(snapshot);
     const { channelCount } = snapshot;
     const input = request.input;
-    const frameCount = Array.isArray(input) && input[0] instanceof Float32Array ? input[0].length : 0;
-    if (frameCount === 0 || input.length !== channelCount ||
-        input.some(channel => !(channel instanceof Float32Array) || channel.length !== frameCount)) {
+    const inputFrames = Array.isArray(input) && input[0] instanceof Float32Array ? input[0].length : 0;
+    if (inputFrames === 0 || input.length !== channelCount ||
+        input.some(channel => !(channel instanceof Float32Array) || channel.length !== inputFrames)) {
         throw new TypeError('Render input must hold one equal-length buffer per pipeline channel');
     }
-    const { host, warnings } = await preparePipelineHost(snapshot);
+    const { host, warnings } = await preparePipelineHost(snapshot, request.audioUnitPort, request.samplePort);
     const reportedLatency = await host.latency();
+    let tail;
+    if (request.midiTail) {
+        const tails = (snapshot.iosAudioUnits ?? []).map(unit => host.audioUnitTails.get(unit.id));
+        tail = limitTail(!request.midiTail.tailLimitReached && tails.every(Number.isFinite),
+            request.midiTail.tailSeconds + tails.reduce((sum, value) => sum + (value ?? 0), 0));
+    }
+    const frameCount = tail ? Math.max(1, Math.ceil((request.midiTimeline.duration + tail.tailSeconds) * snapshot.sampleRate))
+        : inputFrames;
+    if (request.midiTimeline) {
+        host.send({ type: 'midiTransport', mode: 'reset', generation: 1, delayFrames: 0,
+            playing: !request.samplePort, preparing: !!request.samplePort,
+            position: 0, speed: 1, gain: 1, timeline: request.midiTimeline });
+        if (request.samplePort) {
+            const deadline = performance.now() + 30000;
+            const streams = new Set(snapshot.streamedPluginIds);
+            const ready = () => latestMessage(host.messages, message => message.type === 'midiPrepared') &&
+                host.processor.plugins.every(plugin => {
+                    if (!streams.has(plugin.id) || plugin.type !== 'SoundFontPlayerPlugin') return true;
+                    const entry = host.processor.wasmInstances.get(plugin.id);
+                    return entry?.sfzSampleStream && host.processor.isSfzInstrumentJoinReady(plugin, entry);
+                });
+            while (!ready()) {
+                if (performance.now() >= deadline) {
+                    throw new AnalysisWorkerError('preparation-timeout', 'The instrument samples could not prepare for rendering');
+                }
+                await host.processZeroBlock(channelCount);
+            }
+            host.send({ type: 'midiStart', generation: 1, delayFrames: 0 });
+        }
+    }
     const totalFrames = frameCount + reportedLatency;
     const channels = Array.from({ length: channelCount }, (_, channel) => channel);
     const output = channels.map(() => new Float32Array(frameCount));
     for (let processed = 0; processed < totalFrames; processed += ANALYSIS_QUANTUM_SIZE) {
         const block = channels.map(channel => {
             const samples = new Float32Array(ANALYSIS_QUANTUM_SIZE);
-            if (processed < frameCount) {
+            if (processed < inputFrames) {
                 samples.set(input[channel].subarray(processed, processed + ANALYSIS_QUANTUM_SIZE));
             }
             return samples;
         });
-        const rendered = host.processBlock(block);
+        const rendered = request.audioUnitPort || request.samplePort ? await host.processBlock(block) : host.processBlock(block);
         const remaining = totalFrames - processed;
         const validFrames = remaining < ANALYSIS_QUANTUM_SIZE ? remaining : ANALYSIS_QUANTUM_SIZE;
         assertFiniteSelectedOutput(rendered, channels, validFrames);
@@ -902,8 +1017,11 @@ export async function runRenderRequest(request) {
                 processed + firstFrame - reportedLatency
             );
         }
+        if (reportProgress && processed % (ANALYSIS_QUANTUM_SIZE * 128) === 0) {
+            reportProgress(Math.min(1, (processed + validFrames) / totalFrames));
+        }
     }
-    return { output, reportedLatency, warnings };
+    return { output, reportedLatency, warnings, ...(tail && { tail }) };
 }
 
 function collectTransferBuffers(value, buffers = new Set()) {
@@ -924,7 +1042,8 @@ export function installAnalysisWorker(scope = globalThis) {
             : { activationEpoch: request.activationEpoch, runGeneration: request.runGeneration };
         try {
             if (request.type === 'render') {
-                const rendered = await runRenderRequest(request);
+                const rendered = await runRenderRequest(request, request.reportProgress
+                    ? progress => scope.postMessage({ type: 'renderProgress', ...token, progress }) : null);
                 scope.postMessage(
                     { type: 'rendered', ...token, ...rendered },
                     collectTransferBuffers(rendered.output)

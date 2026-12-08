@@ -1,0 +1,105 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		100000000000000000000001 /* Project */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; };
+			buildConfigurationList = 100000000000000000000010;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, ja, ar, es, fr, hi, ko, pt, ru, "zh-Hans", Base);
+			mainGroup = 100000000000000000000002;
+			packageReferences = (100000000000000000000017);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 100000000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (100000000000000000000005 /* EffeTune */);
+		};
+		100000000000000000000002 = {
+			isa = PBXGroup;
+			children = (100000000000000000000003, 100000000000000000000007, 10000000000000000000001B, 10000000000000000000001C, 100000000000000000000004);
+			sourceTree = "<group>";
+		};
+		100000000000000000000003 /* EffeTune */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = EffeTune;
+			sourceTree = "<group>";
+		};
+		100000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (100000000000000000000006);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		100000000000000000000005 /* EffeTune */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000013;
+			buildPhases = (10000000000000000000001F, 10000000000000000000001A, 100000000000000000000008, 100000000000000000000009, 10000000000000000000000A, 10000000000000000000000B);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (100000000000000000000003);
+			name = EffeTune;
+			productName = EffeTune;
+			packageProductDependencies = (100000000000000000000018);
+			productReference = 100000000000000000000006;
+			productType = "com.apple.product-type.application";
+		};
+		100000000000000000000006 /* EffeTune.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = EffeTune.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		100000000000000000000007 /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		10000000000000000000001B = { isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "../native/audio-engine/app/measurement.cpp"; sourceTree = SOURCE_ROOT; };
+		10000000000000000000001C = { isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "../native/audio-engine/host/resampler.cpp"; sourceTree = SOURCE_ROOT; };
+		10000000000000000000001D = { isa = PBXBuildFile; fileRef = 10000000000000000000001B; };
+		10000000000000000000001E = { isa = PBXBuildFile; fileRef = 10000000000000000000001C; };
+		100000000000000000000008 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (10000000000000000000001D, 10000000000000000000001E); runOnlyForDeploymentPostprocessing = 0; };
+		100000000000000000000009 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000019); runOnlyForDeploymentPostprocessing = 0; };
+		10000000000000000000000A = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		10000000000000000000000B /* Bundle web application */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Bundle web application";
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web");
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nexport PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"\ncd \"$SRCROOT/..\"\nnode scripts/build-ios-assets.mjs\nweb=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web\"\nmkdir -p \"$web\"\nrsync -a --delete \"$DERIVED_FILE_DIR/effetune-web-staging/\" \"$web/\"\n";
+		};
+		100000000000000000000010 = { isa = XCConfigurationList; buildConfigurations = (100000000000000000000011, 100000000000000000000012); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		100000000000000000000011 = {
+			isa = XCBuildConfiguration;
+			buildSettings = { CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; };
+			name = Debug;
+		};
+		100000000000000000000012 = {
+			isa = XCBuildConfiguration;
+			buildSettings = { CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; SWIFT_COMPILATION_MODE = wholemodule; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; };
+			name = Release;
+		};
+		100000000000000000000013 = { isa = XCConfigurationList; buildConfigurations = (100000000000000000000014, 100000000000000000000015); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		100000000000000000000014 = { isa = XCBuildConfiguration; baseConfigurationReference = 100000000000000000000016; buildSettings = {}; name = Debug; };
+		100000000000000000000015 = { isa = XCBuildConfiguration; baseConfigurationReference = 100000000000000000000016; buildSettings = {}; name = Release; };
+		100000000000000000000016 /* App.xcconfig */ = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = SOURCE_ROOT; };
+		100000000000000000000017 = { isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/googlecast/google-cast-ios-sdk"; requirement = { kind = exactVersion; version = 4.8.6; }; };
+		100000000000000000000018 = { isa = XCSwiftPackageProductDependency; package = 100000000000000000000017; productName = GoogleCastDynamic; };
+		100000000000000000000019 = { isa = PBXBuildFile; productRef = 100000000000000000000018; };
+		10000000000000000000001F = { isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); name = "Build native audio engine"; inputPaths = (); outputPaths = ("$(DERIVED_FILE_DIR)/native-audio/lib/libeffetune_ios_engine.a"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "/bin/sh \"$SRCROOT/native-audio/build.sh\"\n"; };
+		10000000000000000000001A = { isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); name = "Build OpenHome renderer"; inputPaths = (); outputPaths = ("$(DERIVED_FILE_DIR)/openhome/lib/libeffetune_openhome.a", "$(DERIVED_FILE_DIR)/openhome/lib/libohnet_core.a"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "/bin/sh \"$SRCROOT/openhome/build.sh\"\n"; };
+	};
+	rootObject = 100000000000000000000001;
+}

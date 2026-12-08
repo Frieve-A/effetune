@@ -44,6 +44,8 @@ export function parsePreset(value) {
   return normalizeChainDocument(parseJson(value, 'Preset'));
 }
 
+const LEGACY_STEREO_PAIRS = ['34', '56', '78', '910', '1112', '1314', '1516'];
+
 function legacyChannel(value) {
   if (value === undefined || value === null || value === '') return 'stereo';
   const mapping = {
@@ -59,7 +61,8 @@ function legacyChannel(value) {
     stereo: 'stereo'
   };
   const normalized = mapping[value] ?? value;
-  if (['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '34', '56', '78', '910', '1112', '1314', '1516'].includes(normalized)) {
+  if (['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16'].includes(normalized) ||
+      LEGACY_STEREO_PAIRS.includes(normalized)) {
     return normalized;
   }
   if (['all', 'stereo', 'left', 'right'].includes(normalized)) return normalized;
@@ -700,11 +703,16 @@ export function importLegacyPreset(value) {
       throw new ValidationError(`Legacy ${definition.type} parameters must be an object.`);
     }
     const { parameters, processingEnabled } = prepareLegacyParametersV1(definition.type, source);
+    const channel = legacyChannel(hasLong ? entry.channel : entry.ch);
+    // The app bypasses Just Intonation on explicit All and individual channels.
+    const channelEnabled = definition.type !== 'JustIntonation' ||
+      channel === 'stereo' || LEGACY_STEREO_PAIRS.includes(channel);
     entries.push({
       ...(hasLong && entry.id !== undefined ? { id: entry.id } : {}),
       type: definition.type,
-      enabled: ((hasLong ? entry.enabled : entry.en) ?? true) && sectionEnabled && processingEnabled,
-      channel: legacyChannel(hasLong ? entry.channel : entry.ch),
+      enabled: ((hasLong ? entry.enabled : entry.en) ?? true) &&
+        sectionEnabled && processingEnabled && channelEnabled,
+      channel,
       parameters: legacyParameters(definition, implementation, parameters)
     });
   }

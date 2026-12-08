@@ -258,6 +258,7 @@ test('LibraryManagerV2 normalizes entity contexts and delegates queryEntities', 
   const contextToken = await manager.createContext({
     endpoint: 'entities',
     entityType: 'album',
+    trackQuery: 'melody',
     sort: 'name',
     direction: 'desc'
   });
@@ -273,6 +274,7 @@ test('LibraryManagerV2 normalizes entity contexts and delegates queryEntities', 
   assert.deepEqual(harness.calls.find(call => call[0] === 'createContext')[1], {
     endpoint: 'entities:album',
     query: '',
+    trackQuery: 'melody',
     sort: 'name',
     direction: 'desc',
     scope: null

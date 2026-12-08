@@ -63,7 +63,7 @@ export class NetworkMusicSettings {
 
   mount() {
     if (this.api.networkMusicConfigure) {
-      if (!this.api.isPwa) {
+      if (!this.api.isPwa || this.api.supportsGateway) {
         const gateway = this.section('gateway');
         this.element('p', 'networkMusic.settings.gatewayHelp', gateway);
         this.allowLibraries = this.input(gateway, 'allowLibraries', 'checkbox');
@@ -75,7 +75,7 @@ export class NetworkMusicSettings {
       }
 
       const sources = this.section('subsonic');
-      this.element('p', this.api.isPwa ? 'networkMusic.settings.directHelp' : 'networkMusic.settings.subsonicHelp', sources);
+      this.element('p', this.api.isPwa && !this.api.nativeSubsonic ? 'networkMusic.settings.directHelp' : 'networkMusic.settings.subsonicHelp', sources);
       this.sourceName = this.input(sources, 'name');
       this.sourceUrl = this.input(sources, 'serverUrl', 'url');
       this.sourceUser = this.input(sources, 'user');
@@ -88,7 +88,7 @@ export class NetworkMusicSettings {
       });
       this.sourceList = this.element('div', null, sources, 'network-settings-list');
 
-      if (!this.api.isPwa) {
+      if (!this.api.isPwa || this.api.supportsManualDevices) {
         const manual = this.section('manual');
         this.element('p', 'networkMusic.settings.manualHelp', manual);
         this.manualUrl = this.input(manual, 'descriptorUrl', 'url');

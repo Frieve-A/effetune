@@ -3,6 +3,8 @@
  */
 
 import { isAndroidHost, getAndroidBridge } from '../../../js/android/bridge.js';
+import { isIOSHost } from '../../../js/ios/bridge.js';
+import { IOSMeasurement } from '../../../js/ios/measurement.js';
 import { getNativeMeasurementDriver, NativeMeasurement } from './native-measurement.js';
 
 function resolveAudioWorkletModuleUrl(importerUrl = import.meta.url) {
@@ -113,8 +115,8 @@ class AudioUtils {
         }
 
         const driver = getNativeMeasurementDriver();
-        if (driver) {
-            this.nativeMeasurement ??= new NativeMeasurement(driver);
+        if (driver || isIOSHost()) {
+            this.nativeMeasurement ??= driver ? new NativeMeasurement(driver) : new IOSMeasurement();
             this.audioContext = new OfflineAudioContext(2, 1, preferredSampleRate || 48000);
             await this.enumerateDevices();
             this.initialized = true;

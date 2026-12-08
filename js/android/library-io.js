@@ -1,4 +1,7 @@
-import { ANDROID_ORIGIN, getAndroidBridge, isAndroidHost, base64ToBytes } from './bridge.js';
+import { ANDROID_ORIGIN, base64ToBytes } from './bridge.js';
+import { IOS_ORIGIN } from '../ios/bridge.js';
+import { getIOSDocumentMediaUrl } from '../ios/documents.js';
+import { getMobileBridge, isMobileHost } from '../mobile/host.js';
 import { getAudioMimeType } from '../audio/audio-mime.js';
 import { LibraryRepositoryError } from '../library/repository/contract-errors.js';
 
@@ -15,9 +18,9 @@ export function isAndroidDirectory(value) {
 
 export function requestAndroidDocument(command, payload) {
     if (!COMMANDS.has(command)) return Promise.reject(new Error('Unsupported document operation'));
-    if (isAndroidHost()) return getAndroidBridge().request(command, payload);
-    if (globalThis.location?.origin !== ANDROID_ORIGIN || typeof globalThis.postMessage !== 'function') {
-        return Promise.reject(new Error('Android document access is unavailable'));
+    if (isMobileHost()) return getMobileBridge().request(command, payload);
+    if (![ANDROID_ORIGIN, IOS_ORIGIN].includes(globalThis.location?.origin) || typeof globalThis.postMessage !== 'function') {
+        return Promise.reject(new Error('Native document access is unavailable'));
     }
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
@@ -35,15 +38,15 @@ export function receiveAndroidDocumentReply(message) {
     clearTimeout(operation.timer);
     if (message.ok) operation.resolve(message.result);
     else if (message.code) {
-        operation.reject(new LibraryRepositoryError(message.code, 'Android document access failed'));
-    } else operation.reject(new Error('Android document access failed'));
+        operation.reject(new LibraryRepositoryError(message.code, 'Native document access failed'));
+    } else operation.reject(new Error('Native document access failed'));
     return true;
 }
 
 export function forwardAndroidDocumentRequest(worker, message) {
     if (message?.type !== 'android-document-request') return false;
-    if (!isAndroidHost() || !COMMANDS.has(message.command)) return true;
-    void getAndroidBridge().request(message.command, message.payload).then(
+    if (!isMobileHost() || !COMMANDS.has(message.command)) return true;
+    void getMobileBridge().request(message.command, message.payload).then(
         result => worker.postMessage({ protocolVersion: 1, type: 'android-document-reply', id: message.id, ok: true, result }),
         error => worker.postMessage({ protocolVersion: 1, type: 'android-document-reply', id: message.id, ok: false,
             ...(['document-not-found', 'document-unavailable'].includes(error?.code) && { code: error.code }) })
@@ -51,7 +54,7 @@ export function forwardAndroidDocumentRequest(worker, message) {
     return true;
 }
 
-// Blob-compatible range reads let the existing metadata parser stream from SAF.
+// Blob-compatible range reads let the metadata parser stream from native documents.
 export class AndroidDocumentFile {
     constructor(record, offset = 0, size = record.size) {
         this.androidUri = record.uri;
@@ -60,6 +63,10 @@ export class AndroidDocumentFile {
         this.lastModified = record.lastModified || 0;
         this.size = size;
         this.offset = offset;
+    }
+
+    get mediaSource() {
+        return getIOSDocumentMediaUrl(this.androidUri);
     }
 
     slice(start = 0, end = this.size) {

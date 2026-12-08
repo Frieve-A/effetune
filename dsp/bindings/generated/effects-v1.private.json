@@ -6639,6 +6639,38 @@
       ],
       "assets": []
     },
+    "JustIntonation": {
+      "internalType": "JustIntonationPlugin",
+      "layoutHash": 2735695003,
+      "floatCount": 2,
+      "packedParameters": [
+        {
+          "publicName": "key",
+          "field": "key",
+          "keys": [
+            "ky"
+          ],
+          "offset": 0,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "mode",
+          "field": "mode",
+          "keys": [
+            "md"
+          ],
+          "offset": 1,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        }
+      ],
+      "assets": []
+    },
     "Phaser": {
       "internalType": "PhaserPlugin",
       "layoutHash": 2823426285,
@@ -11109,6 +11141,7 @@
     "dsp/plugins/modulation/chorus/params.json": "dsp/plugins/modulation/chorus/golden/index.json",
     "dsp/plugins/modulation/doppler_distortion/params.json": "dsp/plugins/modulation/doppler_distortion/golden/index.json",
     "dsp/plugins/modulation/frequency_shifter/params.json": "dsp/plugins/modulation/frequency_shifter/golden/index.json",
+    "dsp/plugins/modulation/just_intonation/params.json": "dsp/plugins/modulation/just_intonation/golden/index.json",
     "dsp/plugins/modulation/phaser/params.json": "dsp/plugins/modulation/phaser/golden/index.json",
     "dsp/plugins/modulation/pitch_shifter/params.json": "dsp/plugins/modulation/pitch_shifter/golden/index.json",
     "dsp/plugins/modulation/pitch_shifter_hq/params.json": "dsp/plugins/modulation/pitch_shifter_hq/golden/index.json",
@@ -11147,5 +11180,5 @@
     "dsp/plugins/spatial/spatial_mapper/params.json": "dsp/plugins/spatial/spatial_mapper/golden/index.json",
     "dsp/plugins/spatial/stereo_blend/params.json": "dsp/plugins/spatial/stereo_blend/golden/index.json"
   },
-  "contractDigest": "fd1de8e9945a1967a1f4ade46bdeee62dd20aa55c37e3516d82578cec27cf5f9"
+  "contractDigest": "a63f2e84cad05695463824d0b02b6a0e6db110f1a25a4aaa91748dff7154f15e"
 }

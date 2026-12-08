@@ -101,6 +101,21 @@ async function smokeDevice(executable) {
       console.log(JSON.stringify({ backend: listing.backend, executable, session: opened, counters: last }));
     }
 
+    if (platform === 'win32') {
+      await session.send({
+        type: 'openSession', outputDeviceId: output.isDefault ? 'default' : output.id,
+        inputDeviceId: '', sampleRate: 48000, outputChannels: Math.min(2, output.channels), wasapiExclusive: true,
+      });
+      const { message } = await session.receive('sessionState');
+      if (message.state === 'open') {
+        await state('closeSession', 'closed');
+      } else {
+        assert.equal(message.state, 'failed', JSON.stringify(message));
+        assert.ok(['busy', 'exclusiveNotAllowed', 'unsupportedFormat'].includes(message.reason), JSON.stringify(message));
+      }
+      console.log(JSON.stringify({ backend: listing.backend, executable, wasapiExclusive: message.reason ?? message.state }));
+    }
+
     const { code, signal, diagnostics } = await session.finish();
     assert.equal(signal, null, diagnostics);
     assert.equal(code, 0, diagnostics);

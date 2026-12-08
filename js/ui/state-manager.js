@@ -26,6 +26,7 @@ export class StateManager {
         this.pluginHostSettingsButton = document.getElementById('pluginHostSettingsButton');
         this.benchmarkSettingsButton = document.getElementById('benchmarkSettingsButton');
         this.measurementSettingsButton = document.getElementById('measurementSettingsButton');
+        this.roomTuningSettingsButton = document.getElementById('roomTuningSettingsButton');
         this.backupRestoreSettingsButton = document.getElementById('backupRestoreSettingsButton');
         this.resetAudioSettingsButton = document.getElementById('resetAudioSettingsButton');
         this.diagnosticsSettingsButton = document.getElementById('diagnosticsSettingsButton');
@@ -55,6 +56,7 @@ export class StateManager {
         this.tourSettingsButton?.addEventListener('click', () => this.runMenuAction(() => window.uiManager.startOnboardingTour()));
         this.benchmarkSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.openFeaturePage('features/effetune_bench.html')));
         this.measurementSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.openFeaturePage('features/measurement/measurement.html')));
+        this.roomTuningSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.openFeaturePage('features/room-tuning/room-tuning.html')));
         this.backupRestoreSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.openBackupRestore()));
         this.resetAudioSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.resetAudio()));
         this.diagnosticsSettingsButton?.addEventListener('click', () => this.runMenuAction(() => this.openDiagnostics()));
@@ -157,6 +159,10 @@ export class StateManager {
         if (this.measurementSettingsButton) {
             this.measurementSettingsButton.textContent = this.translate('menu.settings.frequencyResponseMeasurement', 'Acoustic Measurement');
             this.measurementSettingsButton.hidden = isElectron;
+        }
+        if (this.roomTuningSettingsButton) {
+            this.roomTuningSettingsButton.textContent = this.translate('menu.settings.roomTuning', 'Room Tuning');
+            this.roomTuningSettingsButton.hidden = isElectron;
         }
         if (this.backupRestoreSettingsButton) {
             this.backupRestoreSettingsButton.textContent = this.translate('menu.settings.backupRestore', 'Backup / Restore');

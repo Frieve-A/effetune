@@ -102,7 +102,12 @@ export class PwaSubsonicSource {
       artist: song.artist || '', album: song.album || '', duration: Number(song.duration) || 0, durationSec: Number(song.duration) || 0,
       playable: true, requiresGateway: true,
       artwork: this.artwork(song.coverArt),
+      ...(this.android && song.coverArt && { coverArtId: song.coverArt }),
       resources: song.contentType ? [{ protocolInfo: `http-get:*:${song.contentType}:*` }] : [],
+      ...(this.android && song.transcodedContentType && /^[a-z0-9]{1,12}$/i.test(song.transcodedSuffix ?? '') && {
+        transcodedContentType: song.transcodedContentType,
+        transcodedResource: { protocolInfo: `http-get:*:${song.transcodedContentType}:*`, format: song.transcodedSuffix }
+      }),
       mimeType: song.contentType || '', bitrate: song.bitRate, sampleRate: song.samplingRate, bitDepth: song.bitDepth };
   }
 

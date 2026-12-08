@@ -10,7 +10,7 @@ const css = ['effetune.css', 'effetune-mobile.css'].map(file =>
 test('Mobile Player and Library use the footer space and About shows the installed version', async () => {
     const browser = await chromium.launch({ args: ['--allow-file-access-from-files'] });
     try {
-        const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', hasTouch: true });
+        const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', isMobile: true, hasTouch: true });
         await page.route(/^https?:/, route => route.abort());
         await page.addInitScript(() => {
             localStorage.setItem('effetune_app_config', JSON.stringify({ language: 'ja', onboardingTourShown: true }));
@@ -24,7 +24,7 @@ test('Mobile Player and Library use the footer space and About shows the install
             ['player', '#mobilePlayerView', '.mobile-bottom-nav'],
             ['library', '#mobileLibraryView', '.mobile-mini-player']
         ]) {
-            await page.locator(`.mobile-bottom-button[data-view="${view}"]`).click();
+            await page.locator(`.mobile-bottom-button[data-view="${view}"]`).tap();
             await page.locator(pane).waitFor();
             assert.equal(await footer.isVisible(), false);
             const content = await page.locator(pane).boundingBox();
@@ -34,15 +34,15 @@ test('Mobile Player and Library use the footer space and About shows the install
         }
 
         const menu = page.locator('.mobile-menu-button');
-        await menu.click();
-        await page.getByRole('menuitem', { name: 'アプリについて', exact: true }).click();
+        await menu.tap();
+        await page.getByRole('menuitem', { name: 'アプリについて', exact: true }).tap();
         const about = page.getByRole('dialog', { name: 'Frieve EffeTune' });
         await about.waitFor();
         const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
         assert.equal(await about.locator('.about-version').textContent(), `Version ${version}`);
         assert.ok(await about.locator('.about-canvas').isVisible());
         await page.setViewportSize({ width: 780, height: 336 });
-        await about.getByRole('button', { name: 'Close' }).click();
+        await about.getByRole('button', { name: 'Close' }).tap();
         await about.waitFor({ state: 'detached' });
 
         await page.setViewportSize({ width: 1280, height: 720 });

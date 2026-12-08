@@ -6,9 +6,11 @@ const os = require('node:os');
 const http = require('node:http');
 const https = require('node:https');
 const dns = require('node:dns');
-const { EventEmitter } = require('node:events');
+const { EventEmitter, once } = require('node:events');
+const { WebSocket } = require('ws');
 const { Readable } = require('node:stream');
-const { RemoteControlHost } = require('../../electron/remote-control-host.cjs');
+const { CHANNELS, RemoteControlHost } = require('../../electron/remote-control-host.cjs');
+const { MUSIC_OPS } = require('../../electron/remote-music-dispatcher.cjs');
 const { DESCRIPTION_PATH, REQUEST_PATH, requestRemotePairing } = require('../../electron/remote-pairing.cjs');
 const { Discovery, REMOTE_CONTROL, PLAYLIST, parseXml } = require('../../electron/network-music-upnp.cjs');
 
@@ -24,10 +26,10 @@ async function until(check) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
 }
-async function fixture(t) {
+async function fixture(t, initialConfig = {}) {
   const requests = [];
   const packets = [];
-  let config = {};
+  let config = initialConfig;
   const discovery = new Discovery();
   discovery.start = async () => {};
   discovery.socket = { setMulticastInterface() {}, send: (data, _port, _address, callback) => { packets.push(data.toString()); callback?.(); } };
@@ -61,27 +63,89 @@ async function post(origin, body, extraHeaders = {}) {
   });
 }
 
-test('running Remote Control advertises its bound endpoint without credentials and approval returns the existing token', async t => {
-  const f = await fixture(t);
+test('running Remote Control advertises its bound endpoint without credentials and approval returns only the persisted effects token', async t => {
+  const f = await fixture(t, { remoteControlEffectsToken: 'private-pairing-token' });
   assert.ok(f.packets.length);
   assert.ok(f.packets.every(packet => packet.includes(`${f.origin}${DESCRIPTION_PATH}`)));
-  assert.ok(f.packets.every(packet => !packet.includes(f.host.token)));
+  const fullToken = f.host.token;
+  const effectsToken = f.host.loadConfig().remoteControlEffectsToken;
+  assert.match(effectsToken, /^[a-f0-9]{32}$/);
+  assert.equal(fullToken, 'private-pairing-token');
+  assert.notEqual(effectsToken, fullToken);
+  assert.equal(new URL(f.host.getStatus().webUrl).searchParams.get('t'), fullToken);
+  assert.ok(f.packets.every(packet => !packet.includes(fullToken) && !packet.includes(effectsToken)));
   const response = await fetch(`${f.origin}${DESCRIPTION_PATH}`);
   const text = await response.text();
   assert.equal(response.status, 200);
   assert.ok(text.includes('uuid:player'));
   assert.ok(text.includes(REMOTE_CONTROL));
-  assert.ok(!text.includes(f.host.token));
+  assert.ok(!text.includes(fullToken) && !text.includes(effectsToken));
   const pending = f.request();
   await until(() => f.requests.length === 1);
   assert.equal(f.requests[0].address, '127.0.0.1');
   assert.equal(f.requests[0].clientName, 'Desk computer');
   assert.deepEqual(await f.request(), { status: 'busy' });
   f.requests[0].resolve(true);
-  assert.deepEqual(await pending, { status: 'approved', token: f.host.token });
+  assert.deepEqual(await pending, { status: 'approved', token: effectsToken });
   await f.host.setEnabled(false);
   assert.ok(f.packets.some(packet => packet.includes('NTS: ssdp:byebye')));
   assert.deepEqual(await f.request(), { status: 'unavailable' });
+});
+
+test('the approved effects credential allows edits, denies music and is revoked by token rotation', { timeout: 10000 }, async t => {
+  const f = await fixture(t);
+  f.host.networkMusic = {};
+  const pending = f.request();
+  await until(() => f.requests.length === 1);
+  f.requests[0].resolve(true);
+  const { status, token } = await pending;
+  assert.equal(status, 'approved');
+  const connect = credential => {
+    const url = new URL(f.origin);
+    url.protocol = 'ws:';
+    url.searchParams.set('t', credential);
+    const ws = new WebSocket(url);
+    t.after(() => ws.terminate());
+    return ws;
+  };
+  const ws = connect(token);
+  await once(ws, 'open');
+  const replies = [];
+  ws.on('message', bytes => replies.push(JSON.parse(bytes)));
+  async function request(message, replyOp = 'ack') {
+    ws.send(JSON.stringify(message));
+    const reply = () => replies.find(candidate => candidate.op === replyOp && candidate.seq === message.seq);
+    await until(reply);
+    return reply();
+  }
+
+  const hello = await request({ op: 'hello', seq: 1 }, 'state');
+  assert.ok(hello.features.includes('describe1'));
+  assert.equal(hello.features.includes('music1'), false);
+  const rendererCalls = [];
+  f.host.getMainWindow = () => ({ webContents: { send(channel, { requestId, message }) {
+    if (channel !== CHANNELS.request) return;
+    rendererCalls.push(message);
+    f.host.handleRendererResponse({ requestId, ok: true });
+  } } });
+  f.host.setRendererReady();
+  assert.deepEqual((await request({ op: 'hello', seq: 2 }, 'state')).features, hello.features);
+  let seq = 2;
+  for (const op of MUSIC_OPS) {
+    seq++;
+    assert.deepEqual(await request({ op, seq }), { op: 'ack', seq, ok: false, error: 'unauthorized' });
+  }
+  const edit = { op: 'bypass', seq: ++seq, on: true };
+  assert.equal((await request(edit)).ok, true);
+  assert.deepEqual(rendererCalls, [{ op: 'hello', seq: 2 }, edit]);
+
+  const closed = once(ws, 'close');
+  const rotated = await f.host.regenerateToken();
+  assert.equal((await closed)[0], 4401);
+  assert.notEqual(f.host.loadConfig().remoteControlEffectsToken, token);
+  assert.equal(f.host.loadConfig().remoteControlToken, rotated.token);
+  assert.equal(rotated.tokenFromEnvironment, false);
+  assert.equal((await once(connect(token), 'close'))[0], 4401);
 });
 
 test('browser requests, wrong targets and oversized requests cannot open an approval prompt', async t => {

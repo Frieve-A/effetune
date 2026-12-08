@@ -35235,6 +35235,9 @@ static OSStatus ma_on_output__coreaudio(void* pUserData, AudioUnitRenderActionFl
     ma_stream_layout layout;
 
     MA_ASSERT(pDevice != NULL);
+#ifdef ET_MINIAUDIO_COREAUDIO_TIMESTAMP_SCOPE
+    ET_MINIAUDIO_COREAUDIO_TIMESTAMP_SCOPE(pDevice, pTimeStamp);
+#endif
 
     /*ma_log_postf(ma_device_get_log(pDevice), MA_LOG_LEVEL_DEBUG, "INFO: Output Callback: busNumber=%d, frameCount=%d, mNumberBuffers=%d\n", (int)busNumber, (int)frameCount, (int)pBufferList->mNumberBuffers);*/
 
@@ -35321,6 +35324,9 @@ static OSStatus ma_on_input__coreaudio(void* pUserData, AudioUnitRenderActionFla
     OSStatus status;
 
     MA_ASSERT(pDevice != NULL);
+#ifdef ET_MINIAUDIO_COREAUDIO_TIMESTAMP_SCOPE
+    ET_MINIAUDIO_COREAUDIO_TIMESTAMP_SCOPE(pDevice, pTimeStamp);
+#endif
 
     pRenderedBufferList = (AudioBufferList*)pDevice->coreaudio.pAudioBufferList;
     MA_ASSERT(pRenderedBufferList);

@@ -796,6 +796,32 @@ function assetRequirementsTable() {
 }
 
 function effectContractDetails(effect) {
+  if (effect.type === 'JustIntonation') {
+    return `### Processing rate, channels, and latency
+
+Use 48 or 96 kHz. The effect reports 5,963 samples of latency at 48 kHz and
+11,956 samples at 96 kHz. Other processing rates raise a \`ValidationError\`.
+
+Use the default \`channel="all"\` for mono or stereo audio. On a multichannel bus,
+select a stereo pair with \`channel="stereo"\` for the first pair or a pair
+selector such as \`"34"\` for channels 3 and 4. The other channels are delayed by
+the same number of samples to keep them aligned. Selecting a single channel on
+a stereo or wider bus, or \`"all"\` on a bus wider than stereo, raises a
+\`ValidationError\`.
+
+When an EffeTune app preset routes Just Intonation to **All** or a single
+channel, import retains the channel and tuning settings and sets \`enabled: false\`
+to preserve the app's bypass behavior. **Stereo** and stereo-pair entries keep
+their enabled state.
+
+The app's default **Stereo** routing becomes \`channel: "stereo"\` in the imported
+Chain entry. For a mono Graph, change the entry to \`channel: "all"\` before
+converting the Chain to a Graph.
+
+Chain streams accept [scheduled updates](/dsp/concepts/streaming-and-events/) to
+\`key\` and \`mode\`. With [Graph v1](/dsp/reference/graph-v1/#apis), open a new
+Graph stream with the updated settings.`;
+  }
   if (effect.type === 'Volume') {
     return `### Gain changes and automation
 
@@ -2552,14 +2578,14 @@ These synchronous Graph document builders never load the DSP artifact:
 backend failures, and \`StateError\` invalid lifecycle operations.
 `);
 
-  const channelSelectors = `## Channel selector
+  const channelSelectors = stereoLayout => `## Channel selector
 
 Every effect item has a \`channel\` selector. It defaults to \`"all"\`.
 
 | Value | Processed channels |
 |---|---|
 | \`"all"\` | Every channel |
-| \`"stereo"\` | Channels 1 and 2 (channel 1 in mono audio) |
+| \`"stereo"\` | Channels 1 and 2 (${stereoLayout}) |
 | \`"left"\` / \`"right"\` | Channel 1 / channel 2 |
 | \`"1"\` through \`"16"\` | That one channel |
 | \`"34"\`, \`"56"\`, \`"78"\`, \`"910"\`, \`"1112"\`, \`"1314"\`, \`"1516"\` | That channel pair |
@@ -2576,7 +2602,7 @@ The [raw schema](/dsp/schemas/chain-v1.schema.json) is authoritative. A document
 parameters, channels, enabled state, and asset references reject unknown fields.
 Some asset and cross-field rules require runtime validation after schema validation.
 
-${channelSelectors}
+${channelSelectors('channel 1 in mono audio')}
 `);
 
   add('graph-v1', `
@@ -2646,7 +2672,7 @@ an active outgoing route to the output runs with zero-filled input even if all i
 edges are suppressed, regardless of effect type. The presence of any such node prevents
 the silence shortcut.
 
-${channelSelectors}
+${channelSelectors('requires at least two channels')}
 
 In a Graph, the unprocessed channels are part of each node's output. When parallel
 branches merge, every branch delivers its own copy of those channels, and the merge sums

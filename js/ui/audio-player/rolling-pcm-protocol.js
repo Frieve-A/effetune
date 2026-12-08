@@ -27,7 +27,7 @@ const envelopeFields = new Set([
 const payloadFields = new Map([
   [RollingPcmCommand.OPEN, new Set([
     'sourceKind', 'source', 'slabFrames', 'freePoolPerSizeClass', 'outputSampleRate',
-    'decoderProfile', 'resamplerProfile', 'sourceSize', 'dsdOutputRate', 'playbackSpeed', 'preservePitch'
+    'decoderProfile', 'resamplerProfile', 'sourceSize', 'dsdOutputRate', 'playbackSpeed', 'preservePitch', 'playbackRegion'
   ])],
   [RollingPcmCommand.FILL, new Set(['targetFrame'])],
   [RollingPcmCommand.SEEK, new Set(['frame'])],

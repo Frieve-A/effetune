@@ -17,6 +17,60 @@ async function loadAppPage(browser) {
     return page;
 }
 
+test('Japanese audio settings have room for their selected values on desktop and mobile',async()=>{
+  const browser=await chromium.launch({args:['--allow-file-access-from-files']});
+  try{
+    const page=await browser.newPage({locale:'ja-JP',viewport:{width:1280,height:900}});
+    await page.goto(new URL('../../effetune.html',import.meta.url).href);
+    await page.waitForFunction(()=>window.app?.initialized);
+    const devices=[
+      {deviceId:'default',kind:'audioinput',label:'既定のマイク入力'},
+      {deviceId:'default',kind:'audiooutput',label:'既定のスピーカー出力'}
+    ];
+    await page.evaluate(devices=>{
+      Object.defineProperty(navigator.mediaDevices,'enumerateDevices',{value:async()=>devices});
+      window.app.ensureMidiControllerManager=async()=>({
+        listInputs:()=>[],listOutputs:()=>[],isSupported:()=>true,onChange(){},setDialogOpen(){}
+      });
+    },devices);
+    const skip=page.locator('.onboarding-tour-skip');
+    if(await skip.isVisible())await skip.click();
+    await page.locator('#settingsMenuButton').click();
+    await page.locator('#audioConfigSettingsButton').click();
+    const checkFields=async()=>{
+      await page.locator('#midi-input-device option:checked').waitFor({state:'attached'});
+      const fields=await page.locator('.audio-config-dialog :is(select,input[type=number]):visible').evaluateAll(elements=>{
+        const ctx=document.createElement('canvas').getContext('2d');
+        return elements.map(el=>{
+          const style=getComputedStyle(el),rect=el.getBoundingClientRect();
+          ctx.font=style.font;
+          const text=ctx.measureText(el.selectedOptions?.[0]?.text??el.value);
+          return {id:el.id,ink:text.actualBoundingBoxAscent+text.actualBoundingBoxDescent,
+            space:el.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom),
+            fits:rect.left>=0 && rect.right<=innerWidth && Math.abs(rect.width-el.parentElement.getBoundingClientRect().width)<1};
+        });
+      });
+      for(const field of fields){
+        assert.ok(field.space>=field.ink,`${field.id} has ${field.space}px for ${field.ink}px of text`);
+        assert.ok(field.fits,field.id+' must fit its settings column');
+      }
+    };
+    assert.equal(await page.locator('#output-device option:checked').innerText(),devices[1].label);
+    await checkFields();
+    await page.locator('#cancel-button').click();
+    await page.evaluate(async devices=>{
+      window.electronAPI={platform:'win32',getAudioDevices:async()=>({success:true,devices}),audioEngine:{}};
+      const {showAudioConfigDialog}=await import('./js/electron/audioIntegration.js');
+      await showAudioConfigDialog(true,{});
+    },devices);
+    assert.equal(await page.locator('#audio-driver option:checked').innerText(),'標準');
+    await checkFields();
+    await page.setViewportSize({width:390,height:844});
+    await page.waitForFunction(()=>document.body.classList.contains('layout-mobile'));
+    await checkFields();
+  }finally{await browser.close();}
+});
+
 test('App Audio restores the remembered app after reload and Stop clears it even while waiting',async () => {
   const browser = await chromium.launch();
   try {

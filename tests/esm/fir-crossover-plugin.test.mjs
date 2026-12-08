@@ -433,6 +433,14 @@ test('FIR Crossover settings use a three-column desktop grid and full phase labe
       .map(label => label.textContent),
     ['Phase:', 'Minimum Phase', 'Linear Phase']
   );
+  const tapsSelect = settings.children[1].children.find(child => child.tagName === 'SELECT');
+  assert.deepEqual(
+    tapsSelect.children.map(option => option.value),
+    ['512', '1024', '2048', '4096', '8192', '16384', '32768', '65536', '131072']
+  );
+  tapsSelect.value = '512';
+  tapsSelect.onchange({ target: tapsSelect });
+  assert.equal(plugin.getParameters().tp, 512);
 
   assert.match(
     cssRule(firCrossoverCss, '.fir-crossover-settings'),

@@ -8,6 +8,8 @@ lang: en
 
 The desktop and Android apps can receive music from other devices on your local network and process it through your EffeTune effects, and they can send the processed sound to network speakers. OpenHome, UPnP AV / DLNA, and AirPlay reception and network output have separate settings and start disabled. AirPlay reception is available only in the desktop app. Enable only the methods you use under **Settings > Config... > Network**.
 
+**iPhone and iPad (development build).** Allow local network access for OpenHome and DLNA. Automatic discovery requires a build signed for multicast networking. You can also enter a device description URL manually. For Cast, select one speaker or speaker group. To send sound over AirPlay, use the iOS output picker. AirPlay reception is available on desktop.
+
 ## Receive music with OpenHome
 
 On supported desktop builds (Windows x64, macOS Intel/Apple silicon, and Linux x64) and in the Android app, EffeTune can appear as an OpenHome player to controller apps on the same local network. Open **Settings > Config... > Network**, enable **Allow OpenHome controllers on this network** (off by default), and wait until the status indicates that EffeTune is available.
@@ -60,7 +62,7 @@ While sending is on, a **Double Blind Test** silences the network speakers so th
 
 ## Choose a library and a player
 
-In the desktop and Android apps, Music Library's **Library** selector chooses **This device** or a music server on your local network. Shared EffeTune libraries offer the familiar browsing categories, search and sorting described in the [Music Library guide](music-library.md#music-on-your-network-desktop-and-android-apps). Other music servers show the categories and folder hierarchy they publish; search and sorting are available only when the server supports them.
+In the desktop app, Android app and native iOS development build, Music Library's **Library** selector chooses **This device** or a music server on your local network. Shared EffeTune libraries offer the familiar browsing categories, search and sorting described in the [Music Library guide](music-library.md#music-on-your-network). Other music servers show the categories and folder hierarchy they publish; search and sorting are available only when the server supports them.
 
 Use the device selector at the top of the window to choose **This device**, an OpenHome player, or a UPnP AV / DLNA player. The library and player selections are independent: you can browse music on one device and play it on another. Changing the player only changes what you control; it does not stop the previous player or move its queue. The selected player's track, queue, position and supported controls are shown. **Volume** and **Mute** control that player when supported. Changes from other controllers are reflected too.
 
@@ -99,9 +101,9 @@ If a connection drops, the selected player stays selected and editing is disable
 
 ## Listen and control from the PWA
 
-The [EffeTune PWA](https://effetune.frieve.com/effetune.html) can play music shared by the EffeTune desktop or Android app through your phone’s own EffeTune effects, or control playback and effects on registered EffeTune devices. A registered device can also provide access to other music servers and players it can reach. **Library** and the playback device both start at **This device**. The PWA uses connections you add; it does not discover devices itself.
+The [EffeTune PWA](https://effetune.frieve.com/effetune.html) can play music shared by the EffeTune desktop app, Android app or native iOS development build through your phone’s own EffeTune effects, or control playback and effects on registered EffeTune devices. A registered device can also provide access to other music servers and players it can reach. **Library** and the playback device both start at **This device**. The PWA uses connections you add; it does not discover devices itself.
 
-1. On the computer, open **Settings > Remote Control...**; on an Android device, tap the **Remote Control** toolbar icon. Enable **Allow remote control** and choose **Copy link**. To browse its music, also share folders using **Library sharing** as described above. OpenHome controller access need not be enabled.
+1. On the computer, open **Settings > Remote Control...**; on Android or in the iOS development build, tap the **Remote Control** toolbar icon. Enable **Allow remote control** and choose **Copy link**. To browse its music, also share folders using **Library sharing** as described above. OpenHome controller access need not be enabled.
 2. In the PWA’s playback device selector, choose **Add device…**. Paste the copied link into **Pairing link** and choose **Connect**. Allow local-network access when asked. You can use **Scan QR code** when available; otherwise paste the link. Opening the QR code with your phone’s normal camera opens the separate remote editor instead.
 
 Choose the registered device under **Library** to use the same nine browsing views. Keep the playback device at **This device** to listen through the PWA’s effects, or choose a registered device and open **Effect Pipeline** to edit its effects. To play device A’s music on device B, add both devices and choose A as the library and B as the player. Changing selections does not stop the previous player or move its queue.
@@ -116,7 +118,7 @@ The PWA cannot send its own local files to another player; select a network libr
 
 ## HTTPS and devices not found automatically
 
-For HTTPS, open **Settings > Config... > Network > HTTPS connection** in the desktop or Android app. Use **Choose certificate…** and **Choose private key…**, enter the **HTTPS endpoint**, such as `https://music.example.com:47300`, and **Save**. A hostname without a port uses 443; the Android app requires a port from 1024 to 65535. The address must reach this device directly and match its certificate; an existing VPN can provide that connection. Use the new pairing link to add or update the PWA connection. **Test connection** checks the saved connection without starting playback. When environment variables control the connection, the settings are shown as read-only; [advanced TLS configuration](remote-v1.md#encrypted-connections) explains them.
+For HTTPS, open **Settings > Config... > Network > HTTPS connection** in the desktop app, Android app or native iOS development build. Use **Choose certificate…** and **Choose private key…**, enter the **HTTPS endpoint**, such as `https://music.example.com:47300`, and **Save**. A hostname without a port uses 443; the Android app requires a port from 1024 to 65535. The address must reach this device directly and match its certificate; an existing VPN can provide that connection. Use the new pairing link to add or update the PWA connection. **Test connection** checks the saved connection without starting playback. When environment variables control the connection, the settings are shown as read-only; [advanced TLS configuration](remote-v1.md#encrypted-connections) explains them.
 
 Each browser or OS must trust the certificate. EffeTune does not install certificate authorities, configure VPN routes or router forwarding, or bypass browser restrictions. If the browser cannot connect, check the address, certificate trust, and local-network permission. The browser may not reveal which one blocked access.
 
@@ -124,7 +126,7 @@ If a reachable UPnP device is not discovered, use **Add a network device manuall
 
 ## Network playback limits
 
-Automatic server discovery and music-folder sharing require the desktop or Android app. Playback support and seeking depend on the destination and source format. EffeTune does not convert network audio; a Subsonic server may provide a converted stream. CUE sub-tracks cannot be sent as separate network tracks. MusicXML files cannot be streamed from a shared library. Gapless and synchronized multi-room playback are not guaranteed. If a server or player disappears, check that it is awake, reachable, and allowed through the private-network firewall, then refresh the device list. Sharing stops when the source app exits or its device sleeps. On Android, library sharing and music reception work while EffeTune is on screen or playing; if you leave the app with nothing playing, Android may pause them.
+The desktop, Android and native iOS development apps can share selected music folders. On iOS, allow local-network access. Signing with the multicast entitlement enables automatic discovery; without it, use the device-description URL to connect manually. Playback support and seeking depend on the destination and source format. EffeTune does not convert network audio; a Subsonic server may provide a converted stream. CUE sub-tracks cannot be sent as separate network tracks. MusicXML files cannot be streamed from a shared library. Gapless and synchronized multi-room playback are not guaranteed. If a server or player disappears, check that it is awake, reachable, and allowed through the private-network firewall, then refresh the device list. Sharing stops when the source app exits or its device sleeps. On Android, library sharing and music reception work while EffeTune is on screen or playing; if you leave the app with nothing playing, Android may pause them. On iOS, switching to another app while nothing is playing can cause the system to suspend EffeTune. Sharing and reception can stop even while the device stays awake.
 
 When sending audio to network speakers, keep these points in mind:
 

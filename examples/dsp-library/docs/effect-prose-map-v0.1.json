@@ -96,6 +96,7 @@
     "Chorus": ["docs/plugins/modulation.md", "Chorus"],
     "DopplerDistortion": ["docs/plugins/modulation.md", "Doppler Distortion"],
     "FrequencyShifter": ["docs/plugins/modulation.md", "Frequency Shifter"],
+    "JustIntonation": ["docs/plugins/modulation.md", "Just Intonation"],
     "Phaser": ["docs/plugins/modulation.md", "Phaser"],
     "PitchShifter": ["docs/plugins/modulation.md", "Pitch Shifter"],
     "RotarySpeaker": ["docs/plugins/modulation.md", "Rotary Speaker"],

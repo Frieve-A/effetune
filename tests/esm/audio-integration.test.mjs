@@ -224,6 +224,51 @@ test('opening Audio Configuration requests MIDI and lists devices; an answer aft
   }
 });
 
+test('iOS audio settings enumerate inputs on demand and save requested buffer independently of the active route', async () => {
+  const document = createFakeDocument();
+  const requests = [], resets = [];
+  let preferredBufferMs = 10;
+  const inputs = [{ id: 'usb', label: 'USB audio' }];
+  const playbackRoute = () => ({ inputs: [], outputs: [{ id: 'speaker', label: 'Speaker' }], inputCapable: false,
+    sampleRate: 48000, preferredBufferMs, bufferDuration: 0.005 });
+  const harness = createAudioHarness({ uiManager: { t: (key, args) => args ? JSON.stringify(args) : key }, window: {
+    location: { origin: 'http://127.0.0.1:18765', pathname: '/effetune.html' },
+    webkit: { messageHandlers: { effetuneIOS: { async postMessage({ command, payload }) {
+      requests.push(command);
+      if (command === 'audio.listInputs') return { ...playbackRoute(), inputs, inputCapable: true };
+      if (command === 'audio.setBuffer') preferredBufferMs = payload.ms;
+      return playbackRoute();
+    } } } },
+    audioManager: { async reset(preferences) { resets.push(preferences); } }
+  } });
+  const prefs = { inputDeviceId: NO_AUDIO_INPUT_DEVICE_ID, outputDeviceId: 'default', sampleRate: 48000 };
+  await withGlobals({ window: harness.window, document, navigator: {} }, () => withMutedConsole('log', async () => {
+    const el = id => document.getElementById(id);
+    await showAudioConfigDialog(false, prefs);
+    assert.deepEqual(requests, ['audio.routes']);
+    assert.equal(el('native-buffer-size').value, '10');
+    assert.deepEqual(JSON.parse(el('native-buffer-active').textContent), { frames: 240, ms: '5.00' });
+    await el('ios-list-inputs').dispatchEvent('click');
+    assert.equal(el('input-device').value, NO_AUDIO_INPUT_DEVICE_ID);
+    assert.ok(el('input-device').children.some(option => option.value === 'usb'));
+    await harness.window.dispatchEvent('effetune-ios', { detail: { event: 'audio.routeChanged', data: playbackRoute() } });
+    assert.ok(el('input-device').children.some(option => option.value === 'usb'));
+    await el('cancel-button').dispatchEvent('click');
+    assert.deepEqual(requests, ['audio.routes', 'audio.listInputs']);
+    await showAudioConfigDialog(false, prefs);
+    el('native-buffer-size').value = '20';
+    await el('apply-button').dispatchEvent('click');
+    assert.equal(preferredBufferMs, 20);
+    assert.deepEqual(resets, []);
+    await showAudioConfigDialog(false, prefs);
+    assert.equal(el('native-buffer-size').value, '20');
+    await el('ios-list-inputs').dispatchEvent('click');
+    el('input-device').value = 'usb';
+    await el('apply-button').dispatchEvent('click');
+    assert.equal(resets.at(-1).inputDeviceId, 'usb');
+  }));
+});
+
 test('Android reports microphone denial and returns confirmed settings after partial failure', async t => {
   const document = createFakeDocument();
   const confirmed = { inputDeviceId: NO_AUDIO_INPUT_DEVICE_ID, sampleRate: 48000 };
@@ -519,25 +564,38 @@ test('WASAPI settings preserve explicit output when the device query fails and r
       const output = document.getElementById('output-device');
       const driver = document.getElementById('audio-driver');
       const apply = document.getElementById('apply-button');
+      const exclusiveSection = document.getElementById('wasapi-exclusive-section');
+      const exclusiveCheckbox = document.getElementById('wasapi-exclusive');
       assert.equal(output.value,'native-out');
       assert.equal(output.children.find(option => option.value === 'native-out').textContent,'Out One');
+      assert.equal(exclusiveSection.hidden,false);
+      assert.equal(exclusiveCheckbox.checked,false);
 
+      exclusiveCheckbox.checked = true;
+      document.getElementById('gapless-playback').checked = false;
       await apply.dispatchEvent('click');
-      assert.equal(harness.calls.find(call => call[0] === 'saveAudioPreferences')[1].outputDeviceId,'native-out');
+      const [,saved,persistenceOptions] = harness.calls.find(call => call[0] === 'saveAudioPreferences');
+      assert.equal(saved.outputDeviceId,'native-out');
+      assert.equal(saved.wasapiExclusive,true);
+      assert.equal(persistenceOptions?.applyInPlace,undefined);
 
       driver.value = 'standard';
       await driver.dispatchEvent('change');
       assert.equal(output.value,'out1');
+      assert.equal(exclusiveSection.hidden,true);
 
       driver.value = 'wasapi';
       await driver.dispatchEvent('change');
       assert.equal(driver.value,'standard');
       assert.equal(output.value,'out1');
+      assert.equal(exclusiveSection.hidden,true);
 
       available = true;
       driver.value = 'wasapi';
       await driver.dispatchEvent('change');
       assert.equal(output.value,'native-out');
+      assert.equal(exclusiveSection.hidden,false);
+      assert.equal(exclusiveCheckbox.checked,true);
 
       available = false;
       await mediaDevices.dispatchEvent('devicechange');
@@ -693,6 +751,7 @@ test('native buffer controls follow the backend, restore its defaults and preser
       await withMutedConsole('log', async () => {
         await showAudioConfigDialog(true, { audioDriver, [field]: small, alsaPeriods: 6, latencyHint: 'playback' });
         const el = id => document.getElementById(id);
+        assert.equal(!!el('wasapi-exclusive'), platform === 'win32');
         const size = el('native-buffer-size'), periods = el('native-buffer-periods');
         assert.equal(el('latency-section').hidden, true);
         assert.equal(size.value, String(small));
@@ -1698,6 +1757,25 @@ test('showAudioConfigDialog switches System Audio to None when the output change
   assert.equal(saved.inputDeviceId, SYSTEM_AUDIO_INPUT_DEVICE_ID);
   assert.equal(saved.inputDeviceLabel, 'label:dialog.audioConfig.inputDevice.systemAudio');
   assert.equal(saved.outputDeviceId, 'dac');
+});
+
+test('desktop audio settings preserve a disconnected output and show a reidentified device', async () => {
+  for (const [label, expectedId] of [['USB DAC', 'dac'], ['Disconnected DAC', 'old-dac']]) {
+    const preferences = { outputDeviceId: 'old-dac', outputDeviceLabel: label };
+    const { harness, document, globals } = await openSystemAudioDialog({ platform: 'darwin', preferences });
+    const output = document.getElementById('output-device');
+    assert.equal(output.value, expectedId);
+    assert.equal(output.children.find(option => option.value === expectedId).textContent, label);
+    await withGlobals(globals, async () => {
+      await withMutedConsole('log', async () => {
+        await document.getElementById('apply-button').dispatchEvent('click');
+        await flushMicrotasks();
+      });
+    });
+    const saved = harness.calls.find(call => call[0] === 'saveAudioPreferences')[1];
+    assert.equal(saved.outputDeviceId, expectedId);
+    assert.equal(saved.outputDeviceLabel, label);
+  }
 });
 
 test('showAudioConfigDialog applies fallback labels and worklet updates without a callback', async () => {

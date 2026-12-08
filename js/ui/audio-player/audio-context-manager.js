@@ -8,6 +8,7 @@ import { midiPlaybackMethods } from './midi-playback.js';
 import { audioContextManagerMetadataMethods, isFileObject, isLocalFilePath } from './audio-context-manager-metadata.js';
 import { computeReplayGainFactor, getReplayGainTrackKey, readReplayGain } from './replay-gain.js';
 import { isPwaNetworkMediaUrl } from '../../network-music/pwa-connection.js';
+import { IOS_ORIGIN } from '../../ios/bridge.js';
 import {
   clampLogicalTime,
   getPlaybackPhysicalSourceKey,
@@ -50,6 +51,66 @@ function recordMediaError(element, stage) {
   if (element.error) recordDiagnosticEvent('mediaError', {
     stage, code: element.error.code, message: element.error.message
   });
+}
+
+function iosNativeFileRangeUrl(source) {
+  if (typeof source !== 'string') return null;
+  try {
+    const url = new URL(source);
+    if (url.origin === IOS_ORIGIN && ['/media', '/upnp-media', '/subsonic/stream'].includes(url.pathname)) return url.href;
+  } catch { /* A local Blob or an unresolvable media path is not an iOS relay URL. */ }
+  return null;
+}
+
+function createIOSNativeFileRangeReader(sourceUrl, knownFormat) {
+  const source = new URL(sourceUrl);
+  if (source.pathname === '/media') {
+    if (knownFormat === 'flac') source.searchParams.set('pcm', '1');
+    return signal => openDsdRangeSource({ mediaSource: source.href }, { signal });
+  }
+  let stage;
+  let readers = 0;
+  return signal => {
+    const url = new URL(source.href);
+    stage ??= crypto.randomUUID();
+    url.searchParams.set('stage', stage);
+    readers++;
+    let released = false;
+    return openIOSRemoteFileRange(url, signal, () => {
+      if (released) return;
+      released = true;
+      if (--readers !== 0) return;
+      stage = null;
+      url.searchParams.set('release', '1');
+      void fetch(url.href, { cache: 'no-store', keepalive: true }).then(response => response.body?.cancel()).catch(() => {});
+    });
+  };
+}
+
+async function openIOSRemoteFileRange(source, signal, release) {
+  const open = () => openDsdRangeSource({ mediaSource: source.href }, { signal });
+  let reader;
+  try {
+    reader = await open();
+    const originalFormat = source.pathname === '/upnp-media' || ['raw', 'flac'].includes(source.searchParams.get('format') ?? 'raw');
+    if (originalFormat) {
+      const header = String.fromCharCode(...await reader.read(0, Math.min(4, reader.size)));
+      if (header === 'DSD ' || header === 'FRM8') {
+        throw Object.assign(new Error('DSD stream requires the DSD decoder'), { recognizedDsd: true });
+      }
+      const flac = header === 'fLaC' || (header.startsWith('ID3') && /^audio\/(?:x-)?flac$/i.test(reader.contentType));
+      if (flac) {
+        await reader.dispose();
+        source.searchParams.set('pcm', '1');
+        reader = await open();
+      }
+    }
+    return { ...reader, async dispose() { await reader.dispose(); release(); } };
+  } catch (error) {
+    await reader?.dispose();
+    release();
+    throw error;
+  }
 }
 
 const MEDIA_CANDIDATE_READY_TIMEOUT_MS = 15000;
@@ -403,6 +464,7 @@ export class AudioContextManager {
 
     const audioContext = this.audioPlayer.audioContext;
     const volume = audioContext.createGain();
+    if (sourceNode.nativeFileSource === true) volume.nativeFileSource = true;
     const trackKey = getReplayGainTrackKey(track);
     if (trackKey) this.playerVolumeTracks.set(volume, trackKey);
     volume.gain.value = this.getPlayerGain(volume);
@@ -469,6 +531,7 @@ export class AudioContextManager {
       // Keep an unverified candidate private without muting unrelated sources
       // or changing the master output gain.
       gate = this.audioPlayer.audioContext.createGain();
+      if (sourceOutputNode.nativeFileSource === true) gate.nativeFileSource = true;
       gate.gain.value = muted ? 0 : 1;
       if (replaceDirectRoute) {
         this.audioManager.disconnectSourceFromPipeline?.(sourceOutputNode);
@@ -2085,6 +2148,10 @@ export class AudioContextManager {
       (this.getCurrentState()?.playbackSpeed ?? 1) === 1;
   }
 
+  canUseIOSDirectFileAtCurrentSpeed(iosRemoteFile) {
+    return iosRemoteFile || (this.getCurrentState()?.playbackSpeed ?? 1) === 1;
+  }
+
   applyPlaybackSpeedToElement(element) {
     if (!element) return;
     const state = this.getCurrentState();
@@ -2118,6 +2185,12 @@ export class AudioContextManager {
         !['bufferSource', 'rollingPcm'].includes(state?.playbackMode) ||
         !state.currentTrack || state.isTransitioning ||
         this.activeGraphRebuildRequest || this.rollingSeekInFlight) return;
+    if (state.playbackMode === 'rollingPcm' && this.currentPlaybackDecision?.iosRemoteFile &&
+        !this.currentPlaybackDecision.sourceSnapshot?.dsd) {
+      // The remote gateway requires native file playback, which runs PCM at its original speed.
+      this.audioPlayer.playbackManager.setPlaybackSpeed(1);
+      return;
+    }
     void this.rebindCurrentPlayback({ stopCurrentFirst: true });
   }
 
@@ -4188,9 +4261,18 @@ export class AudioContextManager {
       enabledMatrix: this.rollingEnabledMatrix
     });
     const path = playableTrack?.path;
-    const directFile = !this.rollingLegacyFallbackLock && !descriptor.isVideo &&
-      this.audioManager?.filePlayback?.available && this.isGaplessPlaybackEnabled() &&
-      typeof Worker === 'function' && !snapshot.hasPlaybackRegion && snapshot.mediaSource != null &&
+    const fileEligible = !descriptor.isVideo &&
+      this.audioManager?.filePlayback?.available && typeof Worker === 'function' &&
+      snapshot.mediaSource != null;
+    const iosCoreAudio = this.audioManager?.isIOSCoreAudio === true;
+    const iosRangeUrl = iosCoreAudio ? iosNativeFileRangeUrl(snapshot.mediaSource) : null;
+    const iosRemoteFile = Boolean(iosRangeUrl && new URL(iosRangeUrl).pathname !== '/media');
+    const iosDirectFile = fileEligible && !playableTrack?.liveSessionId && iosCoreAudio &&
+      (!this.rollingLegacyFallbackLock || iosRemoteFile) &&
+      this.canUseIOSDirectFileAtCurrentSpeed(iosRemoteFile) &&
+      (Boolean(iosRangeUrl) || snapshot.blob instanceof Blob);
+    const directFile = iosDirectFile || fileEligible && !this.rollingLegacyFallbackLock &&
+      !snapshot.hasPlaybackRegion && this.isGaplessPlaybackEnabled() &&
       ['wav', 'flac'].includes(snapshot.format) && (snapshot.sourceKind === 'blob' ||
         snapshot.sourceKind === 'other' && typeof path === 'string' && snapshot.mediaSource === path &&
         this.shouldUseElectronFileRead(path) && typeof window.electronAPI?.openPlaybackRange === 'function');
@@ -4200,6 +4282,9 @@ export class AudioContextManager {
       sourceSnapshot: snapshot,
       metadata,
       directFile,
+      iosDirectFile,
+      iosRemoteFile: iosDirectFile && iosRemoteFile,
+      iosRangeUrl,
       decision: selectedDecision,
       committedMode: selectedDecision.mode,
       mediaFallbackLocked: false,
@@ -4220,13 +4305,15 @@ export class AudioContextManager {
       descriptor,
       choosePlaybackMode(descriptor)
     );
-    if (record.committedMode === 'dsd' || isProbeableDsdUrl(playableTrack)) {
+    if (record.committedMode === 'midi') return record;
+    if (record.committedMode === 'dsd' || (!record.iosDirectFile && isProbeableDsdUrl(playableTrack))) {
       return this.prepareDsdPlaybackDecisionRecord(record, isStale, reservationRole,
         rollingStartTimeSec, preparationOwner);
     }
-    if (record.committedMode === 'midi' || descriptor.isVideo || !this.isGaplessPlaybackEnabled()) return record;
+    if (descriptor.isVideo) return record;
     if (record.directFile) return this.prepareRollingPlaybackDecisionRecord(record,isStale,reservationRole,
       rollingStartTimeSec,preparationOwner);
+    if (!this.isGaplessPlaybackEnabled()) return record;
     const preflightContext = this.audioPlayer.audioContext;
     const preflightRuntime = detectRollingRuntime();
     const preflightCapability = {
@@ -4423,6 +4510,7 @@ export class AudioContextManager {
     preparationOwner = null
   ) {
     let transport = null;
+    const { iosRemoteFile } = record;
     try {
       if (this.hasPendingRollingCleanup()) await this.waitForRollingCleanupBarrier();
       if (isStale?.()) return null;
@@ -4437,9 +4525,17 @@ export class AudioContextManager {
         lifecycle: preparedLifecycle
       };
       const nativeProfile = record.directFile ? null : this.getInjectedNativePcmWaveContract(record, preparedCapability);
-      const snapshot = record.directFile && record.sourceSnapshot.sourceKind !== 'blob'
-        ? Object.freeze({ ...record.sourceSnapshot, createRangeReader: signal =>
-          openDsdRangeSource({ path: record.playableTrack.path }, { signal }) }) : record.sourceSnapshot;
+      let snapshot = record.sourceSnapshot;
+      if (record.iosDirectFile && snapshot.hasPlaybackRegion) {
+        snapshot = Object.freeze({ ...snapshot, playbackRegion: getPlaybackRegion(record.playableTrack) });
+      }
+      if (record.iosDirectFile && record.iosRangeUrl) {
+        const createRangeReader = createIOSNativeFileRangeReader(record.iosRangeUrl, snapshot.format);
+        snapshot = Object.freeze({ ...snapshot, sourceKind: 'other', blob: null, createRangeReader });
+      } else if (record.directFile && snapshot.sourceKind !== 'blob') {
+        snapshot = Object.freeze({ ...snapshot, createRangeReader: signal =>
+          openDsdRangeSource({ path: record.playableTrack.path }, { signal }) });
+      }
       const sourceReacquirer = nativeProfile
         ? (snapshot => this.reacquireCanonicalRollingPathSource(
             record.sourceSnapshot,
@@ -4470,11 +4566,12 @@ export class AudioContextManager {
       const committedRuntime = detectRollingRuntime();
       const committedLifecycle = detectRollingLifecycle(committedContext);
       const committedGaplessPlayback = this.isGaplessPlaybackEnabled();
-      const capabilityStable = committedContext === preparedContext &&
-        committedRuntime.host === preparedRuntime.host &&
-        committedRuntime.electronMajorVersion === preparedRuntime.electronMajorVersion &&
-        committedRuntime.chromiumMajorVersion === preparedRuntime.chromiumMajorVersion &&
-        committedLifecycle === preparedLifecycle;
+      const capabilityStable = committedContext === preparedContext && (record.iosDirectFile
+        ? this.audioManager?.filePlayback?.available === true && this.canUseIOSDirectFileAtCurrentSpeed(iosRemoteFile)
+        : committedRuntime.host === preparedRuntime.host &&
+          committedRuntime.electronMajorVersion === preparedRuntime.electronMajorVersion &&
+          committedRuntime.chromiumMajorVersion === preparedRuntime.chromiumMajorVersion &&
+          committedLifecycle === preparedLifecycle);
       const decision = capabilityStable ? selectPlaybackBackend({
         snapshot,
         metadata,
@@ -4488,7 +4585,8 @@ export class AudioContextManager {
           electronMajorVersion: committedRuntime.electronMajorVersion,
           chromiumMajorVersion: committedRuntime.chromiumMajorVersion,
           lifecycle: committedLifecycle,
-          directFile: Boolean(record.directFile)
+          directFile: Boolean(record.directFile),
+          iosDirectFile: Boolean(record.iosDirectFile)
         }
       }) : Object.freeze({
         mode: record.sourceSnapshot.mediaSource == null ? 'unavailable' : 'media',
@@ -4497,16 +4595,20 @@ export class AudioContextManager {
       });
       if (decision.mode !== 'rolling') {
         await this.disposeRollingTransport(transport);
+        const selected = iosRemoteFile
+          ? { mode: 'unavailable', allowMediaFallback: false, reason: decision.reason }
+          : decision;
         return {
           ...record,
           metadata,
-          decision,
-          committedMode: decision.mode,
+          decision: selected,
+          committedMode: selected.mode,
           deferRollingFallbackUntilBoundary: reservationRole === 'next'
         };
       }
       return {
         ...record,
+        sourceSnapshot: snapshot,
         metadata,
         decision,
         committedMode: 'rolling',
@@ -4515,7 +4617,17 @@ export class AudioContextManager {
     } catch (error) {
       await this.disposeRollingTransport(transport);
       if (record.directFile) {
-        console.warn('Could not prepare native file audio:', error);
+        if (iosRemoteFile && isStale?.()) return null;
+        if (record.iosDirectFile && (iosRemoteFile ? error?.recognizedDsd : isProbeableDsdUrl(record.playableTrack))) {
+          const dsd = await this.prepareDsdPlaybackDecisionRecord(record, isStale, reservationRole,
+            rollingStartTimeSec, preparationOwner);
+          if (dsd !== record) return dsd;
+        }
+        console.warn('Could not prepare native file audio:', error?.code ?? error?.name);
+        if (iosRemoteFile) {
+          return { ...record, decision: { mode: 'unavailable', allowMediaFallback: false, reason: 'native-file-unavailable' },
+            committedMode: 'unavailable' };
+        }
         return { ...record, decision: { mode: 'media', allowMediaFallback: false, reason: 'native-file-unavailable' },
           committedMode: 'media', deferRollingFallbackUntilBoundary: reservationRole === 'next' };
       }
@@ -4567,6 +4679,7 @@ export class AudioContextManager {
       onFailure: failure => this.handleRollingTransportFailure(transport, failure)
     });
     if (directFile) {
+      if (this.audioManager.isIOSCoreAudio) transport.sourceNode.nativeFileSource = true;
       transport.onNativeFileReservationRejected = () => {
         const scheduled = this.scheduledRollingTransition;
         if (scheduled?.transport !== transport) return;

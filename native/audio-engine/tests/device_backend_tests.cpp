@@ -1,6 +1,7 @@
 #include "device/device.h"
 #include "device/miniaudio/negotiation.h"
 #include "device/planar_buffer.h"
+#include "device/wasapi/exclusive_format.h"
 #include "device/wasapi/loopback_silence.h"
 #include "device/wasapi/render_priority.h"
 #include "device/wasapi/sample_format.h"
@@ -103,6 +104,35 @@ void wasapiRenderPriority() {
   }
   check(priority.demoted() && demotions == 1,
         "alternating bursts beyond the audio budget must demote again");
+}
+
+void wasapiExclusiveFormat() {
+  check(wasapiExclusiveRates(48000) ==
+            std::array{48000u, 88200u, 96000u, 176400u, 192000u, 352800u, 384000u, 44100u},
+        "WASAPI exclusive must try the exact rate first and lower rates last");
+  check(wasapiExclusiveRates(50000) ==
+            std::array{88200u, 96000u, 176400u, 192000u, 352800u, 384000u, 48000u, 44100u},
+        "WASAPI exclusive must prefer the next higher rate");
+  check(wasapiExclusiveRates(400000) ==
+            std::array{384000u, 352800u, 192000u, 176400u, 96000u, 88200u, 48000u, 44100u},
+        "WASAPI exclusive must prefer the highest rate when no rate meets the request");
+
+  const std::array expected{WasapiSampleFormat{4, 32, false}, WasapiSampleFormat{4, 32, true},
+                            WasapiSampleFormat{4, 24, false}, WasapiSampleFormat{3, 24, false},
+                            WasapiSampleFormat{2, 16, false}};
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    const auto format = wasapiExclusiveSampleFormats[i];
+    check(format.supported() && format.bytes == expected[i].bytes &&
+              format.validBits == expected[i].validBits && format.floating == expected[i].floating,
+          "WASAPI exclusive PCM format priority is wrong");
+  }
+  check(wasapiExclusivePeriod(3, 50'000) == 50'000 && wasapiExclusivePeriod(80, 50'000) == 800'000,
+        "WASAPI exclusive period must be in 100 ns units and meet the device minimum");
+  check(wasapiAlignedPeriod(480, 48000) == 100'000 && wasapiAlignedPeriod(128, 44100) == 29'025 &&
+            wasapiAlignedPeriod(1, 48000) == 208,
+        "WASAPI exclusive aligned period must round to the nearest 100 ns unit");
+  check(deviceErrorName(DeviceError::ExclusiveNotAllowed) == "exclusiveNotAllowed",
+        "WASAPI exclusive permission failure must have its own wire reason");
 }
 
 void negotiation() {
@@ -233,6 +263,7 @@ void miniaudioNull() {
 int main() {
   formatConversion();
   wasapiRenderPriority();
+  wasapiExclusiveFormat();
   negotiation();
   miniaudioNull();
 }

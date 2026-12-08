@@ -569,7 +569,9 @@
   "label:audioInput": "Устройство для ввода аудио:", // Label for audio input device selection
   "label:inputChannel": "Входной канал:", // Label for input channel selection
   "help:inputChannel": "Выберите канал, к которому подключён калибровочный микрофон для выбранного устройства ввода аудио.", // Help text for input channel
+  "label:systemDefaultAudioDevice": "Системный по умолчанию",
   "label:audioOutput": "Устройство для вывода аудио:", // Label for audio output device selection
+  "label:showSystemAudioRoutes": "Выбрать выход",
   "help:audioOutput": "Выберите аудиоустройство, которое воспроизводит измерительный сигнал.", // Help text for audio output
   "label:effectPipeline": "Effect Pipeline:",
   "option:effectPipelineNone": "Нет",
@@ -700,6 +702,7 @@
   "error:pipelineRenderFailed": "Effect Pipeline не смог обработать тестовый сигнал. Вернитесь в основное приложение, снова откройте эту страницу и повторите попытку.",
   "error:vst3ProcessingFailed": "Обработка остановлена из-за сбоя стороннего плагина. Результат не сохранён.",
   "error:measurementSetupFailed": "Не удалось подготовить измерение. Проверьте аудиоустройства и повторите попытку.",
+  "error:iosMicrophoneAccess": "Разрешите EffeTune доступ к микрофону в настройках и повторите попытку.",
   "error:measurementDevicesUnavailable": "Не удалось открыть выбранные аудиоустройства для измерения. Убедитесь, что они подключены и доступны, и повторите попытку.",
   "error:measurementRateUnavailable": "Выбранные аудиоустройства не поддерживают эту частоту дискретизации. Выберите другую частоту или другое устройство.",
   "error:measurementInputChannelUnavailable": "Выбранный входной канал недоступен. Выберите канал, который поддерживает микрофон или аудиоинтерфейс.",

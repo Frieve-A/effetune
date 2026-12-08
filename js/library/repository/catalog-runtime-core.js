@@ -100,6 +100,7 @@ const TRACK_SCOPE_FIELDS = Object.freeze([
   'folderId',
   'folderKey',
   'folderDirKey',
+  'folderSubtreeKey',
   'albumKey',
   'artistKey',
   'genreKey',
@@ -126,6 +127,17 @@ const ACTIVE_TRACK_FOLDER_CLAUSE = `EXISTS(
 )`;
 
 const ACTIVE_PLAYLIST_TRACK_CLAUSE = `(i.track_uid IS NOT NULL AND ${ACTIVE_TRACK_FOLDER_CLAUSE})`;
+const VISIBLE_PLAYLIST_ITEM_CLAUSE = "(i.pending_operation_id IS NULL OR (o.committed = 1 AND o.terminal_kind = 'success'))";
+
+const ENTITY_MATCHING_TRACK_SOURCES = {
+  album: 't.album_key FROM tracks t',
+  artist: 'a.artist_key FROM tracks t JOIN track_artists a ON a.track_uid = t.track_uid',
+  genre: 't.genre_key FROM tracks t',
+  subfolder: 't.subfolder_key FROM tracks t',
+  folder: 't.folder_id FROM tracks t',
+  playlist: `i.playlist_id FROM tracks t JOIN playlist_items i ON i.track_uid = t.track_uid
+    LEFT JOIN operation_jobs o ON o.operation_id = i.pending_operation_id`
+};
 
 const contexts = new Map();
 
@@ -638,10 +650,18 @@ function getContextCount(payload) {
   };
 }
 
+function tokenizeCatalogQuery(query) {
+  const tokens = catalogState.modules.searchNormalizer.tokenizeSearchQuery(query);
+  if (tokens.length > MAX_QUERY_TOKENS || tokens.some(token => Array.from(token).length > MAX_QUERY_TOKEN_CHARACTERS)) {
+    throw createCatalogError('invalidQuery', 'Catalog search query exceeds the token limit');
+  }
+  return tokens;
+}
+
 function normalizeContextQuery(payload) {
   assertAllowedFields(payload, [
     'endpoint', 'entityType', 'type', 'query', 'sort', 'direction', 'scope',
-    'includeSystemPlaylists'
+    'includeSystemPlaylists', 'trackQuery'
   ], 'invalidContext');
   const endpointType = normalizeContextEndpoint(payload.endpoint, payload.entityType);
   const requestedType = payload.type === undefined
@@ -652,10 +672,12 @@ function normalizeContextQuery(payload) {
     throw createCatalogError('invalidContext', 'Catalog context endpoint and entity type do not match');
   }
   const rawQuery = payload.query === undefined ? '' : requireStringAllowEmpty(payload.query, 'query', MAX_QUERY_CHARACTERS);
-  const tokens = catalogState.modules.searchNormalizer.tokenizeSearchQuery(rawQuery);
-  if (tokens.length > MAX_QUERY_TOKENS || tokens.some(token => Array.from(token).length > MAX_QUERY_TOKEN_CHARACTERS)) {
-    throw createCatalogError('invalidQuery', 'Catalog search query exceeds the token limit');
+  const tokens = tokenizeCatalogQuery(rawQuery);
+  if (entityType === 'track' && payload.trackQuery !== undefined) {
+    throw createCatalogError('invalidContext', 'Track membership search requires an entity context');
   }
+  const trackQuery = payload.trackQuery === undefined ? '' : requireStringAllowEmpty(payload.trackQuery, 'trackQuery', MAX_QUERY_CHARACTERS);
+  const trackTokens = trackQuery ? tokenizeCatalogQuery(trackQuery) : [];
   const definition = entityType === 'track' ? null : ENTITY_DEFINITIONS[entityType];
   const sort = payload.sort === undefined
     ? (entityType === 'track' ? 'title' : definition.defaultSort)
@@ -680,6 +702,7 @@ function normalizeContextQuery(payload) {
   const includeSystemPlaylists = entityType === 'playlist' && payload.includeSystemPlaylists === true;
   const scopeName = entityType === 'track' ? 'tracks' : definition.scope;
   const relevantScopeNames = [scopeName];
+  if (trackTokens.length) relevantScopeNames.push('tracks');
   if (entityType === 'track' && scope?.playlistId) {
     relevantScopeNames.push('playlists');
     if (isSystemPlaylistId(scope.playlistId)) relevantScopeNames.push(`playlist:${scope.playlistId}`);
@@ -691,6 +714,8 @@ function normalizeContextQuery(payload) {
   return {
     tokens,
     queryText: rawQuery,
+    trackQuery,
+    trackTokens,
     sort,
     direction,
     scope,
@@ -738,10 +763,10 @@ function normalizeScope(scope) {
   if (field === 'trackUids') {
     return { trackUids: validateBoundedStringList(scope.trackUids, 'scope.trackUids', 4096, 512) };
   }
-  if (field === 'folderDirKey') {
-    const value = requireString(scope.folderDirKey, 'scope.folderDirKey', MAX_FOLDER_DIRECTORY_KEY_CHARACTERS);
+  if (field === 'folderDirKey' || field === 'folderSubtreeKey') {
+    const value = requireString(scope[field], `scope.${field}`, MAX_FOLDER_DIRECTORY_KEY_CHARACTERS);
     parseFolderDirKey(value);
-    return { folderDirKey: value };
+    return { [field]: value };
   }
   const value = requireString(scope[field], `scope.${field}`, 512);
   return field === 'folderKey' ? { folderId: value } : { [field]: value };
@@ -797,7 +822,7 @@ function queryTracks(payload) {
 
 function queryEntities(payload) {
   assertAllowedFields(payload, [
-    'type', 'query', 'sort', 'direction', 'scope', 'cursor', 'limit',
+    'type', 'query', 'trackQuery', 'sort', 'direction', 'scope', 'cursor', 'limit',
     'catalogVersion', 'contextToken', 'includeSystemPlaylists'
   ], 'invalidEntityQuery');
   const type = normalizeEntityType(payload.type);
@@ -821,6 +846,7 @@ function queryEntities(payload) {
   const contextInfo = createContext({
     type,
     query: payload.query,
+    trackQuery: payload.trackQuery,
     sort: payload.sort,
     direction: payload.direction,
     scope: payload.scope,
@@ -848,6 +874,7 @@ function assertContextQueryMatches(context, payload) {
     : payload.includeSystemPlaylists === true;
   if (
     query !== context.queryText ||
+    (payload.trackQuery !== undefined && payload.trackQuery !== context.trackQuery) ||
     sort !== context.sort ||
     direction !== context.direction ||
     JSON.stringify(scope) !== JSON.stringify(context.scope) ||
@@ -1040,15 +1067,15 @@ function createPlaylistOrder() {
 }
 
 function createPlaylistContextFilter(context) {
-  const trackFilter = createContextFilter(context);
-  return {
-    clauses: [
-      'i.playlist_id = ?',
-      "(i.pending_operation_id IS NULL OR (o.committed = 1 AND o.terminal_kind = 'success'))",
-      ...trackFilter.clauses
-    ],
-    bindings: [context.scope.playlistId, ...trackFilter.bindings]
-  };
+  const clauses = ['i.playlist_id = ?', VISIBLE_PLAYLIST_ITEM_CLAUSE];
+  const bindings = [context.scope.playlistId];
+  if (context.tokens.length) {
+    const nameMatch = createEntityNameMatch('p', ENTITY_DEFINITIONS.playlist.searchColumns, context.tokens);
+    const trackMatch = createContextFilter({ ...context, scope: null });
+    clauses.push(`((${nameMatch}) OR (${trackMatch.clauses.join(' AND ')}))`);
+    bindings.push(...context.tokens, ...trackMatch.bindings);
+  }
+  return { clauses, bindings };
 }
 
 function createPlaylistKeysetSql(order, tuple, continuation) {
@@ -1228,7 +1255,32 @@ function entityOrderColumn(field) {
   throw createCatalogError('invalidSort', 'Catalog entity sort field is not supported');
 }
 
+function createEntityNameMatch(alias, columns, tokens) {
+  const expression = columns.map(column => column.startsWith('sort_')
+    ? `CAST(substr(${alias}.${column}, instr(${alias}.${column}, X'00') + 1) AS TEXT)`
+    : `lower(${alias}.${column})`).join(" || '\n' || ");
+  return tokens.map(() => `instr(${expression}, ?) > 0`).join(' AND ');
+}
+
 function createEntityContextFilter(context, definition) {
+  if (context.trackTokens?.length && (context.entityType === 'album' || context.entityType === 'artist')) {
+    if (!context.matchingEntities) {
+      const filter = buildEntityContextFilter(context, definition);
+      // Keep rowids inside SQLite's integer representation and bind the entire snapshot as one value.
+      context.matchingEntities = catalogState.database.prepare(`
+        SELECT json_group_array(e.rowid) AS rowids, count(*) AS count
+        FROM ${definition.table} e WHERE ${filter.clauses.join(' AND ')}
+      `).get(...filter.bindings);
+    }
+    return {
+      clauses: ['e.rowid IN (SELECT value FROM json_each(?))'],
+      bindings: [context.matchingEntities.rowids]
+    };
+  }
+  return buildEntityContextFilter(context, definition);
+}
+
+function buildEntityContextFilter(context, definition) {
   const clauses = [...(definition.fixedClauses || [])];
   const bindings = [];
   if (context.entityType === 'playlist' && !context.includeSystemPlaylists) {
@@ -1239,15 +1291,24 @@ function createEntityContextFilter(context, definition) {
     bindings.push(context.scope.folderId);
   }
   if (context.tokens.length > 0) {
-    const searchExpression = definition.searchColumns
-      .map(column => column.startsWith('sort_')
-        ? `CAST(substr(e.${column}, instr(e.${column}, X'00') + 1) AS TEXT)`
-        : `lower(e.${column})`)
-      .join(" || '\n' || ");
-    for (const token of context.tokens) {
-      clauses.push(`instr(${searchExpression}, ?) > 0`);
-      bindings.push(token);
+    clauses.push(createEntityNameMatch('e', definition.searchColumns, context.tokens));
+    bindings.push(...context.tokens);
+  }
+  if (context.trackTokens?.length) {
+    const trackFilter = createContextFilter({ tokens: context.trackTokens, scope: null });
+    const playlist = context.entityType === 'playlist';
+    if (playlist) trackFilter.clauses.push(VISIBLE_PLAYLIST_ITEM_CLAUSE);
+    const membership = `e.${definition.stableIdColumn} IN (
+      SELECT ${ENTITY_MATCHING_TRACK_SOURCES[context.entityType]} WHERE ${trackFilter.clauses.join(' AND ')}
+    )`;
+    if (playlist) {
+      const nameMatch = createEntityNameMatch('e', definition.searchColumns, context.trackTokens);
+      clauses.push(`((${nameMatch}) OR ${membership})`);
+      bindings.push(...context.trackTokens);
+    } else {
+      clauses.push(membership);
     }
+    bindings.push(...trackFilter.bindings);
   }
   return { clauses, bindings };
 }
@@ -1255,6 +1316,7 @@ function createEntityContextFilter(context, definition) {
 function countEntityContextRows(context) {
   const definition = ENTITY_DEFINITIONS[context.entityType];
   const filter = createEntityContextFilter(context, definition);
+  if (context.matchingEntities) return Number(context.matchingEntities.count);
   const row = catalogState.database.prepare(`
     SELECT count(*) AS count FROM ${definition.table} e
     ${filter.clauses.length ? `WHERE ${filter.clauses.join(' AND ')}` : ''}

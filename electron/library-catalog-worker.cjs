@@ -1095,6 +1095,7 @@ function createContext(payload) {
     query: {
       endpoint: query.endpoint,
       query: query.queryText,
+      ...(query.trackQuery ? { trackQuery: query.trackQuery } : {}),
       sort: query.sort,
       direction: query.direction,
       scope: query.scope,
@@ -1344,17 +1345,21 @@ function createContextFilter(context) {
   const bindings = [];
   let tableSql = 'tracks t';
   if (context.scope) {
-    if (context.scope.folderDirKey) {
-      const { folderId, path: directoryPath } = parseFolderDirKey(context.scope.folderDirKey);
+    const directoryKey = context.scope.folderDirKey ?? context.scope.folderSubtreeKey;
+    if (directoryKey) {
+      const { folderId, path: directoryPath } = parseFolderDirKey(directoryKey);
       clauses.push('t.folder_id = ?');
       bindings.push(folderId);
-      if (directoryPath === '') {
+      if (!directoryPath && context.scope.folderDirKey) {
         tableSql = 'tracks t INDEXED BY tracks_root_direct_by_folder';
         clauses.push("instr(t.relative_path, '/') = 0");
-      } else {
+      } else if (directoryPath) {
         clauses.push("t.relative_path >= ? || '/' AND t.relative_path < ? || '0'");
-        clauses.push("instr(substr(t.relative_path, length(?) + 2), '/') = 0");
-        bindings.push(directoryPath, directoryPath, directoryPath);
+        bindings.push(directoryPath, directoryPath);
+        if (context.scope.folderDirKey) {
+          clauses.push("instr(substr(t.relative_path, length(?) + 2), '/') = 0");
+          bindings.push(directoryPath);
+        }
       }
     } else if (context.scope.folderId) {
       clauses.push('t.folder_id = ?');

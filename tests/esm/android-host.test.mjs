@@ -1758,6 +1758,24 @@ test('Android bridge requires the bundled origin and correlates validated replie
     bridge.close();
 });
 
+test('Android bridge acknowledges a telemetry delivery after the listeners run, even if one throws', () => {
+    const sent = [];
+    const bridge = new AndroidBridge({ location: { origin: ANDROID_ORIGIN },
+        effetuneAndroid: { postMessage: message => sent.push(JSON.parse(message)) } });
+    const seen = [];
+    bridge.listeners.set('spectrum', [data => seen.push(data)]);
+    bridge.listeners.set('bad', [() => { throw new Error('listener failure'); }]);
+    bridge.receive(JSON.stringify({ version: 1, event: 'spectrum', data: 1 }));
+    assert.deepEqual(sent, []);
+    bridge.receive(JSON.stringify({ version: 1, event: 'spectrum', data: 2, telemetryDelivery: 7 }));
+    assert.deepEqual(seen, [1, 2]);
+    assert.deepEqual(sent, [{ version: 1, telemetryAck: 7 }]);
+    assert.throws(() => bridge.receive(JSON.stringify({ version: 1, event: 'bad', telemetryDelivery: 8 })), /listener failure/);
+    bridge.receive(JSON.stringify({ version: 1, telemetryDelivery: 9 }));
+    assert.deepEqual(sent.map(message => message.telemetryAck), [7, 8, 9]);
+    bridge.close();
+});
+
 test('Android bridge bounds transfers and releases pending requests on detach', async () => {
     const bridge = new AndroidBridge({ location: { origin: ANDROID_ORIGIN },
         effetuneAndroid: { postMessage() {} } });

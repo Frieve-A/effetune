@@ -1,6 +1,6 @@
 ---
 title: "Plug-ins Audio Unit - EffeTune"
-description: "Utilise les effets et instruments Audio Unit installés sur votre Mac avec Core Audio."
+description: "Utilisez les Audio Units sur Mac et les effets ou instruments AUv3 dans la version de développement pour iPhone et iPad."
 lang: fr
 ---
 
@@ -8,7 +8,11 @@ lang: fr
 
 Ajoutez un effet Audio Unit pour modifier le son à la lecture, ou jouez d’un instrument Audio Unit à partir d’un fichier MIDI ou d’un clavier. Les deux s’intègrent à la chaîne aux côtés des effets d’EffeTune.
 
-## Prérequis
+**iPhone et iPad (version de développement).** Installez l’application iOS qui fournit l’effet ou l’instrument AUv3, puis ajoutez-le depuis la liste des Audio Units d’EffeTune. Chaque instance traite un ou deux canaux. Core Audio est le pilote par défaut sur iOS. Les instructions ci-dessous sur le traitement des fichiers selon le pilote concernent macOS.
+
+Sur iPhone et iPad, **Editor** ouvre l’interface du plug-in lorsqu’il en possède une. Avec Core Audio, touchez **Paramètres** pour modifier directement les réglages. Si le plug-in n’a pas d’interface propre, **Editor** affiche ses réglages.
+
+## macOS · Prérequis
 
 - L’application de bureau sur un Mac à puce Apple ou à processeur Intel.
 - Choisissez **Core Audio** comme **Pilote** dans **Paramètres > Configuration audio**.

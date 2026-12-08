@@ -154,7 +154,7 @@ export class AudioManager {
         // Initialize modules
         this.contextManager = new AudioContextManager();
         this.audioEncoder = new AudioEncoder();
-        this.ioManager = new AudioIOManager(this.contextManager);
+        this.ioManager = new AudioIOManager(this.contextManager, { webAudioOwnsInput: !this.isIOSCoreAudio });
         this.pipelineProcessor = new PipelineProcessor(
             this.contextManager,
             this.ioManager,
@@ -2770,6 +2770,7 @@ export class AudioManager {
     handleWorkletMessage(event, workletNode = this.workletNode) {
         const data = event?.data || {};
         if (!this._isActiveDspWorklet(workletNode)) return;
+        if (globalThis.window?.effetuneIOSPluginHost?.handleWorkletMessage(workletNode, data)) return;
         if (this._handleLiveMidiInputMessage?.(workletNode, data)) return;
         if (this._handleSfzRuntimeMessage(workletNode, data)) return;
         if (data.type === 'dspLatencyResponse' || data.type === 'outputDelaySet' ||
@@ -4030,7 +4031,7 @@ export class AudioManager {
         const type = typeof data?.type === 'string' ? data.type : '';
         if (type === 'dspTelemetry' && data.recycle !== false && data.packet instanceof ArrayBuffer) {
             node.port.postMessage({ type: 'dspTelemetryReturn', packet: data.packet }, [data.packet]);
-        } else if (type.startsWith('sfz') || type.startsWith('midiInput') ||
+        } else if (type.startsWith('sfz') || type.startsWith('midiInput') || type.startsWith('iosAudioUnit') ||
             type === 'soundFontMixerActionApplied' ||
             data?.type === 'assetState' || data?.type === 'assetLoadRejected' ||
             data?.type === 'dspReady' || data?.type === 'dspFailed' ||
@@ -4739,6 +4740,7 @@ export class AudioManager {
         const generation = this._advanceAudioGraphGeneration();
         let graphReleased = false;
         const releaseParallelGraph = () => {
+            window.effetuneIOSPluginHost?.closeWorklet(wB);
             if (graphReleased) return;
             graphReleased = true;
             // Drop branch B's input edges before releasing its output route.

@@ -27,6 +27,23 @@ const baseConfig = {
   slopes: [384, 192, 96]
 };
 
+test('FIR Crossover designs short two-band filters at 96 kHz in both phase modes', () => {
+  for (const taps of [512, 1024, 2048, 4096]) {
+    for (const phase of ['min', 'lin']) {
+      const { channels, latencyInfo } = designFIRCrossover({
+        sampleRate: 96000,
+        taps,
+        phase,
+        bandCount: 2,
+        frequencies: [3000]
+      });
+      assert.deepEqual(channels.map(channel => channel.length), [taps, taps]);
+      assert.equal(latencyInfo.filterDelaySamples, phase === 'lin' ? taps / 2 : 0);
+      assert.equal(latencyInfo.resolutionHz, 96000 / taps);
+    }
+  }
+});
+
 test('FIR Crossover target bands remain complementary at the steepest slopes', () => {
   const config = { ...baseConfig, bandCount: 4 };
   for (const frequency of [0, 20, 200, 1000, 2000, 8000, 20000, 24000]) {

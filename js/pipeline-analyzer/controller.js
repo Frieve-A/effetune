@@ -13,6 +13,7 @@ import {
 } from './pipeline-snapshot.js';
 import { getPipelineAnalyzerOutputCapacity } from './slot-policy.js';
 import { OfflineEngine, relayEngine } from '../native/offline-engine.js';
+import { getIOSPluginHost } from '../ios/plugin-host.js';
 import {
     PIPELINE_ANALYZER_MLS_LENGTHS,
     PIPELINE_ANALYZER_TSP_LENGTHS
@@ -787,7 +788,8 @@ export class PipelineAnalyzerController {
                 isCurrent: () => this._isRunCurrent(token)
             });
             if (!this._isRunCurrent(token)) return;
-            pendingLink = built.snapshot.engine ? await this._linkEngine(built.snapshot) : null;
+            pendingLink = built.snapshot.engine ? await this._linkEngine(built.snapshot)
+                : built.snapshot.iosAudioUnits ? getIOSPluginHost(this.windowRef)?.linkOffline(built.snapshot.iosAudioUnits) : null;
             if (!this._isRunCurrent(token)) return;
 
             const worker = this.createWorker();
@@ -812,9 +814,9 @@ export class PipelineAnalyzerController {
                 type: 'analyze',
                 activationEpoch: token.activationEpoch,
                 runGeneration: token.runGeneration,
-                snapshot: link ? { ...engineSnapshot, assets: [] } : built.snapshot,
+                snapshot: built.snapshot.engine && link ? { ...engineSnapshot, assets: [] } : built.snapshot,
                 speakerResponses: built.speakerResponses,
-                ...(link && { enginePort: link.port })
+                ...(link && (built.snapshot.engine ? { enginePort: link.port } : { audioUnitPort: link.port }))
             };
             try {
                 worker.postMessage(request, [

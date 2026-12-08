@@ -457,6 +457,12 @@ test('recent scope is a stable newest-500 set across count, cursors, ordinals, a
   await host.upsertTracks(tracks.slice(0, 500));
   await host.upsertTracks(tracks.slice(500));
 
+  for (const [query, count] of [['000001', 0], ['000002', 1]]) {
+    const filtered = await host.queryTracks({ query, scope: { recent: true }, limit: 1 });
+    assert.equal(filtered.rows.length, count);
+    await host.releaseContext(filtered.contextToken);
+  }
+
   const first = await host.queryTracks({
     query: '', sort: 'added', direction: 'desc', scope: { recent: true }, limit: 137
   });
@@ -753,6 +759,14 @@ test('Electron folder browsing mirrors physical hierarchy counts and direct-trac
 
   const rootScope = createFolderDirScope('folder_music', '');
   const nestedScope = createFolderDirScope('folder_music', 'A');
+  for (const [directoryPath, expectedCount] of [['', 10], ['A', 3], ['A/B', 2]]) {
+    const subtree = await host.queryTracks({
+      scope: { folderSubtreeKey: createFolderDirScope('folder_music', directoryPath).folderDirKey },
+      query: 'flac', limit: 20
+    });
+    assert.equal(subtree.rows.length, expectedCount);
+    await host.releaseContext(subtree.contextToken);
+  }
   assert.deepEqual((await host.queryTracks({
     query: '', sort: 'title', direction: 'asc', scope: rootScope, limit: 20
   })).rows.map(row => row.trackUid), ['root']);

@@ -369,6 +369,24 @@ test('the node shows the editor, preset and program controls but no parameter li
     assert.equal(posted.some(m => m.type === 'pluginHostWatch'), false);
 });
 
+test('a custom AU state can select the only factory program', () => {
+    const { window, posted, port } = nativeWindow();
+    load(window);
+    window.HostedPlugin.catalog = { classes: [ENTRY] };
+    const plugin = createNode(window);
+    const ui = plugin.createUI();
+    const pid = 'au.factoryProgram';
+    plugin._handleMessage({ currentTarget: port, data: { type: 'pluginHostParams', id: 7,
+        params: [{ pid, value: null }], programs: { pid, names: ['Factory'] } } });
+    const program = ui.find(el => el.tagName === 'SELECT');
+    assert.equal(program.value, '');
+    assert.deepEqual(program.children.map(option => option.textContent), ['Custom', 'Factory']);
+    program.value = '0';
+    program.fire('change');
+    assert.deepEqual(posted.at(-2), { type: 'pluginHostSetParam', id: 7, pid, value: 0, end: true });
+    assert.equal(posted.at(-1).type, 'pluginHostFetchState');
+});
+
 test('instruments add the MIDI channel mask control', () => {
     const { window } = nativeWindow();
     const Vst3 = load(window);

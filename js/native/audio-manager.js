@@ -15,20 +15,33 @@ import { AppAudioInput } from './app-audio-input.js';
 const FEED_BATCH_FRAMES = 512;
 const DEVICE_COMMANDS = new Set(['openSession','releaseRecovery','flushFeed','startStream','stopStream','replaceInput']);
 const DEVICE_ERRORS = {unavailable:'unavailable',unsupportedFormat:'format',permission:'permission',busy:'busy'};
+const EXCLUSIVE_DEVICE_ERRORS = {busy:'exclusiveBusy',unsupportedFormat:'exclusiveFormat',exclusiveNotAllowed:'exclusiveNotAllowed'};
+
+function outputErrorKey(reason, exclusive, fallback) {
+  const key = exclusive && Object.hasOwn(EXCLUSIVE_DEVICE_ERRORS,reason) ? EXCLUSIVE_DEVICE_ERRORS[reason]
+    : Object.hasOwn(DEVICE_ERRORS,reason) ? DEVICE_ERRORS[reason] : fallback;
+  return 'dialog.audioConfig.driver.' + key;
+}
+
 // A specific hardware input that fails to open falls back to the system default.
 const fallsBackToDefault = id => !!id && id !== 'default' &&
   id !== NO_AUDIO_INPUT_DEVICE_ID && id !== SYSTEM_AUDIO_INPUT_DEVICE_ID && id !== APP_AUDIO_INPUT_DEVICE_ID;
 
 export class NativeAudioManager extends AudioManager {
-  constructor(pipelineManager) {
+  get isElectronNative() { return true; }
+  connectEngine(driver,options) { return connectAudioEngine(driver,options); }
+  requestMicrophoneAccess() { return window.electronAPI.requestMicrophoneAccess(); }
+
+  constructor(pipelineManager, {bridge = window.electronAPI.audioEngine} = {}) {
     super(pipelineManager, {externalInput:true});
     // Plugin payloads and execution reports use the sidecar's parameter layouts from startup.
     window.dspParamPackers = DSP_PARAM_PACKERS;
-    this.bridge = window.electronAPI.audioEngine;
+    this.bridge = bridge;
     this.filePlayback = new NativeFilePlayback(this);
     this.ioManager = new NativeInputAdapter(this);
     this.pipelineProcessor.ioManager = this.ioManager;
     this.engineEvents = new EventTarget();
+    if (this.isIOSCoreAudio) this.contextManager.requiresWebAudioFeed = () => this.webFeedSources?.size > 0;
     this.engineLifetime = new AbortController();
     this.endpoints = [];
     this.feedGeneration = 0;
@@ -40,12 +53,12 @@ export class NativeAudioManager extends AudioManager {
     this.contextManager.suspendForPowerPolicy = async () => {
       if (this.failed || !await this.streamState(false)) return false;
       this.contextManager._intentionalPowerSuspend = true;
-      await this.audioContext.suspend();
+      if (this.audioContext.state !== 'suspended') await this.audioContext.suspend();
       return true;
     };
     this.contextManager.resumeForPowerPolicy = async () => {
       if (!this.control || this.failed) return false;
-      await this.audioContext.resume();
+      if (!this.isIOSCoreAudio || this.webFeedSources?.size) await this.audioContext.resume();
       this.contextManager._intentionalPowerSuspend = false;
       return this.streamState(true);
     };
@@ -198,7 +211,7 @@ export class NativeAudioManager extends AudioManager {
     }
   }
   getNativeSampleRate() { return this.session?.sampleRate || this.audioContext?.sampleRate || 48000; }
-  failOutput(reason = 'stopped') {
+  failOutput(reason) {
     if (this.failed) return;
     this.failed = true;
     if (this.appAudio?.busy) this.appAudio.update('failed',this.replacingAppAudioOwner ? 'unconfirmed' : 'stopUnconfirmed');
@@ -210,7 +223,7 @@ export class NativeAudioManager extends AudioManager {
     this._cancelPendingDspControlRequests();
     this.resetClock();
     this.dspCapabilities = window.dspCapabilities = null;
-    this.outputErrorKey = 'dialog.audioConfig.driver.' + reason;
+    this.outputErrorKey = outputErrorKey(reason,this.preferences?.audioDriver === 'wasapi' && this.openSettings?.wasapiExclusive,'stopped');
     window.uiManager?.setError?.(this.outputErrorKey,true);
   }
   _setAudioPreferencesMirror(preferences) {
@@ -238,16 +251,14 @@ export class NativeAudioManager extends AudioManager {
     if (result.state === 'open') {
       this.openSettings = settings;
       this.ioManager.currentOutputDeviceId = 'default';
-      const fallback = {outputDeviceId:'default',outputDeviceLabel:''};
-      this._applyEffectiveOutputPreferences(fallback);
-      await saveAudioPreferences(true,fallback,{applyInPlace:'output-device-fallback'});
+      // Keep the selected device in preferences so the next session can reopen it.
     }
     return result;
   }
   async attachPorts(driver, previousToken) {
     this.diagnosticVariant = 'unknown';
     try {
-      const {ports,variant,connectionToken,appAudioConnection} = await connectAudioEngine(driver,
+      const {ports,variant,connectionToken,appAudioConnection} = await this.connectEngine(driver,
         {bridge:this.bridge,signal:this.engineLifetime.signal,previousToken});
       this.connectionToken = connectionToken;
       if (appAudioConnection) {
@@ -324,7 +335,8 @@ export class NativeAudioManager extends AudioManager {
         feedFrames:FEED_BATCH_FRAMES + (c.feedDelayFrames || 0)},
       // Input frames consumed per pipeline frame; the input FIFO adjusts it to follow the output clock.
       captureRatio:c?.captureRatio ?? null,
-      openSettings:settings && {sampleRate:settings.sampleRate,outputChannels:settings.outputChannels,...desktopBufferSettings(settings)},
+      openSettings:settings && {sampleRate:settings.sampleRate,outputChannels:settings.outputChannels,
+        wasapiExclusive:!!settings.wasapiExclusive,...desktopBufferSettings(settings)},
       counters:this.diagnosticCounters ?? {}
     };
   }
@@ -359,7 +371,8 @@ export class NativeAudioManager extends AudioManager {
       this.diagnosticFrame = undefined;
       this.diagnosticActivity = ['closed','stopped'].includes(data.state) ? 'stopped' : 'unknown';
       if (data.state === 'failed') this.diagnosticFailure = {
-        reason:['unavailable','busy','unsupportedFormat','permission','internal'].includes(data.reason) ? data.reason : 'unknown',
+        reason:['unavailable','busy','unsupportedFormat','exclusiveNotAllowed','permission','internal'].includes(data.reason)
+          ? data.reason : 'unknown',
         epochMs
       };
       if (data.state === 'closed') closeNativeCounterIntervals();
@@ -411,10 +424,10 @@ export class NativeAudioManager extends AudioManager {
       if (data.reason === 'unavailable' && this.openSettings?.outputDeviceId !== 'default') {
         // Dispatch this failed open before registering the fallback open's waiter.
         void Promise.resolve().then(() => this.openDefaultOutput()).then(result => {
-          if (result.state !== 'open') this.failOutput(DEVICE_ERRORS[result.reason] || 'stopped');
+          if (result.state !== 'open') this.failOutput(result.reason);
           else return this.powerPolicyController?.handleSystemAudioOutputChange();
         }).catch(error => { console.warn('Audio output recovery:',error); this.failOutput(); });
-      } else this.failOutput(DEVICE_ERRORS[data.reason] || 'stopped');
+      } else this.failOutput(data.reason);
     } else if (data.type === 'dspReady') {
       if (!data.branch) {
         this.resetClock();
@@ -496,7 +509,7 @@ export class NativeAudioManager extends AudioManager {
       this.audioContext = this.contextManager.audioContext;
       const input = this.preferences.inputDeviceId || 'default';
       const hardwareInput = ![NO_AUDIO_INPUT_DEVICE_ID,SYSTEM_AUDIO_INPUT_DEVICE_ID,APP_AUDIO_INPUT_DEVICE_ID].includes(input);
-      const permission = !hardwareInput || await window.electronAPI.requestMicrophoneAccess();
+      const permission = !hardwareInput || await this.requestMicrophoneAccess();
       let capture = null;
       if (input === SYSTEM_AUDIO_INPUT_DEVICE_ID) {
         try { capture = await this.ioManager.prepareSystemAudio(this.preferences.outputDeviceId || 'default'); }
@@ -505,7 +518,8 @@ export class NativeAudioManager extends AudioManager {
       const settings = {type:'openSession',sampleRate:this.audioContext.sampleRate,
         ...(capture && {loopbackEndpointId:capture.groupId}),
         outputChannels:this.preferences.outputChannels || 2,outputDeviceId:this.preferences.outputDeviceId || 'default',
-        inputDeviceId:capture || (hardwareInput && permission) ? input : '',...desktopBufferSettings(this.preferences)};
+        inputDeviceId:capture || (hardwareInput && permission) ? input : '',
+        wasapiExclusive:!!this.preferences.wasapiExclusive,...desktopBufferSettings(this.preferences)};
       this.openSettings = settings;
       let opened = await this.request(settings,'sessionState');
       if (opened.state !== 'open' && opened.reason === 'unavailable' &&
@@ -515,7 +529,7 @@ export class NativeAudioManager extends AudioManager {
         capture = null;
       }
       if (opened.state !== 'open') {
-        this.outputErrorKey = 'dialog.audioConfig.driver.' + (DEVICE_ERRORS[opened.reason] || 'startFailed');
+        this.outputErrorKey = outputErrorKey(opened.reason,this.preferences.audioDriver === 'wasapi' && settings.wasapiExclusive,'startFailed');
         throw new Error(`Audio device could not open: ${opened.reason}`);
       }
       this.send({type:'fadeOutput',gain:0,duration:0});
@@ -542,7 +556,8 @@ export class NativeAudioManager extends AudioManager {
         channelCount:opened.width,channelCountMode:'explicit',channelInterpretation:'discrete',
         processorOptions:{channels:opened.width,frames:FEED_BATCH_FRAMES}
       });
-      this.tap.connect(this.audioContext.destination);
+      this.feedDestination = this.isIOSCoreAudio ? this.audioContext.createMediaStreamDestination() : this.audioContext.destination;
+      this.tap.connect(this.feedDestination);
       this.tap.port.postMessage({port:this.feedPort,generation:this.feedGeneration},[this.feedPort]);
       this.feedPort = null;
       this.contextManager.workletNode = this.makeEndpoint(0);
@@ -554,7 +569,7 @@ export class NativeAudioManager extends AudioManager {
       this._networkOutputPortRequester?.();
       if (this.ready?.[0]) this.restoreEndpoint(this.workletNode,this.ready[0]);
       if (!permission) this.inputWarning = 'error.microphoneAccessDenied';
-      await this.audioContext.resume();
+      if (this.isElectronNative) await this.audioContext.resume();
       this.failed = false;
       return '';
     } catch (error) {
@@ -878,7 +893,13 @@ export class NativeAudioManager extends AudioManager {
       this.send({type:'setInputMix',enabled:true});
       this.ioManager.inputRouteConnected = true;
     } else if (!this._connectedPipelineSources.has(node)) {
-      node.connect(this.tap);
+      if (!(this.isIOSCoreAudio && node.nativeFileSource)) {
+        node.connect(this.tap);
+        if (this.isIOSCoreAudio) {
+          (this.webFeedSources ??= new Set()).add(node);
+          void this.audioContext.resume().catch(error => console.warn('Native audio feed activation:',error));
+        }
+      }
       this._connectedPipelineSources.add(node);
       if (node === this.ioManager.inputSourceNode) this.ioManager.inputRouteConnected = true;
     }
@@ -893,7 +914,12 @@ export class NativeAudioManager extends AudioManager {
     if (!node || node === this.ioManager.silentSource) return;
     if (node === this.ioManager.deviceSource) this.send({type:'setInputMix',enabled:false});
     else if (this._connectedPipelineSources.delete(node)) {
-      try { node.disconnect(this.tap); } catch { /* Edge already disconnected by its owner. */ }
+      if (!(this.isIOSCoreAudio && node.nativeFileSource)) {
+        try { node.disconnect(this.tap); } catch { /* Edge already disconnected by its owner. */ }
+        if (this.webFeedSources?.delete(node) && !this.webFeedSources.size) {
+          void this.audioContext.suspend().catch(error => console.warn('Native audio feed release:',error));
+        }
+      }
     }
     if (node === this.ioManager.inputSourceNode) this.ioManager.inputRouteConnected = false;
   }
@@ -901,7 +927,7 @@ export class NativeAudioManager extends AudioManager {
     if (id === APP_AUDIO_INPUT_DEVICE_ID) id = NO_AUDIO_INPUT_DEVICE_ID;
     const requestId = ++this.inputRequest;
     const allowed = id === NO_AUDIO_INPUT_DEVICE_ID || id === SYSTEM_AUDIO_INPUT_DEVICE_ID ||
-      await window.electronAPI.requestMicrophoneAccess();
+      await this.requestMicrophoneAccess();
     if (requestId !== this.inputRequest) throw this.ioManager._createStaleInputAcquisitionError();
     const result = this.waitFor('inputState',data => data.requestId === requestId,timeoutMs);
     const inputDeviceId = allowed && id !== NO_AUDIO_INPUT_DEVICE_ID ? id : '';
@@ -942,7 +968,8 @@ export class NativeAudioManager extends AudioManager {
       return super._executeReset(preferences);
     }
     if (preferences) {
-      if (!await saveAudioPreferences(true,preferences)) return 'Audio Error: settings';
+      if (!await saveAudioPreferences(this.isElectronNative,preferences)) return 'Audio Error: settings';
+      if (!this.isElectronNative) await window.app.reloadWithPipelineState();
     } else await window.app.reloadWithPipelineState();
     return '';
   }

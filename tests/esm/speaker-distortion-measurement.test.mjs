@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getEventListeners } from 'node:events';
 import {
     SpeakerDistortionStepError,
     bandLimitedSettings,
@@ -469,7 +470,9 @@ test('cancelling during asynchronous noise judgement keeps the run abort reason 
     assert.deepEqual(phases, ['playingTestSignal']);
 });
 
-test('measuring a channel again restarts it from its first test signal without a level check', async () => {
+test('measuring a channel again restarts it from its first test signal without a level check', async t => {
+    t.mock.method(AbortSignal, 'any', () => { throw new Error('Unavailable on iOS 17.0'); });
+    const controller = new AbortController();
     const deps = runDeps([]);
     let judgeCount = 0;
     deps.judgeLevelCheck = async () => { judgeCount++; return { outcome: 'passed', headroomDb: 10 }; };
@@ -492,9 +495,10 @@ test('measuring a channel again restarts it from its first test signal without a
         play, pause: async () => {},
         onStatus: status => statuses.push(status),
         onRestartable: offered => { restart = offered; offers.push(Boolean(offered)); },
-        signal: new AbortController().signal, deps
+        signal: controller.signal, deps
     });
     assert.equal(stoppedSignal.aborted, true, 'the playing test signal is stopped');
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
     assert.equal(judgeCount, 1, 'only the level check of the second channel');
     assert.deepEqual(offers, [true, false, true, false, true, false]);
     assert.deepEqual(statuses.filter(status => status.channelIndex === 1 && status.row === 'testSignalOf')

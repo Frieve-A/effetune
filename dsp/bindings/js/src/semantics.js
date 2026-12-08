@@ -361,16 +361,24 @@ export function validateStreamParameterUpdate(effect, parameterName) {
 }
 
 export function channelRange(channel, channelCount, effectType) {
+  const range = resolveChannelRange(channel, channelCount);
+  if (effectType === 'AdaptivePredictionEffect' && range.count > 2) {
+    throw new ValidationError(
+      'AdaptivePredictionEffect processes one or two channels; select stereo or a single channel.'
+    );
+  }
+  if (effectType === 'JustIntonation' && channelCount > 1 && range.count !== 2) {
+    throw new ValidationError('JustIntonation requires mono audio or a stereo pair.');
+  }
+  return range;
+}
+
+function resolveChannelRange(channel, channelCount) {
   validateChannel(channel);
   if (!Number.isInteger(channelCount) || channelCount < 1 || channelCount > 16) {
     throw new ValidationError('Audio must contain between 1 and 16 channels.');
   }
   if (channel === 'all') {
-    if (effectType === 'AdaptivePredictionEffect' && channelCount > 2) {
-      throw new ValidationError(
-        'AdaptivePredictionEffect processes one or two channels; select stereo or a single channel.'
-      );
-    }
     return { start: 0, count: channelCount };
   }
   if (channel === 'stereo') return { start: 0, count: channelCount >= 2 ? 2 : 1 };

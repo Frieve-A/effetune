@@ -1,6 +1,6 @@
 {
   "abiVersion": 1,
-  "sourceDigest": "sha256:384948c4d2eb730937cb97c3e29f15c89ea4a06b8f22f8eb153c1ddb8d155040",
+  "sourceDigest": "sha256:46bc47dea6b82385f2bf3a4889fc96510e85b5117ad82bc938eea5257cce57aa",
   "emsdkVersion": "6.0.13",
   "g726PerformanceInput": {
     "contract": "g726-production-performance-input-sha256-v2",

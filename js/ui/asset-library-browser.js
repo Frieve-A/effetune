@@ -2,7 +2,7 @@ import {
   collectExternalAssetInfo,
   collectUniquePipelinePlugins
 } from './pipeline/external-asset-info.js';
-import { holdAndroidScreenOn, isAndroidHost, withAndroidScreenOn } from '../android/bridge.js';
+import { holdMobileScreenOn, isMobileHost, withMobileScreenOn } from '../mobile/host.js';
 import { selectAndroidFolderFiles } from '../android/folder-import.js';
 
 function element(tag, className, text) {
@@ -216,7 +216,7 @@ export function openAssetLibraryBrowser({
       load.addEventListener('click', async () => {
         if (closed || closeRequested || activeImport || deleteInProgress) return;
         try {
-          const loading = withAndroidScreenOn(() => onLoad?.(entry));
+          const loading = withMobileScreenOn(() => onLoad?.(entry));
           if (closeOnLoadStart) finishClose();
           const loaded = await loading;
           if (closed) return;
@@ -380,7 +380,7 @@ export function openAssetLibraryBrowser({
     operation.promise = (async () => {
       let result = null;
       try {
-        result = await withAndroidScreenOn(() => runner({
+        result = await withMobileScreenOn(() => runner({
           isCurrent: () => !operation.cancelRequested && !closed,
           onProgress: progress => updateImportProgress(operation, progress)
         }));
@@ -448,7 +448,7 @@ export function openAssetLibraryBrowser({
     setDeleteUiActive(true);
     status.textContent = translate('status.deletingSelected',
       'Deleting {count} selected impulse responses…', { count: ids.length });
-    const releaseScreen = holdAndroidScreenOn();
+    const releaseScreen = holdMobileScreenOn();
     try {
       await render();
       for (const id of ids) {
@@ -490,7 +490,7 @@ export function openAssetLibraryBrowser({
       await runImport(chooseFolder, true);
       return;
     }
-    if (isAndroidHost()) {
+    if (isMobileHost()) {
       await runImport(async options => service.importFiles(await selectAndroidFolderFiles(options), options), true);
       return;
     }

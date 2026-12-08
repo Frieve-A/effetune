@@ -146,7 +146,7 @@ export class AndroidNetworkMusicTransport extends upnpCore {
         this.remoteControls.set(remoteControl.playerId, remoteControl);
       }
     }
-    const devices = entries.flatMap(({ device }) => device ? [device] : []);
+    const devices = entries.flatMap(({ device }) => device && device.id !== this.shareId ? [device] : []);
     for (const device of devices) {
       const previous = this.discovery.devices.get(device.id);
       if (address && previous?.available && !previous.announcementId) continue;
@@ -439,11 +439,13 @@ export class AndroidNetworkMusicTransport extends upnpCore {
     return this.resolveTrack(request);
   }
 
+  sourceForPlayback(id) { return this.sources.get(id); }
+
   async resolveTrack(request) {
     const { serverId, localPlayback } = request;
     if (serverId?.startsWith('subsonic:')) {
       await this.loadSources();
-      const source = this.sources.get(serverId);
+      const source = this.sourceForPlayback(serverId);
       if (!source) throw networkMusicError('unavailable');
       if (localPlayback) return source.resolveTrack(request.trackId);
       const { protocolInfo } = request;
@@ -458,7 +460,7 @@ export class AndroidNetworkMusicTransport extends upnpCore {
       const target = player.address;
       const { uri, artwork = '' } = await this.publishPlayerResource(this.fileToken(),
         { playerId, target, serverId, trackId, coverArtId: track.coverArtId, format });
-      if (source.closed || this.sources.get(serverId) !== source) throw networkMusicError('unavailable');
+      if (source.closed || this.sourceForPlayback(serverId) !== source) throw networkMusicError('unavailable');
       const item = { ...track, uri, artwork, resources: [{ ...resource, uri }],
         quality: resource.format ? 'transcoded' : 'original', seekable: !resource.format };
       item.metadata = didl([didlItem(item)]);

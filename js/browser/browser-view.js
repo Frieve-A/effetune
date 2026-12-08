@@ -3,6 +3,7 @@ import { browserShortcut } from './shortcuts.js';
 import { BrowserInputController } from '../audio/browser-input-controller.js';
 import { BrowserMidiSource } from './browser-midi-source.js';
 import { BrowserMediaInfo } from './browser-media-info.js';
+import { getBrowserAPI } from './platform.js';
 
 const DEFAULT_START_PAGE = 'https://effetune.frieve.com/streaming/';
 
@@ -25,7 +26,7 @@ const ICONS = {
 export class BrowserView {
     constructor(uiManager) {
         this.uiManager = uiManager;
-        this.api = window.electronAPI.browser;
+        this.api = getBrowserAPI();
         this.visible = false;
         this.state = { settings: { bookmarks: [], startPage: '' } };
         this.root = document.createElement('section');
@@ -70,11 +71,11 @@ export class BrowserView {
         this.content.className = 'browser-content';
         this.root.append(this.content);
         document.body.append(this.root);
-        this.input = new BrowserInputController(uiManager.audioManager, this.api, state => {
+        this.input = this.api.prepareCapture ? new BrowserInputController(uiManager.audioManager, this.api, state => {
             this.inputStatus = state;
             this.renderStatus();
             void this.applyUrlRules();
-        });
+        }) : null;
         this.midi = new BrowserMidiSource(uiManager.audioManager, this.api);
         this.media = new BrowserMediaInfo(this.api);
         this.unsubscribe = this.api.onState(state => this.applyState(state));
@@ -111,7 +112,7 @@ export class BrowserView {
             this.unsubscribe?.();
             this.unsubscribeFocus?.();
             this.unsubscribeCommand?.();
-            this.input.unsubscribe?.();
+            this.input?.unsubscribe?.();
             this.midi.dispose();
             this.media.dispose();
             this.resize.disconnect();
@@ -167,7 +168,8 @@ export class BrowserView {
 
     renderStatus() {
         const inputError = ['error', 'deviceError'].includes(this.inputStatus) ? this.inputStatus : null;
-        const pageError = this.state.error ? (this.state.error === 'captureEnded' ? 'error' : 'pageError') : null;
+        const pageErrors = { captureEnded: 'error', mediaUnavailable: 'mediaUnavailable' };
+        const pageError = this.state.error ? pageErrors[this.state.error] ?? 'pageError' : null;
         const key = this.actionError || inputError || pageError;
         this.status.textContent = key ? this.t(key) : '';
         this.status.hidden = !key;
@@ -176,7 +178,7 @@ export class BrowserView {
     navigate(action) {
         if (this.closing) return Promise.resolve(false);
         // Capture must begin on the navigation gesture, before any asynchronous work.
-        const capture = this.input.select();
+        const capture = this.input?.select() ?? Promise.resolve();
         // Navigation can replace the frame while its capture tracks are still starting.
         return capture.then(() => this.visible === false || this.closing ? false : this.run(action));
     }
@@ -230,11 +232,12 @@ export class BrowserView {
         const rules = this.state.settings?.urlRules || [];
         const rulesKey = JSON.stringify(rules);
         const blindActive = this.uiManager?.isDoubleBlindActive?.() === true;
-        const key = JSON.stringify([this.input?.selected === true, this.state.url, rulesKey, blindActive]);
+        const selected = () => this.input?.selected === true;
+        const key = JSON.stringify([selected(), this.state.url, rulesKey, blindActive]);
         if (key === this.ruleEvaluationKey) return;
         this.ruleEvaluationKey = key;
         const revision = this.ruleEvaluationRevision = (this.ruleEvaluationRevision || 0) + 1;
-        if (!this.input?.selected || blindActive) {
+        if (!selected() || blindActive) {
             this.matchedPresetKey = null;
             return;
         }
@@ -245,7 +248,7 @@ export class BrowserView {
         }
         try {
             const presets = await manager.getLoadablePresets();
-            if (revision !== this.ruleEvaluationRevision || !this.input.selected) return;
+            if (revision !== this.ruleEvaluationRevision || !selected()) return;
             if (this.uiManager.isDoubleBlindActive?.()) {
                 this.ruleEvaluationKey = null;
                 this.matchedPresetKey = null;
@@ -467,7 +470,7 @@ export class BrowserView {
         if (this.closing) return this.closing;
         this.closePopup(false);
         this.closing = (async () => {
-            if (await this.input.release() !== true) return false;
+            if (this.input && await this.input.release() !== true) return false;
             return this.uiManager.showEffectPipelineView();
         })().finally(() => { this.closing = null; });
         return this.closing;
@@ -486,7 +489,7 @@ export class BrowserView {
         const top = header?.getBoundingClientRect().bottom || 0;
         const topStyle = `${top / zoomFactor}px`;
         if (this.root.style.top !== topStyle) this.root.style.top = topStyle;
-        const modal = [...document.querySelectorAll('.settings-menu, .modal-overlay, .dialog-overlay, [role="dialog"], dialog[open]')]
+        const modal = [...document.querySelectorAll('.settings-menu, .modal-overlay, .dialog-overlay, .mobile-overflow-menu.mobile-open, [role="dialog"], dialog[open]')]
             .some(node => node !== this.root && node.getClientRects().length > 0 &&
                 getComputedStyle(node).visibility !== 'hidden');
         const visible = this.visible && document.body.classList.contains('view-browser') &&
@@ -511,7 +514,7 @@ export class BrowserView {
         await this.syncPresentation();
         try {
             if (window.confirm(this.t('confirmClear'))) {
-                await this.input.release({ keepSelection: true });
+                await this.input?.release({ keepSelection: true });
                 await this.run(() => this.api.clearSiteData(), 'actionError');
             }
         } finally {

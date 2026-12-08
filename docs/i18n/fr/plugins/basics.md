@@ -149,7 +149,7 @@ La conception FIR autorise des pentes très raides sans la résonance des filtre
 ### Paramètres
 
 - **Phase** : sélectionne **Minimum Phase** ou **Linear Phase**.
-- **Taps** : définit la longueur du filtre FIR. Une valeur élevée améliore la résolution dans le grave et augmente la charge.
+- **Taps** : règle la longueur du filtre FIR de 512 à 131072 coefficients. Le nombre de coefficients double à chaque palier. Un filtre plus long améliore la résolution dans le grave et le respect des pentes raides, mais demande plus de mémoire et de temps de préparation, et augmente le retard en mode Linear Phase.
 - **Latency** : ajoute 0, 128, 256, 512 ou 1024 échantillons de latence déclarée.
 - **Band Count** : sélectionne deux, trois ou quatre bandes, nécessitant respectivement 4, 6 ou 8 canaux de sortie.
 - **Crossover Frequencies** : définit, par ordre croissant, les limites entre les bandes.

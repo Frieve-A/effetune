@@ -14,6 +14,7 @@ import {
 
 const INTERNAL_ACTIVE_STATUS = 'ok';
 const INTERNAL_UNAVAILABLE_STATUS = 'offline';
+const IOS_SESSION_FILE_URI = /^content:\/\/effetune-ios\/tree\/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}(?:\/document(?:\/[A-Za-z0-9_=-]+)+)?$/;
 
 export class WebSqliteCatalogRepository {
   constructor({
@@ -202,8 +203,10 @@ export class WebSqliteCatalogRepository {
   createPlaylistWithItems(request) { return this.#call('createPlaylistWithItems', request); }
   recordRecentlyPlayed(request) { return this.#call('recordRecentlyPlayed', request); }
   listPendingLoudness(request) { return this.#call('listPendingLoudness', request); }
-  playbackSession(request) {
-    if (request.action === 'append' && request.rows.some(row => row.track)) {
+  playbackSession(request, iosDocumentGrants = false) {
+    if (request.action === 'append' && request.rows.some(({ track }) => track &&
+        (iosDocumentGrants !== true || typeof track.path !== 'string' || track.path.length > 8192 ||
+            !IOS_SESSION_FILE_URI.test(track.path)))) {
       throw new TypeError('Web playback sessions require library tracks');
     }
     return this.#call('playbackSession', { ...request, profileKey: '' });

@@ -147,7 +147,7 @@ O projeto FIR permite inclinações muito acentuadas sem a ressonância dos filt
 ### Parâmetros
 
 - **Phase**: seleciona **Minimum Phase** ou **Linear Phase**.
-- **Taps**: define o comprimento do filtro FIR. Valores maiores melhoram a resolução nos graves e aumentam a carga.
+- **Taps**: define o comprimento do filtro FIR, de 512 a 131072 coeficientes. Cada opção tem o dobro dos coeficientes da anterior. Mais coeficientes melhoram a resolução nos graves e a precisão das inclinações mais acentuadas, mas também aumentam o uso de memória, o tempo de preparação e o atraso no modo Linear Phase.
 - **Latency**: adiciona 0, 128, 256, 512 ou 1024 amostras de latência declarada.
 - **Band Count**: seleciona duas, três ou quatro bandas, que exigem respectivamente 4, 6 ou 8 canais de saída.
 - **Crossover Frequencies**: define em ordem crescente os limites entre as bandas.

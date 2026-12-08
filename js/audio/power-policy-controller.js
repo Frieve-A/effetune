@@ -119,6 +119,10 @@ function resourceStateFromContext(context) {
 }
 
 export class PowerPolicyController {
+    get processingContextState() {
+        return this.audioManager.processingContextState ?? this.audioManager.contextManager?.audioContext?.state;
+    }
+
     constructor(audioManager, options = {}) {
         if (!audioManager) throw new TypeError('audioManager is required');
         this.audioManager = audioManager;
@@ -469,7 +473,7 @@ export class PowerPolicyController {
         const wakes = directive => directive === ProcessingDirective.FULL_PROCESS ||
             directive === ProcessingDirective.ALLOW_AUTOMATIC;
         return this.started && this.effectiveState !== AudioPowerState.SUSPENDED &&
-            this.audioManager.contextManager?.audioContext?.state === 'running' &&
+            this.processingContextState === 'running' &&
             wakes(this.processingDirective) &&
             (!this.pendingCommand ||
                 this.pendingCommand.directive === ProcessingDirective.FULL_PROCESS) &&
@@ -505,7 +509,7 @@ export class PowerPolicyController {
         if (this.gestureResumeInProgress > 0) return false;
         if (this.transition.state === 'releasing-input') return false;
         if (this.leases.getSnapshot().resourceMutationInProgress === true) return false;
-        if (this.audioManager.contextManager?.audioContext?.state !== 'running') return false;
+        if (this.processingContextState !== 'running') return false;
         const route = this._deriveRouteAndPlayerFacts();
         const input = route.inputSnapshot;
         if (input.state !== InputResourceState.LIVE ||
@@ -1077,7 +1081,7 @@ export class PowerPolicyController {
             // Live MIDI wakes the processor on enqueue while automatic
             // monitoring is in effect, so its lease needs no command then.
             selfWakeLeases: this.processingDirective === ProcessingDirective.ALLOW_AUTOMATIC &&
-                context?.state === 'running'
+                this.processingContextState === 'running'
                 ? lease.leases.filter(item => item.mode === 'force-active' &&
                     item.reason === MIDI_INPUT_LEASE_REASON).length
                 : 0,
@@ -1268,7 +1272,7 @@ export class PowerPolicyController {
 
     _clearRecoveredTransitionError() {
         if (this.transitionError?.recoverable !== true || this.pendingCommand) return;
-        const contextState = this.audioManager.contextManager?.audioContext?.state;
+        const contextState = this.processingContextState;
         if (this.effectiveState === AudioPowerState.SUSPENDED) {
             // The policy-desired suspension is in effect; a leftover recoverable
             // error from an earlier failed transition is no longer current.
@@ -1335,7 +1339,7 @@ export class PowerPolicyController {
                     const suspended = await this.audioManager.contextManager
                         ?.suspendForPowerPolicy?.();
                     if (suspended !== true ||
-                        this.audioManager.contextManager?.audioContext?.state !== 'suspended') {
+                        this.processingContextState !== 'suspended') {
                         throw new Error('AudioContext did not enter suspended state');
                     }
                     this._clearRecoveredTransitionError();
@@ -1358,7 +1362,7 @@ export class PowerPolicyController {
             }
             if (deferInputReleaseUntilSuspend &&
                 this.effectiveState === AudioPowerState.SUSPENDED &&
-                this.audioManager.contextManager?.audioContext?.state === 'suspended' &&
+                this.processingContextState === 'suspended' &&
                 canApplyInputRelease(decision.inputReleaseRequest)) {
                 const now = this.now();
                 const currentDecision = decidePowerTarget(
@@ -2696,7 +2700,7 @@ export class PowerPolicyController {
             ).then(result => {
                 if (gestureOperation.outputPromise === outputPromise &&
                     result !== false && !gestureOperation.contextWasRunning &&
-                    this.audioManager.contextManager?.audioContext?.state === 'running') {
+                    this.processingContextState === 'running') {
                     this._freezeSuspendedTemporalElapsed();
                 }
                 return result;
@@ -2730,7 +2734,7 @@ export class PowerPolicyController {
         if (resumeKind === ResumeKind.UNEXPECTED_RECOVERY &&
             this.effectiveState !== AudioPowerState.SUSPENDED &&
             this.manualResumeRequired !== true &&
-            this.audioManager.contextManager?.audioContext?.state === 'running') {
+            this.processingContextState === 'running') {
             if (this.transitionError?.recoverable === true) {
                 this.transitionError = null;
                 this._emitSnapshot();
@@ -2783,7 +2787,7 @@ export class PowerPolicyController {
             resourceVersion: 0,
             resourcesChanged: null,
             contextWasRunning: inheritedRollback?.contextWasRunning ??
-                this.audioManager.contextManager?.audioContext?.state === 'running',
+                this.processingContextState === 'running',
             bridgeWasPaused: inheritedRollback?.bridgeWasPaused ??
                 (!!audioElement && audioElement.paused === true),
             inheritedInputResource: inheritedRollback?.inputResource || null,
@@ -2829,7 +2833,7 @@ export class PowerPolicyController {
                     let inputMutationBefore = gestureOperation.inputMutationBefore;
                     const contextReady = results[0].status === 'fulfilled' &&
                         results[0].value !== false &&
-                        this.audioManager.contextManager?.audioContext?.state === 'running';
+                        this.processingContextState === 'running';
                     const bridgeReady = results[1].status === 'fulfilled' &&
                         results[1].value !== false;
                     let inputReady = !needsInput || results[2].status === 'fulfilled';
@@ -2911,11 +2915,11 @@ export class PowerPolicyController {
                         if (!gestureOperation.rollbackOwnershipTransferred &&
                             !predecessorCommitted &&
                             !gestureOperation.contextWasRunning &&
-                            this.audioManager.contextManager?.audioContext?.state === 'running') {
+                            this.processingContextState === 'running') {
                             const suspended = await this.audioManager.contextManager
                                 ?.suspendForPowerPolicy?.();
                             if (suspended !== false &&
-                                this.audioManager.contextManager?.audioContext?.state === 'suspended') {
+                                this.processingContextState === 'suspended') {
                                 this.effectiveState = AudioPowerState.SUSPENDED;
                                 this.processingDirective = ProcessingDirective.SUSPENDED;
                                 this._startSuspendedTemporalInterval({ preserveCompleted: true });
@@ -3082,20 +3086,20 @@ export class PowerPolicyController {
         return this.effectiveState === AudioPowerState.ACTIVE &&
             this.processingDirective === ProcessingDirective.FULL_PROCESS &&
             this.transition.state === 'stable' &&
-            this.audioManager.contextManager?.audioContext?.state === 'running';
+            this.processingContextState === 'running';
     }
 
     ensureActiveForAutomaticPlayback() {
         // Staged activation owns power-state promotion and fresh-render proof.
         // Automatic transport may continue only while its authorized context is still running.
         return Promise.resolve(
-            this.audioManager.contextManager?.audioContext?.state === 'running'
+            this.processingContextState === 'running'
         );
     }
 
     _recordedResume(resumeKind, trigger, reason, input) {
         const fields = { trigger, resumeKind, reason, startedAtEpochMs: this.now(),
-            contextState: this.audioManager.contextManager?.audioContext?.state,
+            contextState: this.processingContextState,
             effectiveState: this.effectiveState, inputState: input?.state ?? this.audioManager.ioManager?.inputResourceState };
         const failed = error => recordDiagnosticEvent('resume', { ...fields, result: 'error', errorName: error?.name });
         try {
@@ -3541,7 +3545,7 @@ export class PowerPolicyController {
     _reportDesktopAudioActivity(snapshot) {
         const report = this.windowRef?.electronAPI?.reportDesktopAudioActivity;
         if (typeof report !== 'function') return;
-        const contextRunning = this.audioManager.contextManager?.audioContext?.state === 'running';
+        const contextRunning = this.processingContextState === 'running';
         const nodes = this._getActiveWorkletNodes();
         const tokens = this._getTokensAndGuards().tokens;
         const now = this.now();
@@ -3688,7 +3692,7 @@ export class PowerPolicyController {
             manualResumeRequired: this.manualResumeRequired,
             resourceStatus: {
                 context: {
-                    state: resourceStateFromContext(context),
+                    state: this.processingContextState ?? resourceStateFromContext(context),
                     operationId: this.transition.operationId,
                     observedAtEpochMs: now,
                     errorCode: null

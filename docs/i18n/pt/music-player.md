@@ -16,6 +16,8 @@ Abra um arquivo de música no EffeTune para ouvi-lo com a cadeia de efeitos atua
 
 Para usar apenas o player, defina **Dispositivo de Entrada:** como **Nenhum (somente player de arquivos de música)** em **Configuração de Áudio**; assim o EffeTune não usa uma entrada de áudio ao vivo.
 
+**Versão nativa do iOS em desenvolvimento.** Inicie a reprodução antes de bloquear a tela para usar os controles do sistema. Se uma ligação interromper a faixa, retome a reprodução na tela bloqueada ou no EffeTune.
+
 ## Arquivos DSD {#dsd-files}
 
 Abra arquivos `.dsf` (DSF) ou `.dff` (DSDIFF) como qualquer outro arquivo de música. Arquivos DFF sem compressão e comprimidos com DST são compatíveis. O EffeTune converte DSD64, DSD128 e DSD256 de até seis canais (5.1) em PCM para reproduzi-los com os efeitos atuais. O dispositivo de áudio recebe PCM, não DSD nativo nem DoP.
@@ -62,6 +64,7 @@ Notas, pausas, acordes, vozes, ligaduras de prolongamento, mudanças de andament
 - Para mudar a ordem de reprodução, expanda o player e arraste a faixa até a linha que indica a posição desejada. Você também pode clicar com o botão direito na faixa (ou tocar e segurar na tela sensível ao toque). Escolha **Mover para cima** ou **Mover para baixo** para deslocá-la uma posição, ou **Mover para o início** ou **Mover para o fim** para colocá-la na primeira ou na última posição da fila. A faixa que você está ouvindo continua tocando.
 - Pausar, retomar ou fechar o player com **×** aplica um fade curto para evitar estalos.
 - Clique no botão de velocidade ao lado de **Aleatório** para escolher uma das nove predefinições ou definir qualquer velocidade de `0.25x` a `4x` em passos de `0.01x`. **Manter o tom** vem ativado por padrão, mantendo o tom constante quando a velocidade muda; desative-o para que o tom suba e desça com a velocidade, como em uma fita ou em um disco.
+  No iOS, com o **Core Audio**, os arquivos reproduzidos via UPnP ou Subsonic só tocam na velocidade normal (`1x`), com exceção dos arquivos DSD.
 - No aplicativo desktop, escolha **Visualizar > Minirreprodutor** (`Ctrl/Cmd+Shift+M`) ou clique no botão de minirreprodutor do player para mudar para uma janela compacta. Clique no botão de fixar para mantê-la sempre no topo.
 
 O Player também exibe [música em rede](openhome.md) e, no aplicativo de desktop, AirPlay. Durante o AirPlay, as informações da faixa, a capa e o tempo aparecem quando enviados pelo dispositivo de origem; passe o ponteiro sobre o título para ver mais detalhes. Controle a reprodução e o volume no dispositivo de origem. Fechar o Player com **×**, ou usar **Parar**, encerra essa sessão, mas o receptor continua ativado e disponível para uma nova conexão.

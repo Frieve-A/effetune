@@ -24,7 +24,7 @@ const PAGED_KEYS = [
   'library.paged.previous', 'library.paged.next',
   'library.browse.folders', 'library.browse.tracksInFolder',
   'library.browse.viewTree', 'library.browse.viewFlat', 'library.state.emptyFolder',
-  'library.search.playlistsPlaceholder', 'library.search.showAll',
+  'library.search.playlistsPlaceholder',
   'library.status.unresolved',
   'library.properties.sourceType', 'library.properties.cueTrack',
   'library.properties.cuePath', 'library.properties.sourcePath',
@@ -47,6 +47,7 @@ const PAGED_KEYS = [
   'library.error.playbackStartFailed', 'error.playbackCommandFailed'
 ];
 const REMOVED_LIBRARY_KEYS = [
+  'library.search.showAll',
   'library.action.reorder',
   'library.action.remove',
   'library.paged.exportSkippedCueTracks',

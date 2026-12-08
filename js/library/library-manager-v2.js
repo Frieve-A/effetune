@@ -84,25 +84,17 @@ function normalizeContextRequest(request = {}) {
   if (request.endpoint === 'entities' && typeof request.entityType === 'string') {
     const includeSystemPlaylists = request.entityType === 'playlist' &&
       request.includeSystemPlaylists === true;
-    const publicRequest = {
-      endpoint: 'entities',
-      entityType: request.entityType,
+    const fields = {
       query: String(request.query ?? ''),
+      ...(request.trackQuery ? { trackQuery: String(request.trackQuery) } : {}),
       sort: request.sort ?? 'name',
       direction: request.direction === 'desc' ? 'desc' : 'asc',
       scope: null,
       ...(request.entityType === 'playlist' ? { includeSystemPlaylists } : {})
     };
     return {
-      publicRequest,
-      clientRequest: {
-        endpoint: `entities:${request.entityType}`,
-        query: publicRequest.query,
-        sort: publicRequest.sort,
-        direction: publicRequest.direction,
-        scope: null,
-        ...(request.entityType === 'playlist' ? { includeSystemPlaylists } : {})
-      }
+      publicRequest: { endpoint: 'entities', entityType: request.entityType, ...fields },
+      clientRequest: { endpoint: `entities:${request.entityType}`, ...fields }
     };
   }
   throw createRepositoryError('invalidQuery', 'Catalog context endpoint is invalid');

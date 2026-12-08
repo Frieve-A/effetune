@@ -11,6 +11,7 @@ import { createDsdDecoder } from '../../audio/dsd/dsd-decoder.js';
 import { createDsdSpeedDecoder } from '../../audio/dsd/dsd-speed-decoder.js';
 import { openDsdWorkerReader } from './dsd-range-channel.js';
 import { DSD_RANGE_BYTE_CAP } from './dsd-source.js';
+import { getRegionEndTime, getRegionStartTime, isRegionPlayableInMedia } from './playback-region.js';
 import {
   createRollingPcmEnvelope,
   FixedPlanarSlabAssembler,
@@ -142,10 +143,16 @@ async function openSource(message) {
         (decoderConfig?.codec !== undefined && typeof decoderConfig.codec !== 'string')) {
       throw codedError('metadata-invalid');
     }
-    const totalFrames = pcmFramesForDuration(durationSec, sampleRate);
-    if (totalFrames === null) {
+    const fileFrames = pcmFramesForDuration(durationSec, sampleRate);
+    if (fileFrames === null) {
       throw codedError('duration-overflow');
     }
+    const region = message.playbackRegion;
+    if (region && !isRegionPlayableInMedia(region, durationSec)) throw codedError('playback-region-invalid');
+    const startFrame = region ? Math.round(getRegionStartTime(region) * sampleRate) : 0;
+    const endTime = getRegionEndTime(region);
+    const totalFrames = (endTime === null ? fileFrames : Math.round(endTime * sampleRate)) - startFrame;
+    const playbackDuration = region ? totalFrames / sampleRate : durationSec;
     const ids = idsFrom(message);
     const recycledPlanes = [];
     const assembler = new FixedPlanarSlabAssembler({
@@ -164,8 +171,11 @@ async function openSource(message) {
       freePoolPerSizeClass: message.freePoolPerSizeClass,
       sampleRate,
       channelCount,
-      durationSec,
+      durationSec: playbackDuration,
       totalFrames,
+      region,
+      startFrame,
+      endTime: endTime ?? durationSec,
       containerMimeType: format.mimeType,
       codec,
       decoderConfigCodec: decoderConfig?.codec ?? null,
@@ -180,11 +190,11 @@ async function openSource(message) {
       slabCreditWaiter: null
     };
     input = null;
-    owner.iterator = owner.sink.samples(0, durationSec)[Symbol.asyncIterator]();
+    owner.iterator = owner.sink.samples(startFrame / sampleRate, owner.endTime)[Symbol.asyncIterator]();
     post(createRollingPcmEnvelope(RollingPcmEvent.READY, ids, {
       sampleRate,
       channelCount,
-      durationSec,
+      durationSec: playbackDuration,
       totalFrames,
       containerMimeType: owner.containerMimeType,
       codec,
@@ -212,7 +222,7 @@ async function fill(message) {
     throw codedError('fill-target-invalid');
   }
   while (!state.ended && state.sentFrame < message.targetFrame) {
-    const result = await state.iterator.next();
+    const result = state.region && state.decodedFrame === state.totalFrames ? { done: true } : await state.iterator.next();
     if (!currentOwner(message) || state.disposed) {
       result.value?.close?.();
       return;
@@ -252,7 +262,7 @@ async function appendSample(state, sample) {
   }
   let sourceOffset = 0;
   let frameCount = sample.numberOfFrames;
-  const timestampFrame = Math.round(sample.timestamp * state.sampleRate);
+  const timestampFrame = Math.round(sample.timestamp * state.sampleRate) - state.startFrame;
   if (!Number.isSafeInteger(timestampFrame)) throw codedError('decoded-timestamp-invalid');
   if (timestampFrame + frameCount <= state.decodedFrame) return true;
   if (timestampFrame > state.decodedFrame) throw codedError('decoded-timestamp-gap');
@@ -260,6 +270,7 @@ async function appendSample(state, sample) {
     sourceOffset = state.decodedFrame - timestampFrame;
     frameCount -= sourceOffset;
   }
+  if (state.region) frameCount = Math.min(frameCount, state.totalFrames - state.decodedFrame);
   if (frameCount <= 0) return true;
   const sourcePlanes = Array.from({ length: state.channelCount }, (_, channel) => {
     const plane = new Float32Array(sample.numberOfFrames);
@@ -311,8 +322,8 @@ async function seek(message) {
   state.assembler.reset(message.frame);
   await state.iterator?.return?.();
   if (!state.dsdDecoder) state.iterator = state.sink.samples(
-    message.frame / state.sampleRate,
-    state.durationSec
+    (state.startFrame + message.frame) / state.sampleRate,
+    state.endTime
   )[Symbol.asyncIterator]();
   post(createRollingPcmEnvelope(RollingPcmEvent.QUEUE_STATE, state.ids, {
     decodedFrame: state.decodedFrame,

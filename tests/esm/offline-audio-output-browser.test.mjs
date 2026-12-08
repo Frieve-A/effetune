@@ -65,6 +65,47 @@ test('FLAC and WAV output encode and decode in Chromium while local codec assets
       });
       await page.waitForFunction(() => Boolean(window.__offlineAudioOutputSmoke));
 
+      // Network output uses the same browser bundle, but emits a playable stream before knowing its length.
+      const live = await page.evaluate(async () => {
+        const { IOSNetworkOutput } = await import('/js/ios/network-output.js');
+        const pieces = [];
+        const bridge = { on() { return () => {}; }, async request(name, args) {
+          if (name === 'stream.flac' && args.data) pieces.push(Uint8Array.from(atob(args.data), value => value.charCodeAt(0)));
+        } };
+        const host = new IOSNetworkOutput(bridge, window);
+        const id = 'uuid:live', generation = crypto.randomUUID(), connection = 'receiver';
+        const session = { type: 'upnp', generation, state: 'playing', encoders: new Map(),
+          delay: { remaining: 0, process: value => value } };
+        host.sessions.set(id, session);
+        const context = new OfflineAudioContext(2, 2048, 44100);
+        try {
+          await host.changeEncoder({ id, generation, connection, open: true });
+          const value = (i, ch) => ((i * (ch ? 193 : 97)) % 65536) - 32768;
+          for (let b = 0; b < 16; b++) {
+            const pcm = new Int16Array(4096);
+            for (let i = 0; i < 2048; i++) for (let ch = 0; ch < 2; ch++) pcm[i * 2 + ch] = value(b * 2048 + i, ch);
+            await host.sendPacket({ data: pcm.buffer });
+          }
+          const deadline = performance.now() + 8000;
+          while (pieces.reduce((total, bytes) => total + bytes.length, 0) < 10000 && performance.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          const file = await new Blob(pieces).arrayBuffer();
+          const decoded = await context.decodeAudioData(file.slice(0));
+          let matches = true;
+          for (let ch = 0; ch < 2; ch++) {
+            const channel = decoded.getChannelData(ch);
+            // Chromium normalizes positive S16 to +1 at 32767 and negative S16 to -1 at -32768.
+            for (let i = 0; i < channel.length; i++) {
+              if (Math.round(channel[i] * (channel[i] > 0 ? 32767 : 32768)) !== value(i, ch)) { matches = false; break; }
+            }
+          }
+          return { header: new TextDecoder().decode(file.slice(0, 4)), channels: decoded.numberOfChannels,
+            rate: decoded.sampleRate, frames: decoded.length, matches };
+        } finally { host.dispose(); }
+      });
+      assert.deepEqual({ ...live, frames: live.frames >= 4096 }, { header: 'fLaC', channels: 2, rate: 44100, frames: true, matches: true });
+
       for (const expected of [
         { numberOfChannels: 1, sampleRate: 44100, flacSampleFormat: 'pcm16', bitsPerSample: 16 },
         {

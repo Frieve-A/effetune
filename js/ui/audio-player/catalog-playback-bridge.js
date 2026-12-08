@@ -4,7 +4,7 @@ import {
   createPlaybackSourceResolutionScope,
   isPlaybackSourceResolutionScope
 } from './playback-sequence.js';
-import { holdAndroidScreenOn } from '../../android/bridge.js';
+import { holdMobileScreenOn } from '../../mobile/host.js';
 
 const PLAYBACK_DESTINATIONS = Object.freeze({
   play: 'replace',
@@ -53,7 +53,7 @@ export class CatalogPlaybackBridge {
       return this.uiManager.networkMusic.playSelection(request);
     }
     this.uiManager.invalidatePlaybackSessionRestore?.();
-    const releaseScreen = holdAndroidScreenOn();
+    const releaseScreen = holdMobileScreenOn();
     let screenHandedOff = false;
     try {
       const receipt = await this.#startLocal(request, destination, releaseScreen);

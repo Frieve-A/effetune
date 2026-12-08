@@ -166,6 +166,8 @@ Just Intonation ajusta a altura das notas em gravações de estudo e acompanhame
 - Em passagens densas de coral, cordas ou órgão, a altura original pode continuar audível junto com a nota ajustada, dando a impressão de som duplicado. Em algumas gravações de órgão ou coral, os batimentos também podem aumentar.
 - A tonalidade escolhida vale durante toda a reprodução. Acordes fora dessa tonalidade e gravações que já usam outra afinação podem soar pior. Se os batimentos aumentarem ou as notas parecerem duplicadas, desligue o efeito para comparar.
 
+Para usar este efeito com Python, JavaScript ou AudioWorklet, consulte a [referência da API da biblioteca DSP (em inglês)](/dsp/effects/just-intonation/#contract).
+
 ## Phaser
 
 Mistura o som original com cópias filtradas para criar picos e vales móveis. Classic vai e volta; Barber-pole sugere movimento contínuo para cima ou para baixo.

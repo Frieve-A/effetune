@@ -185,7 +185,7 @@ export class PluginListManager {
     // Load the installed classes once and rebuild the list whenever they change.
     async loadPluginHostCatalog() {
         const Hosted = window.HostedPlugin;
-        const api = window.electronAPI?.pluginHostV1;
+        const api = window.electronAPI?.pluginHostV1 ?? window.effetuneIOSPluginHost;
         if (this._pluginHostCatalogRequested || !Hosted || !api || Hosted.hostUnavailableReason() === 'webOnly') return;
         this._pluginHostCatalogRequested = true;
         const apply = catalog => {

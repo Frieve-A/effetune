@@ -29,7 +29,7 @@ function textOf(element) {
 function createHarness({
   variant = 'simd', useWasmDsp = true, audioDriver = 'standard', missing = null, fail = null,
   audioEngine,
-  android = false,
+  android = false, ios = false, iosDriver,
   stubPluginLoader = true,
   unsupportedReason = 'WebAssembly DSP is not enabled for this plugin'
 } = {}) {
@@ -102,7 +102,10 @@ function createHarness({
     },
     startRendererWatchdogHeartbeat() {},
     isAndroidHost: () => android,
-    loadAudioPreferences: async () => ({ useWasmDsp, audioDriver }),
+    isIOSHost: () => ios,
+    iosAudioDriver: preferences => preferences.iosAudioDriver === 'standard' ? 'standard' : 'coreaudio',
+    withMobileScreenOn: work => work(),
+    loadAudioPreferences: async () => ({ useWasmDsp, audioDriver, iosAudioDriver: iosDriver }),
     copyTextToClipboard: async text => { clipboard.push(text); return true; },
     alert() {},
     console: { error(...args) { calls.push(['error', ...args]); } },
@@ -318,6 +321,23 @@ test('Android offers only native and limits it to native sample rates', async ()
   assert.deepEqual(sampleRate.options.map(option => option.value), ['192000']);
   assert.equal(sampleRate.value, '192000');
   assert.equal(h.document.getElementById('run-score').disabled, false);
+});
+
+test('iOS selects its native benchmark without a desktop bridge and keeps the web engines selectable', async () => {
+  const h = createHarness({ ios: true });
+  await h.events.load();
+  const select = h.document.getElementById('dsp-mode');
+  assert.equal(select.value, BENCHMARK_DSP_MODES.NATIVE);
+  assert.deepEqual(select.children.map(option => option.value),
+    [BENCHMARK_DSP_MODES.JAVASCRIPT, BENCHMARK_DSP_MODES.WEBASSEMBLY, BENCHMARK_DSP_MODES.NATIVE]);
+});
+
+test('iOS Standard starts benchmarks with the selected web engine and still offers Native', async () => {
+  const h = createHarness({ ios: true, iosDriver: 'standard', useWasmDsp: false });
+  await h.events.load();
+  const select = h.document.getElementById('dsp-mode');
+  assert.equal(select.value, BENCHMARK_DSP_MODES.JAVASCRIPT);
+  assert.ok(select.children.some(option => option.value === BENCHMARK_DSP_MODES.NATIVE));
 });
 
 test('JavaScript creates no score runtime and baseline closes without processing any blocks', async () => {

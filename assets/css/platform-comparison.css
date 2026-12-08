@@ -1,0 +1,107 @@
+.platform-comparison [hidden] {
+  display: none;
+}
+
+.comparison-controls,
+.comparison-options fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: .5rem .8rem .8rem;
+}
+
+.comparison-controls > legend,
+.comparison-options legend {
+  padding-inline: .3rem;
+  font-weight: 700;
+}
+
+.comparison-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: start;
+  gap: .4rem .75rem;
+  margin-block-start: .5rem;
+}
+
+.comparison-controls label {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 1.9rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.comparison-controls input {
+  accent-color: var(--green);
+}
+
+.markdown-body .comparison-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1.25rem;
+  list-style: none;
+  margin-block: 1.2rem;
+  padding: 0;
+}
+
+.comparison-legend li + li {
+  margin: 0;
+}
+
+.comparison-scroll {
+  position: relative;
+  overflow-x: auto;
+  max-width: 100%;
+  margin-bottom: .8rem;
+}
+
+.comparison-scroll:focus-visible {
+  outline: 2px solid var(--cyan);
+}
+
+.comparison-scroll table {
+  display: table;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 0;
+  font-size: .9rem;
+  line-height: 1.4;
+}
+
+.comparison-scroll th,
+.comparison-scroll td {
+  padding: .4rem .6rem;
+  border-width: 0 0 1px;
+  border-inline-end: 1px solid var(--line);
+  vertical-align: middle;
+  text-align: center;
+}
+
+.comparison-scroll thead th {
+  border-block-start: 1px solid var(--line);
+  min-width: 5.8rem;
+}
+
+.comparison-scroll tr > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-width: min(10rem, 40vw);
+  max-width: 15rem;
+  border-inline-start: 1px solid var(--line);
+  background: var(--surface-strong);
+  text-align: start;
+}
+
+.comparison-supported { color: var(--green); }
+.comparison-limited { color: var(--amber); }
+.comparison-unavailable { color: var(--muted); }
+
+.markdown-body .comparison-note {
+  margin-block: .35rem;
+  color: var(--muted);
+  font-size: .9rem;
+}

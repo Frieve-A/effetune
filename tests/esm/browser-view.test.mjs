@@ -6,11 +6,15 @@ import { withGlobals } from '../helpers/global-test-utils.mjs';
 function bookmarkHarness() {
     const events = [];
     const element = () => ({
-        style: {}, dataset: {}, children: [], value: '',
+        style: {}, dataset: {}, children: [], value: '', listeners: new Map(),
         append(child) { this.children.push(child); },
-        setAttribute() {}, addEventListener() {}, focus() {},
+        setAttribute() {}, focus() {},
+        addEventListener(event, listener) { this.listeners.set(event, listener); },
+        removeEventListener(event, listener) {
+            if (this.listeners.get(event) === listener) this.listeners.delete(event);
+        },
         remove() { events.push('removePopup'); },
-        replaceChildren() { this.children = []; }, querySelector() { return null; }
+        replaceChildren() { this.children = []; }, querySelector() { return null; }, querySelectorAll() { return []; }
     });
     const view = Object.assign(Object.create(BrowserView.prototype), {
         visible: true, root: element(), content: element(), bookmarkButton: element(),
@@ -79,6 +83,30 @@ test('the browser menu opens the configured or default start page even without a
                 startPage || 'https://effetune.frieve.com/streaming/']);
         });
     }
+});
+
+test('URL presets follow the selected Browser input after switching to the effects view', async () => {
+    const { view } = bookmarkHarness();
+    const preset = { name: 'Record' };
+    const applied = [];
+    view.state.settings.urlRules = [{ pattern: 'example.com/*', preset: 'Record', enabled: true }];
+    view.uiManager = { pipelineManager: { presetManager: {
+        getLoadablePresets: async () => ({ Record: preset }),
+        loadPreset: async candidate => applied.push(candidate)
+    } } };
+    view.input = { selected: false };
+    await view.applyUrlRules();
+    assert.deepEqual(applied, []);
+    view.input.selected = true;
+    await view.applyUrlRules();
+    assert.deepEqual(applied, [preset]);
+    view.hide();
+    assert.equal(view.input.selected, true);
+    await view.applyUrlRules();
+    assert.deepEqual(applied, [preset]);
+    view.input.selected = false;
+    await view.applyUrlRules();
+    assert.equal(view.matchedPresetKey, null);
 });
 
 test('the native browser hides while Settings is open and returns when it closes', async () => {
@@ -173,6 +201,11 @@ test('normal browser audio states have no visible status', () => {
     view.renderStatus();
     assert.equal(view.status.hidden, false);
     assert.equal(view.status.textContent, 'deviceError');
+    view.state.error = 'mediaUnavailable';
+    view.inputStatus = 'active';
+    view.renderStatus();
+    assert.equal(view.status.hidden, false);
+    assert.equal(view.status.textContent, 'mediaUnavailable');
 });
 
 test('browser commands preserve popup editing and cannot navigate a hidden browser', async () => {
@@ -193,6 +226,75 @@ test('browser commands preserve popup editing and cannot navigate a hidden brows
     view.visible = false;
     await view.handleCommand({ action: 'back' });
     assert.deepEqual(calls, ['capture', 'back', 'stop']);
+});
+
+test('desktop Browser controls work without capture and release their listeners on pagehide', async () => {
+    const { document: harnessDocument } = bookmarkHarness();
+    const element = harnessDocument.createElement;
+    const calls = [];
+    const subscriptions = new Map();
+    const subscribe = event => callback => {
+        subscriptions.set(event, callback);
+        return () => subscriptions.delete(event);
+    };
+    const state = { url: 'https://example.com/current', canGoBack: true, canGoForward: true,
+        settings: { startPage: 'https://example.com/start' } };
+    const api = {
+        getState: async () => state,
+        onState: subscribe('state'), onFocusAddress: subscribe('focus'), onCommand: subscribe('command'),
+        onMedia: subscribe('media'), onMidi: subscribe('midi'),
+        back: async () => { calls.push('back'); return state; },
+        forward: async () => { calls.push('forward'); return state; },
+        reload: async () => { calls.push('reload'); return state; },
+        stop: async () => { calls.push('stop'); return state; },
+        navigate: async url => { calls.push(url); return { ...state, url }; },
+        clearSiteData: async () => { calls.push('clear'); return state; },
+        setPresentation: async () => {}
+    };
+    const document = Object.assign(element(), harnessDocument, {
+        body: Object.assign(element(), { classList: { contains: key => key === 'view-browser' } }),
+        querySelectorAll: () => []
+    });
+    const window = Object.assign(element(), { electronAPI: { browser: api }, confirm: () => true });
+    const observed = new Set();
+    class Observer {
+        observe(node) { this.node = node; observed.add(node); }
+        disconnect() { observed.delete(this.node); }
+    }
+    await withGlobals({ document, window, ResizeObserver: Observer, MutationObserver: Observer,
+        getComputedStyle: () => ({}) }, async () => {
+        const view = new BrowserView({ t: key => key, audioManager: {}, showEffectPipelineView: () => true });
+        assert.equal(view.input, null);
+        view.content.getBoundingClientRect = () => ({ x: 0, y: 0, width: 800, height: 500 });
+        view.address.focus = () => { document.activeElement = view.address; };
+        view.address.blur = () => { document.activeElement = null; };
+        view.address.select = () => { calls.push('select'); };
+        await view.show();
+        assert.equal(observed.size, 2);
+
+        await subscriptions.get('command')({ action: 'address' });
+        await view.back.listeners.get('click')();
+        await view.forward.listeners.get('click')();
+        await view.reload.listeners.get('click')();
+        subscriptions.get('state')({ ...state, loading: true });
+        await view.reload.listeners.get('click')();
+        view.address.value = 'https://example.com/draft';
+        view.address.listeners.get('keydown')({ key: 'Escape' });
+        assert.equal(view.address.value, state.url);
+        view.address.value = 'https://example.com/next';
+        await view.root.children[0].children.find(button => button.dataset.browserLabel === 'go').listeners.get('click')();
+        assert.equal(view.state.url, 'https://example.com/next');
+        await view.clearSiteData();
+        assert.deepEqual(calls, ['https://example.com/start', 'select', 'back', 'forward',
+            'reload', 'stop', 'https://example.com/next', 'clear']);
+        assert.equal(await view.close(), true);
+
+        window.listeners.get('pagehide')();
+        assert.equal(subscriptions.size, 0);
+        assert.equal(observed.size, 0);
+        assert.equal(window.listeners.has('resize'), false);
+        assert.equal(document.listeners.size, 0);
+    });
 });
 
 test('clear site data hides the native view through confirmation and restores presentation on failure', async () => {

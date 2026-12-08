@@ -40,6 +40,30 @@ class ValidationAndEffectsTests(unittest.TestCase):
         with self.assertRaises(effetune.EffectError):
             effetune._generated_effects.create_effect("NotAnEffect")
 
+    def test_just_intonation_round_trip_and_pair_processing(self) -> None:
+        effect = effetune.JustIntonation(key="F#", mode="Minor", channel="34")
+        document = effetune.Chain([effect]).to_dict()
+        chain = effetune.Chain.from_preset(json.dumps(document))
+        self.assertEqual(chain.to_dict(), document)
+        self.assertEqual(chain.effects[0].parameters, {"key": "F#", "mode": "Minor"})
+        with self.assertRaises(effetune.ValidationError):
+            effetune.JustIntonation(key="Db")
+        with self.assertRaises(effetune.ValidationError):
+            chain.stream(44_100, channels=4)
+        with self.assertRaises(effetune.ValidationError):
+            effetune.Chain([effetune.JustIntonation(channel="left")]).stream(
+                48_000, channels=2
+            )
+
+        with chain.stream(96_000, channels=4) as stream:
+            latency = stream.latency_samples
+            self.assertEqual(latency, 11956)
+            source = np.zeros((4, latency + 64), dtype=np.float32)
+            source[:, 0] = [0.25, -0.25, 0.125, -0.125]
+            output = stream.process(source)
+        np.testing.assert_array_equal(np.argmax(np.abs(output), axis=1), [latency] * 4)
+        np.testing.assert_allclose(output[:, latency], source[:, 0], atol=1e-6, rtol=0)
+
     def test_generated_catalog_imports_and_constructs_all_approved_classes(self) -> None:
         self.assertEqual(len(EFFECT_CLASSES), len(EFFECT_METADATA["effects"]))
         self.assertIn("BassExtender", EFFECT_CLASSES)

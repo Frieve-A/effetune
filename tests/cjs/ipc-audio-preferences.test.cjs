@@ -196,6 +196,12 @@ test('Electron keeps the existing silent-input in-place policy', () => {
     { applyInPlace: 'silent-input' },
     noInput
   ), false);
+  assert.equal(canPersistAudioPreferencesWithoutReload(
+    { ...previous, audioDriver: 'wasapi' },
+    { inputDeviceId: noInput, wasapiExclusive: true },
+    { applyInPlace: 'silent-input' },
+    noInput
+  ), false);
 });
 
 function registerAudioPreferencesHandlers(userDataPath, mainWindow) {

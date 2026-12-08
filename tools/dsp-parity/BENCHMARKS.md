@@ -1,8 +1,69 @@
 # DSP Benchmark Baselines
 
-Update this file at each migration phase boundary using `bench.mjs`. Record the exact
-commit, Node version, CPU, operating system, build flags, and command with every result.
-Realtime factor is seconds of audio processed per second of CPU time; higher is better.
+This file tracks performance of the shared C++ DSP Core and of the public
+DSP Library interfaces. The library results use the public Python and
+JavaScript APIs. The preset and migration results use the DSP parity tool.
+
+## DSP Library Package Benchmarks
+
+Measured on 2026-12-08 using the 0.22.0 development packages built from the
+working tree at `602a80a63382c21c8273d39101ad5a43f3afde97`. The host was an Intel
+Core i9-13900KF running Windows 11 Pro x64 build 26300 with the Balanced power
+plan. The installed Python wheel used CPython 3.12.8, NumPy 2.2.4, and MSVC
+19.44.35211 in CMake Release mode (`/O2 /Ob2 /DNDEBUG`). JavaScript used Node
+v24.13.0 and the package's Emscripten 6.0.13 Release artifacts (`-O3 -flto`,
+plus `-msimd128` for SIMD). The WASM source digest was
+`sha256:46bc47dea6b82385f2bf3a4889fc96510e85b5117ad82bc938eea5257cce57aa`.
+
+The public `Chain.process` benchmark renders one 8.192-second buffer per call
+with 4,096-frame internal blocks. The public stream benchmark feeds the same
+signal in successive 128-frame calls to an already opened stream. Both use
+48 kHz stereo planar Float32 audio, two warmup trials, and seven timed trials.
+The signal is generated in memory and the effect parameters are shared by both
+runners. See the [benchmark configuration](library-benchmark-cases.json).
+
+Offline timings include validation, per-call DSP setup and teardown, processing,
+and output allocation. Streaming timings cover the complete loop of public
+`stream.process` calls, including input handling and output allocation. Stream
+opening and closing are outside the timed interval. The streaming microseconds
+per block are the median trial time divided by 3,072 calls. Realtime factors
+divide the rendered duration by the median elapsed time. For the desktop app's
+native engine and device timings, see [`bench:audio-engine`](../../BUILD.md#native-audio-engine).
+
+| Workload | Package runtime | Offline realtime | Streaming realtime | Streaming µs per 128 frames |
+| --- | --- | ---: | ---: | ---: |
+| Volume | Python native | 1936.1x | 401.9x | 6.63 |
+| Volume | JavaScript WASM | 1292.5x | 962.3x | 2.77 |
+| Volume | JavaScript WASM SIMD | 1410.8x | 970.1x | 2.75 |
+| Volume + Compressor + RSReverb | Python native | 181.0x | 136.4x | 19.55 |
+| Volume + Compressor + RSReverb | JavaScript WASM | 145.8x | 127.4x | 20.93 |
+| Volume + Compressor + RSReverb | JavaScript WASM SIMD | 149.8x | 145.5x | 18.32 |
+
+Run from the repository root with a native compiler available for the Python
+wheel. On Windows, use the Visual Studio x64 developer shell. Build the
+JavaScript package first and pass its built entry file to the benchmark with
+`--api`.
+
+```powershell
+npm --prefix dsp/bindings/js run build
+node tools/dsp-parity/bench-library.mjs --api dsp/bindings/js/dist/index.js
+python -m pip wheel --no-deps --wheel-dir out/dsp-library-benchmark/wheels dsp/bindings/python
+python -m venv out/dsp-library-benchmark/venv
+$benchPython = 'out/dsp-library-benchmark/venv/Scripts/python.exe'
+$benchWheel = Get-ChildItem out/dsp-library-benchmark/wheels/effetune-*.whl |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+& $benchPython -m pip install --force-reinstall $benchWheel
+& $benchPython tools/dsp-parity/bench-library.py
+```
+
+## DSP Parity Benchmark Protocol
+
+Use [`bench.mjs`](bench.mjs) to refresh the reference presets after DSP or benchmark
+changes that affect their timings. Record the revision, artifact identity, Node version,
+CPU, operating system, build flags, and command. Realtime factor is the rendered audio
+duration divided by the median elapsed time of a measured run. Higher values indicate
+faster processing. Compare runs with matching settings, timing instrumentation, and
+hardware.
 
 For 128-frame quantum timing results, **underrun risk** estimates how often the
 measured effect's largest repeatable spike would exhaust the headroom in a
@@ -17,18 +78,69 @@ with the same input and starting state, then uses that profile's mean and peak.
 Measure Volume at the same settings to establish the timing noise floor. Larger
 device buffers can absorb an isolated spike that the 128-frame estimate counts.
 
-Use `--quantum-stats` with at least three repetitions (five for typical
-comparisons). In every mode, the full pipeline first renders one second of the
-same continuous input, rounded up to a block boundary. Runs containing Noise
-Reduction use 2.1 seconds so its noise-learning interval ends before measurement.
-The reported block statistics cover the following `--duration` seconds. The realtime factor uses
-the entire rendered passage, including the preroll. Staged presets sum all
-active effects' times for each block before calculating the histogram, deadline
-misses and spike risk. Only complete blocks enter the risk profile.
-The fixed G.726 v1 acceptance gate retains its own protocol: it warms and resets
-the instance, then measures all 30 seconds starting with the first block.
+Use `--quantum-stats` with at least three repetitions for underrun risk (five for
+typical comparisons). With this option, each run renders one second of continuous
+input before collecting block timings, rounded up to a block boundary. Runs
+containing Noise Reduction use 2.1 seconds so its noise-learning interval ends
+before timing begins. The reported block statistics cover the following `--duration`
+seconds, and the realtime factor uses the entire rendered passage, including the
+preroll. Runs without `--quantum-stats` render only the requested duration. Staged
+presets sum all active effects' times for each block before calculating the
+histogram, deadline misses and spike risk. Only complete blocks enter the risk
+profile.
+The fixed G.726 v1 acceptance gate (`--g726-hard-gate`) uses its own warmup and
+reset protocol, then measures all 30 seconds starting with the first block.
 
-## Environment
+## Current WASM Reference Presets
+
+Measured on 2026-12-08 from `602a80a63382c21c8273d39101ad5a43f3afde97` with the
+working-tree DSP artifacts. The host used Node v24.13.0 (x64), an Intel Core
+i9-13900KF, and Windows 11 Pro build 26300 with the Balanced power plan. The
+`plugins/dsp` artifacts were built in Release with Emscripten 6.0.13, `-O3 -flto`,
+and `-msimd128` for SIMD. Their source digest is
+`sha256:46bc47dea6b82385f2bf3a4889fc96510e85b5117ad82bc938eea5257cce57aa`.
+
+The preset runs use one WASM pipeline call per 128-frame block. Each stereo run
+uses deterministic noise, one second of preroll, one second of measured audio,
+two warmups, and five measured repetitions. Volume uses the single-effect runner
+as a timing control. The average, p99, and maximum are percentages of the block
+deadline, and misses are totaled across all five repetitions. These timings cover
+DSP under Node. For measurements that include the desktop audio engine and its
+device periods, see [`bench:audio-engine`](../../BUILD.md#native-audio-engine).
+
+| Workload | Rate | Variant | Realtime | Average | p99 | Max | Misses | Underrun risk |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Volume control | 48 kHz | WASM | 193.11x | 0.03% | 0.25% | 3.40% | 0 | 0.00% |
+| Volume control | 48 kHz | WASM SIMD | 100.12x | 0.04% | 0.25% | 0.52% | 0 | 0.03% |
+| Volume control | 96 kHz | WASM | 169.36x | 0.06% | 0.25% | 24.46% | 0 | 0.01% |
+| Volume control | 96 kHz | WASM SIMD | 150.04x | 0.06% | 0.25% | 21.63% | 0 | 0.01% |
+| `processor/bbe` | 48 kHz | WASM | 49.77x | 0.79% | 2.50% | 8.01% | 0 | 0.36% |
+| `processor/bbe` | 48 kHz | WASM SIMD | 97.90x | 0.40% | 0.75% | 0.99% | 0 | 0.16% |
+| `spatial/live` | 48 kHz | WASM | 29.62x | 2.57% | 6.75% | 10.14% | 0 | 0.76% |
+| `spatial/live` | 48 kHz | WASM SIMD | 33.94x | 2.68% | 9.25% | 13.35% | 0 | 0.08% |
+| `visualize/all_analyzers` | 48 kHz | WASM | 50.13x | 1.07% | 3.25% | 7.56% | 0 | 0.38% |
+| `visualize/all_analyzers` | 48 kHz | WASM SIMD | 61.24x | 0.62% | 1.00% | 2.08% | 0 | 0.25% |
+| `visualize/all_analyzers` | 96 kHz | WASM | 44.70x | 1.26% | 1.75% | 4.19% | 0 | 0.52% |
+| `visualize/all_analyzers` | 96 kHz | WASM SIMD | 48.66x | 1.08% | 1.75% | 7.11% | 0 | 0.46% |
+
+The 96 kHz Volume control reached 21–25% of the deadline in its slowest blocks
+while averaging 0.06%. Use the p99 and repeatable spike risk alongside the maximum
+when comparing short runs. The historical preset timings below used different
+instrumentation or run settings and should be compared within their recorded runs.
+
+Run from the repository root in PowerShell.
+
+```powershell
+$benchOptions = @('--artifacts-dir', 'plugins/dsp', '--modes', 'wasm,simd',
+    '--channels', '2', '--block-size', '128', '--duration', '1',
+    '--warmup', '2', '--repetitions', '5', '--quantum-stats')
+node tools/dsp-parity/bench.mjs @benchOptions --type VolumePlugin --sample-rates 48000,96000
+node tools/dsp-parity/bench.mjs @benchOptions --single-call --preset presets/processor/bbe.effetune_preset --sample-rates 48000
+node tools/dsp-parity/bench.mjs @benchOptions --single-call --preset presets/spatial/live.effetune_preset --sample-rates 48000
+node tools/dsp-parity/bench.mjs @benchOptions --single-call --preset presets/visualize/all_analyzers.effetune_preset --sample-rates 48000,96000
+```
+
+## Historical Migration Environment
 
 | Field | Value |
 | --- | --- |
@@ -40,7 +152,7 @@ the instance, then measures all 30 seconds starting with the first block.
 | Baseline WASM build | Emscripten 6.0.2, `-O3 -flto` |
 | SIMD WASM build | Emscripten 6.0.2, `-O3 -flto -msimd128` |
 
-## Reference Presets
+## Historical Reference Presets
 
 | Phase | Preset | Sample rate | Channels | JS | Native | WASM | WASM SIMD | Command |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -130,7 +242,7 @@ core drops; the other rows retain their Phase 4 measurements.
 | Spectrogram | ≤ 50,000 B/s | 13,064 B/s | 13,064 B/s |
 | Stereo Meter | ≤ 900,000 B/s | 856,800 B/s | 856,800 B/s |
 
-## Per-Plugin Notes
+## Historical Per-Plugin Notes
 
 Add per-plugin tables when a port is enabled. Use 10 seconds of deterministic `noise`
 in 128-frame blocks, 5 warmups, and the median of 20 measured repetitions unless a row

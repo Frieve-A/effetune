@@ -189,12 +189,19 @@ def _canonicalize_processing_parameters(
 def _effect_channels(
     channel: str, channels: int, effect_type: str | None = None
 ) -> int:
+    count = _selected_channel_count(channel, channels)
+    if effect_type == "AdaptivePredictionEffect" and count > 2:
+        raise ValidationError(
+            "AdaptivePredictionEffect processes one or two channels; "
+            "select stereo or a single channel."
+        )
+    if effect_type == "JustIntonation" and channels > 1 and count != 2:
+        raise ValidationError("JustIntonation requires mono audio or a stereo pair.")
+    return count
+
+
+def _selected_channel_count(channel: str, channels: int) -> int:
     if channel == "all":
-        if effect_type == "AdaptivePredictionEffect" and channels > 2:
-            raise ValidationError(
-                "AdaptivePredictionEffect processes one or two channels; "
-                "select stereo or a single channel."
-            )
         return channels
     if channel == "stereo":
         return min(channels, 2)

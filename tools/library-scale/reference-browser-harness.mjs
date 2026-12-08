@@ -1,9 +1,5 @@
 import { WebCatalogRepositoryClient } from '../../js/library/repository/web-catalog-client.js';
-
-function p95(values) {
-  const sorted = [...values].sort((left, right) => left - right);
-  return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)];
-}
+import { measureScopedSearch, p95 } from './scoped-search-measurement.mjs';
 
 function createReferenceClient() {
   return new WebCatalogRepositoryClient({
@@ -36,7 +32,7 @@ async function seedCatalog(client, { count, seed }) {
   return performance.now() - started;
 }
 
-async function measureCatalog(client, { count, samples }) {
+async function measureCatalog(client, { count, seed, samples }) {
   const firstPageSamples = [];
   const rareSearchSamples = [];
   for (let index = 0; index < samples; index += 1) {
@@ -62,7 +58,8 @@ async function measureCatalog(client, { count, samples }) {
   return {
     commonQueryFirstPageP95Ms: p95(firstPageSamples),
     rareSearchFirstPageP95Ms: p95(rareSearchSamples),
-    arbitraryJumpMaxMs: Math.max(...jumps)
+    arbitraryJumpMaxMs: Math.max(...jumps),
+    scopedSearch: await measureScopedSearch(client, { count, seed, samples })
   };
 }
 
@@ -136,7 +133,7 @@ export async function runReferenceBrowserMeasurement(options) {
     if (index < samples - 1) await client.close();
   }
   try {
-    const metrics = await measureCatalog(client, { count, samples });
+    const metrics = await measureCatalog(client, { count, seed, samples });
     const audioWorklet = await runMixedAudioWorklet(client, audioWorkletSeconds);
     return {
       web: {

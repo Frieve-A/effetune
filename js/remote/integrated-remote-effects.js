@@ -28,6 +28,10 @@ export class IntegratedRemoteEffects {
 
     get playerTitle() { return `Effect Pipeline · ${this.player.name}`; }
 
+    get managesConnectionLink() {
+        return !!this.api.manageConnection && (this.api.canManageConnection?.(this.player.id) ?? true);
+    }
+
     get frameMetadata() {
         const style = this.window.getComputedStyle(this.container.ownerDocument.body);
         const zoom = parseFloat(style.zoom) || 1;
@@ -102,7 +106,7 @@ export class IntegratedRemoteEffects {
     showRegistration(requestStatus = null, reportFailure = false) {
         const document = this.container.ownerDocument;
         this.container.replaceChildren(this.createHeader());
-        if (this.api.manageConnection) {
+        if (this.managesConnectionLink) {
             this.showMessage('Connection unavailable', this.text('effectsError', 'Check the selected device and update its connection link.'));
             const repair = document.createElement('button');
             repair.className = 'header-button';
@@ -197,7 +201,7 @@ export class IntegratedRemoteEffects {
     }
 
     changeConnection() {
-        if (this.api.manageConnection) { this.api.manageConnection(this.player.id); return; }
+        if (this.managesConnectionLink) { this.api.manageConnection(this.player.id); return; }
         this.generation += 1;
         this.clearConnection();
         this.replaceConnection = true;

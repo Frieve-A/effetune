@@ -6,7 +6,7 @@ lang: en
 
 # EffeTune Build and Packaging Guide
 
-This document provides instructions for setting up the development environment, validating the web app, and building the EffeTune desktop application using Electron.
+This document covers the shared development environment, web verification, and builds for desktop, Android, iPhone, and iPad.
 
 ## Temporary desktop FLAC decoder workaround
 
@@ -63,6 +63,30 @@ Debug packages use the `.development` application ID suffix. Candidate Release A
 Focused host contract tests are in `tests/esm/android-host.test.mjs`. Existing file-export, library, MIDI, measurement, and remote protocol tests also apply to the corresponding shared paths. Use `tools/android/verify-native.mjs` to exercise the shared host through Android's `native_engine_test.cpp`. Run the desktop host tests in a separate desktop build. Instrumentation lives under `android/app/src/androidTest`. Keep Android build outputs and local SDK/toolchain installations untracked. Bundled third-party dependency notices must accompany distributed packages.
 
 For the API 37 local-network permission check, run `node tools/android/test-lan.mjs` with the same `ANDROID_HOME` and `ANDROID_SERIAL`. This test owns a temporary gateway peer, resets only the development app's local-network permission, and verifies denial, approval, and an authenticated request through the emulator's non-loopback host address. It closes its peer when finished.
+
+## iOS builds
+
+The development target supports iPhone and iPad from iOS 17. Building it requires a Mac with Xcode 16 or later, the iOS SDK, CMake 3.24 or later, and Python 3.10 or later. Make CMake and Python visible on the build's `PATH`. To select a different Python interpreter for the native audio build, set the Xcode build setting `Python3_EXECUTABLE` to its absolute path. Xcode resolves the pinned Google Cast SDK package. The web asset check also runs on Windows and Linux.
+
+```sh
+npm install
+node scripts/build-ios-assets.mjs
+```
+
+Before the first Xcode build, run `node scripts/build-openhome-sidecar.mjs --android-sources` from the repository root. This prepares the same pinned ohNet sources used by both mobile targets. The helper invokes Python as `python`. Activate a Python 3 virtual environment if your Mac only provides `python3` on its normal path.
+
+The asset command gathers the web application, effects, DSP binaries, and measurement tools under `out/ios/web`. Each Xcode build bundles its own copy. The app opens these resources locally and keeps its library and settings separate from Safari. The Xcode build also compiles the shared C++ audio engine. The default **Core Audio** driver uses it for live effects and plays through RemoteIO. Choose **Standard** to use the Web Audio engine. **Native** in the Performance Benchmark uses the C++ engine independently of the hardware I/O session.
+
+Open `ios/EffeTune.xcodeproj`, choose the **EffeTune** scheme, and select an iPhone or iPad simulator. For a physical device, set your development team under **Signing & Capabilities** and choose a bundle identifier available to your team. To compile for the simulator from the repository root, run:
+
+```sh
+xcodebuild -project ios/EffeTune.xcodeproj -scheme EffeTune -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
+
+Use a physical device to verify microphone input, USB and Bluetooth routing, AirPlay, lock-screen playback, interruptions, and MIDI. Check file-provider permissions after relaunch, and test an installed third-party Audio Unit in a live effect chain. Simulator results do not establish performance or compatibility with that hardware. This project is a development build.
+
+For SSDP discovery and OpenHome/UPnP AV announcements on a physical device, request the multicast entitlement for the App ID, regenerate its provisioning profile, and set `CODE_SIGN_ENTITLEMENTS=Multicast.entitlements` when signing. Manual UPnP control accepts a descriptor URL on a private IPv4 address. Chromecast discovery uses Bonjour and the system local-network permission. Test the receiver with an independent controller and send a live stream to a separate DLNA and Cast player. [Apple local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) · [Google Cast iOS SDK](https://developers.google.com/cast/docs/ios_sender)
 
 ## Prerequisites
 
@@ -610,6 +634,13 @@ and confirm the generated file is unchanged, then run
 builds also perform this check. Finally run `npm run assets:web` to update the
 Worker and PWA assets. The distributed C sources, build script and DST license
 notice allow rebuilding the module; see `js/audio/dsd/dst-decoder.NOTICE.txt`.
+
+Room Tuning uses a freestanding SIMD128 WebAssembly module for the room's
+finite-volume eigensolver. After editing `features/room-tuning/modal-kernel.c`
+or `scripts/build-room-wasm.mjs`, use the SDK version in `dsp/EMSDK_VERSION`
+and run `npm run build:room-wasm`. Include the generated
+`features/room-tuning/modal-wasm.generated.js` with the sources.
+`npm run build:room-wasm -- --check` verifies freshness without the SDK.
 
 Keep each vendored library's complete license and bundled dependency notices in
 `js/vendor/` beside its code. Update those notices when replacing a vendor file;

@@ -82,7 +82,7 @@ Every effect item has a `channel` selector. It defaults to `"all"`.
 | Value | Processed channels |
 |---|---|
 | `"all"` | Every channel |
-| `"stereo"` | Channels 1 and 2 (channel 1 in mono audio) |
+| `"stereo"` | Channels 1 and 2 (requires at least two channels) |
 | `"left"` / `"right"` | Channel 1 / channel 2 |
 | `"1"` through `"16"` | That one channel |
 | `"34"`, `"56"`, `"78"`, `"910"`, `"1112"`, `"1314"`, `"1516"` | That channel pair |

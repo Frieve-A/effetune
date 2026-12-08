@@ -135,10 +135,15 @@ target_include_directories(ohnet_core SYSTEM PUBLIC "${OHNET_ROOT}/Build/Include
 target_compile_definitions(ohnet_core PUBLIC DEFINE_LITTLE_ENDIAN DEFINE_TRACE PRIVATE _GNU_SOURCE _REENTRANT)
 target_compile_options(ohnet_core PRIVATE -fexceptions -w)
 set_target_properties(ohnet_core PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
-target_link_libraries(ohnet_core PUBLIC log)
+if(APPLE)
+  target_compile_definitions(ohnet_core PUBLIC PLATFORM_MACOSX_GNU PLATFORM_IOS)
+  set(mobile_library_type STATIC)
+else()
+  target_link_libraries(ohnet_core PUBLIC log)
+  set(mobile_library_type SHARED)
+endif()
 
-add_library(effetune_openhome SHARED
-    openhome_jni.cpp
+add_library(effetune_openhome ${mobile_library_type}
     "${OPENHOME_SIDECAR_ROOT}/src/runtime.cpp"
     "${OPENHOME_SIDECAR_ROOT}/src/protocol.cpp"
     "${OPENHOME_SIDECAR_ROOT}/src/providers.cpp"
@@ -157,4 +162,7 @@ target_compile_options(effetune_openhome PRIVATE -Wall -Wextra -Werror)
 # Only the JNIEXPORT entry points need to be visible.
 set_target_properties(effetune_openhome PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 target_link_libraries(effetune_openhome PRIVATE ohnet_core)
-target_link_options(effetune_openhome PRIVATE "-Wl,-z,max-page-size=16384")
+if(NOT APPLE)
+  target_sources(effetune_openhome PRIVATE openhome_jni.cpp)
+  target_link_options(effetune_openhome PRIVATE "-Wl,-z,max-page-size=16384")
+endif()

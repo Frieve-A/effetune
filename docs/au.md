@@ -1,6 +1,6 @@
 ---
 title: "Audio Unit Plug-ins - EffeTune"
-description: "Use installed Audio Unit effects and instruments in EffeTune on macOS with Core Audio."
+description: "Use installed Audio Units on macOS and AUv3 effects or instruments in the iPhone and iPad development build."
 lang: en
 ---
 
@@ -8,7 +8,11 @@ lang: en
 
 Add an installed Audio Unit effect to shape playback, or add an Audio Unit instrument to play it from a MIDI file or keyboard. Both work alongside EffeTune's built-in effects in the effect pipeline.
 
-## Requirements
+**iPhone and iPad (development build).** Install the iOS app that provides the AUv3 effect or instrument, then add it from EffeTune’s Audio Unit list. Each instance uses one or two channels. Core Audio is the default driver on iOS. The driver-specific file processing instructions below are for macOS.
+
+On iPhone and iPad, **Editor** opens the plug-in’s own screen when it has one. With Core Audio, tap **Parameters** to adjust its settings directly, or tap **Editor** if the plug-in has no screen of its own.
+
+## macOS · Requirements
 
 - The macOS desktop app on Apple silicon or Intel.
 - **Core Audio** as the **Driver** in **Settings > Audio Configuration**.

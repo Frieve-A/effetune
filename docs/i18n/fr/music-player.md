@@ -16,6 +16,8 @@ Ouvrez un fichier musical dans EffeTune pour l’écouter à travers la chaîne 
 
 Pour utiliser uniquement le lecteur, réglez **Périphérique d'entrée :** sur **Aucun (lecteur de fichiers musicaux uniquement)** dans **Configuration audio** : EffeTune n’utilise alors aucune entrée audio en direct.
 
+**Version native iOS en développement.** Lancez la lecture avant de verrouiller l’écran pour utiliser les commandes du système. Si un appel interrompt le morceau, reprenez la lecture depuis l’écran verrouillé ou dans EffeTune.
+
 ## Fichiers DSD {#dsd-files}
 
 Ouvrez les fichiers `.dsf` (DSF) ou `.dff` (DSDIFF) comme les autres fichiers musicaux. Les fichiers DFF non compressés et compressés en DST sont pris en charge. EffeTune convertit en PCM les fichiers DSD64, DSD128 et DSD256 comptant jusqu’à six canaux (5.1) pour les lire avec les effets actuels. L’appareil audio reçoit du PCM, et non du DSD natif ou du DoP.
@@ -62,6 +64,7 @@ Les notes, silences, accords, voix, liaisons de tenue, changements de tempo et r
 - Pour changer l’ordre de lecture, dépliez le lecteur et faites glisser un morceau jusqu’au trait qui indique sa nouvelle position. Vous pouvez aussi faire un clic droit sur le morceau (ou un appui long sur écran tactile), puis choisir **Monter** ou **Descendre** pour le déplacer d’un rang. **Placer au début** et **Placer à la fin** permettent de le mettre en première ou en dernière position dans la file de lecture. Le morceau en cours continue de jouer.
 - La mise en pause, la reprise et la fermeture du lecteur avec **×** s’accompagnent d’un court fondu pour éviter les clics.
 - Cliquez sur le bouton de vitesse à côté du bouton **Aléatoire** pour choisir l’un des neuf préréglages ou régler n’importe quelle vitesse de `0.25x` à `4x` par pas de `0.01x`. **Conserver la hauteur** est activé par défaut : la hauteur reste la même quand la vitesse change. Désactivez-le pour que la hauteur monte et descende avec la vitesse, comme sur une bande ou un disque.
+  Sur iOS, avec **Core Audio**, les fichiers lus via UPnP ou Subsonic sont limités à la vitesse normale (`1x`), sauf les fichiers DSD.
 - Dans l’application de bureau, choisissez **Affichage > Mini-lecteur** (`Ctrl/Cmd+Shift+M`) ou cliquez sur le bouton mini-lecteur du lecteur pour passer à une fenêtre compacte. Cliquez sur le bouton d’épingle pour la garder toujours au premier plan.
 
 Le lecteur affiche aussi la [musique en réseau](openhome.md) et, dans l’application de bureau, AirPlay. Pendant AirPlay, les informations du morceau, la pochette et le temps apparaissent lorsqu’ils sont transmis par l’émetteur ; survolez le titre pour en savoir plus. Commandez la lecture et le volume depuis l’appareil émetteur. Fermer le lecteur avec **×**, ou utiliser **Arrêter**, met fin à cette session ; le récepteur reste activé et disponible pour une nouvelle connexion.

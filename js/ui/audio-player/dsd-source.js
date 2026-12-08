@@ -1,4 +1,5 @@
 import { getFileExtension } from '../../library/constants.js';
+import { forwardAbort } from '../../utils/forward-abort.js';
 
 export const DSD_RESIDENT_BYTE_CAP = 28 * 1024 * 1024;
 export const DSD_RANGE_BYTE_CAP = 1024 * 1024;
@@ -26,11 +27,13 @@ export function isProbeableDsdUrl(track) {
 }
 
 export async function openDsdRangeSource(track, { signal } = {}) {
+  signal?.throwIfAborted();
   let disposed = false;
   let close = async () => {};
   let read;
   let size;
   let identity = null;
+  let contentType = '';
   const blob = track.file ?? (track.mediaSource instanceof Blob ? track.mediaSource : null);
   const materialized = track.bytes ?? track.data;
   if (blob && typeof blob.slice === 'function') {
@@ -46,13 +49,14 @@ export async function openDsdRangeSource(track, { signal } = {}) {
     if (typeof location !== 'string') throw rangeError();
     if (/^https?:/i.test(location)) {
       const controller = new AbortController();
-      close = async () => controller.abort();
+      const detach = forwardAbort(signal, controller);
+      close = async () => { detach(); controller.abort(); };
       let validator = null;
       read = async (offset, length) => {
         if (length === 0) return new Uint8Array(0);
         const response = await fetch(location, { headers: {
           Range: `bytes=${offset}-${offset + length - 1}`
-        }, signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal });
+        }, signal: controller.signal });
         const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
         const total = match ? Number(match[3]) : NaN;
         if (response.status !== 206 || !match || Number(match[1]) !== offset ||
@@ -64,6 +68,7 @@ export async function openDsdRangeSource(track, { signal } = {}) {
           throw error;
         }
         size = total;
+        contentType = response.headers.get('content-type')?.split(';', 1)[0].trim() ?? '';
         const nextValidator = response.headers.get('etag') ?? response.headers.get('last-modified');
         if (validator && nextValidator !== validator) { await response.body?.cancel(); throw rangeError(); }
         validator = nextValidator;
@@ -100,6 +105,7 @@ export async function openDsdRangeSource(track, { signal } = {}) {
   return {
     size,
     identity,
+    contentType,
     async read(offset, length) {
       if (signal?.aborted) throw signal.reason;
       if (disposed) throw Object.assign(new Error('DSD source disposed'), { code: 'DSD_DISPOSED' });

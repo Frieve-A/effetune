@@ -1,7 +1,8 @@
 import { attachLyricsFiles } from '../../ui/audio-player/lyrics-file-links.js';
 import { createRepositoryError } from './contract-errors.js';
 import { AndroidDocumentFile, forwardAndroidDocumentRequest } from '../../android/library-io.js';
-import { holdAndroidScreenOn, isAndroidHost } from '../../android/bridge.js';
+import { holdMobileScreenOn, isMobileHost } from '../../mobile/host.js';
+import { isIOSHost } from '../../ios/bridge.js';
 import {
   measureWebCatalogMessageBytes,
   WEB_CATALOG_MAX_MESSAGE_BYTES,
@@ -13,6 +14,11 @@ const FOREGROUND_WORK = new Set([
   'open', 'resetCatalog', 'addFolder', 'commitSessionFolder', 'scanFolders', 'removeFolder',
   'previewPlaylistImport', 'commitPlaylistImportPreview', 'writeLoudnessTags', 'duplicatePlaylist'
 ]);
+
+function hydrateDocumentFile(result) {
+  return result?.file?.kind === 'android-document'
+    ? { ...result, file: new AndroidDocumentFile(result.file) } : result;
+}
 
 export class WebCatalogRepositoryClient {
   constructor({ worker } = {}) {
@@ -91,7 +97,7 @@ export class WebCatalogRepositoryClient {
         byteLength
       }));
     }
-    const releaseScreen = FOREGROUND_WORK.has(method) ? holdAndroidScreenOn() : null;
+    const releaseScreen = FOREGROUND_WORK.has(method) ? holdMobileScreenOn() : null;
     const response = new Promise((resolve, reject) => {
       this.pending.set(requestId, { resolve, reject });
       try {
@@ -121,8 +127,8 @@ export class WebCatalogRepositoryClient {
   async removeFolder(options) { return this.request('removeFolder', options); }
   async requestArtwork(options) { return this.request('requestArtwork', options); }
   async start(request) {
-    if (!isAndroidHost()) return this.request('startOperation', request);
-    const release = holdAndroidScreenOn();
+    if (!isMobileHost()) return this.request('startOperation', request);
+    const release = holdMobileScreenOn();
     let transferred = false;
     try {
       const receipt = await this.request('startOperation', request);
@@ -151,12 +157,11 @@ export class WebCatalogRepositoryClient {
     const result = await this.request('resolveSequenceEntrySource', options);
     // Worker messages clone the File objects. Restore their attachment in the renderer.
     if (result?.wrdFile) attachLyricsFiles([result.file], [result.wrdFile]);
-    return result;
+    return hydrateDocumentFile(result);
   }
   async resolveTrackSiblingFile(options) {
     const result = await this.request('resolveTrackSiblingFile', options);
-    return result?.file?.kind === 'android-document'
-      ? { ...result, file: new AndroidDocumentFile(result.file) } : result;
+    return hydrateDocumentFile(result);
   }
   async createContext(options) { return this.request('createContext', options); }
   async releaseContext(contextToken) { return this.request('releaseContext', contextToken); }
@@ -174,7 +179,9 @@ export class WebCatalogRepositoryClient {
   async createPlaylistWithItems(options) { return this.request('createPlaylistWithItems', options); }
   async recordRecentlyPlayed(options) { return this.request('recordRecentlyPlayed', options); }
   listPendingLoudness(request) { return this.request('listPendingLoudness', request); }
-  playbackSession(request) { return this.request('playbackSession', request); }
+  playbackSession(request) {
+    return isIOSHost() ? this.request('playbackSession', request, true) : this.request('playbackSession', request);
+  }
   saveTrackLoudness(request) { return this.request('saveTrackLoudness', request); }
   finalizeLoudness(request) { return this.request('finalizeLoudness', request); }
   getTrackLoudness(request) { return this.request('getTrackLoudness', request); }

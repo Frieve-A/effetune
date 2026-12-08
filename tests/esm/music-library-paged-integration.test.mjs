@@ -103,8 +103,11 @@ test('shared library search cancels pending input during IME composition and sea
   assert.deepEqual(requests, [['search', 'old query'], ['cancel'], ['search', '歌'], ['search', '歌 曲']]);
 });
 
-test('LibraryView maps every top-level collection and Search to a paged endpoint', () => {
+test('LibraryView filters each top-level view using its normal paged query', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
+  view.render = () => {};
+  view.searchInput = { value: 'needle' };
   const entityViews = {
     albums: ['album', 'name', 'asc'],
     artists: ['artist', 'name', 'asc'],
@@ -117,7 +120,7 @@ test('LibraryView maps every top-level collection and Search to a paged endpoint
     view.currentView = currentView;
     view.detail = null;
     view.searchQuery = '';
-    assert.deepEqual(view.getPagedQuery(), {
+    const unfiltered = {
       endpoint: 'entities',
       entityType,
       query: '',
@@ -125,27 +128,26 @@ test('LibraryView maps every top-level collection and Search to a paged endpoint
       direction,
       scope: null,
       ...(entityType === 'playlist' ? { includeSystemPlaylists: true } : {})
-    });
+    };
+    assert.deepEqual(view.getPagedQuery(), unfiltered);
+    const title = view.getPagedTitle();
+    view.scheduleSearchQuery();
+    t.mock.timers.tick(LIBRARY_SEARCH_DEBOUNCE_MS);
+    assert.equal(view.currentView, currentView);
+    assert.equal(view.getPagedTitle(), title);
+    assert.deepEqual(view.getPagedQuery(), { ...unfiltered, trackQuery: 'needle' });
   }
-  view.currentView = 'tracks';
-  assert.equal(view.getPagedQuery().endpoint, 'tracks');
-  view.searchQuery = 'needle';
-  assert.deepEqual(view.getPagedQuery(), {
-    endpoint: 'tracks',
-    query: 'needle',
-    sort: view.sort,
-    direction: view.sortDirection,
-    scope: null
-  });
-  view.searchEntityType = 'album';
-  assert.deepEqual(view.getPagedQuery(), {
-    endpoint: 'entities',
-    entityType: 'album',
-    query: 'needle',
-    sort: 'name',
-    direction: 'asc',
-    scope: null
-  });
+  for (const currentView of ['tracks', 'files', 'recent']) {
+    view.currentView = currentView;
+    view.searchQuery = '';
+    const unfiltered = view.getPagedQuery();
+    assert.equal(unfiltered.endpoint, 'tracks');
+    assert.deepEqual(unfiltered.scope, currentView === 'recent' ? { recent: true } : null);
+    view.scheduleSearchQuery();
+    t.mock.timers.tick(LIBRARY_SEARCH_DEBOUNCE_MS);
+    assert.equal(view.currentView, currentView);
+    assert.deepEqual(view.getPagedQuery(), { ...unfiltered, query: 'needle' });
+  }
   assert.ok(PAGED_RENDERED_ROW_LIMIT < 500);
 });
 
@@ -166,8 +168,17 @@ test('folderNode queries switch between direct tree tracks and flat folder track
 
   view.folderBrowseMode = 'tree';
   view.searchQuery = 'needle';
-  assert.equal(view.getPagedQuery().scope, null);
+  assert.deepEqual(view.getPagedQuery().scope, {
+    folderSubtreeKey: createFolderDirKey('folder:one', '音楽/Live')
+  });
+  assert.equal(getPagedInvalidationDecision(view.getPagedQuery(), {
+    changedScopes: ['folder:folder:one']
+  }).restart, true);
   assert.equal(view.isFolderTreeBrowse(), false);
+  view.folderBrowseMode = 'flat';
+  assert.deepEqual(view.getPagedQuery().scope, { folderKey: 'folder:one' });
+  assert.equal(view.getPagedQuery().query, 'needle');
+  view.folderBrowseMode = 'tree';
   assert.deepEqual(view.detail, {
     type: 'folderNode', folderId: 'folder:one', path: '音楽/Live', title: 'Music'
   });
@@ -1081,21 +1092,17 @@ test('Back pending child focus wins over generic keyboard append focus', async (
   });
 });
 
-test('folder search clears before every back path and mobile parent pop restores child focus', async () => {
-  const historyCalls = [];
+test('mobile folder Back goes to the parent and retains the active search', async () => {
   const history = {
-    state: null,
     backCount: 0,
-    back() { this.backCount += 1; },
-    replaceState(state) { this.state = state; historyCalls.push(['replace', state]); },
-    pushState(state) { this.state = state; historyCalls.push(['push', state]); }
+    back() { this.backCount += 1; }
   };
   const body = {
     classList: {
       contains: name => name === 'layout-mobile' || name === 'view-library'
     }
   };
-  await withGlobals({ document: { body }, history }, async () => {
+  await withGlobals({ document: { body }, history }, () => {
     const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
     view.render = () => {};
     view.currentView = 'folders';
@@ -1105,44 +1112,9 @@ test('folder search clears before every back path and mobile parent pop restores
     view.mobileHistoryDepth = 2;
     view.mobileHistoryIndex = 2;
 
-    let prevented = 0;
-    view.handleContentKeyDown({
-      key: 'Backspace',
-      target: null,
-      preventDefault() { prevented += 1; }
-    });
-    assert.equal(prevented, 1);
-    assert.equal(view.detail.path, 'A/B');
-    assert.equal(view.searchQuery, '');
-    assert.equal(history.backCount, 0);
-
-    view.searchQuery = 'needle';
-    view.searchInput.value = 'needle';
     assert.equal(view.navigateBack(), true);
+    assert.equal(history.backCount, 1);
     assert.equal(view.detail.path, 'A/B');
-    assert.equal(view.searchQuery, '');
-    assert.equal(history.backCount, 0);
-
-    view.searchQuery = 'needle';
-    view.searchInput.value = 'needle';
-    view.handleMobilePopState({
-      state: {
-        effetuneLibrary: true,
-        index: 1,
-        depth: 1,
-        snapshot: {
-          currentView: 'folders',
-          detail: { type: 'folderNode', folderId: 'folder-1', path: 'A', title: 'Music' },
-          searchQuery: ''
-        }
-      }
-    });
-    assert.equal(view.detail.path, 'A/B');
-    assert.equal(view.searchQuery, '');
-    assert.equal(view.mobileHistoryIndex, 2);
-    assert.equal(view.mobileHistoryDepth, 2);
-    assert.equal(historyCalls.at(-1)[0], 'push');
-    assert.equal(historyCalls.at(-1)[1].snapshot.detail.path, 'A/B');
 
     view.handleMobilePopState({
       state: {
@@ -1151,13 +1123,18 @@ test('folder search clears before every back path and mobile parent pop restores
         depth: 1,
         snapshot: {
           currentView: 'folders',
-          detail: { type: 'folderNode', folderId: 'folder-1', path: 'A', title: 'Music' },
-          searchQuery: ''
+          detail: { type: 'folderNode', folderId: 'folder-1', path: 'A', title: 'Music' }
         }
       }
     });
     assert.equal(view.detail.path, 'A');
-    assert.equal(view.pendingFolderFocusPath, 'A/B');
+    assert.equal(view.searchInput.value, 'needle');
+    assert.deepEqual(view.getPagedQuery().scope, {
+      folderSubtreeKey: createFolderDirKey('folder-1', 'A')
+    });
+    assert.equal(view.getPagedQuery().query, 'needle');
+    assert.equal(view.mobileHistoryIndex, 1);
+    assert.equal(view.mobileHistoryDepth, 1);
   });
 });
 
@@ -1256,7 +1233,7 @@ test('artwork collections and playlists expose and retain their database sort or
     view.currentView = 'artists';
     assert.deepEqual(view.getEntitySort('artist'), { sort: 'name', direction: 'asc' });
     view.searchQuery = 'needle';
-    view.searchEntityType = 'album';
+    view.currentView = 'albums';
     assert.equal(view.getPagedQuery().sort, 'trackCount');
     assert.equal(view.getPagedQuery().direction, 'desc');
     assert.equal(view.applyEntitySort('album', 'unsupported:asc'), false);
@@ -1265,7 +1242,6 @@ test('artwork collections and playlists expose and retain their database sort or
     assert.deepEqual(stored.entitySorts.album, { sort: 'trackCount', direction: 'desc' });
 
     view.searchQuery = '';
-    view.searchEntityType = null;
     view.currentView = 'playlists';
     const header = view.createPagedSectionHeader({ rows: [] }, 3, false);
     assert.match(header.className, /library-section-head-sortable/);
@@ -1406,201 +1382,6 @@ test('a newer navigation intent fences a late asynchronous track lookup', async 
   assert.deepEqual(calls, ['render']);
 });
 
-test('paged Search does not impose an eight-result entity cap and releases every context', async () => {
-  const requests = [];
-  const releases = [];
-  const manager = createPagedManager();
-  manager.queryEntities = async request => {
-    requests.push(request);
-    return {
-      rows: [{ [`${request.type}Key`]: `${request.type}-1`, id: `${request.type}-1`, name: request.type }],
-      contextToken: `${request.type}-context`
-    };
-  };
-  manager.releaseContext = async contextToken => releases.push(contextToken);
-  const view = new LibraryView({ manager, uiManager: {} });
-
-  const groups = await view.loadPagedSearchEntities('needle');
-
-  assert.deepEqual(groups.map(group => group.entityType), ['album', 'artist', 'playlist']);
-  assert.deepEqual(requests.map(request => [request.type, request.query]), [
-    ['album', 'needle'],
-    ['artist', 'needle'],
-    ['playlist', 'needle']
-  ]);
-  assert.equal(requests.every(request => !Object.hasOwn(request, 'limit')), true);
-  assert.deepEqual(releases.sort(), ['album-context', 'artist-context', 'playlist-context']);
-});
-
-test('paged Search keeps successful entity groups when one secondary query fails', async () => {
-  const releases = [];
-  const warnings = [];
-  const manager = createPagedManager();
-  manager.queryEntities = async request => {
-    if (request.type === 'artist') throw new Error('artist unavailable');
-    return {
-      rows: [{ id: `${request.type}-1`, name: request.type }],
-      contextToken: `${request.type}-context`
-    };
-  };
-  manager.releaseContext = async contextToken => releases.push(contextToken);
-  const view = new LibraryView({ manager, uiManager: {} });
-
-  const groups = await withGlobals({
-    console: { warn: (...args) => warnings.push(args) }
-  }, () => view.loadPagedSearchEntities('needle'));
-
-  assert.deepEqual(groups.map(group => group.entityType), ['album', 'playlist']);
-  assert.equal(groups.failedCount, 1);
-  assert.deepEqual(releases.sort(), ['album-context', 'playlist-context']);
-  assert.equal(warnings.length, 1);
-});
-
-test('zero-track Search shows Retry when any secondary query fails', async () => {
-  const retry = new PagedDomElement('button');
-  const document = {
-    createElement(tagName) {
-      const element = new PagedDomElement(tagName);
-      element.querySelector = selector => (
-        selector === '.library-paged-search-retry' ? retry : null
-      );
-      return element;
-    },
-    createDocumentFragment: () => new PagedDomElement('fragment')
-  };
-  await withGlobals({ document }, async () => {
-    const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
-    view.searchQuery = 'needle';
-    view.isCurrentPagedAttempt = () => true;
-    let loads = 0;
-    view.loadPagedSearchEntities = async () => {
-      loads += 1;
-      const groups = [];
-      Object.defineProperty(groups, 'failedCount', {
-        value: loads === 1 ? 1 : 0,
-        enumerable: false
-      });
-      return groups;
-    };
-
-    const container = view.createPagedSearchEntitySections({}, { showEmptyWhenNoResults: true });
-    await Promise.resolve();
-    await Promise.resolve();
-    assert.equal(container.children.length, 1);
-    assert.match(container.children[0].className, /library-paged-search-error/);
-    assert.match(container.children[0].innerHTML, /Retry/);
-
-    retry.listeners.get('click')();
-    await Promise.resolve();
-    await Promise.resolve();
-    assert.equal(loads, 2);
-    assert.equal(container.children[0].dataset.emptyScope, 'search');
-  });
-});
-
-test('paged Search previews expose a localized all-results route', async () => {
-  const document = {
-    createElement: tagName => new PagedDomElement(tagName),
-    createDocumentFragment: () => new PagedDomElement('fragment')
-  };
-  await withGlobals({ document }, async () => {
-    const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
-    view.searchQuery = 'needle';
-    view.isCurrentPagedAttempt = () => true;
-    view.loadPagedSearchEntities = async () => [{
-      entityType: 'album',
-      rows: [{ albumKey: 'album-1', name: 'Album One', trackCount: 2 }]
-    }];
-    const calls = [];
-    view.navigateToSearchEntityResults = entityType => calls.push(entityType);
-
-    const container = view.createPagedSearchEntitySections({});
-    await Promise.resolve();
-    await Promise.resolve();
-
-    const section = container.children[0].children[0];
-    const header = section.children[0];
-    const showAll = header.children[1];
-    assert.equal(showAll.textContent, 'Show all');
-    showAll.listeners.get('click')();
-    assert.deepEqual(calls, ['album']);
-  });
-});
-
-test('paged Search preserves the previous entity sections until replacements are ready', async () => {
-  const previousSection = new PagedDomElement('section');
-  const previousContainer = new PagedDomElement('div');
-  previousContainer.appendChild(previousSection);
-  const replacement = createDeferred();
-  const document = {
-    createElement: tagName => new PagedDomElement(tagName),
-    createDocumentFragment: () => new PagedDomElement('fragment')
-  };
-  await withGlobals({ document }, async () => {
-    const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
-    view.content = {
-      querySelector: selector => selector === '.library-paged-search-entities'
-        ? previousContainer
-        : null
-    };
-    view.searchQuery = 'next';
-    view.isCurrentPagedAttempt = () => true;
-    view.loadPagedSearchEntities = () => replacement.promise;
-
-    const container = view.createPagedSearchEntitySections({});
-
-    assert.deepEqual(container.children, [previousSection]);
-    assert.equal(container.inert, true);
-    assert.equal(container.attributes.get('aria-hidden'), 'true');
-    assert.equal(container.attributes.get('aria-busy'), 'true');
-
-    replacement.resolve([{
-      entityType: 'album',
-      rows: [{ albumKey: 'album-2', name: 'Album Two', trackCount: 1 }]
-    }]);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    assert.notEqual(container.children[0], previousSection);
-    assert.equal(container.inert, false);
-    assert.equal(container.attributes.has('aria-hidden'), false);
-    assert.equal(container.attributes.get('aria-busy'), 'false');
-    assert.equal(container.hidden, false);
-  });
-});
-
-test('unchanged Search entity groups keep their existing DOM', async () => {
-  const document = {
-    createElement: tagName => new PagedDomElement(tagName),
-    createDocumentFragment: () => new PagedDomElement('fragment')
-  };
-  await withGlobals({ document }, async () => {
-    const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
-    view.searchQuery = 'artist';
-    view.isCurrentPagedAttempt = () => true;
-    view.loadPagedSearchEntities = async () => [{
-      entityType: 'artist',
-      rows: [{ artistKey: 'artist-1', name: 'Artist One', trackCount: 3 }]
-    }];
-    const container = new PagedDomElement('div');
-    const replaceChildren = container.replaceChildren.bind(container);
-    let replacementCount = 0;
-    container.replaceChildren = (...children) => {
-      replacementCount += 1;
-      replaceChildren(...children);
-    };
-
-    await view.loadPagedSearchEntitySections(container, {});
-    const firstChildren = [...container.children];
-    await view.loadPagedSearchEntitySections(container, {});
-
-    assert.equal(replacementCount, 1);
-    assert.deepEqual(container.children, firstChildren);
-    assert.equal(container.inert, false);
-    assert.equal(container.attributes.has('aria-hidden'), false);
-  });
-});
-
 function countLabels(labels) {
   return (key, params = {}) => labels[key]?.replace('{count}', params.count) ?? key;
 }
@@ -1614,6 +1395,10 @@ test('playlist captions localize itemCount and preserve an explicit zero', () =>
   assert.equal(view.getPagedEntityCaption({ itemCount: 0 }, 'playlist'), '0 songs');
   assert.equal(view.getPagedEntityCaption({ itemCount: 1 }, 'playlist'), '1 song');
   assert.equal(view.getPagedEntityCaption({ itemCount: 42 }, 'playlist'), '42 songs');
+
+  view.searchQuery = 'needle';
+  assert.equal(view.getPagedEntityCaption({ itemCount: 42 }, 'playlist'), '');
+  assert.equal(view.getPagedEntityCaption({ artist: 'Artist', trackCount: 42 }, 'album'), 'Artist');
 });
 
 test('playlist detail header and live status announce resolved and unresolved totals', async () => {
@@ -1649,31 +1434,10 @@ test('playlist detail header and live status announce resolved and unresolved to
   });
 });
 
-test('paged empty states distinguish scopes and wait for every Search preview', async () => {
-  const document = {
-    createElement: tagName => new PagedDomElement(tagName),
-    createDocumentFragment: () => new PagedDomElement('fragment')
-  };
-  await withGlobals({ document }, async () => {
+test('paged empty states distinguish unfiltered scopes', () => {
+  const document = { createElement: tagName => new PagedDomElement(tagName) };
+  return withGlobals({ document }, () => {
     const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
-    view.isCurrentPagedAttempt = () => true;
-
-    view.currentView = 'tracks';
-    view.searchQuery = 'needle';
-    const preview = createDeferred();
-    view.loadPagedSearchEntities = () => preview.promise;
-    const search = view.createPagedSearchEntitySections({}, { showEmptyWhenNoResults: true });
-    assert.equal(search.children.length, 0);
-    assert.equal(search.attributes.get('aria-busy'), 'true');
-
-    preview.resolve(['album', 'artist', 'playlist'].map(entityType => ({ entityType, rows: [] })));
-    await Promise.resolve();
-    await Promise.resolve();
-    assert.equal(search.attributes.get('aria-busy'), 'false');
-    assert.equal(search.children[0].dataset.emptyScope, 'search');
-    assert.match(search.children[0].innerHTML, /No results for &quot;needle&quot;/);
-
-    view.searchQuery = '';
     view.detail = { type: 'playlist', key: 'playlist-1' };
     assert.equal(view.createPagedEmptyState().dataset.emptyScope, 'playlist');
     view.detail = null;
@@ -1688,155 +1452,51 @@ test('paged empty states distinguish scopes and wait for every Search preview', 
   });
 });
 
-test('all-results search uses paging, preserves the query, and returns to track results', () => {
-  const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
-  let renders = 0;
-  view.render = () => { renders += 1; };
-  view.currentView = 'tracks';
-  view.searchQuery = 'needle';
-  view.searchInput = { value: 'needle' };
-
-  assert.equal(view.navigateToSearchEntityResults('artist', { pushHistory: false }), true);
-  assert.equal(view.currentView, 'artists');
-  assert.equal(view.searchQuery, 'needle');
-  assert.equal(view.searchEntityType, 'artist');
-  assert.deepEqual(view.getPagedQuery(), {
-    endpoint: 'entities',
-    entityType: 'artist',
-    query: 'needle',
-    sort: 'name',
-    direction: view.sortDirection,
-    scope: null
-  });
-
-  assert.equal(view.navigateBack(), true);
-  assert.equal(view.currentView, 'tracks');
-  assert.equal(view.searchQuery, 'needle');
-  assert.equal(view.searchEntityType, null);
-  assert.equal(view.searchInput.value, 'needle');
-  assert.equal(renders, 2);
-});
-
-test('folder Search all-results Back and Escape restore the saved folder path', async () => {
+test('search filters the open detail and survives navigation until cleared', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const document = {
     body: { classList: { contains: () => false } },
     querySelector: () => null
   };
-  await withGlobals({ document }, () => {
-    for (const exit of ['back', 'escape']) {
-      const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
-      view.render = () => {};
-      view.currentView = 'folders';
-      view.detail = {
-        type: 'folder',
-        folderId: 'folder-1',
-        title: 'Music'
-      };
-      view.searchQuery = 'needle';
-      view.searchInput = { value: 'needle' };
-
-      assert.equal(view.navigateToSearchEntityResults('artist', { pushHistory: false }), true);
-      if (exit === 'back') {
-        assert.equal(view.navigateBack(), true);
-      } else {
-        assert.equal(view.handleLibraryEscape({ preventDefault() {} }), true);
-      }
-      assert.deepEqual(view.detail, {
-        type: 'folderNode',
-        folderId: 'folder-1',
-        path: '',
-        title: 'Music'
-      });
-      assert.equal(view.currentView, 'folders');
-      assert.equal(view.searchQuery, 'needle');
-      assert.equal(view.searchInput.value, 'needle');
-      assert.equal(view.searchEntityType, null);
-    }
-  });
-});
-
-test('folder Search show-all preserves the outer Folders collection return snapshot', async () => {
-  const document = {
-    body: { classList: { contains: () => false } },
-    querySelector: () => null
-  };
-  await withGlobals({ document }, () => {
+  return withGlobals({ document }, () => {
     const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
     view.render = () => {};
-    view.currentView = 'folders';
-    view.content = new PagedDomElement('main');
-    view.content.scrollTop = 880;
-    view.navigateToDetail({
-      type: 'folderNode', folderId: 'folder-1', path: '', title: 'Music'
-    }, null, { pushHistory: false });
-    const collectionReturnSnapshot = view.navigationReturnSnapshot;
-    view.searchQuery = 'needle';
     view.searchInput = { value: 'needle' };
+    view.navigateToView('albums');
+    view.navigateToDetail({ type: 'album', key: 'album-1', title: 'Album One' });
+    view.scheduleSearchQuery();
+    t.mock.timers.tick(LIBRARY_SEARCH_DEBOUNCE_MS);
+    assert.equal(view.getPagedTitle(), 'Album One');
+    assert.equal(view.getTrackSort().sort, 'album');
+    assert.deepEqual(view.getPagedQuery(), {
+      endpoint: 'tracks', query: 'needle', sort: 'album', direction: 'asc',
+      scope: { albumKey: 'album-1' }
+    });
 
-    assert.equal(view.navigateToSearchEntityResults('artist', { pushHistory: false }), true);
-    assert.equal(view.navigationReturnSnapshot, collectionReturnSnapshot);
-    assert.equal(view.navigateBack(), true);
-    assert.equal(view.navigationReturnSnapshot, collectionReturnSnapshot);
-    assert.equal(view.detail.path, '');
-    assert.equal(view.searchQuery, 'needle');
+    view.handleContentKeyDown({ key: 'ArrowLeft', target: null, preventDefault() {} });
+    assert.equal(view.currentView, 'albums');
+    assert.equal(view.detail, null);
+    assert.equal(view.getPagedQuery().trackQuery, 'needle');
+    view.navigateToView('artists');
+    view.navigateToDetail({ type: 'artist', key: 'artist-1', title: 'Artist One' });
+    assert.deepEqual(view.getPagedQuery().scope, { artistKey: 'artist-1' });
+    assert.equal(view.getPagedQuery().query, 'needle');
+    assert.equal(view.searchInput.value, 'needle');
 
     assert.equal(view.handleLibraryEscape({ preventDefault() {} }), true);
-    assert.equal(view.searchQuery, '');
-    assert.equal(view.navigateBack({ fromPopState: true }), true);
-    assert.equal(view.detail, null);
-    assert.equal(view.currentView, 'folders');
-    assert.equal(view.pendingPagedNavigationPosition.contentScrollTop, 880);
-  });
-});
+    assert.equal(view.searchInput.value, '');
+    assert.equal(view.getPagedQuery().query, '');
+    assert.equal(view.getPagedTitle(), 'Artist One');
 
-test('mobile history restores the search summary after opening all entity results', async () => {
-  const historyCalls = [];
-  const history = {
-    state: null,
-    replaceState(state) {
-      this.state = state;
-      historyCalls.push(['replace', state]);
-    },
-    pushState(state) {
-      this.state = state;
-      historyCalls.push(['push', state]);
-    }
-  };
-  const body = {
-    classList: {
-      contains: name => name === 'layout-mobile' || name === 'view-library'
-    }
-  };
-  await withGlobals({ document: { body }, history }, async () => {
-    const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
-    view.render = () => {};
-    view.currentView = 'tracks';
-    view.searchQuery = 'needle';
-
-    view.navigateToSearchEntityResults('playlist');
-    assert.equal(view.mobileHistoryDepth, 1);
-    assert.equal(view.mobileHistoryIndex, 1);
-    assert.equal(historyCalls[0][1].index, 0);
-    assert.equal(historyCalls[0][1].depth, 0);
-    assert.equal(historyCalls[1][1].index, 1);
-    assert.equal(historyCalls[1][1].depth, 1);
-    assert.equal(historyCalls[0][1].snapshot.searchEntityType, null);
-    assert.equal(historyCalls[1][1].snapshot.searchEntityType, 'playlist');
-    assert.equal(historyCalls[1][1].snapshot.searchQuery, 'needle');
-
-    view.handleMobilePopState({ state: historyCalls[0][1] });
-    assert.equal(view.currentView, 'tracks');
-    assert.equal(view.searchQuery, 'needle');
-    assert.equal(view.searchEntityType, null);
-    assert.equal(view.mobileHistoryDepth, 0);
-    assert.equal(view.mobileHistoryIndex, 0);
-
-    view.handleMobilePopState({ state: historyCalls[1][1] });
-    assert.equal(view.currentView, 'playlists');
-    assert.equal(view.searchQuery, 'needle');
-    assert.equal(view.searchEntityType, 'playlist');
-    assert.equal(view.mobileHistoryDepth, 1);
-    assert.equal(view.mobileHistoryIndex, 1);
+    view.searchInput.value = 'different';
+    view.scheduleSearchQuery();
+    t.mock.timers.tick(LIBRARY_SEARCH_DEBOUNCE_MS);
+    assert.equal(view.getPagedQuery().query, 'different');
+    view.searchInput.value = '';
+    view.scheduleSearchQuery();
+    t.mock.timers.tick(LIBRARY_SEARCH_DEBOUNCE_MS);
+    assert.equal(view.getPagedQuery().query, '');
+    assert.equal(view.getPagedTitle(), 'Artist One');
   });
 });
 
@@ -2373,6 +2033,14 @@ test('unresolved playlist occurrences remain mutable but cannot start playback',
       reason: 'unresolved-playlist-item'
     });
     assert.equal(playbackStarts, 0);
+
+    view.searchQuery = 'needle';
+    const filtered = view.createPagedRow({
+      trackUid: 'track-1', itemKey: 'item-7', title: 'Needle'
+    }, 6, { queryGeneration: 3, pageAttemptId: 1 }, true);
+    assert.equal(filtered.draggable, false);
+    assert.doesNotMatch(filtered.innerHTML, /library-paged-item-(?:up|down)/);
+    assert.match(filtered.innerHTML, /library-paged-item-remove/);
   });
 });
 
@@ -3094,7 +2762,6 @@ test('playlist collection controls are rendered only for the pure Playlists coll
     assert.equal(controls, 1);
 
     view.searchQuery = 'needle';
-    view.searchEntityType = 'playlist';
     const searchState = { ...state, pageAttemptId: 2 };
     view.pagedState = searchState;
     view.renderPagedCommitted(searchState);
@@ -3489,19 +3156,16 @@ test('mobile track lists expose a sort dropdown that applies explicit directions
       select.listeners.get('change')({ currentTarget: select });
       assert.equal(view.getPagedQuery().direction, 'desc');
     }
-    view.detail = { type: 'playlist', key: 'playlist-1' };
-    assert.deepEqual(view.getPagedQuery().scope, { playlistId: 'playlist-1' });
-    const playlistHeader = view.createPagedSectionHeader({ rows: [] }, 10, true);
-    assert.equal(playlistHeader.children.some(child => child.className === 'library-entity-sort-control'), false);
     view.searchQuery = 'song';
-    assert.equal(view.getPagedQuery().scope, null);
-    const searchHeader = view.createPagedSectionHeader({ rows: [] }, 10, true);
-    const searchSelect = searchHeader.children.find(child => child.className === 'library-entity-sort-control').children[1];
-    searchSelect.value = 'trackNo:desc';
-    searchSelect.listeners.get('change')({ currentTarget: searchSelect });
-    assert.equal(view.getPagedQuery().sort, 'trackNo');
-    assert.equal(view.getPagedQuery().direction, 'desc');
-    view.searchQuery = '';
+    const folderHeader = view.createPagedSectionHeader({ rows: [] }, 10, true);
+    assert.ok(folderHeader.children.some(child => child.className === 'library-folder-browse-controls'));
+    view.detail = { type: 'playlist', key: 'playlist-1' };
+    for (const query of ['song', '']) {
+      view.searchQuery = query;
+      assert.deepEqual(view.getPagedQuery().scope, { playlistId: 'playlist-1' });
+      const playlistHeader = view.createPagedSectionHeader({ rows: [] }, 10, true);
+      assert.equal(playlistHeader.children.some(child => child.className === 'library-entity-sort-control'), false);
+    }
     view.detail = null;
     view.currentView = 'files';
     let select = view.createTrackSortControl(view.getPagedQuery()).children[1];
@@ -3675,7 +3339,14 @@ test('LibraryView detail lookup uses the asynchronous paged manager contract', a
   manager.getTrack = async trackUid => ({ trackUid, title: 'Paged track' });
   const view = new LibraryView({ manager, uiManager: {} });
   const calls = [];
-  view.navigateToView = target => calls.push(['view', target]);
+  view.searchQuery = 'needle';
+  view.searchInput = { value: 'needle' };
+  view.render = () => {};
+  view.navigateToView = target => {
+    assert.equal(view.searchQuery, '');
+    assert.equal(view.searchInput.value, '');
+    calls.push(['view', target]);
+  };
   view.setSelection = selection => calls.push(['selection', selection]);
   view.show = options => calls.push(['show', options]);
   view.scrollTrackIntoView = trackUid => calls.push(['scroll', trackUid]);
@@ -3686,6 +3357,88 @@ test('LibraryView detail lookup uses the asynchronous paged manager contract', a
     ['show', { focusSearch: false, returnFocus: undefined }],
     ['scroll', 'track-42']
   ]);
+});
+
+test('rapid library search shares pending work across view close and reopen', { timeout: 3000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const firstContext = createDeferred();
+  const firstRelease = createDeferred();
+  const counts = createDeferred();
+  const contextQueries = [];
+  const released = [];
+  const queried = [];
+  const committed = [];
+  let countRequests = 0;
+  const manager = createPagedManager();
+  manager.getCounts = () => {
+    countRequests += 1;
+    return counts.promise;
+  };
+  manager.createContext = ({ trackQuery }) => {
+    contextQueries.push(trackQuery);
+    return trackQuery === 'needle 0' ? firstContext.promise : Promise.resolve(trackQuery);
+  };
+  manager.releaseContext = contextToken => {
+    released.push(contextToken);
+    return contextToken === 'first-context' ? firstRelease.promise : Promise.resolve();
+  };
+  manager.queryEntities = async ({ trackQuery, contextToken }) => {
+    queried.push(trackQuery);
+    return { contextToken, rows: [{ albumKey: 'album-1', name: trackQuery }], totalCount: 1 };
+  };
+  const view = new LibraryView({ manager, uiManager: {} });
+  view.root = new PagedDomElement('section');
+  view.nav = new PagedDomElement('nav');
+  view.status = new PagedDomElement('div');
+  view.searchInput = new PagedDomElement('input');
+  view.currentView = 'albums';
+  view.isViewShown = true;
+  view.renderPagedState = state => {
+    if (state.phase === 'committed') committed.push(state.rows.map(row => row.name));
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  try {
+    for (let index = 0; index < 6; index += 1) {
+      view.searchInput.value = `needle ${index}`;
+      view.scheduleSearchQuery();
+      t.mock.timers.tick(LIBRARY_SEARCH_DEBOUNCE_MS);
+      await settle();
+    }
+    assert.deepEqual({ countRequests, contextQueries }, {
+      countRequests: 1, contextQueries: ['needle 0']
+    });
+
+    const document = { body: { classList: { contains: () => false, add() {}, remove() {} } } };
+    await withGlobals({ document }, async () => {
+      view.hide({ restoreFocus: false });
+      void view.show({ focusSearch: false });
+      await settle();
+    });
+    assert.equal(view.searchInput.value, 'needle 5');
+    assert.equal(view.searchQuery, 'needle 5');
+    assert.deepEqual({ countRequests, contextQueries }, {
+      countRequests: 1, contextQueries: ['needle 0']
+    });
+
+    firstContext.resolve('first-context');
+    await settle();
+    assert.deepEqual(released, ['first-context']);
+    assert.deepEqual(contextQueries, ['needle 0']);
+
+    firstRelease.resolve();
+    counts.resolve({ tracks: 42, albums: 5 });
+    await settle();
+    assert.deepEqual(contextQueries, ['needle 0', 'needle 5']);
+    assert.deepEqual(queried, ['needle 5']);
+    assert.deepEqual(committed, [['needle 5']]);
+    assert.match(view.status.innerHTML, /42/);
+  } finally {
+    firstContext.resolve('first-context');
+    firstRelease.resolve();
+    counts.resolve({ tracks: 42, albums: 5 });
+    view.stopDesktopLayoutHeightTracking();
+    await view.pagedController?.destroy();
+  }
 });
 
 test('LibraryView paged status awaits counts without a synchronous manager read', async () => {
@@ -3831,11 +3584,6 @@ test('Search commits keep library content mounted for unchanged and changed rows
       isSelected: () => false
     };
     view.createPagedActionBar = () => new PagedDomElement('div');
-    view.createPagedSearchEntitySections = () => {
-      const container = new PagedDomElement('section');
-      container.className = 'library-paged-search-entities';
-      return container;
-    };
     view.createPagedRow = (row, ordinal, state) => {
       const element = new PagedDomElement('div');
       element.className = 'library-paged-row';
@@ -3847,8 +3595,6 @@ test('Search commits keep library content mounted for unchanged and changed rows
       return element;
     };
     view.refreshPagedSelectionState = () => {};
-    let entityRefreshCount = 0;
-    view.refreshPagedSearchEntitySections = () => { entityRefreshCount += 1; };
     const createState = generation => ({
       phase: 'committed',
       queryGeneration: generation,
@@ -3897,7 +3643,6 @@ test('Search commits keep library content mounted for unchanged and changed rows
     assert.equal(firstShell.dataset.queryGeneration, '2');
     assert.equal(firstRow.dataset.queryGeneration, '2');
     assert.equal(firstRow.inert, false);
-    assert.equal(entityRefreshCount, 1);
     assert.equal(view.pagedPublishedState.queryGeneration, 2);
 
     activeGeneration = 3;
@@ -3937,7 +3682,6 @@ test('zero-result track Search hides bulk actions and the track header', async (
     view.root = new PagedDomElement('section');
     view.currentView = 'tracks';
     view.searchQuery = 'missing';
-    view.createPagedSearchEntitySections = () => new PagedDomElement('section');
     view.pagedController = {
       pageLimit: 200,
       firstPage: { isCurrent: () => true },
@@ -3976,6 +3720,17 @@ test('zero-result track Search hides bulk actions and the track header', async (
       child.className === 'library-paged-semantic-grid'
     ));
     assert.equal(gridRoot.attributes.get('aria-rowcount'), '0');
+    const assertNoResults = () => {
+      const empty = view.content.children[0].children.find(child => child.dataset.emptyScope === 'search');
+      assert.match(empty?.innerHTML || '', /No results for &quot;missing&quot;/);
+    };
+    assertNoResults();
+    view.currentView = 'albums';
+    view.renderPagedCommitted(state);
+    assertNoResults();
+    view.detail = { type: 'album', key: 'album-1', title: 'Album One' };
+    view.renderPagedCommitted(state);
+    assertNoResults();
   });
 });
 
@@ -5355,12 +5110,12 @@ test('paged card Play uses a scoped session selection and releases its context',
 });
 
 test('paged card Play scopes albums, artists, genres, subfolders, and playlists', async () => {
-  const scopes = [];
+  const requests = [];
   const manager = createPagedManager();
-  manager.createOperationRequestId = () => `request-${scopes.length + 1}`;
+  manager.createOperationRequestId = () => `request-${requests.length + 1}`;
   manager.createContext = async request => {
-    scopes.push(request.scope);
-    return `context-${scopes.length}`;
+    requests.push(request);
+    return `context-${requests.length}`;
   };
   manager.performSelectionAction = async () => ({
     kind: 'terminal',
@@ -5369,6 +5124,7 @@ test('paged card Play scopes albums, artists, genres, subfolders, and playlists'
   manager.releaseContext = async () => {};
   const view = new LibraryView({ manager, uiManager: {} });
   view.pagedActionController = { track: request => request.start() };
+  view.searchQuery = 'needle';
   const cards = [
     ['album', { albumKey: 'album-1', name: 'Album' }, { albumKey: 'album-1' }],
     ['artist', { artistKey: 'artist-1', name: 'Artist' }, { artistKey: 'artist-1' }],
@@ -5380,11 +5136,13 @@ test('paged card Play scopes albums, artists, genres, subfolders, and playlists'
   for (const [entityType, entity] of cards) {
     await view.startPagedEntityPlay(entityType, entity);
   }
-  assert.deepEqual(scopes, cards.map(([, , scope]) => scope));
+  assert.deepEqual(requests.map(({ scope, query }) => ({ scope, query })), cards.map(([, , scope]) => ({
+    scope, query: 'needle'
+  })));
   assert.deepEqual(await view.startPagedEntityPlay('folder', { folderId: 'folder-1' }), {
     kind: 'unavailable'
   });
-  assert.equal(scopes.length, cards.length);
+  assert.equal(requests.length, cards.length);
 });
 
 test('unrelated invalidations preserve the active page, viewport, and selection', () => {
@@ -5431,8 +5189,7 @@ test('folder invalidation expires offscreen browse pages before visible-query ea
   const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
   view.currentView = 'artists';
   view.searchQuery = 'needle';
-  view.searchEntityType = 'artist';
-  view.pagedQueryKey = 'show-all-query';
+  view.pagedQueryKey = 'filtered-artists';
   view.renderPagedNav = () => {};
   view.renderPagedStatus = () => {};
   const targetKey = 'folder-1\0Parent';
@@ -5452,7 +5209,7 @@ test('folder invalidation expires offscreen browse pages before visible-query ea
 
   view.handleCatalogInvalidation({ changedScopes: ['folder:folder-1'] });
 
-  assert.equal(view.pagedQueryKey, 'show-all-query');
+  assert.equal(view.pagedQueryKey, 'filtered-artists');
   assert.equal(view.folderNavigationPositions.has(targetKey), false);
   assert.equal(view.folderNavigationPositions.has(otherKey), true);
 
@@ -5462,39 +5219,11 @@ test('folder invalidation expires offscreen browse pages before visible-query ea
   assert.equal(view.folderNavigationPositions.size, 0);
 });
 
-test('Search summary invalidation includes Albums, Artists, and Playlists previews', () => {
-  assert.deepEqual(getPagedInvalidationDecision({
-    endpoint: 'tracks',
-    scope: null
-  }, {
-    changedScopes: ['playlist:other']
-  }, [
-    { endpoint: 'entities', entityType: 'album' },
-    { endpoint: 'entities', entityType: 'artist' },
-    { endpoint: 'entities', entityType: 'playlist' }
-  ]), {
-    restart: true,
-    reason: 'visible-scope-changed',
-    changedScope: 'playlist:other'
-  });
-
+test('track invalidation reloads a filtered entity view and marks selection stale', () => {
   const calls = [];
   const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
+  view.currentView = 'albums';
   view.searchQuery = 'needle';
-  view.pagedQueryKey = 'search-query';
-  view.capturePagedAnchor = () => calls.push('anchor');
-  view.pagedController = { markSelectionStale: () => calls.push('stale') };
-  view.scheduleRender = () => calls.push('render');
-
-  view.handleCatalogInvalidation({ changedScopes: ['playlist:other'] });
-
-  assert.equal(view.pagedQueryKey, null);
-  assert.deepEqual(calls, ['anchor', 'stale', 'render']);
-});
-
-test('visible-scope invalidation restarts from an anchor and marks selection stale', () => {
-  const calls = [];
-  const view = new LibraryView({ manager: createPagedManager(), uiManager: {} });
   view.pagedQueryKey = 'active-query';
   view.capturePagedAnchor = () => calls.push('anchor');
   view.pagedController = { markSelectionStale: () => calls.push('stale') };

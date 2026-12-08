@@ -167,18 +167,20 @@ export class PagedArtworkLoader {
     this.urlApi.revokeObjectURL(entry.url);
   }
 
-  resetTargets() {
+  resetTargets({ clearCache = false } = {}) {
     this.loadGeneration += 1;
     this.observer?.disconnect?.();
     this.queue.length = 0;
     this.targets.clear();
+    if (clearCache) {
+      for (const entry of this.cache.values()) this.releaseEntry(entry);
+      this.cache.clear();
+      this.inFlight.clear();
+    }
   }
 
   destroy() {
     this.destroyed = true;
-    this.resetTargets();
-    for (const entry of this.cache.values()) this.releaseEntry(entry);
-    this.cache.clear();
-    this.inFlight.clear();
+    this.resetTargets({ clearCache: true });
   }
 }

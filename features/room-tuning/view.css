@@ -1,0 +1,18 @@
+.rt-viewport { position:relative; width:100%; height:100%; min-height:0; overflow:hidden; background:var(--et-graph-base); }
+.rt-viewport canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+.rt-viewport canvas:focus-visible { outline:2px solid var(--et-accent); outline-offset:-2px; }
+.rt-gl-message { position:absolute; left:10%; right:10%; top:44%; text-align:center; color:var(--et-text-muted); }
+.rt-room-hover { position:absolute; top:8px; left:8px; max-width:calc(100% - 16px); pointer-events:none;
+    padding:3px 6px; border-radius:4px; background:var(--et-surface-14); color:var(--et-text-primary); font-size:12px; }
+.rt-viewport-tools { position:absolute; left:8px; bottom:8px; display:flex; gap:3px; align-items:center; padding:3px;
+    background:var(--et-control-gradient); border:1px solid var(--et-border-solid); border-radius:6px;
+    color:var(--et-text-primary); box-shadow:var(--et-control-shadow); }
+.rt-viewport-tools button, .rt-viewport-tools select { height:var(--et-control-height-compact); min-width:24px; padding:1px 5px; font-size:12px; }
+.rt-viewport-tools select { width:auto }
+.rt-viewport-tools [aria-pressed=true] { border-color:var(--et-accent); background:var(--et-accent-soft); }
+.rt-zoom { min-width:34px; text-align:center; font-size:11px; font-variant-numeric:tabular-nums; }
+.rt-context-menu { position:fixed; z-index:100; display:grid; min-width:150px; padding:4px; gap:1px;
+    border:1px solid var(--et-border-strong); border-radius:6px; background:var(--et-surface-10); box-shadow:var(--et-panel-shadow); }
+.rt-context-menu button { text-align:start; background:none; border:0; color:var(--et-text-primary); box-shadow:none; }
+.rt-context-menu button:focus-visible, .rt-context-menu button:hover { background:var(--et-surface-22); }
+.rt-context-menu hr { width:100%; margin:2px 0; border:0; border-top:1px solid var(--et-border-subtle); }

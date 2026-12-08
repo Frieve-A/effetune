@@ -1,6 +1,7 @@
 import { getSettingsStorage } from '../settings-storage.js';
 import { updateNetworkOutputTargetText } from './networkOutputPicker.js';
 import { getNetworkOutputBridge } from '../android/network-output.js';
+import { isIOSHost } from '../ios/bridge.js';
 ﻿import {
   AUTO_LANGUAGE_PREFERENCE,
   LANGUAGE_OPTIONS,
@@ -29,6 +30,7 @@ import {
 } from '../audio/offline-output-settings.js';
 import { isVisualSyncEnabled } from '../audio/visual-sync.js';
 import { validateRules } from '../browser/url-rules.js';
+import { getBrowserAPI } from '../browser/platform.js';
 import { SFZ_SIZE_LIMIT_MIB_OPTIONS, normalizeSfzSizeLimitMiB } from '../sfz/limits.js';
 import { closeStandardSelect, enableStandardSelects } from '../ui/standard-select.js';
 import { getRemoteControlSettings } from '../remote/remote-control-settings.js';
@@ -37,6 +39,7 @@ import { isAndroidHost } from '../android/bridge.js';
 import { isLocalNetworkPermissionError } from '../android/network.js';
 
 import { THEME_PRESETS, getThemePreset, normalizeThemeId } from '../theme-registry.mjs';
+import { LAYOUT_MODES, normalizeLayoutMode } from '../ui/layout-mode-manager.js';
 
 export { loadConfig, saveConfig };
 
@@ -60,9 +63,15 @@ export async function showConfigDialog(isElectron, currentConfig) {
     ...(currentConfig || {}),
     ...await loadConfig(isElectron)
   };
+  const layoutManager = window.uiManager?.layoutMode;
+  if (layoutManager && LAYOUT_MODES.includes(config.layoutMode) && layoutManager.preference !== config.layoutMode) {
+    layoutManager.setPreference(config.layoutMode);
+  }
   if ('theme' in config) config.theme = normalizeThemeId(config.theme);
   config.language = normalizeLanguagePreference(config.language || AUTO_LANGUAGE_PREFERENCE);
-  const startupViews = isElectron ? ['effects', 'library', 'visualizer', 'browser'] : ['effects', 'library', 'visualizer'];
+  const browserAPI = getBrowserAPI();
+  const supportsBrowser = isElectron || Boolean(browserAPI);
+  const startupViews = supportsBrowser ? ['effects', 'library', 'visualizer', 'browser'] : ['effects', 'library', 'visualizer'];
   config.startupView = startupViews.includes(config.startupView) ? config.startupView : 'effects';
   config.libraryStartupView = normalizeMusicLibraryStartupView(config.libraryStartupView);
   config.libraryIncludeVideo = config.libraryIncludeVideo === true;
@@ -85,8 +94,8 @@ export async function showConfigDialog(isElectron, currentConfig) {
   let offlineOutputSettings = normalizeOfflineOutputSettings(config.offlineOutput);
   config.offlineOutput = { ...offlineOutputSettings };
   let defaultBrowserUserAgent = '';
-  if (isElectron && window.electronAPI?.browser?.getState) {
-    const browserState = await window.electronAPI.browser.getState();
+  if (browserAPI?.getState) {
+    const browserState = await browserAPI.getState();
     config.browser = browserState.settings;
     defaultBrowserUserAgent = browserState.defaultUserAgent;
   }
@@ -104,11 +113,11 @@ export async function showConfigDialog(isElectron, currentConfig) {
     ? window.uiManager.t.bind(window.uiManager)
     : key => key;
   const openHomeAPI = isElectron ? window.electronAPI?.openHomeV1
-    : (isAndroidHost() ? window.effetuneAndroidOpenHome : null);
+    : (window.effetuneAndroidOpenHome ?? window.effetuneIOSOpenHome ?? null);
   const airPlayAPI = isElectron ? window.electronAPI?.airPlayV1 : null;
   const networkOutputAPI = getNetworkOutputBridge();
   const networkMusicAPI = isElectron ? window.electronAPI
-    : (isAndroidHost() ? window.uiManager?.networkMusic?.api ?? null : null);
+    : (isAndroidHost() || isIOSHost() ? window.uiManager?.networkMusic?.api ?? null : null);
   const remoteSettingsApi = networkMusicAPI?.remoteV1?.settings ?? window.remoteControlController?.api?.settings;
   const remoteControlSettings = remoteSettingsApi ? getRemoteControlSettings(remoteSettingsApi) : null;
   const isMsix = isElectron && window.electronAPI?.isMsix === true;
@@ -166,7 +175,7 @@ export async function showConfigDialog(isElectron, currentConfig) {
         <div class="power-mode-help" id="hardware-acceleration-help"></div>
       </div>` : '';
 
-  const networkNameSection = (isElectron || isAndroidHost()) ? `
+  const networkNameSection = typeof openHomeAPI?.setFriendlyName === 'function' ? `
       <div class="device-section" id="network-device-name-section">
         <div class="network-name-row">
           <label for="network-device-name" id="network-device-name-label"></label>
@@ -184,7 +193,7 @@ export async function showConfigDialog(isElectron, currentConfig) {
         <div class="network-remote-control-status" id="network-remote-control-status" role="status" aria-live="polite"></div>
       </div>` : '';
 
-  const openHomeSection = (isElectron || isAndroidHost()) ? `
+  const openHomeSection = typeof openHomeAPI?.setEnabled === 'function' ? `
       <div class="device-section" id="openhome-section">
         <label class="section-label" id="openhome-title"></label>
         <div class="checkbox-container">
@@ -195,7 +204,7 @@ export async function showConfigDialog(isElectron, currentConfig) {
         <div class="openhome-help" id="openhome-risk"></div>
       </div>` : '';
 
-  const networkReceptionSections = (isElectron || isAndroidHost()) ? `
+  const upnpAvSection = typeof openHomeAPI?.setUpnpAvEnabled === 'function' ? `
       <div class="device-section" id="upnp-av-section">
         <label class="section-label" id="upnp-av-title"></label>
         <div class="checkbox-container">
@@ -204,7 +213,9 @@ export async function showConfigDialog(isElectron, currentConfig) {
         </div>
         <div class="openhome-status" id="upnp-av-status" role="status" aria-live="polite"></div>
         <div class="openhome-help" id="upnp-av-risk"></div>
-      </div>${isElectron ? `
+      </div>` : '';
+
+  const airPlaySection = typeof airPlayAPI?.setEnabled === 'function' ? `
       <div class="device-section" id="airplay-section">
         <label class="section-label" id="airplay-title"></label>
         <div class="checkbox-container">
@@ -213,7 +224,7 @@ export async function showConfigDialog(isElectron, currentConfig) {
         </div>
         <div class="openhome-status" id="airplay-status" role="status" aria-live="polite"></div>
         <div class="openhome-help" id="airplay-help"></div>
-      </div>` : ''}` : '';
+      </div>` : '';
 
   const networkOutputSection = networkOutputAPI ? `
       <div class="device-section" id="network-output-section">
@@ -390,7 +401,7 @@ export async function showConfigDialog(isElectron, currentConfig) {
               <input type="checkbox" id="visualizer-startup-expanded" ${config.visualizerStartupExpanded === true ? 'checked' : ''} ${config.startupView === 'visualizer' ? '' : 'disabled'}>
               <label for="visualizer-startup-expanded" id="config-visualizer-startup-expanded-label"></label>
             </div>
-            ${isElectron ? `<div class="radio-container">
+            ${supportsBrowser ? `<div class="radio-container">
               <input type="radio" name="startup-view" id="startup-view-browser" value="browser" ${config.startupView === 'browser' ? 'checked' : ''}>
               <label for="startup-view-browser" id="config-startup-view-browser-label"></label>
             </div>` : ''}
@@ -412,6 +423,11 @@ export async function showConfigDialog(isElectron, currentConfig) {
             </div>
           </div>`,
     display: `
+          <div class="device-section">
+            <label class="section-label" for="layout-mode" id="layout-mode-label"></label>
+            <select id="layout-mode" class="config-select" aria-describedby="layout-mode-help"></select>
+            <div class="power-mode-help" id="layout-mode-help"></div>
+          </div>
           <div class="device-section">
             <label class="section-label" for="pipeline-column-mode" id="pipeline-column-mode-label"></label>
             <select id="pipeline-column-mode" class="config-select" aria-describedby="pipeline-column-mode-help"></select>
@@ -452,7 +468,7 @@ export async function showConfigDialog(isElectron, currentConfig) {
     powerSaving: powerSavingSection,
     offlineOutput: offlineOutputSection,
     controllers: physicalControlSection,
-    ...(isElectron ? {
+    ...(supportsBrowser ? {
       browser: `
           <div class="device-section">
             <label class="section-label" for="browser-user-agent" id="browser-user-agent-label"></label>
@@ -493,7 +509,7 @@ export async function showConfigDialog(isElectron, currentConfig) {
           </fieldset>`,
     } : {}),
     ...(isElectron || networkMusicAPI || networkOutputAPI || openHomeAPI || remoteControlSettings ? {
-      network: networkNameSection + remoteControlSection + openHomeSection + networkReceptionSections + networkOutputSection +
+      network: networkNameSection + remoteControlSection + openHomeSection + upnpAvSection + airPlaySection + networkOutputSection +
         librarySharingSection
     } : {})
   };
@@ -1084,6 +1100,12 @@ export async function showConfigDialog(isElectron, currentConfig) {
       normalizeThemeId(config.theme), id => getThemePreset(id).label);
   }
 
+  function renderLayoutOptions() {
+    const preference = LAYOUT_MODES.includes(config.layoutMode) ? config.layoutMode : layoutManager?.preference;
+    replaceOptions(document.getElementById('layout-mode'), LAYOUT_MODES,
+      normalizeLayoutMode(preference, isElectron), value => t(`dialog.config.layout.${value}`));
+  }
+
   function renderPipelineColumnOptions() {
     replaceOptions(document.getElementById('pipeline-column-mode'), ['manual', 'auto'],
       config.pipelineColumnMode, value => t(`dialog.config.pipelineColumns.${value}`));
@@ -1438,20 +1460,20 @@ export async function showConfigDialog(isElectron, currentConfig) {
     const input = document.getElementById('openhome-enabled');
     const nameInput = document.getElementById('network-device-name');
     const statusElement = document.getElementById('openhome-status');
-    if (!input || !nameInput || !statusElement) return;
-    input.checked = openHomeChangeInFlight
-      ? openHomeRequestedEnabled
-      : Boolean(openHomeStatus?.enabled);
-    input.disabled = !openHomeAPI || openHomeChangeInFlight || !openHomeStatusLoaded ||
-      (openHomeStatus?.available === false && openHomeStatus?.enabled !== true);
-    if (!networkNameChangeInFlight && (updateDeviceName || document.activeElement !== nameInput)) {
-      nameInput.value = openHomeStatus?.friendlyName || config.openHomeFriendlyName || '';
-    }
-    nameInput.disabled = typeof openHomeAPI?.setFriendlyName !== 'function' ||
-      networkNameChangeInFlight || !openHomeStatusLoaded;
     const presentation = getNetworkPlayerStatusPresentation();
-    statusElement.textContent = networkPlayerStatusText('openHome', presentation.key);
-    statusElement.setAttribute('data-state', presentation.state);
+    if (input && statusElement) {
+      input.checked = openHomeChangeInFlight ? openHomeRequestedEnabled : Boolean(openHomeStatus?.enabled);
+      input.disabled = openHomeChangeInFlight || !openHomeStatusLoaded ||
+        (openHomeStatus?.available === false && openHomeStatus?.enabled !== true);
+      statusElement.textContent = networkPlayerStatusText('openHome', presentation.key);
+      statusElement.setAttribute('data-state', presentation.state);
+    }
+    if (nameInput) {
+      if (!networkNameChangeInFlight && (updateDeviceName || document.activeElement !== nameInput)) {
+        nameInput.value = openHomeStatus?.friendlyName || config.openHomeFriendlyName || '';
+      }
+      nameInput.disabled = networkNameChangeInFlight || !openHomeStatusLoaded;
+    }
     const upnpAvInput = document.getElementById('upnp-av-enabled');
     const upnpAvStatus = document.getElementById('upnp-av-status');
     if (upnpAvInput && upnpAvStatus) {
@@ -1900,6 +1922,9 @@ export async function showConfigDialog(isElectron, currentConfig) {
     document.getElementById('visualizer-hdr-label').textContent = t('dialog.config.visualizerHdr');
     document.getElementById('visualizer-hdr-help').textContent = t('dialog.config.visualizerHdrHelp');
     document.getElementById('config-theme-label').textContent = t('dialog.config.theme');
+    document.getElementById('layout-mode-label').textContent = t('dialog.config.layout');
+    document.getElementById('layout-mode-help').textContent = t('dialog.config.layout.help');
+    renderLayoutOptions();
     document.getElementById('pipeline-column-mode-label').textContent = t('dialog.config.pipelineColumns');
     document.getElementById('pipeline-column-mode-help').textContent = t('dialog.config.pipelineColumns.help');
     renderPipelineColumnOptions();
@@ -2051,6 +2076,7 @@ export async function showConfigDialog(isElectron, currentConfig) {
     renderLanguageOptions();
     renderThemeOptions();
     renderOfflineOutputControls();
+    renderLayoutOptions();
     renderPipelineColumnOptions();
     renderSpectrumOverlayOptions();
     renderFrequencyPreviewOptions();
@@ -2293,12 +2319,12 @@ export async function showConfigDialog(isElectron, currentConfig) {
     browserOpenTabs.checked = config.browser?.openTabsExternally !== false;
     browserStartPage.value = config.browser?.startPage || '';
     browserOpenMusicFiles.checked = config.browser?.openMusicFilesInPlayer === true;
-    for (const control of browserControls) control.disabled = !window.electronAPI?.browser;
+    for (const control of browserControls) control.disabled = !browserAPI;
   }
   async function saveBrowserSettings(patch) {
     for (const control of browserControls) control.disabled = true;
     try {
-      const result = await window.electronAPI.browser.saveSettings(patch);
+      const result = await browserAPI.saveSettings(patch);
       if (result?.error === 'invalidRules') {
         window.uiManager?.setError?.(t('dialog.config.browser.rules.invalid'), true);
         return false;
@@ -2498,6 +2524,10 @@ export async function showConfigDialog(isElectron, currentConfig) {
     window.uiManager?.setThemePreference?.(theme);
   });
 
+  document.getElementById('layout-mode').addEventListener('change', async e => {
+    const layoutMode = normalizeLayoutMode(e.target.value, isElectron);
+    if (await save({ layoutMode })) window.uiManager?.layoutMode?.setPreference(layoutMode);
+  });
   document.getElementById('pipeline-column-mode').addEventListener('change', async e => {
     const pipelineColumnMode = e.target.value === 'manual' ? 'manual' : 'auto';
     if (!await save({ pipelineColumnMode })) return;

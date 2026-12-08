@@ -52,6 +52,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import org.json.JSONObject;
 import org.json.JSONArray;
 
@@ -62,7 +63,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_LAN = 14;
     private static final int REQUEST_CAMERA = 15;
     private WebView webView;
-    private WebHostBridge bridge;
+    private volatile WebHostBridge bridge;
     private AudioService service;
     private boolean visible;
     private boolean visualizerExpanded;
@@ -88,18 +89,27 @@ public final class MainActivity extends Activity {
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             service = ((AudioService.LocalBinder) binder).getService();
-            service.attach(MainActivity.this, (name1, data) -> {
-                if ("snapshot".equals(name1)) {
-                    JSONObject playback = data.optJSONObject("playback");
-                    boolean preparing = playback != null && playback.optBoolean("preparing");
-                    runOnUiThread(() -> {
-                        if (!destroyed && playbackPreparing != preparing) {
-                            playbackPreparing = preparing;
-                            updateKeepScreenOn();
-                        }
-                    });
+            service.attach(MainActivity.this, new AudioService.Events() {
+                @Override public void send(String name, JSONObject data) {
+                    if ("snapshot".equals(name)) {
+                        JSONObject playback = data.optJSONObject("playback");
+                        boolean preparing = playback != null && playback.optBoolean("preparing");
+                        runOnUiThread(() -> {
+                            if (!destroyed && playbackPreparing != preparing) {
+                                playbackPreparing = preparing;
+                                updateKeepScreenOn();
+                            }
+                        });
+                    }
+                    WebHostBridge target = bridge;
+                    if (target != null) target.event(name, data);
                 }
-                if (bridge != null) bridge.event(name1, data);
+
+                @Override public void telemetry(Consumer<AudioService.Events> collect) {
+                    WebHostBridge target = bridge;
+                    if (target == null) collect.accept(null);
+                    else target.telemetry(collect);
+                }
             }, visible);
             for (Runnable operation : serviceReady) operation.run();
             serviceReady.clear();
@@ -115,10 +125,13 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         WindowCompat.enableEdgeToEdge(getWindow());
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            // Pass only the overlap that remains inside the WebView, including the keyboard.
-            return insets.inset(bars.left, bars.top, bars.right, bars.bottom);
+            int types = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime();
+            Insets padding = insets.getInsets(types);
+            // Resize the WebView itself so fixed dialogs lay out above the keyboard.
+            view.setPadding(padding.left, padding.top, padding.right, padding.bottom);
+            return new WindowInsetsCompat.Builder(insets.inset(padding.left, padding.top, padding.right, padding.bottom))
+                    .setInsets(types, Insets.NONE)
+                    .build();
         });
         if (state != null && state.getBoolean("shareConsumed")) consumedShare = getIntent();
         bindService(new Intent(this, AudioService.class), connection, BIND_AUTO_CREATE);
@@ -279,13 +292,15 @@ public final class MainActivity extends Activity {
                 return response;
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                if (bridge != null) bridge.closePage();
                 pageKeepScreenOn = false;
                 updateKeepScreenOn();
                 pageGeneration++;
                 cancelPermissionRequest();
                 String path = Uri.parse(url).getPath();
                 boolean featurePage = "/assets/web/features/effetune_bench.html".equals(path)
-                        || "/assets/web/features/measurement/measurement.html".equals(path);
+                        || "/assets/web/features/measurement/measurement.html".equals(path)
+                        || "/assets/web/features/room-tuning/room-tuning.html".equals(path);
                 Runnable navigation = () -> service.pageStarted(MainActivity.this, featurePage);
                 if (service == null) serviceReady.add(navigation); else navigation.run();
             }

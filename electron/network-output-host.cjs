@@ -5,18 +5,12 @@ const { LIVE_KIND, FEEDBACK_FRESHNESS_MS, validDelay } = require('./network-outp
 
 const SAMPLE_RATE = 44100;
 const CHANNELS = 2;
-const L0_MS = 2000;
-const L0_MAX_MS = 6000;
-const MAX_TRIM_MS = 2000;
-const MAX_SYNC_DELAY_MS = L0_MAX_MS + MAX_TRIM_MS;
-const DELAY_TRANSITION_FRAMES = 256;
+const { DelayLine, L0_MS, L0_MAX_MS, MAX_TRIM_MS, framesForMs, cappedDelay, planOutputDelays,
+  packetSourceTiming, observeCastLatency, LATENCY_SAMPLES, LATENCY_TOLERANCE_MS } = require('../js/network-music/output-timing.js');
 const MAX_FRAME_HISTORY = SAMPLE_RATE * 10;
 const MAX_TIMING_UNCERTAINTY_MS = 175;
 const LIVE_LATENCY_TOLERANCE_MS = 25;
-const LATENCY_TOLERANCE_MS = 20;
-const LATENCY_SAMPLES = 21;
 const CAST_POLL_MS = 250;
-const CAST_STALL_SAMPLES = 8;
 const POLL_MS = 2000;
 const RETRY_MS = 30000;
 const SILENCE_AFTER_MS = 250;
@@ -34,9 +28,6 @@ const TARGET_TYPES = ['upnp', 'cast'];
 const DEFAULT_CONFIGURATION = Object.freeze({ enabled: false, localEnabled: true, localTrimMs: 0, targets: Object.freeze([]) });
 
 const isTrim = (value, min) => Number.isInteger(value) && value >= min && value <= MAX_TRIM_MS;
-const framesForMs = ms => Math.round(ms * SAMPLE_RATE / 1000);
-const msForFrames = frames => frames * 1000 / SAMPLE_RATE;
-const cappedDelay = ms => Math.max(0, Math.min(MAX_SYNC_DELAY_MS, ms));
 
 function normalizeRoute(input, now) {
   if (input?.active === false) return null;
@@ -85,84 +76,6 @@ function sanitizeConfiguration(saved, onDiagnostic = () => {}) {
   if (saved === undefined) return DEFAULT_CONFIGURATION;
   try { return normalizeConfiguration(saved); }
   catch (error) { onDiagnostic('network-output-config-invalid', error); return DEFAULT_CONFIGURATION; }
-}
-
-// Fixed-length interleaved delay line. The first `frames` frames of output are
-// silence, so trimmed audio is never sent ahead of real time.
-class DelayLine {
-  constructor(frames) {
-    this.buffer = null;
-    this.frames = 0;
-    this.appliedFrames = 0;
-    this.position = 0;
-    this.remaining = 0;
-    this.nextFrames = null;
-    this.capacity = 0;
-    this.setDelay(frames);
-  }
-  setDelay(frames, smooth = false) {
-    const capacity = smooth ? framesForMs(MAX_SYNC_DELAY_MS) : frames;
-    if (capacity !== this.capacity) {
-      const next = capacity ? new Int16Array((capacity + 1) * CHANNELS) : null;
-      if (this.buffer && next) {
-        const count = Math.min(capacity, this.capacity) * CHANNELS;
-        const end = this.position;
-        const start = (end - count + this.buffer.length) % this.buffer.length;
-        const firstCount = Math.min(count, this.buffer.length - start);
-        next.set(this.buffer.subarray(start, start + firstCount), next.length - count);
-        next.set(this.buffer.subarray(0, count - firstCount), next.length - count + firstCount);
-      }
-      this.buffer = next;
-      this.capacity = capacity;
-      this.position = 0;
-    }
-    if (smooth && this.remaining) {
-      this.nextFrames = frames === this.frames ? null : frames;
-      return;
-    }
-    this.nextFrames = null;
-    if (smooth && this.frames !== frames) {
-      this.remaining = frames === this.appliedFrames ? 0 : DELAY_TRANSITION_FRAMES;
-    } else if (!smooth) {
-      this.remaining = 0;
-      this.appliedFrames = frames;
-    }
-    this.frames = frames;
-  }
-  process(input) {
-    if (!this.remaining && this.nextFrames !== null) {
-      this.frames = this.nextFrames;
-      this.nextFrames = null;
-      if (this.frames !== this.appliedFrames) this.remaining = DELAY_TRANSITION_FRAMES;
-    }
-    const buffer = this.buffer;
-    if (!buffer) return input;
-    const output = this.frames || this.remaining ? new Int16Array(input.length) : input;
-    const length = buffer.length;
-    const delay = this.frames * CHANNELS;
-    const previousDelay = this.appliedFrames * CHANNELS;
-    let position = this.position;
-    for (let index = 0; index < input.length; index += CHANNELS) {
-      buffer[position] = input[index]; buffer[position + 1] = input[index + 1];
-      if (output !== input) {
-        let read = position - delay;
-        if (read < 0) read += length;
-        if (this.remaining) {
-          let previous = position - previousDelay;
-          if (previous < 0) previous += length;
-          const fade = --this.remaining / DELAY_TRANSITION_FRAMES;
-          output[index] = Math.round(buffer[read] * (1 - fade) + buffer[previous] * fade);
-          output[index + 1] = Math.round(buffer[read + 1] * (1 - fade) + buffer[previous + 1] * fade);
-          if (!this.remaining) this.appliedFrames = this.frames;
-        } else {
-          output[index] = buffer[read]; output[index + 1] = buffer[read + 1];
-        }
-      }
-      position += CHANNELS; if (position === length) position = 0;
-    }
-    this.position = position;
-    return output;
-  }
 }
 
 class NetworkOutputHost extends EventEmitter {
@@ -281,7 +194,6 @@ class NetworkOutputHost extends EventEmitter {
     const anchorFresh = Math.abs(this.liveRoute.frameTimeMs - now) <= FEEDBACK_FRESHNESS_MS;
     const includesLocal = this.config.localEnabled && this.liveRoute.localReachable;
     const localMs = this.liveRoute.localMs;
-    let goal = includesLocal ? Math.max(0, (localMs ?? 0) - this.config.localTrimMs) : 0;
     const targets = new Map();
     for (const target of enabledTargets) {
       const session = this.sessions.get(target.id);
@@ -290,23 +202,9 @@ class NetworkOutputHost extends EventEmitter {
       // Cast's existing position estimate spans its receiver buffer and playout. EffeTune reports its suffix separately.
       const hasLiveTiming = Boolean(anchorFresh && live && live.routeRevision === this.liveRoute.revision && now - live.receivedAt <= FEEDBACK_FRESHNESS_MS);
       const fallbackMs = hasLiveTiming ? live.latencyMs : cast ?? L0_MS;
-      goal = Math.max(goal, fallbackMs);
       targets.set(target.id, { fallbackMs, known: hasLiveTiming, trimMs: target.trimMs, delay: session?.delay });
     }
-    const requestedLocalMs = includesLocal ? goal - (localMs ?? 0) + this.config.localTrimMs : 0;
-    const localLimited = requestedLocalMs > MAX_SYNC_DELAY_MS;
-    let measured = true;
-    let arrivalMs = 0;
-    for (const target of targets.values()) {
-      const requested = goal - target.fallbackMs + target.trimMs;
-      target.frames = framesForMs(cappedDelay(requested));
-      const applied = target.delay?.appliedFrames;
-      target.state = requested > MAX_SYNC_DELAY_MS || localLimited ? 'limited' : target.known &&
-        applied === target.frames && !target.delay.remaining && target.delay.nextFrames === null && (!includesLocal || localMs !== null) ? 'synced' : 'unmeasured';
-      measured &&= target.state === 'synced';
-      if (target.known && Number.isFinite(applied)) arrivalMs = Math.max(arrivalMs, target.fallbackMs + msForFrames(applied));
-    }
-    return { goal, localDelayMs: cappedDelay(requestedLocalMs), targets, measured, arrivalMs: measured ? arrivalMs : null };
+    return planOutputDelays({ includesLocal, localMs, localTrimMs: this.config.localTrimMs, targets });
   }
 
   // The local stage waits for the slowest receiver: at least L0, more when a measured Cast latency exceeds it.
@@ -889,47 +787,10 @@ class NetworkOutputHost extends EventEmitter {
   }
 
   recordLatency(session, latencyMs) {
-    if (!Number.isFinite(latencyMs) || latencyMs < 0) return;
-    // One position outlier is not evidence that the receiver has stalled; two seconds of them are.
-    if (latencyMs > L0_MAX_MS) {
-      session.castOverLimit = (session.castOverLimit || 0) + 1;
-      if (session.castOverLimit >= CAST_STALL_SAMPLES) this.handleDrop(session, `Cast playback is ${Math.round(latencyMs)} ms behind`);
-      return;
-    }
-    session.castOverLimit = 0;
-    // Readings only err late (see pollCast), and the first ones after playback starts run a few hundred ms high
-    // while the receiver still fills its buffer, so the smallest of the latest window, taken just after the receiver
-    // refreshed its position, is what gets applied.
-    const samples = session.latencySamples;
-    samples.push(latencyMs);
-    if (samples.length > LATENCY_SAMPLES) samples.shift();
-    if (samples.length < LATENCY_SAMPLES) return;
-    const floorMs = Math.min(...samples);
-    if (Math.max(...samples) - floorMs > 1000) {
-      session.latencyCandidate = null;
-      return;
-    }
-    // A full window of advancing positions is the observed playback that clears earlier drops.
-    session.failures = 0;
-    // The estimate holds for as long as this stream connection plays (a new connection or session starts over): the
-    // receiver's latency only changes with the stream itself, while a lost or late status reply says nothing about it.
-    // Expiring it would swing the delays to L0 and back by the whole difference.
-    const currentMs = session.heldLatencyMs ?? session.latencyMs;
-    if (currentMs !== null && Math.abs(floorMs - currentMs) < LATENCY_TOLERANCE_MS) {
-      session.latencyCandidate = null;
-      this.completeResync(session);
-      return;
-    }
-    // Every change moves the local playback position, so a new estimate is applied only once it has held for a whole
-    // further window: while the floor is still settling (it falls as faster replies arrive and rises only as old
-    // readings leave the window), applying each step would move the position again and again.
-    const candidate = session.latencyCandidate;
-    if (!candidate || Math.abs(floorMs - candidate.ms) >= LATENCY_TOLERANCE_MS) {
-      session.latencyCandidate = { ms: floorMs, count: 1 };
-      return;
-    }
-    if (++candidate.count < LATENCY_SAMPLES) return;
-    session.latencyCandidate = null;
+    const floorMs = observeCastLatency(session, latencyMs);
+    if (floorMs === 'restart') { this.handleDrop(session, `Cast playback is ${Math.round(latencyMs)} ms behind`); return; }
+    if (floorMs === 'unchanged') { this.completeResync(session); return; }
+    if (floorMs === null) return;
     if (this.resyncTimer) {
       session.heldLatencyMs = floorMs;
       if (session.resyncing) this.completeResync(session);
@@ -1051,18 +912,7 @@ class NetworkOutputHost extends EventEmitter {
   }
 
   packetSourceTiming(message) {
-    const route = this.liveRoute;
-    const { contextFrame, contextFrameStep, contextSampleRate, routeRevision, routeRevisionEnd } = message;
-    if (!route || route.revision !== routeRevision || (routeRevisionEnd !== undefined && routeRevisionEnd !== routeRevision) ||
-        !Number.isFinite(contextFrame) || contextFrame < 0 || !Number.isFinite(contextSampleRate) ||
-        contextSampleRate < 8000 || contextSampleRate > 384000 ||
-        !Number.isFinite(contextFrameStep) || Math.abs(contextFrameStep - contextSampleRate / SAMPLE_RATE) > 0.01) return null;
-    const firstFrameTimeMs = route.frameTimeMs + (contextFrame - route.contextFrame) * 1000 / contextSampleRate;
-    const now = this.clockNow();
-    if (Math.abs(now - route.frameTimeMs) > FEEDBACK_FRESHNESS_MS || firstFrameTimeMs > now + route.clockUncertaintyMs ||
-        now - firstFrameTimeMs > FEEDBACK_FRESHNESS_MS) return null;
-    return { firstFrameTimeMs, frameDurationMs: contextFrameStep * 1000 / contextSampleRate,
-      revision: routeRevision, uncertaintyMs: route.clockUncertaintyMs };
+    return packetSourceTiming(message, this.liveRoute, this.clockNow());
   }
 
   feed(samples, sourceTiming = null) {

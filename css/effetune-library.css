@@ -623,30 +623,6 @@ body.layout-mobile .library-view.mobile-selection-mode .library-paged-row.select
   text-overflow: ellipsis;
 }
 
-.library-search-section {
-  margin: 0 0 14px;
-}
-
-.library-search-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 0 8px;
-}
-
-.library-search-section-head h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--library-muted);
-  text-transform: uppercase;
-}
-
-.library-search-show-all {
-  flex: 0 0 auto;
-}
-
 .library-now-playing-indicator {
   flex: 0 0 auto;
   color: var(--library-accent);
@@ -1115,7 +1091,7 @@ body.view-library:not(.layout-mobile) .library-empty-icon {
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  min-height: 34px;
+  min-height: max(34px, var(--et-form-control-height));
 }
 
 .midi-mapping-dialog .midi-device-row .midi-field {
@@ -1722,12 +1698,6 @@ body:not(.layout-mobile) .library-file-row {
 .library-paged-folder-secondary {
   color: var(--library-muted, var(--et-surface-51));
   font-size: 12px;
-}
-
-.library-paged-search-entities {
-  display: grid;
-  gap: 12px;
-  margin-bottom: 12px;
 }
 
 .library-paged-folder-actions {

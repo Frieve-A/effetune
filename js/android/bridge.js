@@ -66,8 +66,20 @@ export class AndroidBridge {
         let message;
         try { message = JSON.parse(text); } catch { return; }
         if (message?.version !== ANDROID_PROTOCOL_VERSION) return;
-        if (typeof message.event === 'string') {
-            for (const listener of this.listeners.get(message.event) || []) listener(message.data);
+        const delivery = message.telemetryDelivery;
+        const needsAck = Number.isSafeInteger(delivery) && delivery > 0;
+        if (typeof message.event === 'string' || needsAck) {
+            try {
+                for (const listener of this.listeners.get(message.event) || []) listener(message.data);
+            } finally {
+                if (needsAck) {
+                    try {
+                        this.transport.postMessage(JSON.stringify({ version: ANDROID_PROTOCOL_VERSION, telemetryAck: delivery }));
+                    } catch (error) {
+                        console.warn('Unable to acknowledge Android telemetry', error);
+                    }
+                }
+            }
             return;
         }
         const pending = this.pending.get(message.id);

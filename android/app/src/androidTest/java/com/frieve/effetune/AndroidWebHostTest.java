@@ -1,13 +1,18 @@
 package com.frieve.effetune;
 
 import static org.junit.Assert.*;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.view.ViewGroup;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.lang.reflect.Field;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -22,6 +27,66 @@ import org.junit.runner.RunWith;
 public final class AndroidWebHostTest {
     private static final AtomicInteger NEXT_REQUEST = new AtomicInteger();
     private static final ThreadLocal<Integer> PENDING_REQUEST = new ThreadLocal<>();
+
+    @Test public void playlistNameDialogFitsAboveTheKeyboard() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            awaitReady(scenario);
+            int fullHeight = Integer.parseInt(evaluate(scenario, "window.innerHeight"));
+            execute(scenario, """
+                (async () => {
+                    await window.uiManager.showLibraryView({ focusSearch: false });
+                    window.playlistNameResult = window.uiManager.libraryView.promptText('library.prompt.playlistName');
+                    const rect = document.querySelector('.library-prompt-input').getBoundingClientRect();
+                    return { x: Math.round((rect.left + rect.width / 2) * devicePixelRatio),
+                        y: Math.round((rect.top + rect.height / 2) * devicePixelRatio) };
+                })()
+                """);
+            JSONObject inputCenter = result(scenario);
+            int[] origin = new int[2];
+            scenario.onActivity(activity -> {
+                ViewGroup content = activity.findViewById(android.R.id.content);
+                content.getChildAt(0).getLocationOnScreen(origin);
+            });
+            String tap = "input tap " + (origin[0] + inputCenter.getInt("x")) + " " + (origin[1] + inputCenter.getInt("y"));
+            try (var output = new ParcelFileDescriptor.AutoCloseInputStream(
+                    InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand(tap))) {
+                assertEquals(-1, output.read());
+            }
+
+            boolean dialogFits = false;
+            long deadline = SystemClock.elapsedRealtime() + 5000;
+            while (SystemClock.elapsedRealtime() < deadline) {
+                dialogFits = "true".equals(evaluate(scenario, String.format(Locale.ROOT, """
+                    (() => {
+                        const viewport = window.visualViewport;
+                        return window.innerHeight < %d && ['.library-prompt-input', '.library-prompt-ok', '.library-prompt-cancel'].every(selector => {
+                            const rect = document.querySelector(selector).getBoundingClientRect();
+                            return rect.top >= viewport.offsetTop && rect.bottom <= viewport.offsetTop + viewport.height;
+                        });
+                    })()
+                    """, fullHeight)));
+                if (dialogFits) break;
+                Thread.sleep(50);
+            }
+            assertTrue("The playlist name input and buttons must fit above the keyboard", dialogFits);
+            execute(scenario, """
+                (async () => {
+                    document.querySelector('.library-prompt-input').value = 'Keyboard test';
+                    document.querySelector('.library-prompt-ok').click();
+                    return { name: await window.playlistNameResult };
+                })()
+                """);
+            assertEquals("Keyboard test", result(scenario).getString("name"));
+            scenario.onActivity(activity -> WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView())
+                    .hide(WindowInsetsCompat.Type.ime()));
+            deadline = SystemClock.elapsedRealtime() + 5000;
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if ("true".equals(evaluate(scenario, "window.innerHeight === " + fullHeight))) return;
+                Thread.sleep(50);
+            }
+            fail("The WebView must return to its original height when the keyboard closes");
+        }
+    }
 
     @Test public void screenStayOnCommandSetsAndClearsTheWebViewFlag() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -169,6 +234,69 @@ public final class AndroidWebHostTest {
             assertTrue(actual.toString(), actual.getJSONArray("levels").getDouble(0) > -30);
             assertTrue(actual.getBoolean("hasCanvas")); assertTrue(actual.getBoolean("faultDelivered"));
             assertEquals("none", actual.getJSONObject("fault").getString("cause")); assertEquals(0, actual.getInt("malformed"));
+        }
+    }
+
+    @Test public void telemetryDeliveryWaitsForWebViewAckWithoutBlockingCommands() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            awaitReady(scenario);
+            execute(scenario, """
+                (async () => {
+                    const { getAndroidBridge } = await import('https://appassets.androidplatform.net/assets/web/js/android/bridge.js');
+                    const { prepareAndroidPipeline } = await import('https://appassets.androidplatform.net/assets/web/js/android/pipeline.js');
+                    const bridge = getAndroidBridge(), manager = window.audioManager;
+                    const prepare = (pipeline, masterBypass = false) => ({ ...prepareAndroidPipeline(pipeline, {
+                        sampleRate: manager.snapshot.sampleRate, masterBypass }), slot: manager.currentPipeline });
+                    const saved = prepare(manager.pipeline, manager.snapshot.masterBypass);
+                    const receive = bridge.receive;
+                    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+                    let held, resumed, released = false, messages = 0;
+                    const until = async predicate => {
+                        const deadline = performance.now() + 5000;
+                        while (!predicate() && performance.now() < deadline) await wait(20);
+                        if (!predicate()) throw new Error('Timed out waiting for a telemetry delivery');
+                    };
+                    try {
+                        const oscillator = window.pluginManager.createPlugin('Oscillator', { audioHostActive: false });
+                        oscillator.setParameters({ vl: -30, fr: 440 });
+                        const meter = window.pluginManager.createPlugin('Level Meter', { audioHostActive: false });
+                        manager.acceptSnapshot(await bridge.request('pipeline.set', prepare([oscillator, meter])));
+                        await manager.restoreNativePipeline();
+                        bridge.receive = function (text) {
+                            const message = JSON.parse(text);
+                            if (message.event === 'telemetry') messages++;
+                            if (message.telemetryDelivery) {
+                                if (!released) { held ??= { text, message }; return; }
+                                resumed ??= message;
+                            }
+                            return receive.call(this, text);
+                        };
+                        await bridge.request('telemetry.configure', { visible: true, displayHidden: false });
+                        await bridge.request('audio.start');
+                        await until(() => held);
+                        const before = messages;
+                        await wait(300);
+                        const snapshot = await bridge.request('snapshot.get');
+                        const whileUnacknowledged = messages - before;
+                        released = true;
+                        receive.call(bridge, held.text);
+                        await until(() => resumed);
+                        return { whileUnacknowledged, snapshotReceived: Number.isInteger(snapshot.revision),
+                            recovered: resumed.telemetryDelivery > held.message.telemetryDelivery &&
+                                resumed.data.endFrame > held.message.data.endFrame };
+                    } finally {
+                        bridge.receive = receive;
+                        if (held && !released) receive.call(bridge, held.text);
+                        await bridge.request('audio.stop');
+                        manager.acceptSnapshot(await bridge.request('pipeline.set', saved));
+                        await manager.restoreNativePipeline();
+                    }
+                })()
+                """);
+            JSONObject actual = result(scenario, 20000);
+            assertEquals(0, actual.getInt("whileUnacknowledged"));
+            assertTrue(actual.getBoolean("snapshotReceived"));
+            assertTrue(actual.getBoolean("recovered"));
         }
     }
 

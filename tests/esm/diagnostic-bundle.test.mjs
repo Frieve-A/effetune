@@ -14,6 +14,44 @@ const uuid = 'c054ade2-fcd4-48cf-a5ac-a57334c225c3';
 const origin = 'https://audio.example/app/effetune.html';
 const createWindow = () => ({ location: { href: origin }, console: { warn() {}, error() {} } });
 
+test('iOS reports the active route separately from the processing graph, including before audio starts', async () => {
+    const win = createWindow();
+    const session = { systemName: 'iPadOS', systemVersion: '27.2', appVersion: '2.22.0',
+        sampleRate: 44100, outputChannels: 2, inputChannels: 0, bufferDuration: 1024 / 44100,
+        outputLatency: 0.003, inputs: [], outputs: [{ type: 'Speaker', label: 'iPad speaker', uid: 'private' }] };
+    win.location = new URL('http://127.0.0.1:18765/effetune.html');
+    win.webkit = { messageHandlers: { effetuneIOS: { postMessage: ({ command }) => {
+        assert.equal(command, 'audio.diagnostics'); return session;
+    } } } };
+    win.electronAPI = { pluginHostV1: {} };
+    let { text, summary } = await collectDiagnosticFile(win);
+    assert.equal(JSON.parse(text).environment.platform, 'ios');
+    assert.equal(JSON.parse(text).mainProcess, 'notApplicable');
+    assert.equal(JSON.parse(text).audio.iosSession.outputChannels, 2);
+    assert.doesNotMatch(text, /private/);
+    assert.match(summary, /iPadOS 27.2/);
+    assert.match(summary, /Output device: 44100 Hz/);
+    assert.match(summary, /Device buffer: 1024 samples \(23.2 ms\)/);
+    assert.doesNotMatch(summary, /Processing:|Input latency/);
+    win.audioManager = { contextManager: { audioContext: { sampleRate: 48000, state: 'running' } } };
+    ({ summary } = await collectDiagnosticFile(win));
+    assert.match(summary, /Processing: 48000 Hz/);
+    assert.match(summary, /Output sample rate conversion: 48000 Hz → 44100 Hz/);
+    win.audioManager.getTotalPipelineLatencySamples = () => 960;
+    win.audioManager.getDiagnosticNativeState = () => ({ session: null });
+    ({ text, summary } = await collectDiagnosticFile(win));
+    assert.equal(JSON.parse(text).audio.applied, 'unavailable');
+    assert.match(summary, /The audio driver is not running/);
+    assert.match(summary, /Output device: 44100 Hz/);
+    assert.doesNotMatch(summary, /Processing:|Total Delay|Output sample rate conversion/);
+    win.audioManager.getDiagnosticNativeState = () => ({ session: { sampleRate: 96000, deviceRate: 44100, outputChannels: 2 } });
+    ({ text, summary } = await collectDiagnosticFile(win));
+    assert.equal(JSON.parse(text).nativeEngine.session.sampleRate, 96000);
+    assert.equal(JSON.parse(text).audio.applied.sampleRate, 96000);
+    assert.match(summary, /Driver: Core Audio/);
+    assert.match(summary, /Processing: 96000 Hz/);
+});
+
 test('Web diagnostics retain recognized browser versions while removing addresses from the user agent and console', async t => {
     const win = createWindow();
     t.after(startDiagnosticRecording(win));
@@ -253,7 +291,7 @@ test('history aligns capture decisions, visibility, worklet gaps, recovery attem
 test('the readable summary reports the native driver, sample rate conversion and buffer latency', async () => {
     const win = createWindow();
     // The input converter currently consumes 10 ppm more input per output frame than nominal.
-    const native = { openSettings: { wasapiBufferMs: 8 }, captureRatio: 44100 / 96000 * 1.00001,
+    const native = { openSettings: { wasapiBufferMs: 8, wasapiExclusive: true }, captureRatio: 44100 / 96000 * 1.00001,
         session: { sampleRate: 96000, deviceRate: 48000, captureRate: 44100, outputBufferFrames: 480, inputChannels: 2 },
         latency: { outputLatencyFrames: 960, inputLatencyFrames: 441, outputConverterDelayFrames: 192,
             captureTargetFrames: 882, captureConverterDelayFrames: 441, feedFrames: 1024 } };
@@ -266,7 +304,10 @@ test('the readable summary reports the native driver, sample rate conversion and
         systemVersion: '10.0.26300', arch: 'x64', electron: '39.2.0', chromium: '142.0.0.0', appVersion: '2.20.0' } }) } };
     const lines = async () => (await collectDiagnosticFile(win)).summary.split('\n').map(line => line.trim());
     const running = await lines();
-    assert.equal(JSON.parse((await collectDiagnosticFile(win)).text).audio.input.browserSampleRate, 48000);
+    const file = JSON.parse((await collectDiagnosticFile(win)).text);
+    assert.equal(file.audio.input.browserSampleRate, 48000);
+    assert.equal(file.nativeEngine.openSettings.wasapiExclusive, true);
+    assert.equal(running[running.indexOf('Driver: WASAPI') + 1], 'Output mode: Exclusive');
     for (const line of ['App: EffeTune 2.20.0', 'OS: Windows 10.0.26300 (x64)', 'Driver: WASAPI',
         'Output device: System default (2 ch)', 'Input device: System default (2 ch)', 'Output sample rate conversion: 96000 Hz → 48000 Hz',
         'Input sample rate conversion: 44100 Hz → 96000 Hz, adjusted to follow the output device clock (current input rate adjustment: +10.0 ppm)', 'Target buffer (ms): 8', 'Device buffer: 480 samples (10.0 ms)',
@@ -279,15 +320,19 @@ test('the readable summary reports the native driver, sample rate conversion and
     track.sampleRate = 96000;
     delete track.bitsPerSample;
     browserInput.active = false;
+    native.openSettings.wasapiExclusive = false;
     const unconverted = await lines();
     for (const line of ['Current track: 96000 Hz', 'Current track sample rate conversion: None']) assert.ok(unconverted.includes(line), line);
     assert.ok(!unconverted.some(line => line.startsWith('Browser audio')));
+    assert.ok(unconverted.includes('Output mode: Shared'));
     assert.ok(!('browserSampleRate' in JSON.parse((await collectDiagnosticFile(win)).text).audio.input));
     native.session.captureRate = 96000;
     native.captureRatio = 1;
     assert.ok((await lines()).includes('Input sample rate conversion: Fine adjustment only, to follow the output device clock (current input rate adjustment: 0.0 ppm)'));
     native.session = native.latency = null;
+    delete native.openSettings;
     const stopped = await lines();
+    assert.equal(stopped.find(line => line.startsWith('Output mode:')), 'Output mode: Unknown');
     assert.ok(stopped.includes('The audio driver is not running.'));
     assert.ok(!stopped.includes('Sample rates'));
 });

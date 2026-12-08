@@ -223,6 +223,80 @@ test('AV queue authorization is checked again after URI handoff before sending P
   assert.equal(f.host.avPlayers.owners.has(f.playerId), false);
 });
 
+test('AV queue inserts retain their own permission for automatic and manual playback', async t => {
+  for (const action of ['advance', 'next', 'seekId', 'revoke-during-handoff']) {
+    await t.test(action, async t => {
+      const f = fixture(); t.after(() => f.host.dispose());
+      const command = args => f.host.playerCommand({ playerId: f.playerId, ...args });
+      const first = await command({ action: 'replace', items: [tracks[0]], play: true });
+      let allowed = true;
+      const both = await command({ action: 'insert', items: [tracks[1]], isAuthorized: () => allowed });
+      const ids = both.queue.map(track => track.id);
+      assert.equal(ids[0], first.currentId);
+      const before = f.calls.length;
+      if (action === 'revoke-during-handoff') {
+        f.state.afterSetUri = () => { allowed = false; };
+        await assert.rejects(command({ action: 'next' }), { code: 'unauthorized' });
+        assert.equal(f.calls.slice(before).some(call => call.action === 'Play'), false);
+      } else {
+        allowed = false;
+        if (action === 'advance') {
+          f.state.transport = 'STOPPED'; f.state.elapsed = '0:00:10';
+          await f.host.getPlayerState({ playerId: f.playerId });
+          await f.host.queues.get(f.playerId);
+        } else await assert.rejects(command({ action, id: ids[1] }));
+        assert.equal(f.calls.slice(before).some(call => ['SetAVTransportURI', 'Play', 'Stop'].includes(call.action)), false);
+        assert.equal(f.state.uri, 'http://192.168.1.9/one.flac');
+      }
+      const remaining = await f.host.getPlayerState({ playerId: f.playerId });
+      assert.deepEqual(remaining.queue.map(track => track.id), [ids[0]]);
+      assert.equal(remaining.queueOwner, 'host');
+    });
+  }
+});
+
+test('AV queue inserts recheck ownership after revocation during track resolution', { timeout: 20000 }, async t => {
+  for (const empty of [true, false]) {
+    await t.test(empty ? 'empty renderer after polling' : 'renderer still playing before polling', async t => {
+      const f = fixture(); t.after(() => f.host.dispose());
+      const command = args => f.host.playerCommand({ playerId: f.playerId, ...args });
+      let allowed = true;
+      await command({ action: 'replace', items: [tracks[0]], play: true, isAuthorized: () => allowed });
+      const resolutionStarted = Promise.withResolvers();
+      const resumeResolution = Promise.withResolvers();
+      const resolveTrack = f.host.resolveTrack;
+      f.host.resolveTrack = async item => {
+        resolutionStarted.resolve();
+        await resumeResolution.promise;
+        return resolveTrack(item);
+      };
+
+      const inserted = command({ action: 'insert', items: [tracks[1]] });
+      try {
+        await Promise.race([resolutionStarted.promise, inserted]);
+        allowed = false;
+        if (empty) {
+          await waitFor(() => !f.host.avPlayers.owners.has(f.playerId));
+          f.state.uri = '';
+          f.state.transport = 'STOPPED';
+        } else assert.equal(f.host.avPlayers.owners.has(f.playerId), true);
+      } finally { resumeResolution.resolve(); }
+
+      if (empty) {
+        const result = await inserted;
+        assert.equal(result.queueOwner, 'host');
+        assert.deepEqual(result.queue.map(track => track.title), ['two']);
+      } else {
+        await assert.rejects(inserted, { code: 'queueChanged' });
+        assert.equal(f.host.avPlayers.owners.has(f.playerId), false);
+        assert.equal(f.state.uri, 'http://192.168.1.9/one.flac');
+        assert.equal(f.state.transport, 'PLAYING');
+      }
+      assert.equal(f.calls.filter(call => ['SetAVTransportURI', 'Play'].includes(call.action)).length, 2);
+    });
+  }
+});
+
 test('an unsent AV host queue exposes Play and starts even when an empty renderer advertises no actions', async t => {
   for (const action of ['replace', 'insert']) {
     const f = fixture(); t.after(() => f.host.dispose()); f.state.actions = '';

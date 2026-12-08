@@ -8,11 +8,12 @@ lang: es
 
 La Biblioteca musical indexa las carpetas de música seleccionadas para que puedas explorar tu colección local por pistas, archivos, álbumes, artistas, géneros, subcarpetas, carpetas, elementos añadidos recientemente o listas de reproducción. La reproducción pasa por el pipeline de efectos actual de EffeTune, igual que durante la reproducción normal de archivos de música.
 
-La Biblioteca musical guarda dentro de la aplicación su catálogo, la caché de carátulas y las listas de reproducción. No edita, cambia de nombre, mueve ni elimina tus archivos de audio.
+La Biblioteca musical guarda su catálogo, la caché de carátulas y las listas de reproducción en la aplicación. El escaneo deja intactos tus archivos de audio. La escritura de etiquetas ReplayGain es una operación aparte que requiere confirmación.
 
 ## Disponibilidad {#availability}
 
 - **Aplicación de escritorio:** Usa el escáner completo de carpetas y mantiene disponibles las carpetas seleccionadas entre inicios. Las versiones de escritorio también pueden mostrar una pista en su carpeta.
+- **Versión nativa de iOS en desarrollo:** elige una carpeta en Archivos para dar acceso. EffeTune la recordará al abrirse de nuevo. Si la mueves o el proveedor retira el permiso, vuelve a seleccionarla.
 - **Navegadores Chromium en PC con File System Access:** Pueden conservar el acceso a las carpetas seleccionadas después de recargar, aunque el navegador puede volver a pedir permiso.
 - **Navegadores móviles, Safari, Firefox y otros sin File System Access:** Conservan el acceso a los archivos seleccionados solo durante la sesión actual de la página. El catálogo permanece guardado, pero vuelve a seleccionar la carpeta o los archivos después de cada recarga para reconectarlos.
 
@@ -63,7 +64,13 @@ Usa las pestañas de navegación para recorrer tu colección:
 
 En **Carpetas**, abre una raíz registrada para recorrer sus carpetas en **Vista de árbol** o cambia a **Vista plana** para listar de una vez todas las pistas de esa raíz. En **Vista de árbol**, las carpetas con una sola subcarpeta y sin pistas directas se combinan en una sola fila (como `Artist / Album`) para ir directamente a la carpeta del álbum, mientras que la ruta de navegación permite abrir cualquier carpeta intermedia.
 
-Usa **Buscar en la biblioteca** para filtrar pistas, álbumes, artistas y listas de reproducción. Los términos de tres o más caracteres coinciden en cualquier parte del título, artista, álbum, género, nombre de archivo o ruta; los de uno o dos caracteres coinciden con el inicio de una palabra. En PC, haz clic en los encabezados de la tabla de pistas (**N.º de pista**, **Título**, **Artista**, **Álbum**, **Género** o **Duración**) o usa la lista **Ordenar** en las demás vistas. En móvil, usa la lista **Ordenar** para cambiar el orden en cualquier vista fuera de las listas de reproducción guardadas.
+Usa **Buscar en la biblioteca** para filtrar la vista actual. Las listas de pistas solo muestran las que coinciden con la búsqueda, y las vistas como **Álbumes** y **Artistas** muestran los elementos que contienen al menos una pista que coincide. Abre un elemento para ver las pistas que coinciden. También puedes buscar una lista de reproducción por su nombre. Si el nombre contiene todos los términos de búsqueda, al abrirla verás todas sus pistas.
+
+En **Carpetas**, si buscas en **Vista de árbol**, verás en una sola lista las pistas de la carpeta actual y sus subcarpetas que coincidan con la búsqueda. La búsqueda se mantiene al cambiar de vista. Borra el texto del campo de búsqueda o pulsa **Esc** para volver a ver la lista completa en la vista actual.
+
+Los términos de tres o más caracteres coinciden en cualquier parte del título, artista, álbum, género, nombre de archivo o ruta; los de uno o dos caracteres coinciden con el inicio de una palabra.
+
+En PC, haz clic en los encabezados de la tabla de pistas (**N.º de pista**, **Título**, **Artista**, **Álbum**, **Género** o **Duración**) o usa la lista **Ordenar** en las demás vistas. En móvil, usa la lista **Ordenar** para cambiar el orden en cualquier vista fuera de las listas de reproducción guardadas.
 
 Cuando un resultado de búsqueda, nivel de carpeta, álbum, artista, género, subcarpeta o lista de reproducción contiene 300 pistas o menos, todas quedan seleccionadas de forma predeterminada para empezar a reproducir de inmediato. Los resultados con 301 pistas o más no se seleccionan automáticamente; usa las casillas de las filas, **Seleccionar todo** o **Deseleccionar todo** para cambiar la selección. En móvil, mantén pulsada cualquier fila de pista para mostrar las casillas y los controles de selección.
 
@@ -116,7 +123,7 @@ Pulsa **Analizar sonoridad** en la parte superior de la biblioteca para medir la
 
 EffeTune puede medir MP3, AAC, FLAC, WAV, Vorbis y Opus, así como el audio de vídeos compatibles y las pistas individuales de una hoja CUE. La compatibilidad depende del decodificador. La aplicación para macOS también mide ALAC. Se admite audio mono, estéreo y 5.1. Se excluyen DSD, MIDI, MusicXML y la música en red. Si faltan archivos, vuelve a conectar su carpeta y repite el análisis.
 
-En las aplicaciones de escritorio y de Android, **Escribir etiquetas ReplayGain** guarda las mediciones en archivos FLAC, MP3 y M4A compatibles para que otros reproductores puedan usarlas. En la aplicación de Android, los archivos deben estar en una carpeta en la que EffeTune pueda cambiar el nombre de los archivos y eliminarlos. Al confirmar, se modifican los archivos originales y se sustituyen sus etiquetas ReplayGain. Las etiquetas se escriben para alcanzar el **Objetivo de las etiquetas (LUFS)** de **Configuración de audio** (por defecto −18 LUFS, el estándar de ReplayGain), sea cual sea el nivel objetivo de reproducción. Con otro objetivo y **Evitar la saturación digital** activado, las ganancias escritas mantienen el pico verdadero dentro del **Límite de pico (dB)**. Las pistas CUE se omiten. Mientras no escribas las etiquetas, las mediciones se guardan en la biblioteca.
+En las versiones de escritorio, Android e iOS (versión nativa en desarrollo), **Escribir etiquetas ReplayGain** guarda las mediciones en archivos FLAC, MP3 y M4A compatibles para que otros reproductores puedan usarlas. En la aplicación de Android, los archivos deben estar en una carpeta en la que EffeTune pueda cambiar el nombre de los archivos y eliminarlos. Al confirmar, se modifican los archivos originales y se sustituyen sus etiquetas ReplayGain. Las etiquetas se escriben para alcanzar el **Objetivo de las etiquetas (LUFS)** de **Configuración de audio** (por defecto −18 LUFS, el estándar de ReplayGain), sea cual sea el nivel objetivo de reproducción. Con otro objetivo y **Evitar la saturación digital** activado, las ganancias escritas mantienen el pico verdadero dentro del **Límite de pico (dB)**. Las pistas CUE se omiten. Mientras no escribas las etiquetas, las mediciones se guardan en la biblioteca. En la versión de iOS en desarrollo, elige en Archivos la carpeta que contiene la música. El proveedor debe permitir crear un archivo temporal y sustituir el original. Si el acceso es de solo lectura, conserva los resultados en la biblioteca. La sustitución de etiquetas en dispositivos iOS sigue pendiente de verificación.
 
 ## Listas de reproducción
 
@@ -147,7 +154,7 @@ Al exportar una lista de reproducción, activa **Rutas relativas** si quieres mo
 - Borrar los datos del sitio en el navegador elimina el catálogo y las listas de reproducción de la aplicación web; exporta las listas importantes para conservarlas.
 - Las colecciones grandes se cargan progresivamente a medida que te desplazas. Usa la Biblioteca musical en una sola ventana de EffeTune a la vez.
 
-## Música en tu red (aplicaciones de escritorio y de Android)
+## Música en tu red
 
 Usa **Library** para explorar este dispositivo o un servidor detectado, y el selector de dispositivos de la parte superior de la ventana para elegir dónde sonará la música. Cambiar de biblioteca solo cambia la exploración y la búsqueda. Añadir carpetas, volver a escanear y otras tareas locales están disponibles con **Este dispositivo** seleccionado.
 
@@ -157,11 +164,13 @@ Los demás servidores de música muestran las categorías y la estructura de car
 
 <a id="subsonic"></a>
 
+Si usas este iPhone o iPad para reproducir música de un servidor que solo envía pistas completas, la reproducción comienza una vez descargada la pista.
+
 ### Servidores Subsonic / OpenSubsonic
 
-En la aplicación de escritorio o de Android, abre **Configuración > Configuración... > Red > Subsonic / OpenSubsonic**. Introduce **Nombre**, **URL del servidor**, **Usuario** y **Contraseña**, y pulsa **Añadir**. En Android, la URL del servidor debe empezar por `https://`. Selecciona el servidor en **Library** para explorar álbumes, pistas y listas del servidor, buscar y reproducir o añadir música a la cola del destino elegido. Se conservan el orden y las pistas repetidas; edita las listas en el servidor. **Probar conexión** comprueba la conexión guardada y **Quitar** la desconecta.
+En la versión de escritorio, la de Android o la versión nativa de iOS en desarrollo, abre **Configuración > Configuración... > Red > Subsonic / OpenSubsonic**. Introduce **Nombre**, **URL del servidor**, **Usuario** y **Contraseña**, y pulsa **Añadir**. En Android y en la versión nativa de iOS en desarrollo, la URL del servidor debe empezar por `https://`. Selecciona el servidor en **Library** para explorar álbumes, pistas y listas del servidor, buscar y reproducir o añadir música a la cola del destino elegido. Se conservan el orden y las pistas repetidas; edita las listas en el servidor. **Probar conexión** comprueba la conexión guardada y **Quitar** la desconecta.
 
-En la PWA, elige **Library > Añadir servidor de música…** para conectar directamente por HTTPS. El servidor debe permitir el acceso del navegador (CORS); la conexión y el inicio de sesión solo se mantienen durante la sesión actual. Para reproducir en otro dispositivo, o si el navegador no puede conectar directamente, añade el servidor en una aplicación EffeTune de escritorio o de Android registrada y permite allí explorar otros servidores. Elige la biblioteca ofrecida a través de ese dispositivo; consulta la [configuración de la PWA](openhome.md#pwa).
+En la PWA, elige **Library > Añadir servidor de música…** para conectar directamente por HTTPS. El servidor debe permitir el acceso del navegador (CORS); la conexión y el inicio de sesión solo se mantienen durante la sesión actual. Para reproducir en otro dispositivo, o si el navegador no puede conectar directamente, añade el servidor en una aplicación de EffeTune registrada (escritorio, Android o iOS nativo en desarrollo) y permite allí explorar otros servidores. Elige la biblioteca ofrecida a través de ese dispositivo; consulta la [configuración de la PWA](openhome.md#pwa).
 
 Se prefiere el audio original. Si el destino lo necesita, puede usarse una conversión ofrecida por el servidor, cuyo formato y calidad pueden diferir del archivo guardado. EffeTune no añade códecs ni convierte el audio. Los formatos y el desplazamiento dependen del servidor y el reproductor.
 
@@ -171,6 +180,6 @@ Para reproducir archivos locales sueltos sin activar el uso compartido de la bib
 
 ## Música compartida en la PWA
 
-En la PWA puedes explorar la biblioteca que comparte una aplicación registrada de EffeTune para escritorio o Android y los demás servidores de música a los que esa aplicación permite acceder, y reproducir la música con los efectos de este dispositivo o en un reproductor de red autorizado. Los archivos locales de la PWA no se pueden enviar a otro reproductor. Consulta [configuración y reproducción desde la PWA](openhome.md#pwa) para añadir dispositivos y conocer los permisos del navegador y los requisitos de conexión.
+En la PWA puedes explorar la biblioteca que comparte una aplicación registrada de EffeTune para escritorio, Android o iOS (versión nativa en desarrollo) y los demás servidores de música a los que esa aplicación permite acceder, y reproducir la música con los efectos de este dispositivo o en un reproductor de red autorizado. Los archivos locales de la PWA no se pueden enviar a otro reproductor. Consulta [configuración y reproducción desde la PWA](openhome.md#pwa) para añadir dispositivos y conocer los permisos del navegador y los requisitos de conexión.
 
 [← Volver al README](README.md)

@@ -10,9 +10,11 @@ import { LibraryManagerV2 } from '../../js/library/library-manager-v2.js';
 import { keyboardMethods } from '../../js/ui/library/library-view-keyboard.js';
 import { menusMethods } from '../../js/ui/library/library-view-menus.js';
 import { PagedLibraryViewController } from '../../js/ui/library/paged-view-controller.js';
+import { PlaybackSessionStore } from '../../js/ui/audio-player/playback-session.js';
 import { WebSqliteCatalogRepository } from '../../js/library/repository/web-catalog-repository.js';
 import { WebCatalogRepositoryClient } from '../../js/library/repository/web-catalog-client.js';
 import { installWebCatalogWorker } from '../../js/library/repository/web-catalog-worker.js';
+import { parseSearch, parseSort } from '../../js/network-music/upnp/content.js';
 import { MUSIC_LIBRARY_V3_WEB_OPFS_DIRECTORY } from '../../js/library/repository/schema-v3.js';
 import {
   dispatchWebSqliteCommand,
@@ -22,8 +24,39 @@ import { metadataParseEligibility } from '../../js/library/scan/metadata-parse-s
 import { WebCatalogScanRuntime } from '../../js/library/scan/web-scan-runtime.js';
 import { createConsoleHarness, withGlobals } from '../helpers/global-test-utils.mjs';
 import { removeSqliteTestDirectory } from '../helpers/sqlite-test-utils.mjs';
+import { verifyScopedCatalogSearch } from '../helpers/catalog-scoped-search-contract.mjs';
 
 const catalogRuntimeCoreSource = fs.readFileSync(new URL('../../js/library/repository/catalog-runtime-core.js', import.meta.url), 'utf8');
+
+test('iOS direct document grants survive the production Web worker session contract', async t => {
+  const { database } = await openWebTestCatalog(t, 'effetune-ios-browser-session-');
+  const repository = new WebSqliteCatalogRepository({ authority: 'test' });
+  repository.database = database;
+  const { port1, port2 } = new MessageChannel();
+  const uninstall = installWebCatalogWorker(port2, { repository });
+  t.after(() => { uninstall(); port1.close(); port2.close(); });
+  const client = new WebCatalogRepositoryClient({ worker: port1 });
+  const send = (action, fields) => client.playbackSession({ action, ...fields });
+  const track = { path: 'content://effetune-ios/tree/08B7CE3A-C810-497D-B06B-E8E759653F3E',
+    name: 'Recording', fileName: 'Recording.m4a', byteLength: 5120, mimeType: 'audio/mp4' };
+  const append = file => send('append', { rows: [{ ordinal: 0, track: file }] });
+  await send('begin', { state: { kind: 'materialized', itemCount: 1, currentOrdinal: 0, position: 0 } });
+  await assert.rejects(append(track), /require library tracks/);
+  const window = { location: new URL('http://127.0.0.1:18765/effetune.html'),
+    webkit: { messageHandlers: { effetuneIOS: { postMessage() {} } } } };
+  await withGlobals({ window }, async () => {
+    await assert.rejects(append({ ...track, path: '/unmanaged/Recording.m4a' }), /require library tracks/);
+    await append(track);
+    await send('commit');
+    const restored = await send('read');
+    assert.equal(restored.currentTrack.track.path, track.path);
+    assert.deepEqual(await send('browserDownloadReferences', { paths: [track.path] }), [track.path]);
+    const store = new PlaybackSessionStore({ getBridge: () => ({
+      requestPlaybackSession: request => client.playbackSession(request)
+    }) });
+    assert.equal((await store.load()).currentTrack.file.androidUri, track.path);
+  });
+});
 
 test('Web sessions compact deleted occurrences inside SQLite and send bounded worker pages', async t => {
   const { database } = await openWebTestCatalog(t, 'effetune-web-session-');
@@ -332,6 +365,14 @@ test('Web folder directory browsing keeps physical hierarchy counts and direct-t
 
   const rootScope = createFolderDirScope('web-folder', '');
   const nestedScope = createFolderDirScope('web-folder', 'A');
+  for (const [directory, expectedCount] of [['', 10], ['A', 3], ['A/B', 2]]) {
+    const subtree = dispatchWebSqliteCommand('queryTracks', {
+      scope: { folderSubtreeKey: createFolderDirScope('web-folder', directory).folderDirKey },
+      query: 'flac', limit: 20
+    });
+    assert.equal(subtree.rows.length, expectedCount);
+    dispatchWebSqliteCommand('releaseContext', { contextToken: subtree.contextToken });
+  }
   const rootPage = dispatchWebSqliteCommand('queryTracks', {
     query: '', sort: 'title', direction: 'asc', scope: rootScope, limit: 20
   });
@@ -1447,8 +1488,43 @@ test('scan entity aggregates are deferred to one durable phased post-scan job', 
   assert.match(metadataService, /deferAggregateRecompute: true/);
 });
 
+test('Web entity and playlist contexts filter by matching tracks', async t => {
+  await openWebTestCatalog(t, 'effetune-web-scoped-search-');
+  seedWebTestFolder();
+  await verifyScopedCatalogSearch(dispatchWebSqliteCommand, beginWebTestScan('scoped-search'));
+});
+
+test('shared Web catalog search and directory browsing expose only granted folders', async t => {
+  await openWebTestCatalog(t, 'effetune-shared-web-folders-');
+  seedWebTestFolder();
+  dispatchWebSqliteCommand('upsertFolders', { folders: [{
+    id: 'private', kind: 'web-fsa', displayName: 'Private', path: '/fsa/private', status: 'ok'
+  }] });
+  dispatchWebSqliteCommand('upsertTracks', { tracks: [
+    createWebTestTrack('first', 'Live/First.flac', { title: 'Zulu Session' }),
+    createWebTestTrack('second', 'Live/Disc/Second.flac', { title: 'Alpha Session' }),
+    createWebTestTrack('secret', 'Live/Private.flac', { title: 'Private Session', folderId: 'private' })
+  ] });
+  const browse = request => dispatchWebSqliteCommand('querySharedLibrary', {
+    folderIds: ['web-folder'], ...request
+  });
+
+  const root = browse({ kind: 'root', catalogQuery: 'session' });
+  assert.deepEqual(root.rows.filter(row => row.kind === 'track').map(row => row.trackUid).sort(), ['first', 'second']);
+  assert.ok(root.rows.every(row => row.folderId !== 'private' && row.key !== 'secret'));
+  const search = parseSearch('upnp:class derivedfrom "object.item" and dc:title contains "session"');
+  const sort = parseSort('+dc:title');
+  const page = browse({ search, sort, start: 1, count: 1 });
+  assert.equal(page.total, 2);
+  assert.deepEqual(page.rows.map(row => row.trackUid), ['first']);
+
+  const scope = { folderId: 'web-folder', directoryPath: 'Live' };
+  assert.deepEqual(browse({ kind: 'directory', scope }).rows.map(row => row.title), ['Disc', 'Zulu Session']);
+  assert.deepEqual(browse({ kind: 'directory', scope, folderIds: [] }), { rows: [], total: 0 });
+});
+
 test('Web catalog indexes semicolon-delimited album artists separately', async t => {
-  const { close } = await openWebTestCatalog(t, 'effetune-web-album-artists-');
+  const { database, close } = await openWebTestCatalog(t, 'effetune-web-album-artists-');
   seedWebTestFolder();
   const scan = beginWebTestScan('scan-multiple-album-artists');
   const claimed = claimWebCueTrack(scan, {
@@ -1491,6 +1567,28 @@ test('Web catalog indexes semicolon-delimited album artists separately', async t
     dispatchWebSqliteCommand('releaseContext', { contextToken: trackContext.contextToken });
   }
   dispatchWebSqliteCommand('releaseContext', { contextToken: artistContext.contextToken });
+
+  const prepare = t.mock.method(database, 'prepare');
+  const membershipSearches = table => prepare.mock.calls.filter(call => call.arguments[0].includes(`${table} MATCH`)).length;
+  const filteredQuery = { type: 'artist', trackQuery: 'collaboration', limit: 1 };
+  const { contextToken } = dispatchWebSqliteCommand('queryEntities', filteredQuery);
+  assert.equal(dispatchWebSqliteCommand('getContextCount', { contextToken }).totalCount, 2);
+  assert.deepEqual(dispatchWebSqliteCommand('readContextPageAtOrdinal', {
+    contextToken, ordinal: 1, limit: 1
+  }).rows.map(row => row.name), ['Artist B']);
+  assert.equal(membershipSearches('tracks_fts'), 1);
+  const albumPage = dispatchWebSqliteCommand('queryEntities', { type: 'album', trackQuery: 'co', limit: 1 });
+  assert.deepEqual(albumPage.rows.map(row => row.name), ['Album']);
+  assert.equal(dispatchWebSqliteCommand('getContextCount', { contextToken: albumPage.contextToken }).totalCount, 1);
+  assert.deepEqual(dispatchWebSqliteCommand('readContextPageAtOrdinal', {
+    contextToken: albumPage.contextToken, ordinal: 0, limit: 1
+  }).rows.map(row => row.name), ['Album']);
+  assert.equal(membershipSearches('tracks_prefix_fts'), 1);
+  dispatchWebSqliteCommand('releaseContext', { contextToken: albumPage.contextToken });
+  dispatchWebSqliteCommand('deleteTracks', { trackUids: ['web-collaboration'] });
+  assert.throws(() => dispatchWebSqliteCommand('getContextCount', { contextToken }), { code: 'STALE_CURSOR' });
+  assert.deepEqual(dispatchWebSqliteCommand('queryEntities', filteredQuery).rows, []);
+  assert.equal(membershipSearches('tracks_fts'), 2);
   close();
 });
 

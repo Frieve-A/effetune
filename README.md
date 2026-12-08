@@ -18,6 +18,8 @@
   </details>
 </div>
 
+[Compare features across EffeTune editions](docs/platform-comparison.md)
+
 A real-time audio effect processor designed for audio enthusiasts to enhance their music listening experience. EffeTune allows you to process any audio source through various high-quality effects, enabling you to customize and perfect your listening experience in real-time.
 
 [![Screenshot](images/screenshot.png)](https://effetune.frieve.com/effetune.html)
@@ -48,6 +50,16 @@ No audiophile myths, Just pure science.
 - Mobile-friendly web layout for phone and tablet use
 
 ## Setup Guide
+
+### iPhone and iPad
+
+Open the web app in Safari. To keep it on your Home Screen, open the Share menu and choose **Add to Home Screen**. The separate native app for iOS 17 and later is available as a development project for device testing. [Build the iOS app](BUILD.md#ios-builds)
+
+In Audio Configuration, choose **Find audio inputs** to list connected microphones and USB inputs while live input is off. Audio capture starts only after you choose an input and apply the change. A smaller **Target buffer (ms)** can reduce delay. If playback breaks up, increase it. The current buffer shows the size the device actually uses.
+
+Web links in the native app open in your default browser. Audio played there does not pass through the EffeTune effects.
+
+The native app uses **Core Audio** and native DSP by default. Choose **Standard** in **Audio Configuration** to use Web Audio. To measure native DSP performance, open **Performance Benchmark**, select **Native** under **Processing Engine**, and choose **Run Benchmarks**.
 
 ### Android app
 
@@ -102,7 +114,7 @@ To switch effects automatically between websites, save your pipelines as presets
 
 Rules apply while Browser audio is selected, including when you switch to another view. Saving rules, opening Browser, or navigating to a matching page can load its preset. Navigation within the same preset's rule keeps your manual adjustments. If no rule matches, your current pipeline stays unchanged.
 
-Some websites do not allow embedded browsers, sign-in, protected playback, or audio capture. Availability depends on the website and operating system; DRM playback is not guaranteed. If sign-in is refused, try another sign-in method offered by the site or use your normal browser. Signing in there does not sign you in inside EffeTune. The Browser feature is available only in the desktop app.
+Some websites do not allow embedded browsers, sign-in, protected playback, or audio capture. Availability depends on the website and operating system; DRM playback is not guaranteed. If sign-in is refused, try another sign-in method offered by the site or use your normal browser. Signing in there does not sign you in inside EffeTune.
 
 ### Browser Extension Setup
 
@@ -152,6 +164,8 @@ In the desktop app, open **Settings > Audio Configuration** and choose a **Drive
 Set **Sample Rate** for your effects as usual. EffeTune converts the processed audio when your output device uses a different rate. Small rounding differences can change the exact sample values compared with **Standard**.
 
 For live input, reduce the buffer to hear changes sooner. If playback crackles or drops out, raise it one step. Core Audio offers 16–4096 frames and starts at 512. WASAPI offers 3–80 ms and starts at 50 ms. PulseAudio offers 5–80 ms and starts at 40 ms. With ALSA, choose 32–4096 frames per period and 2–8 periods per buffer. The default is 512 frames × 3 periods. The device can round the request. The dialog shows the current output buffer in frames and milliseconds. Choose **Restore default buffer**, then **Apply**, to restore the selected driver’s defaults.
+
+On Windows, choose WASAPI and enable **Exclusive mode** under **Output Device** to send WASAPI output directly to the device, bypassing the Windows mixer and sample rate conversion. This option is off by default. EffeTune uses the processing sample rate if the device supports it. Otherwise, EffeTune converts to the nearest supported higher rate or, if all supported rates are lower, the highest supported rate. EffeTune holds the device exclusively even when playback is idle, so other apps and system sounds cannot play through it. Windows volume may have no effect. If the device won't open, close other apps using it and check **Allow applications to take exclusive control of this device** in the Windows sound settings for that device.
 
 EffeTune uses the channels that the operating system reports for the selected input device. To capture up to 16 channels together, choose an interface that your operating system lists as a single multichannel device. Enable **Audio input even when using Player** to mix the input with the music player. On Windows, **System Audio (sound from other apps)** requires an output device different from the Windows default.
 
@@ -362,6 +376,8 @@ Before sharing a backup, review the selection: it can contain preset names and c
 
 Open **Settings > Config...** to choose **Language**, set **Startup view:** (`Effect Pipeline (Default)`, `Music Library`, or `Visualizer`), configure **Effect Pipeline at startup:**, and select a **Theme** (`Graphite`, `Paper`, `Midnight`, `Ember`, or `Mint`). When **Startup view:** is set to **Music Library**, you can also choose which library category opens first. In the desktop app, you can also select **Browser** as the startup view.
 
+In the header, use the **Settings** gear in the Desktop layout or the three-dot menu in the Mobile layout. Then go to **Config > Display > Layout** and choose **Desktop**, **Mobile**, or **Auto**. **Desktop** and **Mobile** keep that layout at every window width. **Auto** switches to Mobile at widths of 1158 CSS pixels or less and to Desktop above that, including when you resize the window. The default is **Desktop** in the desktop app and **Auto** on the web and Android.
+
 To keep separate desktop settings, add a settings name when launching EffeTune. For example, on Windows:
 
 ```text
@@ -380,6 +396,10 @@ The Microsoft Store edition receives updates through Microsoft Store. In **Setti
 ### Acoustic Measurement
 
 Measure your audio system with a microphone to inspect frequency response, impulse response, distortion, and decay, and create a correction EQ that can be imported into EffeTune; see [Acoustic Measurement](docs/measurement.md) and the [Pipeline Analyzer guide](docs/pipeline-analyzer.md).
+
+### Room Tuning
+
+Compare speaker and seat positions and acoustic treatments before moving them with [Room Tuning](docs/room-tuning.md).
 
 ### Audio Reset
 

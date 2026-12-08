@@ -10,7 +10,28 @@ const time = value => `${Math.floor(value / 3600)}:${String(Math.floor(value / 6
 // the queue it explicitly sent, and gives it up when another controller takes over.
 class AvTransportPlayers {
   constructor(host) { this.host = host; this.owners = new Map(); this.reads = new Map(); this.nextId = 1; }
-  invoke(device, kind, action, args = {}) { return this.host.invoke(service(device, kind), action, args); }
+  invoke(device, kind, action, args = {}, isCurrent) { return this.host.invoke(service(device, kind), action, args, isCurrent); }
+  pruneUnauthorized(id) {
+    const owner = this.owners.get(id);
+    if (!owner?.permissions.size) return owner;
+    const revoked = new Set();
+    for (const [trackId, permitted] of owner.permissions) {
+      if (!permitted()) { revoked.add(trackId); owner.permissions.delete(trackId); }
+    }
+    if (!revoked.size) return owner;
+    const current = owner.queue[owner.index], oldIndex = owner.index;
+    owner.queue = owner.queue.filter((track, index) => {
+      if (!revoked.has(track.id)) return true;
+      if (index < oldIndex) owner.index--;
+      return false;
+    });
+    if (!owner.queue.length) { this.owners.delete(id); return; }
+    if (revoked.has(current.id)) {
+      owner.index = Math.min(owner.index, owner.queue.length - 1);
+      owner.uri = ''; owner.armed = false; owner.playing = false;
+    }
+    return owner;
+  }
   state(device, { fresh = false } = {}) {
     if (fresh) this.reads.delete(device.id);
     if (this.reads.has(device.id)) return this.reads.get(device.id);
@@ -32,8 +53,8 @@ class AvTransportPlayers {
     const elapsed = seconds(position.RelTime);
     if (owner && this.owners.get(device.id) === owner && owner.revision !== revision) return this.read(device);
     const states = { PLAYING: 'Playing', PAUSED_PLAYBACK: 'Paused', STOPPED: 'Stopped', NO_MEDIA_PRESENT: 'Stopped', TRANSITIONING: 'Buffering' };
-    let active = owner && this.owners.get(device.id) === owner ? owner : null;
-    if (active && (!device.available || !active.isAuthorized() || active.uri && uri !== active.uri || transport.CurrentTransportStatus && transport.CurrentTransportStatus !== 'OK')) {
+    let active = owner && this.owners.get(device.id) === owner ? this.pruneUnauthorized(device.id) : null;
+    if (active && (!device.available || active.uri && uri !== active.uri || transport.CurrentTransportStatus && transport.CurrentTransportStatus !== 'OK')) {
       this.owners.delete(device.id); active = null;
     }
     if (active && !active.mutating) {
@@ -44,8 +65,11 @@ class AvTransportPlayers {
         active.armed = false;
         if (active.index + 1 < active.queue.length) {
           void this.host.playerCommand({ playerId: device.id, action: 'advance', expectedOwner: active,
-            isCurrent: () => this.owners.get(device.id) === active && device.available,
-            isAuthorized: active.isAuthorized }).catch(error => { this.owners.delete(device.id); this.host.onDiagnostic(error); });
+            isCurrent: () => this.owners.get(device.id) === active && device.available }).catch(error => {
+              if (this.owners.get(device.id) !== active) return;
+              if (error.code === 'unauthorized' || error.code === 'unsupported') this.pruneUnauthorized(device.id);
+              else { this.owners.delete(device.id); this.host.onDiagnostic(error); }
+            });
         }
       }
     }
@@ -70,14 +94,15 @@ class AvTransportPlayers {
         next: Boolean(active && active.index + 1 < active.queue.length), previous: Boolean(active && active.index > 0), seekId: Boolean(active),
         delete: Boolean(active), clear: Boolean(active), repeat: false, shuffle: false, volume: volume !== null, mute: mute !== null } };
   }
-  async start(device, owner, current) {
-    const authorized = () => current() && owner.isAuthorized();
+  async start(device, owner, current, index = owner.index) {
+    const track = owner.queue[index], permitted = owner.permissions.get(track.id);
+    const authorized = () => current() && device.available && this.owners.get(device.id) === owner && (!permitted || permitted());
     if (!authorized()) throw fail('unauthorized', 'Reconnect to the playback device.');
-    const track = owner.queue[owner.index]; owner.revision = (owner.revision || 0) + 1; owner.uri = track.uri; owner.armed = false; owner.playing = false; owner.mutating = true;
+    owner.index = index; owner.revision = (owner.revision || 0) + 1; owner.uri = track.uri; owner.armed = false; owner.playing = false; owner.mutating = true;
     try {
-      await this.invoke(device, 'AVTransport', 'SetAVTransportURI', { InstanceID: 0, CurrentURI: track.uri, CurrentURIMetaData: track.metadata || '' });
+      await this.invoke(device, 'AVTransport', 'SetAVTransportURI', { InstanceID: 0, CurrentURI: track.uri, CurrentURIMetaData: track.metadata || '' }, authorized);
       if (!authorized()) throw fail('unauthorized', 'Reconnect to the playback device.');
-      await this.invoke(device, 'AVTransport', 'Play', { InstanceID: 0, Speed: '1' });
+      await this.invoke(device, 'AVTransport', 'Play', { InstanceID: 0, Speed: '1' }, authorized);
       owner.armed = authorized();
     } finally { owner.mutating = false; }
     this.ensurePolling();
@@ -85,9 +110,10 @@ class AvTransportPlayers {
   ensurePolling() {
     if (this.timer) return;
     this.timer = this.host.startPollingInterval(() => {
-      for (const [id, owner] of this.owners) {
+      for (const id of this.owners.keys()) {
         const device = this.host.discovery.devices.get(id);
-        if (!device?.available || !owner.isAuthorized()) { this.owners.delete(id); continue; }
+        if (!device?.available) { this.owners.delete(id); continue; }
+        if (!this.pruneUnauthorized(id)) continue;
         if (!this.host.queues.has(id)) void this.state(device).catch(error => { this.owners.delete(id); this.host.onDiagnostic(error); });
       }
       if (!this.owners.size) { clearInterval(this.timer); this.timer = null; }
@@ -95,7 +121,8 @@ class AvTransportPlayers {
   }
   async command(device, request) {
     const { action, value, id, isCurrent = () => true, isAuthorized = () => true } = request;
-    const check = () => { if (!isCurrent() || !isAuthorized() || !device.available) throw fail('unauthorized', 'Reconnect to the playback device.'); request.mutationStarted = true; };
+    const current = () => isCurrent() && isAuthorized() && device.available;
+    const check = () => { if (!current()) throw fail('unauthorized', 'Reconnect to the playback device.'); request.mutationStarted = true; };
     const state = await this.state(device);
     let owner = this.owners.get(device.id);
     if (action === 'replace' || action === 'insert') {
@@ -106,10 +133,10 @@ class AvTransportPlayers {
       const startIndex = request.startIndex ?? 0;
       if (!Number.isSafeInteger(startIndex) || startIndex < 0 || startIndex >= items.length) throw fail('invalidRequest', 'Choose a valid starting track.');
       if ((action === 'insert' ? owner?.queue.length || 0 : 0) + items.length > 4096) throw fail('queueFull', 'Choose fewer tracks for this player.');
-      const address = await this.host.getRouteAddress?.(device.address);
+      const address = request.tracks ? null : await this.host.getRouteAddress?.(device.address);
       const resolved = [];
       for (const item of items) {
-        const track = request.tracks ? item : request.filePaths ? await this.host.openedFile(item) : await this.host.resolveTrack({ ...item, address, protocolInfo: state.protocolInfo });
+        const track = request.tracks ? item : request.filePaths ? await this.host.openedFile(item) : await this.host.resolveTrack({ ...item, address, protocolInfo: state.protocolInfo, playerId: device.id });
         const resource = track.resources?.find(resource => !state.protocolInfo || this.host.supportsProtocol(state.protocolInfo, resource.protocolInfo));
         if (!resource) throw fail('unsupportedFormat', 'The player does not support this audio format.');
         resolved.push({ ...track, uri: resource.uri, id: this.nextId++ });
@@ -123,28 +150,34 @@ class AvTransportPlayers {
           track.resources[0].uri = track.uri; track.metadata = didl([didlItem(track)]); delete track.path;
         }
       }
+      if (action === 'insert' && owner !== this.pruneUnauthorized(device.id)) {
+        const latest = await this.state(device, { fresh: true });
+        owner = this.owners.get(device.id);
+        if (owner || latest.queue.length) throw fail('queueChanged', 'The player queue changed. Refresh it to see the latest tracks.');
+      }
       check();
       if (action === 'replace' || !owner) {
-        owner = { queue: resolved, index: startIndex, uri: '', armed: false, isAuthorized };
+        owner = { queue: resolved, index: startIndex, uri: '', armed: false, permissions: new Map() };
         this.owners.set(device.id, owner);
       } else owner.queue.splice(request.position === 'afterCurrent' ? owner.index + 1 : owner.queue.length, 0, ...resolved);
-      if (request.play) await this.start(device, owner, isCurrent);
+      if (request.isAuthorized) for (const track of resolved) owner.permissions.set(track.id, isAuthorized);
+      if (request.play) await this.start(device, owner, current);
       else if (action === 'replace' || !owner.uri) { owner.uri = ''; owner.mutating = true; }
     } else if (['next', 'previous', 'seekId', 'advance'].includes(action)) {
       if (!owner) throw fail('unsupported', 'This player has no EffeTune queue.');
       if (action === 'advance' && request.expectedOwner !== owner) throw fail('unsupported', 'The playback queue changed.');
       const index = action === 'seekId' ? owner.queue.findIndex(track => track.id === id) : owner.index + (action === 'previous' ? -1 : 1);
       if (index < 0 || index >= owner.queue.length) throw fail('unsupported', 'There is no track at this queue position.');
-      check(); owner.index = index; await this.start(device, owner, isCurrent);
+      check(); await this.start(device, owner, current, index);
     } else if (action === 'delete') {
       if (!owner) throw fail('unsupported', 'This player has no EffeTune queue.');
       const index = owner.queue.findIndex(track => track.id === id);
       if (index < 0) throw fail('invalidRequest', 'Choose a track in this queue.');
-      check(); owner.queue.splice(index, 1);
+      check(); owner.permissions.delete(id); owner.queue.splice(index, 1);
       if (index < owner.index) owner.index--;
       else if (index === owner.index) {
         owner.armed = false;
-        if (owner.queue.length) { owner.index = Math.min(owner.index, owner.queue.length - 1); await this.start(device, owner, isCurrent); }
+        if (owner.queue.length) { owner.index = Math.min(owner.index, owner.queue.length - 1); await this.start(device, owner, current); }
         else { await this.invoke(device, 'AVTransport', 'Stop', { InstanceID: 0 }); this.owners.delete(device.id); }
       }
     } else if (action === 'clear' || action === 'stop') {
@@ -154,8 +187,14 @@ class AvTransportPlayers {
     } else if (action === 'play' || action === 'pause') {
       if (!state.capabilities[action]) throw fail('unsupported', 'This playback operation is unavailable.');
       check();
-      if (action === 'play' && owner && !owner.uri) await this.start(device, owner, isCurrent);
-      else { await this.invoke(device, 'AVTransport', action === 'play' ? 'Play' : 'Pause', { InstanceID: 0, ...(action === 'play' ? { Speed: '1' } : {}) }); if (owner) owner.armed = action === 'play'; }
+      if (action === 'play' && owner && !owner.uri) await this.start(device, owner, current);
+      else {
+        const permitted = action === 'play' && owner?.permissions.get(owner.queue[owner.index].id);
+        const authorized = () => current() && (!permitted || permitted());
+        if (!authorized()) throw fail('unauthorized', 'Reconnect to the playback device.');
+        await this.invoke(device, 'AVTransport', action === 'play' ? 'Play' : 'Pause', { InstanceID: 0, ...(action === 'play' ? { Speed: '1' } : {}) }, authorized);
+        if (owner) owner.armed = action === 'play';
+      }
     } else if (action === 'seek') {
       if (!state.capabilities.seek || !Number.isSafeInteger(request.seconds) || request.seconds < 0) throw fail('unsupported', 'This player cannot seek to that position.');
       check(); await this.invoke(device, 'AVTransport', 'Seek', { InstanceID: 0, Unit: 'REL_TIME', Target: time(request.seconds) });

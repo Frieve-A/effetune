@@ -143,20 +143,20 @@ test('cold native analysis, measurement handoff and export use the offline DSP m
     contextManager:{audioContext:{sampleRate:48000},outputChannelCount:2}
   });
   const context = vm.createContext({window, Float32Array, Uint8Array, performance, console});
-  for (const file of ['plugin-base.js','analyzer/analog_meter.js']) {
+  for (const file of ['plugin-base.js','modulation/just_intonation.js']) {
     vm.runInContext(await readFile(new URL('../../plugins/' + file, import.meta.url),'utf8'), context);
   }
-  window.AnalogMeterPlugin.prototype.audioHostActive = false;
-  const meter = new window.AnalogMeterPlugin();
-  meter.id = 7;
-  manager.pipelineA = [meter];
+  window.JustIntonationPlugin.prototype.audioHostActive = false;
+  const justIntonation = new window.JustIntonationPlugin();
+  justIntonation.id = 7;
+  manager.pipelineA = [justIntonation];
   const options = {audioManager:manager, workletSync:new PipelineWorkletSync({audioManager:manager}),
     configuration:{inputChannel:0,outputs:[{channel:0}]}};
   const fetch = async asset => new Response(await readFile(new URL('../../' + asset, import.meta.url)));
   await withGlobals({window,fetch}, async () => {
     assert.equal(window.dspParamPackers, undefined);
     const {snapshot:analysis} = await buildPipelineAnalyzerSnapshot(options);
-    assert.deepEqual(analysis.requiredWasmPluginIds,[meter.id]);
+    assert.deepEqual(analysis.requiredWasmPluginIds,[justIntonation.id]);
     assert.ok(analysis.plugins[0].wasmParams instanceof Float32Array);
     assert.ok(analysis.dsp.module instanceof WebAssembly.Module);
     const {snapshot:handoff} = await buildPipelineProcessingSnapshot(options);
@@ -164,15 +164,15 @@ test('cold native analysis, measurement handoff and export use the offline DSP m
     assert.ok(WebAssembly.validate(handoff.dsp.bytes));
 
     const exporter = await manager._ensureOfflineProcessor();
-    const session = await exporter.createOfflineDspSession([meter],48000,2);
+    const session = await exporter.createOfflineDspSession([justIntonation],48000,2);
     try {
-      assert.ok(session?.entries.get(meter), 'The exporter must instantiate the native effect in its offline engine');
+      assert.ok(session?.entries.get(justIntonation), 'The exporter must instantiate the native effect in its offline engine');
       assert.equal(session.moduleInfo.module,analysis.dsp.module);
     } finally { exporter.destroyOfflineDspSession(session); }
     assert.equal(manager.dspModuleInfo,null);
     preferences.useWasmDsp = false;
     await assert.rejects(buildPipelineAnalyzerSnapshot(options), {code:'wasm-unavailable'});
-    assert.equal(await exporter.createOfflineDspSession([meter],48000,2),null);
+    assert.equal(await exporter.createOfflineDspSession([justIntonation],48000,2),null);
   });
 });
 
@@ -393,7 +393,7 @@ function nativeOutputHarness({processTap = false} = {}) {
     sent.push(message);
     const {type,branch,revision,requestId,samples,recoveryId} = message;
     if (type === 'openSession') {
-      if (options.rejectOpen) reply({type:'sessionState',state:'failed',reason:'unavailable'});
+      if (options.rejectOpen) reply({type:'sessionState',state:'failed',reason:options.rejectOpen});
       else { reply(opened); reply(ready); }
     }
     if (type === 'startStream' || type === 'stopStream')
@@ -427,6 +427,37 @@ function nativeOutputHarness({processTap = false} = {}) {
   }
   return {window,Tap,opened,ready,sent,errors,options,connections};
 }
+
+test('exclusive WASAPI reports specific output failures at startup and recovery', async t => {
+  t.mock.method(console,'warn',() => {});
+  const cases = [['busy','exclusiveBusy'],['unsupportedFormat','exclusiveFormat'],['exclusiveNotAllowed','exclusiveNotAllowed']];
+  for (const [reason, suffix] of cases) {
+    const {window,Tap,sent,errors,options} = nativeOutputHarness();
+    await withGlobals({window,AudioWorkletNode:Tap},async () => {
+      const preferences = {audioDriver:'wasapi',inputDeviceId:NO_AUDIO_INPUT_DEVICE_ID,wasapiExclusive:true};
+      const newManager = () => {
+        const manager = new NativeAudioManager({});
+        manager.contextManager.initAudioContext = async () => {
+          manager.contextManager.audioContext = {sampleRate:48000,audioWorklet:{async addModule() {}},async resume() {}};
+        };
+        return manager;
+      };
+      const key = 'dialog.audioConfig.driver.' + suffix;
+      options.rejectOpen = reason;
+      const startup = newManager();
+      assert.equal(await startup.initAudio(preferences),'Audio Error: ' + key);
+      assert.equal(sent.findLast(message => message.type === 'openSession').wasapiExclusive,true);
+      assert.equal(startup.getDiagnosticNativeState().lastFailure.reason,reason);
+
+      options.rejectOpen = null;
+      const recovery = newManager();
+      assert.equal(await recovery.initAudio(preferences),'');
+      recovery.receive({type:'deviceReset',direction:'output'});
+      recovery.receive({type:'sessionState',state:'failed',reason});
+      assert.equal(errors.at(-1),key);
+    });
+  }
+});
 
 test('native startup and device recovery keep gain gated until a playable pipeline is published', async () => {
   const {window,Tap,opened,ready,sent,errors} = nativeOutputHarness();
@@ -552,7 +583,7 @@ test('a cancelled App Audio owner restores the selected output before a new choi
       assert.deepEqual(sent.filter(m => m.type === 'fileStart').map(m => [m.startFrame,m.gain]),[[200,.6]]);
       file.flush(file.current);
       assert.equal(await capture.select({...app,token:'last'}),true);
-      options.rejectOpen = true;
+      options.rejectOpen = 'unavailable';
       file.start(transport,300,{gain:1});
       const failure = capture.stop();
       closeOwner();
@@ -773,7 +804,7 @@ test('a native preset with a continuous effect publishes without a Chromium outp
   });
 });
 
-test('native device reopen and default fallback preserve the latest Player and MIDI preferences', async () => {
+test('native fallback uses the default output while keeping the saved device and current Player and MIDI preferences', async () => {
   const startup = {audioDriver:'wasapi',outputDeviceId:'native-output',outputDeviceLabel:'Speakers',outputChannels:2};
   const live = {...startup,sampleRate:48000,gaplessPlayback:false,replayGainMode:'track',
     replayGainPreampDb:-3,replayGainPreventClipping:false,midiInputDeviceKey:'keyboard',midiOutputDeviceKey:'synth'};
@@ -800,11 +831,11 @@ test('native device reopen and default fallback preserve the latest Player and M
     const latest = {...window.audioPreferences,replayGainMode:'album',midiOutputDeviceKey:'new-synth'};
     window.audioPreferences = window.electronIntegration.audioPreferences = latest;
     await manager.openDefaultOutput();
-    const fallback = {outputDeviceId:'default',outputDeviceLabel:''};
-    assert.deepEqual(window.audioPreferences,{...latest,...fallback});
+    assert.equal(manager.ioManager.currentOutputDeviceId,'default');
+    assert.equal(manager.openSettings.outputDeviceId,'default');
+    assert.deepEqual(window.audioPreferences,latest);
     assert.equal(window.electronIntegration.audioPreferences,window.audioPreferences);
-    assert.equal(manager.preferences,window.audioPreferences);
-    assert.deepEqual(saved,[[fallback,{applyInPlace:'output-device-fallback'}]]);
+    assert.deepEqual(saved,[]);
   });
 });
 

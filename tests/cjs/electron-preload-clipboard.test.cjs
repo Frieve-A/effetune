@@ -307,6 +307,7 @@ test('preload exposes electronAPI invoke and send wrappers', async () => {
   assert.equal(Object.hasOwn(api, 'getApplicationMenu'), false);
   assert.equal(Object.hasOwn(api, 'onAudioFilesDropped'), false);
 
+  const pipelineState = { pipelineA: [{ name: 'Volume' }], pipelineB: null, currentPipeline: 'A' };
   const invokeCases = [
     ['showSaveDialog', ['save-options'], ['show-save-dialog', 'save-options']],
     ['showOpenDialog', ['open-options'], ['show-open-dialog', 'open-options']],
@@ -346,8 +347,13 @@ test('preload exposes electronAPI invoke and send wrappers', async () => {
     ['navigateToMain', [], ['navigate-to-main']],
     [
       'openFrequencyResponseMeasurement',
-      [{ pipelineA: [{ name: 'Volume' }], pipelineB: null, currentPipeline: 'A' }],
-      ['open-frequency-response-measurement', { pipelineA: [{ name: 'Volume' }], pipelineB: null, currentPipeline: 'A' }]
+      [pipelineState],
+      ['open-frequency-response-measurement', pipelineState, undefined]
+    ],
+    [
+      'openFrequencyResponseMeasurement',
+      [pipelineState, 'room-tuning'],
+      ['open-frequency-response-measurement', pipelineState, 'room-tuning']
     ],
     ['getPath', ['userData'], ['getPath', 'userData']],
     ['joinPaths', ['base', 'child', 'leaf'], ['joinPaths', 'base', 'child', 'leaf']],
@@ -372,14 +378,9 @@ test('preload exposes electronAPI invoke and send wrappers', async () => {
     });
   }
 
-  const reloadState = {
-    pipelineA: [{ name: 'Volume' }],
-    pipelineB: null,
-    currentPipeline: 'A'
-  };
-  assert.deepEqual(await api.reloadWindow(reloadState), {
+  assert.deepEqual(await api.reloadWindow(pipelineState), {
     channel: 'reload-window',
-    args: [reloadState]
+    args: [pipelineState]
   });
 
   const favoriteRequest = { limit: 25, cursor: { position: 1024, itemKey: 7 } };

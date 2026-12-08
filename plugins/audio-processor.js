@@ -2599,6 +2599,10 @@ class PluginProcessor extends AudioWorkletProcessor {
             : ET_DSP_DEFAULT_MAX_FRAMES;
         this.plugins = [];
         this.executionPlugins = this.plugins;
+        this.iosAudioUnits = new Map();
+        this.iosAudioUnitGeneration = 0;
+        this.iosAudioUnitLatencyRequests = new Set();
+        this.iosAudioUnitBatchCount = options?.processorOptions?.offlineAudioUnits ? 1 : 3;
         this.networkSkippedIds = new Set();
         this.networkReceiveSession = { active: false, generation: 0 };
         this.networkRouteRevision = 0;
@@ -2920,6 +2924,9 @@ class PluginProcessor extends AudioWorkletProcessor {
                 const checkpoints = [];
                 for (const [pluginId, state] of this.midiScheduler.instances) {
                     if (!state.enabled || !state.paused) continue;
+                    // AU instruments retain MIDI state in their renderer. A rebuilt
+                    // renderer reconstructs it from the score at the paused cursor.
+                    if (state.instanceId < 0) continue;
                     const plugin = this.plugins.find(item => item.id === pluginId);
                     if (!plugin) throw new Error('MIDI instrument was removed');
                     const record = this.captureSfzRuntimeCheckpoint(plugin, this.wasmInstances.get(pluginId));
@@ -3131,6 +3138,38 @@ class PluginProcessor extends AudioWorkletProcessor {
                         this.publishWasmOnlyExecutionStates(true);
                     }
                     break;
+                case 'iosAudioUnitPrepared': {
+                    const unit = this.iosAudioUnits.get(data.id);
+                    if (!unit || unit.generation !== data.generation || !globalThis.IOSAudioUnitRenderer) break;
+                    if (Number.isInteger(data.nativeLatency) && data.nativeLatency >= 0 &&
+                            data.nativeLatency <= (this.dspSampleRate || globalThis.sampleRate) * 5) {
+                        unit.renderer = new globalThis.IOSAudioUnitRenderer({ port: this.port, id: data.id,
+                            generation: unit.generation, channels: unit.channels, nativeLatency: data.nativeLatency,
+                            bufferedBatches: this.iosAudioUnitBatchCount, instrument: unit.instrument });
+                    } else {
+                        unit.renderer = null;
+                        if (unit.instrument) {
+                            this.midiScheduler?.instances.delete(data.id);
+                            this.midiScheduler?.stagedInstances.delete(data.id);
+                        }
+                    }
+                    unit.settled = true;
+                    this._invalidatePowerSkipForMutation();
+                    this.refreshDspPipelineForLatencyChange();
+                    this.flushIOSAudioUnitLatencyRequests();
+                    break;
+                }
+                case 'iosAudioUnitRendered': {
+                    const unit = this.iosAudioUnits.get(data.id);
+                    if (unit?.generation === data.generation) unit.renderer?.receive(data.sequence, data.buffer);
+                    break;
+                }
+                case 'iosAudioUnitRetry': {
+                    const unit = this.iosAudioUnits.get(data.id);
+                    if (unit) this.retireIOSAudioUnit(data.id, unit);
+                    this.refreshDspPipeline();
+                    break;
+                }
                 case 'dspModule':
                     this._invalidatePowerSkipForMutation();
                     this.initializeDsp(data);
@@ -3181,12 +3220,12 @@ class PluginProcessor extends AudioWorkletProcessor {
                     this.cleanupDspFailures();
                     break;
                 case 'requestDspLatency':
-                    this.port.postMessage({
-                        type: 'dspLatencyResponse',
-                        requestId: data.requestId,
-                        samples: this.dspPipelineLatencySamples,
-                        compensated: this.dspPipelineLatencyCompensated
-                    });
+                    if (!this.iosAudioUnitLatencyPending()) this.replyDspLatency(data.requestId);
+                    else {
+                        const requests = this.iosAudioUnitLatencyRequests;
+                        if (requests.size >= 16) requests.delete(requests.values().next().value);
+                        requests.add(data.requestId);
+                    }
                     break;
                 case 'setVisualSync':
                     if (this.visualSyncEnabled !== (data.enabled === true)) {
@@ -5993,6 +6032,11 @@ class PluginProcessor extends AudioWorkletProcessor {
         const sampleRate = this.dspSampleRate || globalThis.sampleRate;
         for (const plugin of plugins) {
             if (this.isPluginExecutionBypassed(plugin, admissions)) continue;
+            const iosRenderer = this.iosAudioUnits?.get(plugin.id)?.renderer;
+            if (iosRenderer) {
+                snapshot.set(plugin.id, iosRenderer.latency);
+                continue;
+            }
             const entry = this.dspLive && this.dspBinding
                 ? this.wasmInstances.get(plugin.id)
                 : null;
@@ -6076,6 +6120,7 @@ class PluginProcessor extends AudioWorkletProcessor {
 
     refreshDspPipeline(latencySnapshot = null) {
         this.updateNetworkRoute();
+        this.syncIOSAudioUnits();
         if (!(latencySnapshot instanceof Map)) {
             this.refreshJsFallbackAdmissions();
             latencySnapshot = this.captureExecutionLatencySnapshot();
@@ -6146,6 +6191,64 @@ class PluginProcessor extends AudioWorkletProcessor {
         }
     }
 
+    retireIOSAudioUnit(id, unit) {
+        this.iosAudioUnits.delete(id);
+        if (unit.instrument) {
+            this.midiScheduler?.instances.delete(id);
+            this.midiScheduler?.stagedInstances.delete(id);
+        }
+        this.port.postMessage({ type: 'iosAudioUnitRetire', id, generation: unit.generation });
+    }
+
+    syncIOSAudioUnits() {
+        if (!globalThis.IOSAudioUnitRenderer) return;
+        const active = new Set();
+        let sectionEnabled = true;
+        const sampleRate = this.dspSampleRate || globalThis.sampleRate;
+        let upstream = '';
+        for (const plugin of this.executionPlugins || this.plugins) {
+            if (plugin.type === 'SectionPlugin') sectionEnabled = Boolean(plugin.enabled);
+            upstream += `${plugin.id}:${plugin.enabled}:${plugin.channel}:${plugin.inputBus}:${plugin.outputBus};`;
+            if (!plugin.iosAudioUnit || plugin.unavailable || !plugin.enabled || !sectionEnabled || this.masterBypass) continue;
+            const channels = workletRoutingSelection(plugin.channel, this.outputChannelCount)?.requiredChannels;
+            if (!channels) continue;
+            active.add(plugin.id);
+            const cid = plugin.parameters?.cid;
+            const instrument = plugin.parameters?.kd === 'inst';
+            const signature = `${cid}:${instrument}:${channels}:${sampleRate}:${plugin.stateRev}:${upstream}`;
+            const previous = this.iosAudioUnits.get(plugin.id);
+            if (previous?.signature === signature) continue;
+            if (previous) this.retireIOSAudioUnit(plugin.id, previous);
+            const generation = ++this.iosAudioUnitGeneration;
+            this.iosAudioUnits.set(plugin.id, { signature, generation, channels, instrument, renderer: null, settled: false });
+            this.port.postMessage({ type: 'iosAudioUnitPrepare', id: plugin.id, generation, cid, channels, sampleRate,
+                frames: globalThis.IOSAudioUnitRenderer.frames, bufferFrames: globalThis.IOSAudioUnitRenderer.frames *
+                    this.iosAudioUnitBatchCount, stateRev: plugin.stateRev });
+        }
+        for (const [id, unit] of this.iosAudioUnits) {
+            if (!active.has(id)) this.retireIOSAudioUnit(id, unit);
+        }
+    }
+
+    iosAudioUnitLatencyPending() {
+        for (const [id, unit] of this.iosAudioUnits) {
+            if (!unit.settled || (unit.renderer?.latency ?? 0) !== (this.executionLatencySnapshot.get(id) ?? 0)) return true;
+        }
+        return false;
+    }
+
+    replyDspLatency(requestId) {
+        this.port.postMessage({ type: 'dspLatencyResponse', requestId,
+            samples: this.dspPipelineLatencySamples, compensated: this.dspPipelineLatencyCompensated });
+    }
+
+    flushIOSAudioUnitLatencyRequests() {
+        const requests = this.iosAudioUnitLatencyRequests;
+        if (!requests.size || this.iosAudioUnitLatencyPending()) return;
+        for (const requestId of requests) this.replyDspLatency(requestId);
+        requests.clear();
+    }
+
     publishDspPipelineLatency(samples, compensated = false) {
         const normalized = !this.masterBypass && Number.isInteger(samples) && samples > 0
             ? samples
@@ -6160,12 +6263,14 @@ class PluginProcessor extends AudioWorkletProcessor {
             }
         }
         const tapsKey = JSON.stringify(taps);
-        if (normalized === this.dspPipelineLatencySamples &&
+        const unchanged = normalized === this.dspPipelineLatencySamples &&
             normalizedCompensated === this.dspPipelineLatencyCompensated &&
-            tapsKey === this.dspPipelineLatencyTapsKey) return;
+            tapsKey === this.dspPipelineLatencyTapsKey;
         this.dspPipelineLatencyTapsKey = tapsKey;
         this.dspPipelineLatencySamples = normalized;
         this.dspPipelineLatencyCompensated = normalizedCompensated;
+        this.flushIOSAudioUnitLatencyRequests();
+        if (unchanged) return;
         this.port.postMessage({
             type: 'dspLatency',
             samples: normalized,
@@ -8151,10 +8256,16 @@ class PluginProcessor extends AudioWorkletProcessor {
         let prepared = true;
         try {
             for (const plugin of this.plugins) {
-                if (!this.dspLive || !this.dspBinding) break;
+                if (!this.dspLive && this.iosAudioUnits.size === 0) break;
                 if (plugin.type === 'SectionPlugin') { sectionEnabled = plugin.enabled !== false; continue; }
-                if (plugin.type !== 'SoundFontPlayerPlugin') continue;
                 if (scheduler.generation === 0) continue;
+                if (plugin.iosAudioUnit && plugin.parameters?.kd === 'inst') {
+                    const delay = this.dspLatencyPlan?.tapPositions?.[plugin.id]?.input ?? 0;
+                    if (!this.stageIOSAudioUnitMidi(plugin, frame, frames, delay)) prepared = false;
+                    if (delay > maximumInputDelay) maximumInputDelay = delay;
+                    continue;
+                }
+                if (plugin.type !== 'SoundFontPlayerPlugin' || !this.dspLive || !this.dspBinding) continue;
                 const entry = this.wasmInstances.get(plugin.id);
                 if (!entry) continue;
                 const assetState = this.dspBinding.instanceAssetState(entry.id, 0);
@@ -8195,7 +8306,8 @@ class PluginProcessor extends AudioWorkletProcessor {
             const failedGeneration = scheduler.generation;
             scheduler.generation++;
             for (const state of scheduler.instances.values()) {
-                this.dspBinding.instanceSetMidiEvents(state.instanceId, [], scheduler.generation, 1);
+                if (state.instanceId < 0) this.iosAudioUnits.get(-state.instanceId - 1)?.renderer?.queueMidiEvents([], 1, 0, 0);
+                else this.dspBinding?.instanceSetMidiEvents(state.instanceId, [], scheduler.generation, 1);
             }
             this.port.postMessage({ type: 'midiTransportError', generation: failedGeneration,
                 detail: error?.message || String(error) });
@@ -8204,10 +8316,48 @@ class PluginProcessor extends AudioWorkletProcessor {
         this.midiMaximumInputDelay = maximumInputDelay;
     }
 
+    stageIOSAudioUnitMidi(plugin, frame, frames, delay) {
+        const unit = this.iosAudioUnits.get(plugin.id);
+        if (!unit || !unit.instrument) return true;
+        const renderer = unit.renderer;
+        if (!renderer) return unit.settled;
+        const scheduler = this.midiScheduler;
+        const instanceId = -plugin.id - 1;
+        const disabled = this._normalizedMidiChannel(plugin.parameters?.mco);
+        const previous = scheduler.instances.get(plugin.id);
+        const changed = previous?.token !== unit.generation;
+        const state = scheduler.register(plugin.id, instanceId, unit.generation, disabled);
+        if (changed && scheduler.timeline) state.liveJoin = false;
+        if (changed && scheduler.input?.enabled) {
+            state.inputHydration = ++scheduler.input.hydrationSerial;
+            this.port.postMessage({ type: 'midiInputStateRequested', generation: scheduler.generation,
+                pluginId: plugin.id, token: unit.generation, activation: state.inputHydration });
+        }
+        state.ownershipActive = true;
+        if (scheduler.input) state.enabled = true;
+        unit.midiBinding ??= {
+            instanceSetMidiEvents: (_id, events, _generation, flags, count) =>
+                unit.renderer.queueMidiEvents(events, flags, count, this.midiScheduler.instances.get(plugin.id)?.channel ?? 0),
+            instanceSetMidiGain: (_id, gain) => { unit.renderer.midiGain = gain; return 0; }
+        };
+        this.iosAudioUnitMidiCommitBinding ??= { instanceMidiClock: (id, receipt) => {
+            if (id >= 0) return this.dspBinding.instanceMidiClock(id, receipt);
+            const rendered = this.midiScheduler.stagedInstances.get(-id - 1)?.draft;
+            return { generation: rendered?.generation, frame: rendered?.clockFrame };
+        } };
+        return scheduler.stageInstance(unit.midiBinding, plugin.id, frame, frames, delay, true, true);
+    }
+
     commitMidiTransport(frame) {
         const scheduler = this.midiScheduler;
         if (!scheduler) return true;
-        try { scheduler.commitInstances(this.dspBinding); }
+        try {
+            if (this.iosAudioUnitMidiCommitBinding && this.iosAudioUnits.size > 0) {
+                // The AU cursor commits to bounded batch capture. The returning
+                // samples are played later at the AU transport's reported delay.
+                scheduler.commitInstances(this.iosAudioUnitMidiCommitBinding);
+            } else scheduler.commitInstances(this.dspBinding);
+        }
         catch (error) {
             scheduler.playing = false;
             this.port.postMessage({ type: 'midiTransportError', generation: scheduler.generation, detail: error.message });
@@ -8830,7 +8980,7 @@ class PluginProcessor extends AudioWorkletProcessor {
             const wasmEntry = executionBypassed
                 ? null
                 : (this.dspLive ? this.wasmInstances.get(plugin.id) : null);
-            if (!executionBypassed && !processor && !wasmEntry?.ready) {
+            if (!executionBypassed && !processor && !wasmEntry?.ready && !plugin.iosAudioUnit) {
                 if (!this.reportedMissingProcessors.has(plugin.type)) {
                     this.reportedMissingProcessors.add(plugin.type);
                     console.warn(`Processor function not found for type: ${plugin.type}`);
@@ -9102,8 +9252,12 @@ class PluginProcessor extends AudioWorkletProcessor {
                 }
             }
 
-            if (!executionBypassed && !requiresWasmExecution(plugin) &&
-                !processedInWasm && processor) {
+            const iosRenderer = plugin.iosAudioUnit ? this.iosAudioUnits.get(plugin.id)?.renderer : null;
+            if (!executionBypassed && iosRenderer?.channels === numProcessingChannels &&
+                    this.executionLatencySnapshot.get(plugin.id) === iosRenderer.latency) {
+                iosRenderer.process(processingBuffer, blockSize, currentFrame);
+            } else if (!executionBypassed && !requiresWasmExecution(plugin) &&
+                !processedInWasm && processor && !plugin.iosAudioUnit) {
                 // Preserve legacy clone-and-store semantics only when JavaScript runs.
                 const context = { ...pluginContext, port };
                 const processingParams = {

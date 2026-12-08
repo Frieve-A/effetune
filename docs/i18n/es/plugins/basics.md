@@ -149,7 +149,7 @@ El diseño FIR permite pendientes muy pronunciadas sin la resonancia de los filt
 ### Parámetros
 
 - **Phase**: selecciona **Minimum Phase** o **Linear Phase**.
-- **Taps**: define la longitud del filtro FIR. Un valor mayor mejora la resolución en graves y aumenta la carga.
+- **Taps**: elige la longitud del filtro FIR entre 512 y 131072 coeficientes. Cada opción duplica la anterior. Cuantos más coeficientes, mayor resolución en graves y más precisión en las pendientes pronunciadas, a costa de más memoria, más tiempo de preparación y más retardo en Linear Phase.
 - **Latency**: añade 0, 128, 256, 512 o 1024 muestras de latencia declarada.
 - **Band Count**: selecciona dos, tres o cuatro bandas, que requieren 4, 6 u 8 canales de salida respectivamente.
 - **Crossover Frequencies**: define en orden ascendente los límites entre bandas.

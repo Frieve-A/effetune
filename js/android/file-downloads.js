@@ -1,8 +1,8 @@
-import { getAndroidBridge, isAndroidHost } from './bridge.js';
+import { getMobileBridge, isMobileHost } from '../mobile/host.js';
 import { AndroidDocuments } from './documents.js';
 
 export function shareAndroidContent(payload) {
-    return getAndroidBridge().request('documents.share', payload);
+    return getMobileBridge().request('documents.share', payload);
 }
 
 export async function exportAndroidFile(blob, filename, translate, { signal, onWriteProgress } = {}) {
@@ -25,7 +25,7 @@ export function installAndroidFileDownloads(
     onError = () => windowRef.uiManager?.setError?.('error.fileExportFailed', true),
     translate = key => windowRef.uiManager?.t?.(key)
 ) {
-    if (!isAndroidHost(windowRef)) return;
+    if (!isMobileHost(windowRef)) return;
     windowRef.document.addEventListener('click', event => {
         const link = event.target?.closest?.('a[download]');
         if (!link) return;
@@ -40,7 +40,7 @@ export function installAndroidFileDownloads(
         });
         void blob.then(data => exportAndroidFile(data, filename, translate)).catch(error => {
             if (error.name === 'AbortError') return;
-            console.error('Android file export failed:', error);
+            console.error('Native file export failed:', error);
             onError(error);
         });
     }, true);

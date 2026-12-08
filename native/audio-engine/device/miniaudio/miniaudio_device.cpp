@@ -9,6 +9,10 @@
 #include <atomic>
 #include <chrono>
 #include <limits>
+#if defined(MA_ENABLE_COREAUDIO)
+#include <CoreAudio/CoreAudio.h>
+#include <CoreAudio/HostTime.h>
+#endif
 
 namespace effetune::audio {
 namespace miniaudio {
@@ -73,6 +77,10 @@ ma_device_config deviceConfig(ma_device_type type, ma_backend backend,
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+std::uint64_t frameTimeNs(std::uint64_t frames, std::uint32_t sampleRate) noexcept {
+  return frames * 1000000000u / sampleRate;
+}
 
 std::uint64_t timeNs(Clock::time_point time = Clock::now()) noexcept {
   return static_cast<std::uint64_t>(
@@ -144,6 +152,9 @@ public:
     const auto type = deviceType(direction_);
     const bool output = direction_ == DeviceDirection::Output;
     backend_ = context.backend;
+#if defined(MA_ENABLE_COREAUDIO)
+    measureClock_ = request.measureClock;
+#endif
     ma_device_id explicitId{};
     const ma_device_id *id = nullptr;
     if (!request.selection.id.empty() && request.selection.id != "default") {
@@ -263,6 +274,10 @@ public:
   }
 
 private:
+#if defined(MA_ENABLE_COREAUDIO)
+  friend class miniaudio::CoreAudioTimestampScope;
+#endif
+
   void close() noexcept {
     if (opened_) {
       stop();
@@ -299,17 +314,28 @@ private:
   static void onData(ma_device *device, void *output, const void *input, ma_uint32 frames) {
     const auto stamp = timeNs();
     auto &stream = *static_cast<MiniaudioStream *>(device->pUserData);
-    stream.transfer(static_cast<float *>(output), static_cast<const float *>(input), frames, stamp);
+    std::uint64_t deviceStamp = 0;
+#if defined(MA_ENABLE_COREAUDIO)
+    if (stream.coreAudioTimeNs_) {
+      // Conversion and deinterleaving can deliver several data callbacks per Audio Unit buffer.
+      deviceStamp =
+          stream.coreAudioTimeNs_ + frameTimeNs(stream.coreAudioFrames_, stream.format_.sampleRate);
+      stream.coreAudioFrames_ += frames;
+    }
+#endif
+    stream.transfer(static_cast<float *>(output), static_cast<const float *>(input), frames, stamp,
+                    deviceStamp);
   }
 
-  void transfer(float *output, const float *input, std::uint32_t frames,
-                std::uint64_t stamp) noexcept {
+  void transfer(float *output, const float *input, std::uint32_t frames, std::uint64_t stamp,
+                std::uint64_t deviceStamp) noexcept {
     const auto position = position_.fetch_add(frames, std::memory_order_relaxed);
     const auto physicalChannels = format_.channels;
     for (std::uint32_t offset = 0; offset < frames;) {
       const auto count = std::min(frames - offset, format_.periodFrames);
-      const auto at = stamp + std::uint64_t(offset) * 1000000000u / format_.sampleRate;
-      const DeviceClock clock{position + offset, at, false};
+      const auto nsOffset = frameTimeNs(offset, format_.sampleRate);
+      const DeviceClock clock{position + offset, stamp + nsOffset, false,
+                              deviceStamp ? deviceStamp + nsOffset : 0};
       std::span<float> block(planar_.data(), std::size_t(count) * channels_.size());
       const auto sampleOffset = std::size_t(offset) * physicalChannels;
       if (output) {
@@ -339,6 +365,11 @@ private:
   std::vector<float> planar_;
   std::atomic<std::uint64_t> position_{};
   std::atomic<bool> running_{};
+#if defined(MA_ENABLE_COREAUDIO)
+  std::uint64_t coreAudioTimeNs_{};
+  std::uint32_t coreAudioFrames_{};
+  bool measureClock_{};
+#endif
 #ifdef ET_AUDIO_ENGINE_MAC_PROCESS_TAP
   std::string outputUid_;
 #endif
@@ -477,6 +508,23 @@ private:
   std::unique_ptr<MiniaudioStream> output_, input_;
 };
 } // namespace
+
+#if defined(MA_ENABLE_COREAUDIO)
+miniaudio::CoreAudioTimestampScope::CoreAudioTimestampScope(
+    ma_device *device, const AudioTimeStamp *timestamp) noexcept {
+  auto &stream = *static_cast<MiniaudioStream *>(device->pUserData);
+  if (!stream.measureClock_ || !timestamp || !(timestamp->mFlags & kAudioTimeStampHostTimeValid))
+    return;
+  timeNs_ = &stream.coreAudioTimeNs_;
+  *timeNs_ = AudioConvertHostTimeToNanos(timestamp->mHostTime);
+  stream.coreAudioFrames_ = 0;
+}
+
+miniaudio::CoreAudioTimestampScope::~CoreAudioTimestampScope() {
+  if (timeNs_)
+    *timeNs_ = 0;
+}
+#endif
 
 std::unique_ptr<AudioDevice> makeMiniaudioDevice(DeviceCallbacks callbacks, bool useTestNull) {
   return std::make_unique<MiniaudioDevice>(callbacks, useTestNull);

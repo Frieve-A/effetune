@@ -166,6 +166,8 @@ Just Intonation ajusta la altura de las notas en grabaciones de práctica y acom
 - En los pasajes densos de coro, cuerda u órgano, puede seguir oyéndose la altura original junto con la corregida y dar la impresión de que la nota suena dos veces. En algunas grabaciones de órgano o coro, los batimientos también pueden aumentar.
 - La tonalidad elegida se aplica durante toda la reproducción. Los acordes ajenos a esa tonalidad y las grabaciones que ya usan otra afinación pueden sonar peor. Si los batimientos se acentúan o las notas suenan dobles, compara con el efecto desactivado.
 
+Para usar este efecto con Python, JavaScript o AudioWorklet, consulta la [referencia de la API de la biblioteca DSP (en inglés)](/dsp/effects/just-intonation/#contract).
+
 ## Phaser
 
 Phaser mezcla el sonido original con copias filtradas para crear picos y muescas móviles. **Classic** barre en ambos sentidos; **Barber-pole** sugiere un movimiento continuo hacia arriba o hacia abajo.

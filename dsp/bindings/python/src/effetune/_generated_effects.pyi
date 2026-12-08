@@ -1238,6 +1238,18 @@ class FrequencyShifter(Effect):
         channel: EffectChannel = ...,
     ) -> None: ...
 
+class JustIntonation(Effect):
+    effect_type: Literal["JustIntonation"]
+    def __init__(
+        self,
+        *,
+        key: Literal["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] = ...,
+        mode: Literal["Major", "Minor"] = ...,
+        id: str | None = ...,
+        enabled: bool = ...,
+        channel: EffectChannel = ...,
+    ) -> None: ...
+
 class Phaser(Effect):
     effect_type: Literal["Phaser"]
     def __init__(

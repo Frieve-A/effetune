@@ -1,6 +1,6 @@
 ---
 title: "Audio Unit プラグイン - EffeTune"
-description: "macOS 版の EffeTune で Core Audio を使い、インストール済みの Audio Unit エフェクトやインストゥルメントを利用する方法を説明します。"
+description: "MacのAudio Unitと、iPhone・iPad開発版でのAUv3エフェクトや音源の使い方を説明します。"
 lang: ja
 ---
 
@@ -8,7 +8,11 @@ lang: ja
 
 Audio Unit エフェクトで再生音を調整したり、Audio Unit インストゥルメントを MIDI ファイルやキーボードで鳴らしたりできます。どちらも EffeTune の内蔵エフェクトと同じパイプラインに追加できます。
 
-## 必要なもの
+**iPhone・iPad（開発版）** では、使いたいAUv3エフェクトや音源を提供するiOSアプリをインストールし、EffeTuneのAudio Unit一覧から追加します。各プラグインで使えるのは1または2チャンネルです。iOS版の初期設定は Core Audio です。以下のドライバー別のファイル処理手順は macOS を対象としています。
+
+iPhone・iPad では、専用画面があるプラグインは **Editor** で開けます。Core Audio を使用しているときに項目を直接調整するには **パラメータ** をタップします。専用画面がないプラグインでは **Editor** で調整項目が開きます。
+
+## macOS · 必要なもの
 
 - Apple シリコンまたは Intel プロセッサーを搭載した Mac と EffeTune デスクトップ版。
 - **設定 > オーディオ設定**の**ドライバー**で **Core Audio** を選択。

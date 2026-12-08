@@ -82,7 +82,7 @@ const CONTROL_METHODS = new Set([
   'requestArtwork'
 ]);
 
-// Writing tags into SAF documents is only available in the Android host.
+// The mobile hosts provide native file access for writing tags.
 const TAG_METHODS = new Set(['prepareLoudnessTagWrite', 'discardLoudnessTagSnapshot', 'writeLoudnessTags']);
 
 const SERVICE_METHODS = new Map([

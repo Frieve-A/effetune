@@ -654,7 +654,7 @@ contextBridge.exposeInMainWorld(
   onRequestTrayMenuUpdate: (callback) => addNoArgIpcListener('request-tray-menu-update', callback),
   onStartDoubleBlindTest: (callback) => addNoArgIpcListener('start-double-blind-test', callback),
   onOpenEffectPipelineView: (callback) => addNoArgIpcListener('open-effect-pipeline-view', callback),
-  onOpenFrequencyResponseMeasurement: (callback) => addNoArgIpcListener('open-frequency-response-measurement', callback),
+  onOpenFrequencyResponseMeasurement: (callback) => addSingleArgIpcListener('open-frequency-response-measurement', callback),
   onOpenLibraryView: (callback) => addNoArgIpcListener('open-library-view', callback),
   onSetPipelineAnalyzerOpen: (callback) => addIpcListener(
     'set-pipeline-analyzer-open',
@@ -687,9 +687,9 @@ contextBridge.exposeInMainWorld(
     // Navigate back to main page
     navigateToMain: () => ipcRenderer.invoke('navigate-to-main'),
 
-    // Save the current pipeline and open Frequency Response Measurement
-    openFrequencyResponseMeasurement: (pipelineState) =>
-      ipcRenderer.invoke('open-frequency-response-measurement', pipelineState),
+    // Feature pages share the same pipeline snapshot and return path.
+    openFrequencyResponseMeasurement: (pipelineState, page) =>
+      ipcRenderer.invoke('open-frequency-response-measurement', pipelineState, page),
     
     // Get path
     getPath: (name) => ipcRenderer.invoke('getPath', name),

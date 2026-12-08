@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { MessageChannel } from 'node:worker_threads';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 import { ANDROID_ORIGIN } from '../../js/android/bridge.js';
+import { IOS_ORIGIN } from '../../js/ios/bridge.js';
 import { AudioEngineHost } from '../../electron/audio-engine-host.cjs';
 import { requireExecutableEnv } from '../../tools/audio-engine-session.mjs';
 import {
@@ -188,6 +189,56 @@ test('Android native benchmark chunks uploads, reuses the input, skips asset fai
     await runtime.close();
     assert.equal(calls.filter(call => call.command === 'benchmark.release').length, 1);
     assert.equal(listeners.has('pagehide'), false);
+  });
+});
+
+test('iOS native benchmark measures a native null engine with the existing desktop workload', async () => {
+  const window = {
+    location: { origin: IOS_ORIGIN, pathname: '/features/effetune_bench.html' },
+    webkit: { messageHandlers: { effetuneIOS: { postMessage() {} } } }
+  };
+  const calls = [];
+  let receive;
+  const iosBridge = {
+    on(name, listener) {
+      assert.equal(name, 'engine.frame');
+      receive = listener;
+      return () => { receive = null; };
+    },
+    async request(command, payload) {
+      calls.push({ command, payload });
+      if (command !== 'engine.send') return {};
+      const { id, message } = payload;
+      const emit = message => receive({ id, kind: 'control', message });
+      switch (message.type) {
+        case 'openSession': emit({ type: 'sessionState', state: 'open' }); break;
+        case 'configurePipeline': emit({ type: 'pipelineApplied', revision: message.revision }); break;
+        case 'benchmarkNull': emit({ type: 'benchmarkResult', elapsedNanoseconds: 2e9, blocks: 300 }); break;
+        case 'closeSession': emit({ type: 'sessionState', state: 'closed' }); break;
+        default: assert.fail(message.type);
+      }
+      return {};
+    }
+  };
+
+  await withGlobals({ window }, async () => {
+    const runtime = await nativeRuntime({ iosBridge, warning() {} });
+    try {
+      const input = new Float32Array(blockSize * channelCount * 310);
+      const result = await runtime.benchmarkPlugin(new VolumePlugin(), input,
+        { channelCount, warmupFrames, assets: new Map() });
+      assert.equal(result.elapsedTime, '2.000');
+      assert.equal(calls[0].payload.backend, 'null');
+      const uploads = calls.filter(call => call.command === 'engine.upload');
+      assert.deepEqual(uploads.map(call => call.payload.offset), [0, 256 * 1024]);
+      const run = calls.find(call => call.payload.message?.type === 'benchmarkNull');
+      assert.equal(run.payload.transfer, uploads[0].payload.transfer);
+      assert.equal(run.payload.kind, 'control');
+    } finally {
+      await runtime.close();
+    }
+    assert.equal(calls.at(-1).command, 'engine.stop');
+    assert.equal(receive, null);
   });
 });
 

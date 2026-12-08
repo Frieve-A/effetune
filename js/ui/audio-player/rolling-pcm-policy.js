@@ -400,16 +400,19 @@ export function evaluateRollingEligibility({
   lifecycle = detectRollingLifecycle(audioContext),
   workerAvailable = typeof Worker === 'function',
   audioDecoderAvailable = typeof AudioDecoder === 'function',
-  directFile = false
+  directFile = false,
+  iosDirectFile = false
 }) {
-  if (!gaplessPlayback) return rejection('gapless-disabled');
+  if (!gaplessPlayback && !(iosDirectFile && directFile)) return rejection('gapless-disabled');
   if (!directFile && normalizeRollingPolicyMode(policyMode) !== RollingPolicyMode.LIMITED_ROLLING) {
     return rejection('rollout-disabled');
   }
   if (snapshot?.mediaSource === null || snapshot?.mediaSource === undefined) {
     return rejection('media-fallback-unavailable');
   }
-  if (snapshot.hasPlaybackRegion === true) return rejection('playback-region-ineligible');
+  if (snapshot.hasPlaybackRegion === true && !(iosDirectFile && directFile && snapshot.playbackRegion)) {
+    return rejection('playback-region-ineligible');
+  }
   const sourceKind = directFile && (snapshot.createRangeReader || snapshot.sourceKind === 'blob')
     ? (snapshot.createRangeReader ? 'path' : 'blob') : getRollingMatrixSourceKind(snapshot);
   if (!sourceKind) {
@@ -423,11 +426,17 @@ export function evaluateRollingEligibility({
   if (selectedProfileId === null) {
     return rejection('memory-profile-unselected');
   }
-  if (!['wav', 'flac'].includes(snapshot.format)) return rejection('format-unsupported');
-  if (snapshot.format !== 'wav' && !audioDecoderAvailable) return rejection('audio-decoder-unavailable');
   const verifiedFormat = getVerifiedRollingFormat(metadata);
-  if (!verifiedFormat) return rejection('verified-codec-unsupported');
-  if (verifiedFormat !== snapshot.format) return rejection('verified-format-mismatch');
+  if (iosDirectFile && directFile) {
+    if (metadata?.decoderConfigVerified !== true || typeof metadata.codec !== 'string') {
+      return rejection('verified-codec-unsupported');
+    }
+  } else {
+    if (!['wav', 'flac'].includes(snapshot.format)) return rejection('format-unsupported');
+    if (snapshot.format !== 'wav' && !audioDecoderAvailable) return rejection('audio-decoder-unavailable');
+    if (!verifiedFormat) return rejection('verified-codec-unsupported');
+    if (verifiedFormat !== snapshot.format) return rejection('verified-format-mismatch');
+  }
   const sourceSampleRate = metadata?.sourceSampleRate ?? metadata?.sampleRate;
   const outputSampleRate = metadata?.outputSampleRate ?? metadata?.sampleRate;
   const channelCount = metadata?.channelCount ?? metadata?.numberOfChannels;
@@ -508,7 +517,7 @@ export function selectPlaybackBackend({
   capability = {}
 }) {
   const normalizedMode = normalizeRollingPolicyMode(policyMode);
-  if (!gaplessPlayback) {
+  if (!gaplessPlayback && !(capability.iosDirectFile && capability.directFile)) {
     return chooseResourceSafeFallback(snapshot, metadata, { preferMedia: true });
   }
   if (!capability.directFile && normalizedMode === RollingPolicyMode.LEGACY_BASELINE) return snapshot.legacyDecision;

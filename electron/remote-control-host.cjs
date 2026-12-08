@@ -195,6 +195,11 @@ function generateToken() {
   return crypto.randomBytes(16).toString('hex');
 }
 
+function matchesToken(supplied, token) {
+  const expected = Buffer.from(token);
+  return supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+}
+
 class RemoteControlHost {
   constructor({
     app,
@@ -231,7 +236,8 @@ class RemoteControlHost {
     this.port = this.basePort; // the port actually bound once running
     this.tokenFromEnvironment = typeof env.EFFETUNE_REMOTE_TOKEN === 'string' &&
       env.EFFETUNE_REMOTE_TOKEN.length > 0;
-    this.token = this.tokenFromEnvironment ? env.EFFETUNE_REMOTE_TOKEN : this.ensurePersistentToken(cfg);
+    this.token = this.tokenFromEnvironment ? env.EFFETUNE_REMOTE_TOKEN : this.ensurePersistentToken(cfg, 'remoteControlToken');
+    this.effectsToken = this.ensurePersistentToken(cfg, 'remoteControlEffectsToken', this.token);
     this.server = null;
     this.wss = null;
     this.pingTimer = null;
@@ -263,7 +269,7 @@ class RemoteControlHost {
     const playerId = getPlayerId?.() || (cfg.openHomeDeviceId ? `uuid:${cfg.openHomeDeviceId}` : null);
     this.pairing = new RemotePairingHost({
       discovery,
-      getInfo: () => ({ running: this.listening, port: this.port, secure: this.secure, token: this.token, playerId, endpoint: this.endpointOrigin(), allowedHost: header => this.isAllowedHost(header), name: localPlayer?.name || resolveFriendlyName(this.loadConfig()) }),
+      getInfo: () => ({ running: this.listening, port: this.port, secure: this.secure, effectsToken: this.effectsToken, playerId, endpoint: this.endpointOrigin(), allowedHost: header => this.isAllowedHost(header), name: localPlayer?.name || resolveFriendlyName(this.loadConfig()) }),
       approve: approvePairing,
       onDiagnostic: error => this.log('[remote] pairing failed:', error?.message || error)
     });
@@ -290,12 +296,13 @@ class RemoteControlHost {
     return this.config.saveConfig(next) === true;
   }
 
-  ensurePersistentToken(cfg) {
-    if (typeof cfg.remoteControlToken === 'string' && TOKEN_PATTERN.test(cfg.remoteControlToken)) {
-      return cfg.remoteControlToken;
+  ensurePersistentToken(cfg, key, excluded) {
+    const saved = cfg[key];
+    if (typeof saved === 'string' && saved !== excluded && TOKEN_PATTERN.test(saved)) {
+      return saved;
     }
     const token = generateToken();
-    this.saveConfigPatch({ remoteControlToken: token });
+    this.saveConfigPatch({ [key]: token });
     return token;
   }
 
@@ -406,8 +413,9 @@ class RemoteControlHost {
 
   async regenerateToken() {
     this.token = generateToken();
+    this.effectsToken = generateToken();
     this.tokenFromEnvironment = false;
-    this.saveConfigPatch({ remoteControlToken: this.token });
+    this.saveConfigPatch({ remoteControlToken: this.token, remoteControlEffectsToken: this.effectsToken });
     this.pwa?.revoke();
     this.pwa?.player.host.cancelLocalActions();
     // Clients paired with the old token must pair again.
@@ -821,7 +829,7 @@ class RemoteControlHost {
     if (this.pending.size >= MAX_PENDING_REQUESTS) {
       return { ok: false, error: 'busy' };
     }
-    // A PWA session can be revoked while queued or waiting for the renderer.
+    // An effects-only session can be revoked while queued or waiting for the renderer.
     if (isCurrent && !isCurrent()) return { ok: false, error: 'unauthorized' };
     const requestId = `r${++this.requestSeq}`;
     return new Promise(resolve => {
@@ -992,10 +1000,10 @@ class RemoteControlHost {
     try {
       supplied = new URL(req.url || '/', 'http://localhost').searchParams.get('t') || '';
     } catch (_) { /* ignore */ }
-    const a = Buffer.from(supplied);
-    const b = Buffer.from(this.token);
-    const ok = a.length === b.length && crypto.timingSafeEqual(a, b);
-    if (!ok) {
+    const credential = Buffer.from(supplied);
+    const fullTokenMatches = matchesToken(credential, this.token);
+    const effectsTokenMatches = matchesToken(credential, this.effectsToken);
+    if (!fullTokenMatches && !effectsTokenMatches) {
       this.log(`[remote] rejected connection from ${req.socket.remoteAddress} (bad token)`);
       ws.close(CLOSE_UNAUTHORIZED, 'unauthorized');
       return;
@@ -1005,14 +1013,15 @@ class RemoteControlHost {
       return;
     }
     ws.authenticated = true;
-    const token = this.token;
+    const token = effectsTokenMatches ? this.effectsToken : this.token;
+    const effectsOnly = effectsTokenMatches || req.url?.startsWith('/pwa/v1/');
     const session = this.wss;
-    ws.isMusicAuthorized = () => !this.disposed && this.listening && this.token === token && this.wss === session;
-    ws.isCurrentMusicSession = () => ws.authenticated && !this.disposed && this.listening &&
-      this.token === token && this.wss === session && ws.readyState === 1;
-    ws.isCurrentPwaSession = req.url?.startsWith('/pwa/v1/')
-      ? () => this.listening && this.token === token && this.wss === session && ws.readyState === 1
-      : null;
+    const isAuthorized = () => !this.disposed && this.listening && this.wss === session &&
+      (effectsTokenMatches ? this.effectsToken : this.token) === token;
+    const isCurrent = () => ws.authenticated && ws.readyState === 1 && isAuthorized();
+    ws.isMusicAuthorized = () => !effectsOnly && isAuthorized();
+    ws.isCurrentMusicSession = () => !effectsOnly && isCurrent();
+    ws.isCurrentEffectsSession = effectsOnly ? isCurrent : null;
     ws.remoteAddress = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
     ws.isAlive = true;
     ws.uploads = new Map();
@@ -1029,7 +1038,7 @@ class RemoteControlHost {
     });
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
-      if (ws.isCurrentPwaSession && !ws.isCurrentPwaSession()) return;
+      if (ws.isCurrentEffectsSession && !ws.isCurrentEffectsSession()) return;
       this.onMessage(ws, data.toString('utf8')).catch(error => {
         this.log('[remote] message error:', error?.message || error);
       });
@@ -1078,7 +1087,7 @@ class RemoteControlHost {
       this.emitStatus();
     }
     if (MUSIC_OPS.has(op)) {
-      if (ws.isCurrentPwaSession) {
+      if (ws.isCurrentEffectsSession) {
         this.ack(ws, seq, false, 'unauthorized');
         return;
       }
@@ -1094,7 +1103,7 @@ class RemoteControlHost {
     if (op === 'hello' && this.networkMusic && !this.rendererReady) {
       this.ack(ws, seq, true);
       this.send(ws, this.stateMessage({
-        origin: 'remote', features: ws.isCurrentPwaSession ? FEATURES : [...FEATURES, 'music1'], appName: APP_NAME,
+        origin: 'remote', features: ws.isCurrentEffectsSession ? FEATURES : [...FEATURES, 'music1'], appName: APP_NAME,
         ...(seq === undefined ? {} : { seq })
       }));
       return;
@@ -1109,7 +1118,7 @@ class RemoteControlHost {
     }
 
     const cause = MUTATING_OPS.has(op) ? { ws, seq } : null;
-    const result = await this.enqueue(msg, { cause, isCurrent: ws.isCurrentPwaSession });
+    const result = await this.enqueue(msg, { cause, isCurrent: ws.isCurrentEffectsSession });
     if (!result.ok) {
       this.ack(ws, seq, false, result.error);
       return;
@@ -1122,7 +1131,7 @@ class RemoteControlHost {
       case 'hello':
         this.send(ws, this.stateMessage({
           origin: 'remote',
-          features: this.networkMusic && !ws.isCurrentPwaSession ? [...FEATURES, 'music1'] : FEATURES,
+          features: this.networkMusic && !ws.isCurrentEffectsSession ? [...FEATURES, 'music1'] : FEATURES,
           appName: APP_NAME,
           ...(cleanEffectNames(result.effects) ? { effects: cleanEffectNames(result.effects) } : {}),
           ...seqField
@@ -1197,7 +1206,7 @@ class RemoteControlHost {
       return;
     }
     const result = await this.enqueue({ op: 'getIR', id: msg.id }, {
-      timeoutMs: IR_REQUEST_TIMEOUT_MS, isCurrent: ws.isCurrentPwaSession
+      timeoutMs: IR_REQUEST_TIMEOUT_MS, isCurrent: ws.isCurrentEffectsSession
     });
     if (!result.ok) {
       this.ack(ws, seq, false, result.error);
@@ -1278,7 +1287,7 @@ class RemoteControlHost {
       name: upload.name,
       ext: upload.ext,
       data: new Uint8Array(joined.buffer, joined.byteOffset, joined.byteLength)
-    }, { timeoutMs: IR_REQUEST_TIMEOUT_MS, isCurrent: ws.isCurrentPwaSession });
+    }, { timeoutMs: IR_REQUEST_TIMEOUT_MS, isCurrent: ws.isCurrentEffectsSession });
     this.ack(ws, seq, result.ok === true, result.error);
     return undefined;
   }

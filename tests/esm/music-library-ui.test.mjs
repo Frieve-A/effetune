@@ -641,7 +641,6 @@ test('LibraryView localizes fixed system-playlist names in detail titles', () =>
     currentView: 'playlists',
     detail: { type: 'playlist', key: 'system_recently_played', title: 'Recently Played' },
     searchQuery: '',
-    searchEntityType: null,
     uiManager: {
       t(key) {
         return key === 'library.playlist.system.recentlyPlayed' ? '最近再生した曲' : key;
@@ -1011,7 +1010,7 @@ test('LibraryView show can skip search focus and hide restores the opener', asyn
   });
 });
 
-test('LibraryView commits each search after the normal short input pause', async () => {
+test('LibraryView filters the current detail after the normal short input pause', async () => {
   const timers = new Map();
   let nextTimerId = 1;
   await withGlobals({
@@ -1044,9 +1043,47 @@ test('LibraryView commits each search after the normal short input pause', async
     pending.callback();
 
     assert.equal(view.searchQuery, 'final');
-    assert.equal(view.detail, null);
+    assert.deepEqual(view.detail, { type: 'album', key: 'old' });
     assert.equal(renders, 1);
   });
+});
+
+test('LibraryView does not reuse search results across a View or flat folder navigation', async t => {
+  const cases = [
+    {
+      currentView: 'tracks',
+      detail: null,
+      navigate: view => view.navigateToView('files', { pushHistory: false })
+    },
+    {
+      currentView: 'folders',
+      detail: { type: 'folderNode', folderId: 'music', path: 'A' },
+      navigate: view => view.navigateToDetail({ ...view.detail, path: 'B' }, null, { pushHistory: false })
+    }
+  ];
+  for (const { currentView, detail, navigate } of cases) {
+    await t.test(currentView, () => {
+      const content = new FakeElement('div');
+      const shell = new FakeElement('section');
+      content.querySelector = selector => selector === '.library-paged-attempt' ? shell : null;
+      const state = { queryGeneration: 1, pageAttemptId: 1, rows: [{ trackUid: 'track-1' }], totalCount: 1 };
+      const view = createLibraryViewFixture({
+        content, currentView, detail, folderBrowseMode: 'flat',
+        searchQuery: 'needle', sort: 'duration', sortDirection: 'asc',
+        fileSort: 'duration', fileSortDirection: 'asc',
+        pagedPublishedState: state, pagedPublishedSearchQuery: 'needle',
+        trackScrollCleanup() {}, refreshPagedWindow() {}, render() {}, refreshPagedSelectionState() {}
+      });
+      const originalQuery = view.getPagedQuery();
+      view.pagedPublishedResultSignature = view.createPagedCommittedSearchSignature(state);
+
+      view.searchQuery = 'NEEDLE';
+      navigate(view);
+
+      assert.deepEqual(view.getPagedQuery(), { ...originalQuery, query: 'NEEDLE' });
+      assert.equal(view.reusePagedCommittedSearchDom({ ...state, queryGeneration: 2, pageAttemptId: 2 }), false);
+    });
+  }
 });
 
 test('desktop library avoids page overflow while preserving a usable minimum height', async () => {
@@ -1946,9 +1983,9 @@ test('LibraryView keeps paged nav buttons mounted when a nav item is clicked', a
   assert.equal(originalButtons[0].classList.contains('active'), false);
   assert.equal(originalButtons[0].getAttribute('aria-current'), null);
 
+  const countsReady = view.getPagedCatalogCounts();
   resolveCounts({ tracks: 12, albums: 3, artists: 4, genres: 5, folders: 2 });
-  await countsPromise;
-  await Promise.resolve();
+  await countsReady;
 
   assert.equal(nav.innerHTMLWrites, 1);
   assert.equal(artistsButton.querySelector('.library-count').textContent, '4');
@@ -2180,17 +2217,12 @@ test('LibraryView track sort headers expose active direction and aria state', ()
 test('LibraryView preserves paged artwork cache within one query attempt', () => {
   const calls = [];
   const retainedLoader = {
-    resetTargets() { calls.push('reset'); },
+    resetTargets({ clearCache } = {}) { calls.push(clearCache ? 'clear' : 'reset'); },
     destroy() { calls.push('destroy'); }
   };
-  const replacementLoader = { resetTargets() {}, destroy() {} };
   const view = Object.assign(Object.create(LibraryView.prototype), {
     pagedArtworkLoader: retainedLoader,
-    pagedArtworkLoaderAttemptKey: '3:7',
-    createPagedArtworkLoader() {
-      calls.push('create');
-      return replacementLoader;
-    }
+    pagedArtworkLoaderAttemptKey: '3:7'
   });
 
   view.preparePagedArtworkLoader({ queryGeneration: 3, pageAttemptId: 7 });
@@ -2198,9 +2230,9 @@ test('LibraryView preserves paged artwork cache within one query attempt', () =>
   assert.deepEqual(calls, ['reset']);
 
   view.preparePagedArtworkLoader({ queryGeneration: 4, pageAttemptId: 1 });
-  assert.equal(view.pagedArtworkLoader, replacementLoader);
+  assert.equal(view.pagedArtworkLoader, retainedLoader);
   assert.equal(view.pagedArtworkLoaderAttemptKey, '4:1');
-  assert.deepEqual(calls, ['reset', 'destroy', 'create']);
+  assert.deepEqual(calls, ['reset', 'clear']);
 });
 
 test('LibraryView artist links navigate to the displayed performer artist key', async () => {

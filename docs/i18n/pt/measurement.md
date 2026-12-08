@@ -15,6 +15,8 @@ Meça a resposta em frequência, a resposta ao impulso, a distorção e o decaim
 
 Se o aplicativo para desktop estiver usando um driver de áudio nativo e o dispositivo de entrada tiver pelo menos três canais, selecione **Ch 3** ou um canal superior em **Canal de Entrada**, conforme a conexão do microfone.
 
+Antes de mover as caixas ou os assentos, compare posições e tratamentos no [ajuste acústico da sala](room-tuning.md).
+
 ## Canais de saída
 
 Defina **Número de canais do dispositivo de saída** conforme a configuração do dispositivo: **6** para 5.1 ou **8** para 7.1. As opções de canal de saída e de largura de banda por canal ficam limitadas a esse intervalo. Os sinais de teste e as medições sempre usam esse número de canais, portanto mantenha **6** mesmo ao medir somente Ch 3 (central) e Ch 4 (subwoofer) em um dispositivo 5.1.

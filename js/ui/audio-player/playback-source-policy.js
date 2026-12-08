@@ -106,6 +106,7 @@ function getBlobSource(input) {
 
 function getMediaSource(input, file) {
   if (input.mediaSource !== null && input.mediaSource !== undefined) return input.mediaSource;
+  if (file?.mediaSource) return file.mediaSource;
   if (file) return file;
   return typeof input.path === 'string' && input.path.length > 0 ? input.path : null;
 }

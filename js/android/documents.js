@@ -1,15 +1,16 @@
-import { base64ToBytes, bytesToBase64, getAndroidBridge, withAndroidScreenOn } from './bridge.js';
+import { base64ToBytes, bytesToBase64 } from './bridge.js';
+import { getMobileBridge, withMobileScreenOn } from '../mobile/host.js';
 
 export const ANDROID_FILE_CHUNK_BYTES = 256 * 1024;
 
 export class AndroidDocuments {
-    constructor(bridge = getAndroidBridge()) { this.bridge = bridge; }
+    constructor(bridge = getMobileBridge()) { this.bridge = bridge; }
 
     pick(options) { return this.bridge.request('documents.pick', options); }
     list(uri, offset = 0) { return this.bridge.request('documents.list', { uri, offset, limit: 256 }); }
 
     read(uri, options) {
-        return withAndroidScreenOn(() => this.readChunks(uri, options));
+        return withMobileScreenOn(() => this.readChunks(uri, options));
     }
 
     async readChunks(uri, { maximumBytes, signal } = {}) {
@@ -38,7 +39,7 @@ export class AndroidDocuments {
     }
 
     write(uri, blob, options) {
-        return withAndroidScreenOn(() => this.writeChunks(uri, blob, options));
+        return withMobileScreenOn(() => this.writeChunks(uri, blob, options));
     }
 
     async writeChunks(uri, blob, { signal, onProgress } = {}) {

@@ -1435,6 +1435,30 @@ test('applies the document language and direction at startup and when switching 
   });
 });
 
+test('effect list preset tabs keep English captions when the language changes', async () => {
+  const html = fs.readFileSync(new URL('../../effetune.html', import.meta.url), 'utf8');
+  const ids = ['systemPresetsTab', 'userPresetsTab'];
+  const captions = ids.map(id => html.match(new RegExp('<button\\b[^>]*\\sid="' + id + '"[^>]*>\\s*([^<]*?)\\s*</button>'))?.[1]);
+  assert.deepEqual(captions, ['S.Preset', 'U.Preset']);
+
+  await withUIHarness({
+    enResponse: { text: fs.readFileSync(new URL('../../js/locales/en.json5', import.meta.url), 'utf8') },
+    jaResponse: { text: fs.readFileSync(new URL('../../js/locales/ja.json5', import.meta.url), 'utf8') }
+  }, async ({ document, manager }) => {
+    await manager.localizationReady;
+    const tabs = ids.map(id => document.getElementById(id));
+    tabs.forEach((tab, index) => { tab.textContent = captions[index]; });
+
+    await manager.setLanguagePreference('ja', { persist: false });
+    assert.deepEqual(tabs.map(tab => tab.textContent), captions);
+    assert.deepEqual(tabs.map(tab => tab.title), ['\u30b7\u30b9\u30c6\u30e0\u30d7\u30ea\u30bb\u30c3\u30c8', '\u30e6\u30fc\u30b6\u30fc\u30d7\u30ea\u30bb\u30c3\u30c8']);
+
+    await manager.setLanguagePreference('en', { persist: false });
+    assert.deepEqual(tabs.map(tab => tab.textContent), captions);
+    assert.deepEqual(tabs.map(tab => tab.title), ['System Presets', 'User Presets']);
+  });
+});
+
 test('language changes refresh the existing Visualizer after loading translations', async () => {
   await withUIHarness({
     englishTranslations: { 'visualizer.quality': 'Quality' },

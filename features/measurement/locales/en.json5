@@ -569,7 +569,9 @@
   "label:audioInput": "Audio Input Device:", // Label for audio input device selection
   "label:inputChannel": "Input Channel:", // Label for input channel selection
   "help:inputChannel": "Select the channel to which the calibration microphone is connected for the selected audio input device.", // Help text for input channel
+  "label:systemDefaultAudioDevice": "System default",
   "label:audioOutput": "Audio Output Device:", // Label for audio output device selection
+  "label:showSystemAudioRoutes": "Choose output",
   "help:audioOutput": "Select the audio device that outputs the measurement signal.", // Help text for audio output
   "label:effectPipeline": "Effect Pipeline:",
   "option:effectPipelineNone": "None",
@@ -700,6 +702,7 @@
   "error:pipelineRenderFailed": "The effect pipeline could not process the test signal. Return to the main app, open this page again, and try again.",
   "error:vst3ProcessingFailed": "An external plug-in stopped the processing. No result was saved.",
   "error:measurementSetupFailed": "The measurement could not be prepared. Check the audio devices and try again.",
+  "error:iosMicrophoneAccess": "Allow EffeTune to use the microphone in Settings, then try again.",
   "error:measurementDevicesUnavailable": "The measurement could not open the selected audio devices. Check that they are connected and available, then try again.",
   "error:measurementRateUnavailable": "The selected audio devices cannot use this sampling frequency. Choose another frequency or another device.",
   "error:measurementInputChannelUnavailable": "The selected input channel is unavailable. Choose a channel supported by the microphone or audio interface.",

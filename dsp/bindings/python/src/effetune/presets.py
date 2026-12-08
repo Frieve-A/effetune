@@ -128,7 +128,8 @@ _LEGACY_CHANNEL_ALIASES_V1 = {
     "stereo": "stereo",
 }
 
-_LEGACY_CHANNEL_NUMBERS_V1 = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "34", "56", "78", "910", "1112", "1314", "1516")
+_LEGACY_STEREO_PAIRS_V1 = ("34", "56", "78", "910", "1112", "1314", "1516")
+_LEGACY_CHANNEL_NUMBERS_V1 = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", *_LEGACY_STEREO_PAIRS_V1)
 
 
 def _legacy_channel(value: Any) -> str:
@@ -811,6 +812,9 @@ def import_legacy_preset(source: Any) -> tuple[dict[str, Any], LegacyImportRepor
             raise ValidationError(f"legacy {effect_type} enabled must be a boolean")
         channel_key = "channel" if envelope == "pipeline" else "ch"
         channel = _legacy_channel(node.get(channel_key))
+        # The app bypasses Just Intonation on explicit All and individual channels.
+        if effect_type == "JustIntonation" and channel != "stereo" and channel not in _LEGACY_STEREO_PAIRS_V1:
+            enabled = False
         if envelope == "pipeline":
             allowed = {
                 "id",

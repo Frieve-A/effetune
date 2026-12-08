@@ -62,7 +62,7 @@ test('reconnecting reuses approval while an expired token is rejected and requir
   const host = new RemoteControlHost({ app: {}, getMainWindow: () => null, env: { EFFETUNE_REMOTE_TOKEN: 'first-approved-token' }, argv: [], log() {} });
   const server = http.createServer();
   const wss = new WebSocketServer({ server });
-  host.server = server; host.wss = wss;
+  host.server = server; host.wss = wss; host.listening = true;
   const peers = [];
   wss.on('connection', (socket, request) => { host.onConnection(socket, request); peers.push(socket); });
   const sender = Object.assign(new EventEmitter(), { mainFrame: {}, send: (_channel, message) => sender.emit('native-event', message) });
@@ -80,7 +80,7 @@ test('reconnecting reuses approval while an expired token is rejected and requir
     ipcMain: { handle: (name, handler) => handlers.set(name, handler), removeHandler: name => handlers.delete(name) },
     getMainWindow: () => ({ webContents: sender }), app: { getPath: () => directory },
     getPairingEndpoint: () => origin,
-    requestPairing: async () => { approvals++; return { status: 'approved', token: host.token }; }
+    requestPairing: async () => { approvals++; return { status: 'approved', token: host.effectsToken }; }
   });
   const invoke = (name, ...args) => handlers.get(`remote-client:${name}`)({ sender, senderFrame: sender.mainFrame }, ...args);
   const waitForEvent = (connectionId, type) => new Promise((resolve, reject) => {

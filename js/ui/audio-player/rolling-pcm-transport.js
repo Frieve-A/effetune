@@ -149,7 +149,9 @@ export class RollingPcmTransport {
   } = {}) {
     if (this.disposed) throw new Error('Rolling PCM transport is disposed');
     if (this.prepared) return this.metadata;
-    if (!Number.isSafeInteger(snapshot?.byteLength) || snapshot.byteLength < 0 ||
+    const nativeRange = this.nativeFile && !snapshot?.dsd && typeof snapshot?.createRangeReader === 'function';
+    if (((!nativeRange || snapshot?.byteLength != null) && !Number.isSafeInteger(snapshot?.byteLength)) ||
+        snapshot?.byteLength < 0 ||
         (!this.nativeFile && !snapshot.dsd && snapshot.byteLength > ROLLING_COMPRESSED_SOURCE_BYTE_CAP)) {
       throw codedError('compressed-source-budget');
     }
@@ -167,7 +169,7 @@ export class RollingPcmTransport {
     if (!this.reserveAdmission(snapshot, this.profile)) throw codedError('rolling-admission-rejected');
     let source;
     try {
-      const rangeKind = snapshot.dsd ? 'dsd-range' : this.nativeFile && snapshot.createRangeReader ? 'range' : null;
+      const rangeKind = snapshot.dsd ? 'dsd-range' : nativeRange ? 'range' : null;
       if (rangeKind) {
         this.dsdOpenController = new AbortController();
         source = { kind: rangeKind, reader: await snapshot.createRangeReader(this.dsdOpenController.signal) };
@@ -225,6 +227,7 @@ export class RollingPcmTransport {
       source: this.dsdRangeChannel ? this.dsdRangeChannel.port
         : source.kind === 'blob' ? source.blob : source.bytes,
       ...(source.kind === 'range' ? { sourceSize: source.reader.size } : {}),
+      ...(snapshot.playbackRegion ? { playbackRegion: snapshot.playbackRegion } : {}),
       ...(snapshot.dsd ? { sourceSize: snapshot.byteLength, dsdOutputRate: this.audioContext.sampleRate,
         playbackSpeed: snapshot.playbackSpeed ?? 1, preservePitch: snapshot.preservePitch !== false } : {}),
       slabFrames: this.nativeFile ? NATIVE_FILE_SLAB_FRAMES : this.profile.slabFrames,

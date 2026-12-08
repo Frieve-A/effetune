@@ -1,4 +1,5 @@
 import { isAndroidHost } from '../android/bridge.js';
+import { getIOSBridge, isIOSHost } from '../ios/bridge.js';
 import { NO_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
 import { createTrackFromMetadata, sourceBitDepth } from '../library/metadata/metadata-mapper.js';
 import { diagnosticTrackFormat } from '../ui/audio-player/state-manager.js';
@@ -114,7 +115,7 @@ function nativeSection(native) {
         ...pick(native, 'variant confirmedActivity captureRatio'),
         session: pick(native.session, 'backend sampleRate deviceRate captureRate width inputChannels outputChannels inputFailed periodFrames outputBufferFrames inputLatencyFrames outputLatencyFrames'),
         latency: pick(native.latency, 'outputLatencyFrames inputLatencyFrames outputConverterDelayFrames captureTargetFrames captureConverterDelayFrames feedFrames'),
-        openSettings: pick(native.openSettings, 'sampleRate outputChannels wasapiBufferMs coreAudioBufferFrames pulseBufferMs alsaPeriodFrames alsaPeriods'),
+        openSettings: pick(native.openSettings, 'sampleRate outputChannels wasapiExclusive wasapiBufferMs coreAudioBufferFrames pulseBufferMs alsaPeriodFrames alsaPeriods'),
         lastNotification: pick(native.lastNotification, 'state epochMs'),
         lastFailure: pick(native.lastFailure, 'reason epochMs'),
         counters: pick(native.counters, NATIVE_COUNTERS.join(' '))
@@ -220,16 +221,18 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
     const context = contextManager?.audioContext;
     const io = manager?.ioManager;
     const request = contextManager?.diagnosticRequest;
-    const preferences = win.electronIntegration?.audioPreferences || win.audioPreferences || {};
+    const ios = isIOSHost(win);
+    const preferences = (ios && manager?.preferences) || win.electronIntegration?.audioPreferences || win.audioPreferences || {};
     const android = isAndroidHost(win) || manager?.isAndroid;
-    const api = win.electronAPI;
-    const [main, background, hints, devices, presets, androidDevices, androidSnapshot] = await Promise.all([
+    const api = ios || android ? null : win.electronAPI;
+    const [main, background, hints, devices, presets, androidDevices, androidSnapshot, iosSession] = await Promise.all([
         optional(() => api?.diagnostics?.collect()), optional(() => api?.getBackgroundProcessingStatus?.()),
         optional(() => !api && win.navigator?.userAgentData?.getHighEntropyValues(['platformVersion', 'architecture'])),
         optional(() => win.navigator?.mediaDevices?.enumerateDevices()),
         optional(() => win.uiManager?.pipelineManager?.presetManager?.getPresets?.()),
         optional(() => android && manager?.bridge?.request('audio.devices')),
-        optional(() => android && manager?.bridge?.request('snapshot.get'))
+        optional(() => android && manager?.bridge?.request('snapshot.get')),
+        optional(() => ios && getIOSBridge(win).request('audio.diagnostics'))
     ]);
     const engineSnapshot = android && (androidSnapshot || manager?.snapshot);
     const androidState = engineSnapshot ? androidAudio(preferences, engineSnapshot, androidDevices) : null;
@@ -238,8 +241,8 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
     const plugins = manager?.getCurrentPipeline?.();
     const log = getDiagnosticLog();
     const noInput = selection.inputDeviceId === NO_AUDIO_INPUT_DEVICE_ID;
-    const inputLabel = !noInput && (androidState ? androidState.inputLabel : preferences.inputDeviceLabel);
-    const outputLabel = androidState ? androidState.outputLabel : request?.outputDeviceLabel ?? preferences.outputDeviceLabel;
+    const inputLabel = !noInput && (ios ? iosSession?.inputs?.[0]?.label : androidState ? androidState.inputLabel : preferences.inputDeviceLabel);
+    const outputLabel = ios ? iosSession?.outputs?.[0]?.label : androidState ? androidState.outputLabel : request?.outputDeviceLabel ?? preferences.outputDeviceLabel;
     const labels = new Set([inputLabel, outputLabel].filter(Boolean));
     const ids = [preferences.inputDeviceId, preferences.outputDeviceId, contextManager?.diagnosticRequestedOutputId,
         ...(devices || []).map(device => device.deviceId)];
@@ -254,7 +257,7 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
     const exit = main?.nativeHost?.lastExit;
     const deviceStatus = io?.getDiagnosticDeviceStatus?.(preferences);
     const error = io?.lastInputInitializationError;
-    const native = api && !android ? manager?.getDiagnosticNativeState?.() : null;
+    const native = (api || ios) && manager?.getDiagnosticNativeState?.();
     const versions = browserVersions(win.navigator?.userAgent);
     const playerState = playerSection(player, state);
     const browserTrack = io?.browserInput?.active ? io.browserInput.stream?.getAudioTracks()[0] : null;
@@ -263,22 +266,30 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
         format: 'effetune-diagnostics', formatVersion: 1, savedAtEpochMs: now.getTime(),
         utcOffsetMinutes: -now.getTimezoneOffset(), rendererStartedAtEpochMs: log.startedAtEpochMs,
         mainStartedAtEpochMs: main?.startedAtEpochMs ?? (api ? UNAVAILABLE : NOT_APPLICABLE),
-        appVersion: main?.environment?.appVersion ?? win.app?.appVersion ?? UNAVAILABLE,
+        appVersion: main?.environment?.appVersion ?? iosSession?.appVersion ?? win.app?.appVersion ?? UNAVAILABLE,
         environment: api ? {
             ...pick(main?.environment, 'isPackaged platform systemVersion arch runningUnderARM64Translation electron chromium node'),
             mediaAccess: pick(main?.environment?.mediaAccess, 'microphone screen') ?? UNAVAILABLE,
             background: backgroundSection(background)
-        } : { platform: android ? 'android' : 'web', userAgent: text(win.navigator?.userAgent),
+        } : { platform: android ? 'android' : ios ? 'ios' : 'web', userAgent: text(win.navigator?.userAgent),
+            ...(ios && pick(iosSession, 'systemName systemVersion model')),
             browserVersions: versions,
             ...pick(hints, 'architecture platformVersion') },
         audio: {
             requested: request ? { ...pick(request, 'sampleRate outputChannels outputSelection creationOutputSelection'), outputDeviceLabel: label(outputLabel) } : UNAVAILABLE,
             settings: { ...pick(selection, 'audioDriver useWasmDsp useInputWithPlayer'),
+                ...(ios && pick(selection, 'iosAudioDriver')),
                 ...(!native && !android && pick(selection, 'latencyHint')), ...(android && pick(selection, 'androidBufferBursts')),
                 inputSelection: noInput ? 'none' : selection.inputDeviceId && selection.inputDeviceId !== 'default' ? 'explicit' : 'default',
                 ...(!noInput && { inputDeviceLabel: label(inputLabel) }) },
             ...(androidState && { androidEngine: androidState.engine }),
-            applied: context ? { ...pick(context, 'state sampleRate baseLatency outputLatency'),
+            ...(ios && { iosSession: iosSession ? {
+                ...pick(iosSession, 'category mode sampleRate bufferDuration preferredBufferMs inputChannels outputChannels inputLatency outputLatency'),
+                inputs: iosSession.inputs?.map(port => ({ type: port.type, label: label(port.label) })),
+                outputs: iosSession.outputs?.map(port => ({ type: port.type, label: label(port.label) }))
+            } : UNAVAILABLE }),
+            applied: ios && native ? pick(native.session, 'sampleRate deviceRate inputChannels outputChannels') ?? UNAVAILABLE
+                : context ? { ...pick(context, 'state sampleRate baseLatency outputLatency'),
                 destination: pick(context.destination, 'channelCount maxChannelCount') } : UNAVAILABLE,
             route: { ...pick(contextManager, 'useMediaStreamOutput'), ...pick(io, 'audioContextSinkMode directOutputMode'),
                 ...pick(deviceStatus, noInput ? 'outputMatch route' : 'inputMatch outputMatch route') },
@@ -290,7 +301,7 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
         power: android ? NOT_APPLICABLE : powerSection(manager, win),
         player: playerState,
         pipeline: pipelineSection(manager, plugins),
-        nativeEngine: api && !android ? nativeSection(native) : NOT_APPLICABLE,
+        nativeEngine: nativeSection(native),
         mainProcess: main ? { nativeHost: {
             ...pick(main.nativeHost, 'droppedFeedPackets'),
             lastExit: exit ? { ...pick(exit, 'variant epochMs exitCode signal spawnError droppedFeedPackets'), stderr: text(exit.stderr) } : null
@@ -310,7 +321,7 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
         format.sampleRate ||= source?.sampleRate ?? null;
         format.bitsPerSample = sourceBitDepth(format.bitsPerSample || source?.bitsPerSample, `${format.codec} ${source?.codec ?? ''}`);
     }
-    const summary = diagnosticSummary({ win, environment: main?.environment, android, native, versions, preferences: selection,
+    const summary = diagnosticSummary({ win, environment: main?.environment, android, ios, iosSession, native, versions, preferences: selection,
         manager, context, outputLabel, inputLabel, trackRate: format?.sampleRate, trackBits: format?.bitsPerSample,
         browserRate, androidEngine: androidState?.engine }, translate);
     const timestamp = now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);

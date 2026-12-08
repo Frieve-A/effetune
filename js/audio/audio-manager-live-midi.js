@@ -6,6 +6,8 @@ import { audibleContextTime } from './visual-sync.js';
 const INPUT_CAPACITY = 4096;
 const INPUT_TIMEOUT_MS = 5000;
 const JITTER_SECONDS = 0.01;
+const matchesTarget = (arrival, target) => arrival.plugin === target.plugin &&
+    arrival.owner === target.owner && arrival.token === target.token;
 
 // A hosted instrument is ready while the engine runs its plug-in; it has no asset (H-17).
 export const isHostedInstrument = plugin => isPluginHostType(plugin.constructor.name) && plugin.kd === 'inst';
@@ -51,7 +53,11 @@ export const audioManagerLiveMidiMethods = {
                 if (plugin.constructor.name === 'SectionPlugin') { enabled = plugin.enabled !== false; continue; }
                 if (!isMidiTarget(plugin) || !enabled || plugin.enabled === false) continue;
                 if (isHostedInstrument(plugin)) {
-                    targets.push({ node, plugin, id: plugin.id, token: 0, ready: plugin._running });
+                    const iosHost = globalThis.window?.effetuneIOSPluginHost;
+                    const target = iosHost && !this.isIOSCoreAudio && plugin.constructor.format === 'au'
+                        ? { ...iosHost.liveMidiTarget(node, plugin), owner: node }
+                        : { token: 0, ready: plugin._running };
+                    targets.push({ node, plugin, id: plugin.id, ...target });
                     continue;
                 }
                 const snapshot = this.getEffectiveActiveWasmAssetSnapshot?.(plugin, [0], { primaryWorklet: node });
@@ -65,7 +71,7 @@ export const audioManagerLiveMidiMethods = {
         return targets;
     },
 
-    // A hosted instrument keeps token 0 across host restarts, so its channel state is
+    // A desktop hosted instrument keeps token 0 across host restarts, so its channel state is
     // sent again whenever it becomes ready (ruling 16).
     refreshLiveMidiTarget(pluginId) {
         const live = this._liveMidi;
@@ -90,21 +96,22 @@ export const audioManagerLiveMidiMethods = {
         }
         const targets = this._liveMidiTargets();
         for (const event of live.queue) event.targets = event.targets.filter(arrival =>
-            targets.some(target => target.plugin === arrival.plugin &&
+            targets.some(target => target.plugin === arrival.plugin && target.owner === arrival.owner &&
                 // Staged membership can precede asset replay. Only a registered
                 // revision can invalidate an arrival for the same instrument.
-                (target.token === undefined || target.token === arrival.token)));
+                (target.owner === undefined && target.token === undefined || target.token === arrival.token)));
         for (const [plugin, before] of live.before) if (!live.queue.some(event =>
-            event.targets.some(target => target.plugin === plugin && target.token === before.token))) live.before.delete(plugin);
-        for (const { node, plugin, id, token, ready } of targets) {
+            event.targets.some(target => target.plugin === plugin && target.owner === before.owner && target.token === before.token)))
+            live.before.delete(plugin);
+        for (const { node, plugin, id, token, ready, owner } of targets) {
             const request = live.hydrationRequests.get(node)?.get(id);
             const requested = request?.token === token;
             if (!ready || !requested && live.nodes.get(node)?.get(id) === token) continue;
             const inflight = live.inflightBefore?.get(plugin), queued = live.before.get(plugin);
             node.port.postMessage({ type: 'midiInputState', generation: live.generation, pluginId: id, token,
                 activation: requested ? request.activation : undefined,
-                events: (inflight?.token === token ? inflight.events : null) ??
-                    (queued?.token === token ? queued.events : null) ?? live.state.hydration() });
+                events: (inflight?.token === token && inflight.owner === owner ? inflight.events : null) ??
+                    (queued?.token === token && queued.owner === owner ? queued.events : null) ?? live.state.hydration() });
             live.nodes.get(node)?.set(id, token);
             if (requested) live.hydrationRequests.get(node).delete(id);
         }
@@ -124,15 +131,16 @@ export const audioManagerLiveMidiMethods = {
         if (data.length !== length || [...data].slice(1).some(value => value < 0 || value > 127)) return false;
         const targets = this._liveMidiTargets().filter(target => target.ready);
         let before;
-        for (const { plugin, token } of targets) if (live.before.get(plugin)?.token !== token) {
+        for (const { plugin, token, owner } of targets) if (live.before.get(plugin)?.token !== token ||
+                live.before.get(plugin)?.owner !== owner) {
             before ??= live.state.hydration();
-            live.before.set(plugin, { token, events: before });
+            live.before.set(plugin, { token, owner, events: before });
         }
         const event = { status: data[0], data1: data[1], data2: data[2] ?? 0,
             ...(systemReset && { systemReset }), ...(drumMode && { drumMode }),
             seconds: this.audioContext?.currentTime ?? 0,
             timeStamp: Number.isFinite(timeStamp) ? timeStamp : performance.now(),
-            targets: targets.map(({ plugin, token }) => ({ plugin, token })) };
+            targets: targets.map(({ plugin, token, owner }) => ({ plugin, token, owner })) };
         live.state.apply(event);
         if (!targets.length) {
             if (!live.notice) {
@@ -186,7 +194,7 @@ export const audioManagerLiveMidiMethods = {
                 const batch = events.map((event, index) => ({ status: event.status, data1: event.data1, data2: event.data2,
                     ...(event.systemReset && { systemReset: event.systemReset }), ...(event.drumMode && { drumMode: event.drumMode }),
                     frame: frames[index],
-                    targets: members.filter(target => event.targets.some(arrival => arrival.plugin === target.plugin && arrival.token === target.token))
+                    targets: members.filter(target => event.targets.some(arrival => matchesTarget(arrival, target)))
                         .map(({ id, token }) => ({ id, token })) })).filter(event => event.targets.length);
                 if (!batch.length) continue;
                 this._liveMidiRequest = (this._liveMidiRequest ?? 0) + 1;

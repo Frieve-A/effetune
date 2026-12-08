@@ -14,6 +14,7 @@ import { initRemoteControlButton } from './remote-control-button.js';
 import { ID_PATTERN } from './sync-ops.mjs';
 import { describeEffects, remoteEffectNames } from './effect-describe.js';
 import { isAndroidHost } from '../android/bridge.js';
+import { isIOSHost } from '../ios/bridge.js';
 import { createAndroidRemoteApi } from '../android/remote.js';
 import {
     applyMasterBypass,
@@ -44,7 +45,9 @@ function extensionOf(fileName) {
 }
 
 export async function startRemoteControl(win = window) {
-    const api = win.electronAPI?.remoteV1 || (isAndroidHost(win) ? createAndroidRemoteApi() : null);
+    if (win.remoteControlController) return win.remoteControlController;
+    const api = win.electronAPI?.remoteV1 || (isIOSHost(win) ? (await import('../ios/remote-player.js')).createIOSRemoteApi(win)
+        : isAndroidHost(win) ? createAndroidRemoteApi() : null);
     if (!api || win.remoteControlController) return win.remoteControlController || null;
     const controller = new RemoteControl(win, api);
     win.remoteControlController = controller;

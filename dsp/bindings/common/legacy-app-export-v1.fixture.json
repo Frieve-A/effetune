@@ -72,6 +72,40 @@
           "e3": true,
           "e4": false
         }
+      },
+      {
+        "id": "just-intonation-stereo",
+        "name": "Just Intonation",
+        "enabled": true,
+        "parameters": { "ky": "D#", "md": "Minor" }
+      },
+      {
+        "id": "just-intonation-all",
+        "name": "Just Intonation",
+        "enabled": true,
+        "channel": "A",
+        "parameters": { "ky": "D#", "md": "Minor" }
+      },
+      {
+        "id": "just-intonation-left",
+        "name": "Just Intonation",
+        "enabled": true,
+        "channel": "L",
+        "parameters": { "ky": "D#", "md": "Minor" }
+      },
+      {
+        "id": "just-intonation-channel-three",
+        "name": "Just Intonation",
+        "enabled": true,
+        "channel": "3",
+        "parameters": { "ky": "D#", "md": "Minor" }
+      },
+      {
+        "id": "just-intonation-pair",
+        "name": "Just Intonation",
+        "enabled": true,
+        "channel": "34",
+        "parameters": { "ky": "D#", "md": "Minor" }
       }
     ]
   },
@@ -106,6 +140,41 @@
         "filterTypes": ["peaking", "lowPass", "highPass", "lowShelf", "highShelf"],
         "enabledBands": [true, true, false, true, false]
       }
+    },
+    {
+      "id": "just-intonation-stereo",
+      "type": "JustIntonation",
+      "enabled": true,
+      "channel": "stereo",
+      "parameters": { "key": "D#", "mode": "Minor" }
+    },
+    {
+      "id": "just-intonation-all",
+      "type": "JustIntonation",
+      "enabled": false,
+      "channel": "all",
+      "parameters": { "key": "D#", "mode": "Minor" }
+    },
+    {
+      "id": "just-intonation-left",
+      "type": "JustIntonation",
+      "enabled": false,
+      "channel": "left",
+      "parameters": { "key": "D#", "mode": "Minor" }
+    },
+    {
+      "id": "just-intonation-channel-three",
+      "type": "JustIntonation",
+      "enabled": false,
+      "channel": "3",
+      "parameters": { "key": "D#", "mode": "Minor" }
+    },
+    {
+      "id": "just-intonation-pair",
+      "type": "JustIntonation",
+      "enabled": true,
+      "channel": "34",
+      "parameters": { "key": "D#", "mode": "Minor" }
     }
   ],
   "displayNameAliases": {

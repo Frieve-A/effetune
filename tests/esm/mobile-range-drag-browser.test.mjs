@@ -13,6 +13,7 @@ test('mobile effect sliders ignore taps, allow vertical scrolling, and adjust wi
       <div class="plugin-parameter-ui"><div class="parameter-row">
         <input id="gain" type="range" min="0" max="100" step="1" value="50">
       </div></div>
+      <button id="unrelated" style="margin: 24px">Other control</button>
     </body>`);
   for (const path of ['effetune-theme.css', 'effetune.css', 'effetune-mobile.css']) {
     const css = (await readFile(new URL(`../../css/${path}`, import.meta.url), 'utf8'))
@@ -28,6 +29,12 @@ test('mobile effect sliders ignore taps, allow vertical scrolling, and adjust wi
     ${await readFile(new URL('../../js/ui/range-precision-controller.js', import.meta.url), 'utf8')}
     window.disposeRange = installRangePrecisionControl(document);
     window.rangeEvents = [];
+    window.rangeTouchEnded = [];
+    window.unrelatedClicks = 0;
+    window.addEventListener('touchend', event => {
+      if (event.target.id === 'gain') window.rangeTouchEnded.push(event.defaultPrevented);
+    });
+    document.getElementById('unrelated').addEventListener('click', () => window.unrelatedClicks++);
     for (const type of ['input', 'change']) {
       document.getElementById('gain').addEventListener(type, event => window.rangeEvents.push(event.type));
     }
@@ -57,6 +64,13 @@ test('mobile effect sliders ignore taps, allow vertical scrolling, and adjust wi
   await touch('touchEnd', []);
   assert.equal(await slider.inputValue(), draggedValue);
   assert.equal(await page.evaluate(() => window.scrollY), 0);
+  assert.deepEqual(await page.evaluate(() => window.rangeEvents), ['input', 'change']);
+  assert.deepEqual(await page.evaluate(() => window.rangeTouchEnded), [false, false],
+    'the browser must receive the native range touch default action to end its drag');
+
+  await page.locator('#unrelated').tap();
+  assert.equal(await page.evaluate(() => window.unrelatedClicks), 1);
+  assert.equal(await slider.inputValue(), draggedValue);
   assert.deepEqual(await page.evaluate(() => window.rangeEvents), ['input', 'change']);
 
   // Mouse and keyboard keep their standard range behavior in the mobile layout.

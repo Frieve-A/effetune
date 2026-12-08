@@ -6,8 +6,13 @@ lang: en
 
 # Version History
 
-### Version 2.21.0 (Dec 4, 2026)
-- Added VST 3 plug-in support, running installed VST 3 effects and instruments in the pipeline with a native audio driver (desktop version)
+### Version 2.22.0 (Dec 11, 2026)
+- Added WASAPI exclusive mode for Windows native audio output
+- Added Room Tuning for comparing speaker, seat, furniture, and acoustic treatment placements.
+- Various minor improvements
+
+### Version 2.21.0 (Dec 5, 2026)
+- Added VST 3 and AU plug-in support, running installed VST 3 and AU effects and instruments in the pipeline with a native audio driver (desktop version)
 - Added Android version
 - Added Just Intonation effect
 - Various minor improvements

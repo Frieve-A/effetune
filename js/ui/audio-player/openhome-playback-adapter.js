@@ -1,5 +1,6 @@
 import { NetworkLivePcm } from './network-live-pcm.js';
 import { SMF_MAX_BYTES } from '../../midi/smf-parser.js';
+import { IOS_ORIGIN, isIOSHost } from '../../ios/bridge.js';
 
 export const MAX_QUEUE_LENGTH = 4096;
 const MAX_METADATA_LENGTH = 64 * 1024;
@@ -20,7 +21,7 @@ const RELEVANT_STATE_KEYS = new Set([
 ]);
 
 function getDefaultBridge() {
-  return globalThis.window?.electronAPI?.openHomeV1 ?? globalThis.window?.effetuneAndroidOpenHome ?? null;
+  return globalThis.window?.electronAPI?.openHomeV1 ?? globalThis.window?.effetuneAndroidOpenHome ?? globalThis.window?.effetuneIOSOpenHome ?? null;
 }
 
 function getDefaultDomParser() {
@@ -32,8 +33,8 @@ export class OpenHomePlaybackAdapter {
     bridge = getDefaultBridge(),
     domParserCtor = getDefaultDomParser(),
     getLibraryManager = () => globalThis.window?.uiManager?.ensureLibraryManager?.(),
-    resolveNetworkTrack = request => (globalThis.window?.electronAPI ?? globalThis.window?.uiManager?.networkMusic?.api)
-      ?.networkMusicResolveTrack?.(request),
+    resolveNetworkTrack = request => globalThis.window?.electronAPI?.networkMusicResolveTrack?.(request) ??
+      globalThis.window?.uiManager?.networkMusic?.api?.networkMusicResolveTrack?.(request),
     schedule = queueMicrotask,
     now = Date.now
   } = {}) {
@@ -92,15 +93,15 @@ export class OpenHomePlaybackAdapter {
       .catch(() => {});
   }
 
-  enqueueAction(action) {
+  enqueueAction(action, respond = response => this.bridge.respond(response), isCurrent = () => true) {
     const changesSession = isSessionTransportAction(action ?? {}) ||
       (action?.service === 'Playlist' && ['Insert', 'DeleteId', 'DeleteAll'].includes(action.action)) ||
       (action?.service === 'AVTransport' && action.action === 'SetAVTransportURI') ||
-      (action?.service === 'Catalog' && action.action === 'PlayItems');
+      (action?.service === 'Catalog' && ['PlayItems', 'PlayNetworkItems'].includes(action.action));
     if (
       (action?.service === 'Playlist' && ['DeleteAll', 'Insert', 'Play'].includes(action.action)) ||
       (action?.service === 'AVTransport' && ['SetAVTransportURI', 'Play'].includes(action.action)) ||
-      (action?.service === 'Catalog' && action.action === 'PlayItems')
+      (action?.service === 'Catalog' && ['PlayItems', 'PlayNetworkItems'].includes(action.action))
     ) globalThis.window?.uiManager?.invalidatePlaybackSessionRestore?.();
     const requestId = typeof action?.requestId === 'string' ? action.requestId : '';
     const context = {
@@ -111,7 +112,7 @@ export class OpenHomePlaybackAdapter {
       playRequest: null,
       queueTransaction: null
     };
-    context.isCurrent = () => context.active && !this.disposed;
+    context.isCurrent = () => context.active && !this.disposed && isCurrent();
     if (requestId) this.actionContexts.set(requestId, context);
     this.commandChain = this.commandChain.then(async () => {
       const playback = this.audioPlayer.playbackManager;
@@ -126,7 +127,7 @@ export class OpenHomePlaybackAdapter {
         suppressingState = true;
         const result = await this.executeAction(action, context);
         this.assertActionActive(context);
-        const accepted = await this.awaitAction(context, this.bridge.respond({
+        const accepted = await this.awaitAction(context, respond({
           requestId: action.requestId,
           ok: true,
           result
@@ -146,7 +147,7 @@ export class OpenHomePlaybackAdapter {
         if (action?.service === 'Playlist' && action?.action === 'Play') {
           console.warn(`[OpenHomePlaybackAdapter] Remote playback failed (${code}).`);
         }
-        await this.bridge.respond({
+        await respond({
           requestId,
           ok: false,
           error: { code, ...(action?.service === 'Catalog' ? { phase: mutationStarted ? 'mutation' : 'preflight' } : {}) }
@@ -451,6 +452,13 @@ export class OpenHomePlaybackAdapter {
     if (request.service === 'AVTransport') return this.executeAvTransport(request, context);
     if (request.service === 'RenderingControl' || request.service === 'Volume') return this.executeRenderingControl(request);
     if (request.service === 'Catalog') {
+      if (request.localControl === true && request.action === 'PlayNetworkItems') {
+        const { items, operationKind, startIndex, afterId } = request.args;
+        const entries = items.map(track => this.createNetworkEntry({
+          uri: track.resources[0].uri, playbackUrl: track.uri, metadata: track.metadata
+        }, track));
+        return this.applyPreparedEntries(entries, operationKind, startIndex, context, afterId);
+      }
       if (request.action !== 'PlayItems') throw createActionError('unsupported-action');
       return this.playCatalogItems(request.args, context);
     }
@@ -755,7 +763,7 @@ export class OpenHomePlaybackAdapter {
     return pending;
   }
 
-  async applyPreparedEntries(entries, operationKind, startIndex, context) {
+  async applyPreparedEntries(entries, operationKind, startIndex, context, requestedAfterId) {
     this.assertActionActive(context);
     if (!['play', 'playNext', 'queue'].includes(operationKind)) throw createActionError('invalid-action');
     if (operationKind === 'play') requireQueueIndex(startIndex, entries.length);
@@ -764,9 +772,10 @@ export class OpenHomePlaybackAdapter {
     const imported = !replace && !this.playerOwnsRemoteQueue()
       ? await this.captureLocalQueue(entries.length, context) : null;
     this.assertActionActive(context);
-    const afterId = replace || imported ? 0 : operationKind === 'playNext'
-      ? this.getCurrentOpenHomeId() : this.queue.at(-1)?.id || 0;
-    await this.insertEntries(entries, afterId, context, { replace, imported, operationKind });
+    const explicitAfter = !replace && requestedAfterId !== undefined ? requireUint32(requestedAfterId, true) : undefined;
+    const afterId = explicitAfter ?? (replace || imported ? 0 : operationKind === 'playNext'
+      ? this.getCurrentOpenHomeId() : this.queue.at(-1)?.id || 0);
+    await this.insertEntries(entries, afterId, context, { replace, imported, operationKind, explicitAfter });
     this.assertActionActive(context);
     this.followsPlayerQueue = true;
     if (replace) {
@@ -805,11 +814,14 @@ export class OpenHomePlaybackAdapter {
         if (typeof item.serverId !== 'string' || !item.serverId || typeof item.trackId !== 'string' || !item.trackId) throw createActionError('invalid-action');
         const track = await this.awaitAction(context, this.resolveNetworkTrack({ serverId: item.serverId, trackId: item.trackId, localPlayback: true }));
         this.assertActionActive(context);
-        if (track?.playable === false) throw createActionError('unsupportedFormat');
-        entries.push(this.createNetworkEntry({ uri: track.resources?.[0]?.uri, playbackUrl: track.uri, metadata: track.metadata }, track));
+        if (!track || track.playable === false) throw createActionError('unsupportedFormat');
+        const provider = args.createProvider?.(item, track);
+        entries.push(provider ? { uri: '', playerTrack: provider, meta: provider.meta, metadata: '' } :
+          this.createNetworkEntry({ uri: track.resources?.[0]?.uri, playbackUrl: track.uri, metadata: track.metadata }, track));
       }
     }
-    return this.applyPreparedEntries(entries, operationKind, startIndex, context);
+    if (args.authorizeCatalog) await this.awaitAction(context, args.authorizeCatalog());
+    return this.applyPreparedEntries(entries, operationKind, startIndex, context, args.afterId);
   }
 
   async captureLocalQueue(addedCount, context, canonical = false) {
@@ -850,10 +862,10 @@ export class OpenHomePlaybackAdapter {
     return { entries, currentIndex };
   }
 
-  async insertEntries(entries, afterId, context, { replace = false, imported = null, operationKind } = {}) {
+  async insertEntries(entries, afterId, context, { replace = false, imported = null, operationKind, explicitAfter } = {}) {
     const baseCount = replace ? 0 : imported?.entries.length ?? this.queue.length;
     if (baseCount + entries.length > MAX_QUEUE_LENGTH) throw createActionError('queue-full');
-    let insertIndex = afterId === 0 ? 0 : this.findQueueIndex(afterId) + 1;
+    let insertIndex = afterId === 0 || imported ? 0 : this.findQueueIndex(afterId) + 1;
     let currentId = this.getCurrentOpenHomeId();
     const hadRemoteOwnership = imported !== null || this.playerOwnsRemoteQueue();
     const wasPlaying = this.getPlayerState().isPlaying === true;
@@ -874,7 +886,8 @@ export class OpenHomePlaybackAdapter {
         this.queue.push(Object.freeze({ ...entry, id, metadata: entry.metadata ?? localTrackMetadata(entry.meta.title, id) }));
       }
       currentId = this.queue[imported.currentIndex]?.id || 0;
-      insertIndex = operationKind === 'playNext' && currentId ? imported.currentIndex + 1 : this.queue.length;
+      insertIndex = explicitAfter === undefined ? (operationKind === 'playNext' && currentId ? imported.currentIndex + 1 : this.queue.length)
+        : explicitAfter === 0 ? 0 : this.findQueueIndex(explicitAfter) + 1;
     }
     const added = entries.map(entry => {
       const id = this.allocateTrackId();
@@ -1204,9 +1217,10 @@ export class OpenHomePlaybackAdapter {
     const currentId = state.liveInputActive ? 0 : currentEntry?.id || 0;
     const uri = currentEntry?.uri || '';
     const duration = state.liveInputActive ? 0 : positiveNumber(state.currentTrackDuration) || positiveNumber(currentEntry?.meta.duration);
-    const seekable = !state.liveInputActive && !!uri && duration > 0 && state.seekBarEnabled !== false &&
+    const canSeekCurrent = !state.liveInputActive && !!state.currentTrack && duration > 0 && state.seekBarEnabled !== false &&
       !state.isTransitioning && !state.isPlaybackPending &&
       (this.audioPlayer.contextManager?.canSeekCurrentTrack?.() ?? true);
+    const seekable = !!uri && canSeekCurrent;
     const transportState = !uri ? 'NO_MEDIA_PRESENT' : state.liveInputActive ? 'STOPPED' : state.isPlaybackPending || state.isTransitioning
       ? 'TRANSITIONING' : state.isPlaying ? 'PLAYING' : state.isPaused ? 'PAUSED_PLAYBACK' : 'STOPPED';
     const index = currentEntry ? this.queue.indexOf(currentEntry) : 0;
@@ -1225,6 +1239,7 @@ export class OpenHomePlaybackAdapter {
     const canMove = !state.isTransitioning && !state.isPlaybackPending;
     return Object.freeze({
       protocolVersion: 1,
+      canSeekCurrent,
       avTransport: {
         state: transportState, uri, metadata: uri ? currentEntry?.metadata || '' : '',
         duration: uri ? duration : 0, position: uri && !state.liveInputActive ? positiveNumber(state.currentTrackPosition) : 0,
@@ -1449,6 +1464,8 @@ function normalizePlaybackUrl(uri) {
   } catch (_) {
     throw createActionError('invalid-playback-url');
   }
+  if (isIOSHost() && parsed.origin === IOS_ORIGIN && parsed.pathname === '/upnp-media' &&
+      !parsed.username && !parsed.password) return parsed.href;
   if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' ||
       !parsed.pathname.startsWith('/openhome-media/') || parsed.username || parsed.password) {
     throw createActionError('invalid-playback-url');
@@ -1457,7 +1474,7 @@ function normalizePlaybackUrl(uri) {
 }
 
 async function readNetworkMidi(playbackUrl) {
-  const response = await fetch(normalizePlaybackUrl(playbackUrl), { redirect: 'error', credentials: 'omit' });
+  const response = await fetch(normalizePlaybackUrl(playbackUrl), { redirect: 'error', credentials: isIOSHost() ? 'same-origin' : 'omit' });
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw createActionError('trackUnavailable');

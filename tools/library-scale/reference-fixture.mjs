@@ -56,9 +56,56 @@ export function* referenceTrackBatches({
   }
 }
 
+export async function seedReferenceTracks(repository, { folderId, normalizedRoot, lifecycleVersion, count, seed }) {
+  const scanId = 'reference-fixture';
+  const scan = await repository.beginScanFolder({
+    scanId, folderId, normalizedRoot, expectedLifecycleVersion: lifecycleVersion,
+    resume: false, rootEnumerationRequired: true, continuityBroken: false,
+    sweepEligibility: 'INELIGIBLE'
+  });
+  let inserted = 0;
+  for (const batch of referenceTrackBatches({ count, seed })) {
+    const claims = await repository.claimMetadataParseBatch({
+      requests: batch.map(track => ({
+        trackUid: track.trackUid,
+        relativePath: track.relativePath,
+        folderId,
+        lifecycleVersion: scan.lifecycleVersion,
+        generation: scan.generation,
+        parserVersion: scan.parserVersion,
+        signature: { fileIdentity: track.trackUid, size: track.size, mtimeMs: track.mtimeMs }
+      }))
+    });
+    if (claims.results.length !== batch.length || claims.results.some(result => !result.claim)) {
+      throw new Error('Reference fixture could not claim every track');
+    }
+    const completed = await repository.completeMetadataParseBatch({
+      completions: claims.results.map(({ claim }, index) => ({
+        outcome: 'success',
+        request: {
+          claim,
+          metadata: batch[index],
+          updateLastKnownGood: true,
+          updateDerivedData: true,
+          deferAggregateRecompute: true
+        }
+      }))
+    });
+    if (completed.results.length !== batch.length || completed.results.some(result => !result.committed)) {
+      throw new Error('Reference fixture could not complete every track');
+    }
+    inserted += batch.length;
+  }
+  await repository.completeScanFolderNoSweep({
+    scanId, folderId, generation: scan.generation, expectedLifecycleVersion: scan.lifecycleVersion,
+    status: 'completed-no-sweep', sweepBlockReason: 'reference-fixture'
+  });
+  return inserted;
+}
+
 export function createReferenceFixtureLoader(repository) {
   if (!repository || typeof repository.upsertFolders !== 'function' ||
-      typeof repository.upsertTracks !== 'function') {
+      typeof repository.beginScanFolder !== 'function') {
     throw new TypeError('A writable catalog repository is required');
   }
   return async function loadReferenceFixture(options = {}, ...extraArguments) {
@@ -87,11 +134,13 @@ export function createReferenceFixtureLoader(repository) {
       addedAt: 1,
       lastScanAt: null
     }]);
-    let inserted = 0;
-    for (const batch of referenceTrackBatches({ count, seed })) {
-      await repository.upsertTracks(batch);
-      inserted += batch.length;
-    }
+    const inserted = await seedReferenceTracks(repository, {
+      folderId: 'reference-folder', normalizedRoot: '/fsa/reference-folder', lifecycleVersion: 1, count, seed
+    });
+    let maintenance;
+    do {
+      maintenance = await repository.resumeFolderDeletionJobs({ limit: 100 });
+    } while (maintenance.hasMore);
     return Object.freeze({ folders: 1, tracks: inserted });
   };
 }

@@ -16,6 +16,8 @@
   </details>
 </div>
 
+[Comparer les fonctionnalités des différentes éditions d’EffeTune](platform-comparison.md)
+
 Un processeur d'effets audio en temps réel, conçu pour les passionnés de musique afin d'améliorer leur expérience d'écoute. EffeTune vous permet de traiter n'importe quelle source audio via divers effets de haute qualité, vous offrant la possibilité de personnaliser et de perfectionner votre expérience d'écoute en temps réel.
 
 [![Screenshot](../../../images/screenshot.png)](https://effetune.frieve.com/effetune.html)
@@ -46,6 +48,16 @@ Aucun mythe audiophile, juste de la science pure.
 - Interface web adaptée aux téléphones et aux tablettes
 
 ## Guide de configuration
+
+### iPhone et iPad
+
+Ouvrez l’application web dans Safari. Pour la retrouver sur l’écran d’accueil, ouvrez le menu de partage et choisissez **Sur l’écran d’accueil**. L’application native pour iOS 17 et les versions ultérieures est proposée sous forme de projet de développement à tester sur appareil. [Compiler l’application iOS](../../../BUILD.md#ios-builds)
+
+Dans la configuration audio, **Rechercher des entrées audio** affiche les microphones et entrées USB même si l’entrée est désactivée. Sélectionnez une entrée et appliquez le réglage pour activer la capture. Réduisez **Durée cible du tampon (ms)** pour diminuer le délai, ou augmentez la valeur si le son se coupe. Le tampon actuel indique la taille réellement utilisée.
+
+Dans l’application native, les liens web s’ouvrent dans votre navigateur par défaut. Le son qui y est lu ne passe pas par les effets d’EffeTune.
+
+L’application native utilise **Core Audio** et le traitement DSP natif par défaut. Pour utiliser Web Audio, choisissez le pilote **Standard** dans **Configuration audio**. Pour mesurer les performances du DSP natif, ouvrez **Référence de performance**, sélectionnez **Native** dans **Processing Engine**, puis choisissez **Run Benchmarks**.
 
 ### Application Android
 
@@ -100,7 +112,7 @@ Pour changer automatiquement d’effets selon le site, enregistrez d’abord vos
 
 Les règles s’appliquent tant que l’audio du navigateur est sélectionné, même dans une autre vue. L’enregistrement des règles, l’ouverture du navigateur ou la navigation vers une page correspondante peut charger son préréglage. La navigation entre des pages utilisant le même préréglage conserve vos réglages manuels. Sans règle correspondante, la chaîne actuelle reste inchangée.
 
-Certains sites refusent les navigateurs intégrés, la connexion, la lecture de contenus protégés ou la capture audio. La disponibilité dépend du site et du système d’exploitation ; la lecture avec DRM n’est pas garantie. Si la connexion est refusée, essayez une autre méthode proposée par le site ou utilisez votre navigateur habituel. S’y connecter ne vous connecte pas dans EffeTune. Le navigateur est réservé à l’application de bureau.
+Certains sites refusent les navigateurs intégrés, la connexion, la lecture de contenus protégés ou la capture audio. La disponibilité dépend du site et du système d’exploitation ; la lecture avec DRM n’est pas garantie. Si la connexion est refusée, essayez une autre méthode proposée par le site ou utilisez votre navigateur habituel. S’y connecter ne vous connecte pas dans EffeTune.
 
 ### Configuration de l’extension de navigateur
 
@@ -150,6 +162,8 @@ Dans **Paramètres > Configuration audio**, choisissez un **Pilote**. Les nouvea
 Réglez la **Fréquence d'échantillonnage** des effets comme d’habitude. Si le périphérique de sortie utilise une fréquence différente, EffeTune convertit le son après le traitement. Les arrondis de calcul peuvent légèrement modifier les valeurs des échantillons par rapport au pilote **Standard**.
 
 Pour entendre l’entrée en direct plus rapidement, réduisez le tampon. Si le son craque ou se coupe, augmentez sa taille d’un cran. Core Audio propose de 16 à 4096 trames (512 par défaut), WASAPI de 3 à 80 ms (50 ms par défaut) et PulseAudio de 5 à 80 ms (40 ms par défaut). Avec ALSA, choisissez de 32 à 4096 trames par période et de 2 à 8 périodes par tampon. Le réglage initial est de 512 trames × 3 périodes. Le périphérique peut ajuster la taille demandée. La fenêtre indique le tampon de sortie actuel en trames et en millisecondes. Cliquez sur **Rétablir le tampon par défaut**, puis appliquez le réglage pour retrouver les valeurs du pilote sélectionné.
+
+Sous Windows, sélectionnez WASAPI et activez **Mode exclusif** sous **Périphérique de sortie** pour envoyer le son directement au périphérique, sans passer par le mélangeur ni par la conversion de fréquence d’échantillonnage de Windows. Cette option est désactivée par défaut. EffeTune utilise la fréquence d’échantillonnage de traitement si le périphérique la prend en charge. Sinon, il convertit le son vers la fréquence compatible supérieure la plus proche ou, si elles sont toutes inférieures, vers la plus élevée. EffeTune garde l’usage exclusif du périphérique même en l’absence de lecture. Les autres applications et les sons système ne sont donc pas audibles sur ce périphérique. Le réglage du volume de Windows peut être sans effet. Si le périphérique ne s’ouvre pas, fermez les autres applications qui l’utilisent et vérifiez l’option **Autoriser les applications à prendre le contrôle exclusif de ce périphérique** dans les paramètres de son de Windows pour ce périphérique.
 
 EffeTune utilise les canaux que le système d’exploitation reconnaît sur le périphérique d’entrée sélectionné. Pour capter jusqu’à 16 canaux ensemble, choisissez une interface que le système présente comme un seul périphérique multicanal. Activez **Entrée audio même lors de l'utilisation du lecteur** pour mélanger l’entrée et le son du lecteur. Sous Windows, **System Audio (son des autres applications)** nécessite une sortie différente de la sortie Windows par défaut.
 
@@ -358,6 +372,8 @@ Avant de partager une sauvegarde, vérifiez la sélection : elle peut contenir d
 
 Ouvrez **Paramètres > Configuration...** pour choisir la **Langue**, régler **Vue au démarrage :** (`Effect Pipeline (par défaut)`, `Bibliothèque musicale` ou `Visualizer`), configurer **Pipeline d'effets au démarrage :** et sélectionner un **Thème** (`Graphite`, `Paper`, `Midnight`, `Ember` ou `Mint`). Lorsque **Vue au démarrage :** est réglée sur **Bibliothèque musicale**, vous pouvez aussi choisir la catégorie de la bibliothèque qui s'ouvre en premier. Dans l’application de bureau, vous pouvez aussi choisir **Browser** comme vue au démarrage.
 
+Dans la barre supérieure, ouvrez **Paramètres** (icône d’engrenage) en mode Bureau ou le menu à trois points en mode Mobile. Accédez à **Configuration > Affichage > Disposition**, puis choisissez **Bureau**, **Mobile** ou **Automatique**. **Bureau** et **Mobile** conservent cette disposition quelle que soit la largeur de la fenêtre. **Automatique** passe en mode Mobile à 1158 pixels CSS ou moins, et en mode Bureau au-delà. Le changement s’applique aussi lorsque vous redimensionnez la fenêtre. La valeur par défaut est **Bureau** dans l’application de bureau et **Automatique** sur le web et Android.
+
 Pour enregistrer des réglages distincts dans l’application de bureau, indiquez un nom de configuration au lancement d’EffeTune. Par exemple, sous Windows :
 
 ```text
@@ -376,6 +392,10 @@ La version Microsoft Store reçoit ses mises à jour via Microsoft Store. Dans *
 ### Mesure acoustique
 
 Mesurez votre système audio avec un microphone pour examiner sa réponse en fréquence, sa réponse impulsionnelle, sa distorsion et sa décroissance, et créez un EQ de correction importable dans EffeTune ; consultez [Mesure acoustique](measurement.md) et le [guide de Pipeline Analyzer](pipeline-analyzer.md).
+
+### Réglage acoustique de la pièce
+
+Avant de déplacer les enceintes ou les sièges, comparez les placements et les traitements avec le [réglage acoustique de la pièce](room-tuning.md).
 
 ### Réinitialisation audio
 

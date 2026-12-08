@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import {
@@ -17,6 +18,10 @@ import { parseSfz } from '../../js/sfz/parser.js';
 import { createSf2RuntimeFixture } from '../helpers/sf2-runtime-fixture.mjs';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 import { AndroidAudioManager } from '../../js/android/audio-manager.js';
+import { OfflineProcessor } from '../../js/audio/offline-processor.js';
+import { instantiateDspBinding } from '../../js/audio/dsp-engine-binding.js';
+import { samplePlayerPreparationData } from '../../js/sfz/effect-cost.js';
+import { compileAcceptanceInstrument } from '../helpers/sfz-native-acceptance.mjs';
 
 function plugin(type, id, options = {}) {
     const entry = {
@@ -533,6 +538,49 @@ test('only untriggered SoundFont analysis can omit its sample asset, preserving 
     const header = new DataView(fixture.descriptor.payload, 32);
     header.setUint32(4, 8, true);
     await assert.rejects(buildPipelineAnalyzerSnapshot(options), { code: 'asset-unavailable' });
+});
+
+test('offline SFZ snapshot sizes a streamed tempo-synced delay for the score and retains its provider', async () => {
+    const bytes = Uint8Array.from(await readFile(new URL('../../plugins/dsp/effetune-dsp.wasm', import.meta.url))).buffer;
+    const module = await WebAssembly.compile(bytes);
+    const engine = await instantiateDspBinding(module);
+    try {
+        const { parsed: _parsed, ...asset } = await compileAcceptanceInstrument(
+            '<region> sample=tone.wav <effect> type=delay delay_syncc=1',
+            { stream: true, samples: new Map([['tone.wav', { sampleRate: 48000, channels: 1,
+                frames: 4096, revision: 'a'.repeat(64) }]]) });
+        const timeline = microsecondsPerQuarter => ({
+            tempoMap: [{ seconds: 0, quarter: 0, microsecondsPerQuarter }],
+            timeSignatures: [{ seconds: 0, quarter: 0, numerator: 4, denominator: 4 }]
+        });
+        const estimator = { estimate(payload, context, formatTag) {
+            const { control, payloadBytes } = samplePlayerPreparationData(payload);
+            return engine.estimateSfzEffectPreparation(control, context, formatTag, payloadBytes);
+        } };
+        const factory = () => {};
+        const type = 'SFZNotePlayerPlugin';
+        const entry = plugin(type, 40, { offlineDspAssetRequired: true });
+        entry.channel = 'A';
+        const preparation = { sampleRate: 48000, outputChannelCount: 2, effectCost: estimator };
+        const prepare = (descriptor, midiTimeline) => OfflineProcessor.prototype.prepareOfflineSfzAsset(
+            { ...preparation, midiTimeline }, entry, type, descriptor);
+        const live = await prepare({ ...asset, sampleProviderFactory: factory, operationRevision: 7 }, timeline(500000));
+        const { audioManager, workletSync } = harness([entry], {
+            enabledDspTypes: [type],
+            dspModuleInfo: { module, bytes },
+            waitForAssets: async () => ({ ready: true, assets: new Map([[0, live]]),
+                revisions: new Map([[0, { operationRevision: 7 }]]), rejectedCandidates: new Map() })
+        });
+        const processing = await buildPipelineProcessingSnapshot({ audioManager, workletSync, streamSamples: true,
+            format: { sampleRate: 48000, channelCount: 2 }, prepareAsset: ({ descriptor }) => prepare(descriptor, timeline(1000000)) });
+        const [wire] = processing.snapshot.assets;
+        assert.equal(live.preparationContext.minimumPhysicalBpm, 30);
+        assert.equal(wire.preparationContext.minimumPhysicalBpm, 15);
+        assert.ok(wire.nativePreparationBytes > live.nativePreparationBytes);
+        assert.equal(wire.operationRevision, 7);
+        assert.equal(processing.sampleProviders.get(40), factory);
+        assert.equal('sampleProviderFactory' in wire, false);
+    } finally { engine.destroyEngine(); }
 });
 
 test('snapshot waits for Room EQ staging before deciding whether correction is required', async t => {

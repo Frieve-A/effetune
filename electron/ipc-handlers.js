@@ -584,15 +584,13 @@ function createApplicationMenuTemplate(menuState = {}) {
             mainWin.loadFile('features/effetune_bench.html');
           }
         }),
-        item('settings.frequencyResponseMeasurement', {
-          label: 'Acoustic Measurement',
-          click: () => {
-            const mainWin = constants.getMainWindow();
-            if (!mainWin) return;
-            restoreNormalWindowShape();
-            mainWin.webContents.send('open-frequency-response-measurement');
-          }
-        })
+        ...[
+          ['settings.frequencyResponseMeasurement', 'Acoustic Measurement', 'measurement'],
+          ['settings.roomTuning', 'Room Tuning', 'room-tuning']
+        ].map(([key, label, page]) => item(key, {
+          label,
+          click: () => constants.getMainWindow()?.webContents.send('open-frequency-response-measurement', page)
+        }))
       ]
     }),
     item('menu.help', {
@@ -1327,7 +1325,10 @@ function registerIpcHandlers({ onConfigSaved, onAudioReloadScheduled, onAudioInp
     return await fileHandlers.savePipelineStateToFile(pipelineState);
   });
 
-  ipcMain.handle('open-frequency-response-measurement', (event, pipelineState) => {
+  ipcMain.handle('open-frequency-response-measurement', (event, pipelineState, page = 'measurement') => {
+    const featureFile = page === 'measurement' ? 'features/measurement/measurement.html' :
+      page === 'room-tuning' ? 'features/room-tuning/room-tuning.html' : null;
+    if (!featureFile) return { success: false, error: 'This feature is unavailable.' };
     if (openMeasurementNavigation) return openMeasurementNavigation;
 
     openMeasurementNavigation = (async () => {
@@ -1341,17 +1342,18 @@ function registerIpcHandlers({ onConfigSaved, onAudioReloadScheduled, onAudioInp
           allowEmpty: true
         });
         if (!saveResult?.success) {
-          console.error('Failed to save pipeline state before opening Frequency Response Measurement:', saveResult?.error);
+          console.error('Failed to save pipeline state before feature navigation:', saveResult?.error);
           return { success: false, error: 'The effect pipeline could not be saved.' };
         }
 
         restoreNormalWindowShape();
-        await mainWin.loadFile('features/measurement/measurement.html');
+        await mainWin.loadFile(featureFile);
         pendingMeasurementPipelineRestore = {};
         return { success: true };
       } catch (error) {
-        console.error('Failed to open Frequency Response Measurement:', error);
-        return { success: false, error: 'Acoustic Measurement could not be opened.' };
+        console.error('Failed to open feature page:', error);
+        return { success: false, error: page === 'measurement'
+          ? 'Acoustic Measurement could not be opened.' : 'Room Tuning could not be opened.' };
       }
     })().finally(() => {
       openMeasurementNavigation = null;

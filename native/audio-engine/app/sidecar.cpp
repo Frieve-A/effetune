@@ -1,4 +1,7 @@
 #include "convolver_pool.h"
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+#include "EmbeddedEngine.h"
+#endif
 #include "device/null/null_device.h"
 #include "device_host.h"
 #include "effetune/abi.h"
@@ -110,6 +113,9 @@ void sendDspReady(DeviceHost &device, unsigned branch, unsigned recoveryId = 0,
         {"recoveryId", double(recoveryId)},
         {"abiVersion", double(et_abi_version())},
         {"sfzSampleStreaming", et_sfz_stream_capability() != 0},
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+        {"iosAudioUnits", true},
+#endif
         {"simd", true},
         {"kernels", std::move(kernels)}});
 }
@@ -1056,14 +1062,31 @@ int run(int argc, char **argv) {
   };
   bool ended = false;
   std::exception_ptr readerError;
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+  auto *port = embeddedEnginePort;
+  bool stopping = false;
+#endif
   std::thread reader([&] {
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+    embeddedEnginePort = port;
+#endif
     try {
       AssetTransfers transfers;
       Frame incoming;
       auto enqueue = [&](Frame &item) {
         tap.observe(item);
         std::unique_lock lock(mutex);
-        changed.wait(lock, [&] { return queue.size() < 64 && queuedBytes < 64 * 1024 * 1024; });
+        changed.wait(lock, [&] {
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+          if (stopping)
+            return true;
+#endif
+          return queue.size() < 64 && queuedBytes < 64 * 1024 * 1024;
+        });
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+        if (stopping)
+          return;
+#endif
         queuedBytes += item.attachment.size();
         queue.emplace_back(std::move(item));
         changed.notify_one();
@@ -1104,6 +1127,10 @@ int run(int argc, char **argv) {
                          [&] { return ended || (!pending && !queue.empty()); });
         if (readerError)
           std::rethrow_exception(readerError);
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+        if (ended)
+          break;
+#endif
         if (ended && tap.busy())
           break;
         if (!pending && !queue.empty()) {
@@ -1255,7 +1282,18 @@ int run(int argc, char **argv) {
     // Release physical resources before ending the outstanding pipe read.
     device.close();
     std::cerr << error.what() << std::endl;
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+    {
+      std::lock_guard lock(mutex);
+      stopping = true;
+      changed.notify_all();
+    }
+    port->close();
+    reader.join();
+    throw;
+#else
     std::_Exit(1);
+#endif
   }
   reader.join();
   tap.finishAfterEof();
@@ -1264,6 +1302,22 @@ int run(int argc, char **argv) {
 } // namespace
 } // namespace effetune::audio
 
+#ifdef ET_AUDIO_ENGINE_EMBEDDED
+namespace effetune::audio {
+thread_local EmbeddedEnginePort *embeddedEnginePort = nullptr;
+int runEmbeddedEngine(EmbeddedEnginePort &port, bool physical) {
+  char name[] = "EffeTune", option[] = "--backend", coreAudio[] = "coreaudio", null[] = "null";
+  char *args[] = {name, option, physical ? coreAudio : null};
+  embeddedEnginePort = &port;
+  try {
+    return run(3, args);
+  } catch (const std::exception &error) {
+    std::cerr << "EffeTune native audio: " << error.what() << '\n';
+    return 1;
+  }
+}
+} // namespace effetune::audio
+#else
 int runAudioEngine(int argc, char **argv) {
   if (!initializeAudioEnginePlatform())
     return 1;
@@ -1274,3 +1328,4 @@ int runAudioEngine(int argc, char **argv) {
     return 1;
   }
 }
+#endif

@@ -7,6 +7,7 @@ import {
     getPluginExecutionUnsupportedReason
 } from '../audio/plugin-execution-capabilities.js';
 import { selectOfflineEngine, collectPluginHostStates, predictPluginHostSkipped } from '../native/offline-engine.js';
+import { isIOSOfflineAudioUnit } from '../ios/plugin-host.js';
 
 export class PipelineSnapshotError extends Error {
     constructor(code, details = {}) {
@@ -280,8 +281,8 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
         assetTimeoutMs = 10000,
         dspBytesOnly = false
     } = options;
-    const masterBypass = audioManager?.masterBypass === true;
-    const originalEntries = [...activePipeline(audioManager)];
+    const masterBypass = options.masterBypass ?? audioManager?.masterBypass === true;
+    const originalEntries = [...(options.pipeline ?? activePipeline(audioManager))];
     if (typeof workletSync?.preparePluginData !== 'function') {
         throw new PipelineSnapshotError('pipeline-serialization-unavailable');
     }
@@ -299,9 +300,15 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
     // H-22: with the native driver, enabled hosted nodes run in the offline engine.
     const effectivePlugins = effectiveEntries.map(entry => entry.plugin);
     const engine = selectOfflineEngine(effectivePlugins);
-    if (engine) {
+    const iosUnits = effectiveEntries.filter(({ plugin }) => isIOSOfflineAudioUnit(plugin));
+    if (engine || iosUnits.length) {
         await globalThis.window.HostedPlugin.refreshStateBodies(originalEntries);
         guardCurrent(isCurrent);
+    }
+    // Offline iOS jobs always host available Audio Units through the worker, even with Core Audio.
+    for (const { data } of iosUnits) {
+        data.iosAudioUnit = true;
+        data.unavailable = false;
     }
     const executionEntries = [];
     const requiredWasmTypes = new Set();
@@ -403,6 +410,7 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
     }
 
     const assets = [];
+    const sampleProviders = new Map();
     const assetRevisions = [];
     let assetSupportSamples = 1;
     for (const entry of executionEntries) {
@@ -432,7 +440,7 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
             });
         }
         for (const slot of requiredSlots) {
-            const descriptor = effective.assets.get(slot);
+            let descriptor = effective.assets.get(slot);
             const revision = effective.revisions.get(slot);
             assetRevisions.push({
                 pluginId: entry.data.id,
@@ -445,14 +453,20 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
             // Keep the native processor and routing; SFZ effects can generate
             // audio independently and must not take this path.
             if (isAnalysis && isUntriggeredSoundFontAsset(entry, slot, descriptor)) continue;
-            // The isolated worker cannot supply sample pages requested by this asset.
+            if (options.prepareAsset) {
+                descriptor = await options.prepareAsset({ plugin: entry.plugin, type: entry.type, descriptor, moduleInfo });
+                guardCurrent(isCurrent);
+            }
             if (typeof descriptor.sampleProviderFactory === 'function') {
-                throw new PipelineSnapshotError('asset-unavailable', {
-                    name: entry.type,
-                    effectName: entry.plugin.name,
-                    missingSlots: [slot],
-                    timedOut: false
-                });
+                if (!options.streamSamples || slot !== 0) {
+                    throw new PipelineSnapshotError('asset-unavailable', {
+                        name: entry.type,
+                        effectName: entry.plugin.name,
+                        missingSlots: [slot],
+                        timedOut: false
+                    });
+                }
+                sampleProviders.set(entry.data.id, descriptor.sampleProviderFactory);
             }
             // Runtime-only helpers such as context materializers cannot be cloned.
             const transportable = Object.fromEntries(
@@ -472,6 +486,7 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
             processors,
             dsp: copyDspSnapshot(moduleInfo, enabledDspTypes, requiredWasmTypes, preferredWasmTypes, dspBytesOnly),
             assets,
+            ...(sampleProviders.size && { streamedPluginIds: [...sampleProviders.keys()] }),
             requiredWasmPluginIds,
             expectedWasmBypassPluginIds,
             expectedWasmBypassReasons,
@@ -482,10 +497,13 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
                 engine: true,
                 pluginHostStates: collectPluginHostStates(originalEntries)
             }),
+            ...(iosUnits.length && { iosAudioUnits: iosUnits.map(({ plugin }) => ({ id: plugin.id, cid: plugin.cid,
+                stateRev: plugin._stateRev, state: plugin.st })) }),
             ...(predictPluginHostSkipped(effectivePlugins) && { pluginHostSomeSkipped: true })
         },
         executionEntries,
-        assetRevisions
+        assetRevisions,
+        sampleProviders
     };
 }
 
@@ -494,9 +512,9 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
 export async function buildPipelineProcessingSnapshot(options) {
     const { audioManager, isCurrent } = options || {};
     guardCurrent(isCurrent);
-    const format = getAnalyzerAudioFormat(audioManager);
+    const format = options?.format ?? getAnalyzerAudioFormat(audioManager);
     if (!format) throw new PipelineSnapshotError('audio-configuration-unavailable');
-    const { processing, executionEntries } = await collectProcessingSnapshot({
+    const { processing, executionEntries, sampleProviders } = await collectProcessingSnapshot({
         ...options,
         resolveRequirements: options.resolveRequirements || getPipelineAnalysisRequirements,
         preferredWasmPluginIds: getActiveWasmPluginIds(audioManager),
@@ -505,6 +523,7 @@ export async function buildPipelineProcessingSnapshot(options) {
     guardCurrent(isCurrent);
     return {
         snapshot: processing,
+        sampleProviders,
         pluginNames: executionEntries.map(entry =>
             typeof entry.plugin?.name === 'string' && entry.plugin.name ? entry.plugin.name : entry.type)
     };

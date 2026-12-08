@@ -92,7 +92,7 @@ function pluginTailSeconds(plugin, params, dataEntry, { sampleRate, offlineState
     return Number.isFinite(tail) && tail >= 0 ? tail : null;
 }
 
-function limitTail(bounded, tailSeconds) {
+export function limitTail(bounded, tailSeconds) {
     const tailLimitReached = !bounded || tailSeconds > MIDI_MAX_TAIL_SECONDS;
     return { tailLimitReached, tailSeconds: tailLimitReached ? MIDI_MAX_TAIL_SECONDS : tailSeconds };
 }

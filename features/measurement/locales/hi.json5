@@ -569,7 +569,9 @@
 "label:audioInput": "ऑडियो इनपुट डिवाइस:", // Label for audio input device selection
 "label:inputChannel": "इनपुट चैनल:", // Label for input channel selection
 "help:inputChannel": "चयनित ऑडियो इनपुट डिवाइस के लिए उस चैनल का चयन करें जिसमें कैलिब्रेशन माइक्रोफोन जुड़ा है।", // Help text for input channel
+"label:systemDefaultAudioDevice": "सिस्टम का डिफ़ॉल्ट",
 "label:audioOutput": "ऑडियो आउटपुट डिवाइस:", // Label for audio output device selection
+"label:showSystemAudioRoutes": "आउटपुट चुनें",
 "help:audioOutput": "उस ऑडियो डिवाइस का चयन करें जो माप संकेत आउटपुट करता है।", // Help text for audio output
 "label:effectPipeline": "इफेक्ट पाइपलाइन:",
 "option:effectPipelineNone": "कोई नहीं",
@@ -700,6 +702,7 @@
 "error:pipelineRenderFailed": "इफेक्ट पाइपलाइन टेस्ट सिग्नल को प्रोसेस नहीं कर सकी। मुख्य ऐप पर लौटें, यह पेज फिर से खोलें और फिर प्रयास करें।",
 "error:vst3ProcessingFailed": "एक बाहरी प्लग-इन के काम न करने से प्रोसेसिंग रुक गई। कोई नतीजा सहेजा नहीं गया।",
 "error:measurementSetupFailed": "माप की तैयारी नहीं हो सकी। ऑडियो devices जाँचें और फिर प्रयास करें।",
+"error:iosMicrophoneAccess": "सेटिंग्स में EffeTune को माइक्रोफ़ोन इस्तेमाल करने की अनुमति दें, फिर दोबारा कोशिश करें।",
 "error:measurementDevicesUnavailable": "माप के लिए चुने गए ऑडियो डिवाइस नहीं खोले जा सके। जाँचें कि वे जुड़े हैं और उपलब्ध हैं, फिर कोशिश करें।",
 "error:measurementRateUnavailable": "चुने गए ऑडियो डिवाइस इस सैंपल दर पर काम नहीं कर सकते। दूसरी सैंपल दर या दूसरा डिवाइस चुनें।",
 "error:measurementInputChannelUnavailable": "चुना गया इनपुट चैनल उपलब्ध नहीं है। ऐसा चैनल चुनें जिसे आपका माइक्रोफ़ोन या ऑडियो इंटरफ़ेस सपोर्ट करता हो।",

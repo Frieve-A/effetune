@@ -76,6 +76,18 @@ export function accessPlaybackSession(catalog, transaction, request) {
       return transaction(() => prepareRestore(db, profileKey, catalog.catalogVersion));
     case 'page':
       return restorePage(db, profileKey, integer(request.startOrdinal));
+    case 'browserDownloadReferences': {
+      const { paths } = request;
+      if (!Array.isArray(paths) || paths.length < 1 || paths.length > 128 ||
+          paths.some(path => typeof path !== 'string' ||
+              !/^content:\/\/effetune-ios\/tree\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(path))) {
+        throw new TypeError('Invalid browser download references');
+      }
+      return db.prepare(`SELECT DISTINCT json_extract(file_json, '$.path') AS path
+          FROM playback_session_items WHERE file_json IS NOT NULL
+            AND json_extract(file_json, '$.path') IN (${paths.map(() => '?').join(', ')})`)
+        .all(...paths).map(row => row.path);
+    }
     default:
       throw new TypeError('Unknown playback session action');
   }

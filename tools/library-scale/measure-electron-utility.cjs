@@ -3,6 +3,8 @@
 const { app, utilityProcess } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { setTimeout: delay } = require('node:timers/promises');
 const { pathToFileURL } = require('node:url');
 
 const { LibraryCatalogHost } = require('../../electron/library-catalog-host.cjs');
@@ -19,9 +21,23 @@ function parseArgs(argv) {
   return result;
 }
 
-function p95(values) {
-  const sorted = [...values].sort((left, right) => left - right);
-  return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)];
+async function waitForReferenceAggregates(dbPath) {
+  const database = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const state = database.prepare(`
+      SELECT state FROM deletion_jobs
+      WHERE kind = 'entity-aggregate' AND scan_id = 'reference-fixture'
+    `);
+    const deadline = performance.now() + 60_000;
+    for (let job = state.get(); job?.state !== 'completed'; job = state.get()) {
+      if (job?.state !== 'active' || performance.now() >= deadline) {
+        throw new Error('Reference album and artist aggregation did not finish');
+      }
+      await delay(100);
+    }
+  } finally {
+    database.close();
+  }
 }
 
 async function seedCatalog(dbPath, audioRoot, fixture, options) {
@@ -38,7 +54,10 @@ async function seedCatalog(dbPath, audioRoot, fixture, options) {
       scanGeneration: 0,
       addedAt: 1
     }]);
-    for (const batch of fixture.referenceTrackBatches(options)) await host.upsertTracks(batch);
+    await fixture.seedReferenceTracks(host, {
+      folderId: 'reference-folder', normalizedRoot: audioRoot, lifecycleVersion: 1, ...options
+    });
+    await waitForReferenceAggregates(dbPath);
   } finally {
     await host.close();
   }
@@ -55,8 +74,13 @@ async function measure(argv = process.argv.slice(2)) {
       !Number.isSafeInteger(samples) || samples < 1) {
     throw new Error('Electron reference measurement arguments are invalid');
   }
-  const fixture = await import(pathToFileURL(path.join(__dirname, 'reference-fixture.mjs')).href);
   fs.mkdirSync(args.directory, { recursive: true });
+  const userData = path.join(args.directory, 'user-data');
+  fs.mkdirSync(userData, { recursive: true });
+  app.setPath('userData', userData);
+  await app.whenReady();
+  const fixture = await import(pathToFileURL(path.join(__dirname, 'reference-fixture.mjs')).href);
+  const { measureScopedSearch, p95 } = await import('./scoped-search-measurement.mjs');
   const audioRoot = path.join(args.directory, 'audio');
   fs.mkdirSync(audioRoot, { recursive: true });
   const dbPath = path.join(args.directory, 'catalog.sqlite');
@@ -126,7 +150,8 @@ async function measure(argv = process.argv.slice(2)) {
         libraryFirstRowP95Ms: p95(firstRowSamples),
         commonQueryFirstPageP95Ms: p95(firstPageSamples),
         rareSearchFirstPageP95Ms: p95(rareSearchSamples),
-        arbitraryJumpMaxMs: Math.max(...jumpSamples)
+        arbitraryJumpMaxMs: Math.max(...jumpSamples),
+        scopedSearch: await measureScopedSearch(repository, { count, seed, samples })
       },
       assertions: { catalogTrackCount: Number(counts.tracks) }
     };
@@ -136,8 +161,7 @@ async function measure(argv = process.argv.slice(2)) {
   fs.writeFileSync(args.output, `${JSON.stringify(output, null, 2)}\n`, 'utf8');
 }
 
-app.whenReady()
-  .then(() => measure())
+measure()
   .catch(error => {
     process.stderr.write(`${error.stack || error.message}\n`);
     process.exitCode = 1;

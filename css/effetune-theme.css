@@ -3,6 +3,9 @@
     --et-control-height-compact: 24px;
     --et-control-height-field: 26px;
     --et-control-height-navigation: 36px;
+    --et-mobile-control-height: 40px;
+    --et-select-width: 200px;
+    --et-form-control-height: var(--et-control-height-field);
     --et-color-scheme: dark;
     --et-base: #171717;
     --et-text-primary: #f6f8fb;
@@ -235,6 +238,36 @@ html[data-theme="mint"] {
     --et-control-hover-shadow: 0 4px 12px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
+body.layout-mobile {
+    --et-form-control-height: var(--et-mobile-control-height);
+}
+
+/* Component rules can still choose compact, navigation, or full-width controls. */
+:where(select:not([multiple]):is(:not([size]), [size=""], [size="0"], [size="1"])) {
+    width: var(--et-select-width);
+    max-width: 100%;
+}
+
+:where(button, select:not([multiple]):is(:not([size]), [size=""], [size="0"], [size="1"]),
+    input:not([type]), input:is([type="text"], [type="search"], [type="number"],
+    [type="email"], [type="url"], [type="tel"], [type="password"], [type="button"], [type="submit"], [type="reset"])) {
+    box-sizing: border-box;
+    height: var(--et-form-control-height);
+    /* Leave room for one line of text and two border pixels at the chosen height. */
+    --et-field-padding-limit: max(0px, calc((var(--et-form-control-height) - 1lh - 2px) / 2));
+    /* Allow a field's own padding and font to exceed its preferred height. */
+    &:where(select, input:not([type="button"], [type="submit"], [type="reset"])) {
+        min-height: min-content;
+    }
+}
+
+/* Size ordinary buttons through their padding so wrapped captions can grow. */
+:where(button) {
+    height: auto;
+    border-width: 1px;
+    padding-block: var(--et-field-padding-limit);
+}
+
 button,
 select,
 option,
@@ -245,6 +278,20 @@ input[type="range"],
 input[type="number"],
 input[type="search"] {
     color-scheme: var(--et-color-scheme);
+}
+
+/* Native popup rows are painted separately from the select's gradient. */
+select option,
+select optgroup {
+    background-color: var(--et-surface-14);
+}
+
+select option:where(:enabled) {
+    color: var(--et-text-primary);
+}
+
+select optgroup:where(:enabled) {
+    color: var(--et-text-secondary);
 }
 
 html {

@@ -13,6 +13,7 @@ import { sfzAssetWarmupSamples } from '../sfz/asset.js';
 import { TelemetryHub } from './telemetry-hub.js';
 import { prepareSfzAssetForContext, sfzPluginPreparationContext, sfzPlayerKind } from '../sfz/preparation-context.js';
 import { SfzEffectCost } from '../sfz/effect-cost.js';
+import { isIOSOfflineAudioUnit } from '../ios/plugin-host.js';
 
 const OFFLINE_BLOCK_SIZE = 128;
 const OFFLINE_MAX_WASM_CHANNELS = 16;
@@ -78,10 +79,11 @@ export class OfflineProcessor {
         try {
             // H-22: with the native driver, enabled hosted nodes run in the offline engine.
             const active = this.getSectionAwareActivePlugins(pipeline);
+            const iosAudioUnits = active.some(isIOSOfflineAudioUnit);
             const engineJob = selectOfflineEngine(active)
                 ? await collectEngineJob(pipeline, active, globalThis.window.audioManager) : null;
             if (this.isCancelled) return null;
-            if (midiInput && !engineJob) pipeline = snapshotMidiPipeline(pipeline,
+            if (midiInput && !engineJob && !iosAudioUnits) pipeline = snapshotMidiPipeline(pipeline,
                 outputSettings?.sampleRate ?? this.contextManager.audioContext.sampleRate);
             const offlineDspAssetCandidates = this.captureOfflineDspAssetCandidates(pipeline);
             // Read file as ArrayBuffer and decode audio data
@@ -95,7 +97,7 @@ export class OfflineProcessor {
                 fileName: file.name, signal: this.encodingAbortController.signal
             });
             // The engine renders at the live rate its plugin data was built for; the encoder converts.
-            const midiSampleRate = engineJob ? this.contextManager.audioContext.sampleRate
+            const midiSampleRate = engineJob || iosAudioUnits ? this.contextManager.audioContext.sampleRate
                 : outputSettings?.sampleRate ?? this.contextManager.audioContext.sampleRate;
             const audioBuffer = midiTimeline ? { numberOfChannels: 2,
                 length: Math.max(1, Math.ceil(midiTimeline.duration * midiSampleRate)), sampleRate: midiSampleRate }
@@ -108,12 +110,17 @@ export class OfflineProcessor {
             const outputChannelCount = this.getOfflineOutputChannelCount(numberOfChannels);
             preflightOfflineOutput({
                 numberOfChannels: outputChannelCount,
-                length: totalSamples,
+                length: iosAudioUnits && midiTimeline ? audioBuffer.length : totalSamples,
                 sampleRate
             }, outputSettings);
             if (engineJob) {
                 return await this.processWithEngine(engineJob, {
                     audioBuffer, midiTimeline, pipeline, outputChannelCount, outputSettings, progressCallback });
+            }
+            if (iosAudioUnits) {
+                if (midiTimeline) this.ensureOfflineInstrument(active, true);
+                return await this.processWithIOSAudioUnits({ audioBuffer, midiTimeline, pipeline,
+                    outputChannelCount, outputSettings, progressCallback });
             }
             requiredOfflineDspAssetPlugins = this.captureRequiredOfflineDspAssetPlugins(
                 offlineDspAssetCandidates,
@@ -360,6 +367,64 @@ export class OfflineProcessor {
         const error = new Error('Add SFZ Player and choose an instrument from SFZ Library before rendering MIDI.');
         error.userMessageKey = 'sfzPlayer.error.offlineInstrument';
         throw error;
+    }
+
+    async processWithIOSAudioUnits({ audioBuffer, midiTimeline, pipeline, outputChannelCount,
+        outputSettings, progressCallback }) {
+        const [{ buildPipelineProcessingSnapshot }, { requestPipelineRender }] = await Promise.all([
+            import('../pipeline-analyzer/pipeline-snapshot.js'), import('../pipeline-analyzer/render-request.js')
+        ]);
+        const signal = this.encodingAbortController.signal;
+        const { sampleRate } = audioBuffer;
+        const preparation = { sampleRate, outputChannelCount, midiTimeline };
+        let built;
+        try {
+            built = await buildPipelineProcessingSnapshot({
+                audioManager: window.audioManager,
+                workletSync: window.pipelineManager?.core?.workletSync,
+                pipeline,
+                masterBypass: false,
+                streamSamples: true,
+                format: { sampleRate, channelCount: outputChannelCount },
+                prepareAsset: ({ plugin, type, descriptor, moduleInfo }) => {
+                    preparation.moduleInfo = moduleInfo;
+                    return this.prepareOfflineSfzAsset(preparation, plugin, type, descriptor);
+                },
+                isCurrent: () => !signal.aborted
+            });
+        } finally { preparation.effectCost?.close(); }
+        const { snapshot, sampleProviders } = built;
+        signal.throwIfAborted();
+        const input = Array.from({ length: outputChannelCount }, (_, channel) => {
+            const samples = new Float32Array(audioBuffer.length);
+            if (!midiTimeline && channel < audioBuffer.numberOfChannels) samples.set(audioBuffer.getChannelData(channel));
+            return samples;
+        });
+        const midiTail = midiTimeline && engineMidiTail(midiTimeline, this.getSectionAwareActivePlugins(pipeline),
+            { tail: () => 0 }, 0, sampleRate);
+        let result;
+        try {
+            result = await requestPipelineRender(snapshot, input, { signal, midiTimeline, midiTail, sampleProviders,
+                onProgress: progressCallback && (ratio => progressCallback(Math.round(ratio * 90))) });
+        } catch (error) {
+            if (error.code === 'plugin-host-failed') {
+                error.userMessageKey = 'pluginHost.processing.failed';
+                error.userMessageValues = { format: 'Audio Unit' };
+            } else if (error.code === 'asset-unavailable' || error.code === 'preparation-timeout') {
+                error.userMessageKey = 'sfzNotePlayer.error.prepare';
+            }
+            throw error;
+        }
+        signal.throwIfAborted();
+        const channels = midiTimeline ? result.channels : result;
+        const length = channels[0].length;
+        preflightOfflineOutput({ numberOfChannels: outputChannelCount, length, sampleRate }, outputSettings);
+        const output = this.contextManager.audioContext.createBuffer(outputChannelCount, length, sampleRate);
+        channels.forEach((samples, channel) => output.getChannelData(channel).set(samples));
+        const encoded = await this.encodeOutput(output, outputSettings, progressCallback, midiTimeline
+            ? { trimTrailingZerosAfterSeconds: midiTimeline.duration } : {});
+        return encoded && midiTimeline ? { ...encoded, tailLimitReached: result.tail.tailLimitReached,
+            tailLimitSeconds: result.tail.tailLimitReached ? MIDI_MAX_TAIL_SECONDS : null } : encoded;
     }
 
     // Renders the job in the offline engine, which runs for this job only (H-22). Like the
@@ -689,21 +754,26 @@ export class OfflineProcessor {
         }
     }
 
+    prepareOfflineSfzAsset(session, plugin, type, descriptor) {
+        if (type !== 'SFZNotePlayerPlugin' && type !== 'SoundFontPlayerPlugin') return descriptor;
+        const context = sfzPluginPreparationContext(plugin, { sampleRate: session.sampleRate,
+            outputChannelCount: session.outputChannelCount, maxFrames: OFFLINE_BLOCK_SIZE, timeline: session.midiTimeline,
+            playerKind: sfzPlayerKind(type) });
+        const estimate = (payload, context, formatTag) => {
+            session.effectCost ??= new SfzEffectCost(session.moduleInfo.bytes ?? session.moduleInfo.module);
+            return session.effectCost.estimate(payload, context, formatTag);
+        };
+        return prepareSfzAssetForContext(descriptor, context, OFFLINE_DSP_SFZ_ASSET_BUDGET_BYTES, estimate);
+    }
+
     async stageOfflineDspAssets(session, entry) {
         let assets = entry.offlineState?.assets ?? entry.plugin.getWasmAssets?.();
         if (!(assets instanceof Map) || assets.size === 0) return true;
         const sfz = ['SFZNotePlayerPlugin', 'SoundFontPlayerPlugin'].includes(entry.typeName);
         if (sfz) {
-            const context = sfzPluginPreparationContext(entry.plugin, { sampleRate: session.sampleRate,
-                outputChannelCount: session.outputChannelCount, maxFrames: OFFLINE_BLOCK_SIZE, timeline: session.midiTimeline,
-                playerKind: sfzPlayerKind(entry.typeName) });
-            const estimate = (payload, context, formatTag) => {
-                session.effectCost ??= new SfzEffectCost(session.moduleInfo.bytes ?? session.moduleInfo.module);
-                return session.effectCost.estimate(payload, context, formatTag);
-            };
             const prepared = new Map();
             for (const [slot, previous] of assets) {
-                const descriptor = await prepareSfzAssetForContext(previous, context, OFFLINE_DSP_SFZ_ASSET_BUDGET_BYTES, estimate);
+                const descriptor = await this.prepareOfflineSfzAsset(session, entry.plugin, entry.typeName, previous);
                 prepared.set(slot, descriptor);
             }
             assets = prepared;

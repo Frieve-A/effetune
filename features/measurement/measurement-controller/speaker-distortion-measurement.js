@@ -5,6 +5,7 @@
  * module (`deps`, the module namespace by default) and are resolved at call time.
  */
 import * as speakerDistortion from '../../../js/utils/measurement-dsp/speaker-distortion/index.js';
+import { forwardAbort } from '../../../js/utils/forward-abort.js';
 import { essPlaybackSeconds } from '../../../js/utils/measurement-dsp/ess.js';
 import { MAX_REPLAYS } from '../../../js/utils/measurement-dsp/recording-gaps.js';
 
@@ -262,13 +263,14 @@ export async function runSpeakerDistortionMeasurement({ settingsList, placement,
                     + `headroom ${judged.headroomDb} dB`);
             }
             const attempt = new AbortController();
-            const attemptSignal = AbortSignal.any([signal, attempt.signal]);
+            const detach = forwardAbort(signal, attempt);
+            const attemptSignal = attempt.signal;
             onRestartable(() => attempt.abort(new ChannelRestart()));
             try {
                 const entry = await measureChannel({ settings, plan, status, capturesSeconds, deps,
                     steps: createSteps({ play, pause, signal: attemptSignal }), signal: attemptSignal,
                     noise: retryOnNoise ? { reference: judged.noisePower } : null })
-                    .finally(() => onRestartable(null));
+                    .finally(() => { detach(); onRestartable(null); });
                 entries.push(entry);
                 status('done');
                 break;

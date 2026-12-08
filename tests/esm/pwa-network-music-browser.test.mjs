@@ -125,6 +125,7 @@ test('PWA localizes playback destinations and its device dialog on mobile', { ti
         translations['networkMusic.local'], `Living room · ${translations['networkMusic.unavailable']}`, translations['networkMusic.pwa.addDevice']
       ]);
       assert.equal(await page.locator('.network-select').inputValue(), 'local');
+      assert.equal((await page.locator('.network-select').boundingBox()).height, 40);
       await page.selectOption('.network-select', 'pwa-add-device');
       assert.equal(await page.locator('dialog h2').textContent(), translations['networkMusic.pwa.addDeviceTitle']);
       assert.equal(await page.locator('dialog > p').textContent(), translations['networkMusic.pwa.setup']);

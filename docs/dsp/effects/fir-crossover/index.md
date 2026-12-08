@@ -63,7 +63,7 @@ To use it, run the desktop app with an even output-channel count from 4 to 16 an
 - **Phase**
   - **Minimum Phase** - Uses a causal minimum-phase crossover construction and adds no FIR half-length delay. The selected convolution Latency still applies.
   - **Linear Phase** - Builds linear-phase band filters and adds `Taps / 2` samples of FIR delay in addition to the selected convolution Latency.
-- **Taps** - FIR length: 8192, 16384, 32768, 65536, or 131072. More taps improve low-frequency resolution and the accuracy of steep transitions, but increase memory use, design time, and Linear Phase delay.
+- **Taps** - Selects the FIR filter length from 512 to 131072 taps, doubling at each step. More taps improve low-frequency resolution and the accuracy of steep transitions, but increase memory use, design time, and Linear Phase delay.
 - **Latency** - Convolution-engine head latency: 0, 128, 256, 512, or 1024 samples. Lower values reduce delay but require more processing.
 - **Band Count** - Selects 2, 3, or 4 stereo bands. The available maximum follows the configured output channel count.
 - **Crossover Frequencies** - F1, F2, and F3 set the active crossover points from 10 Hz to 40 kHz. The plugin keeps them in ascending order; the usable upper range also depends on the audio sample rate.

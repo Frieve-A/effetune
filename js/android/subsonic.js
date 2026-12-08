@@ -3,15 +3,15 @@ import { ensureAndroidNetworkAccess } from './network.js';
 import { networkMusicError } from '../network-music/pwa-connection.js';
 
 export class AndroidSubsonicTransport {
-  constructor({ windowRef, fetchImpl }) {
-    Object.assign(this, { windowRef, fetchImpl, bridge: getAndroidBridge() });
+  constructor({ windowRef, fetchImpl, bridge = getAndroidBridge(), origin = ANDROID_ORIGIN, credentials = 'omit' }) {
+    Object.assign(this, { windowRef, fetchImpl, bridge, origin, credentials });
   }
 
   async command(action, payload = {}) {
     try {
       return await this.bridge.request(`subsonic.${action}`, payload);
     } catch (error) {
-      if (['unreachable', 'subsonicAuthentication', 'unavailable'].includes(error.code)) {
+      if (['unreachable', 'subsonicAuthentication', 'unavailable', 'subsonicHttpsRequired'].includes(error.code)) {
         throw networkMusicError(error.code);
       }
       throw networkMusicError('unavailable');
@@ -29,7 +29,7 @@ export class AndroidSubsonicTransport {
   }
 
   url(source, method, params) {
-    const url = new URL(`/subsonic/${method}`, ANDROID_ORIGIN);
+    const url = new URL(`/subsonic/${method}`, this.origin);
     url.search = new URLSearchParams({ ...params, source });
     return url.href;
   }
@@ -41,7 +41,7 @@ export class AndroidSubsonicTransport {
     try {
       await ensureAndroidNetworkAccess({ windowRef: this.windowRef });
       const response = await this.fetchImpl(this.url(source, method, params), { mode: 'same-origin', cache: 'no-store',
-        credentials: 'omit', redirect: 'error', signal: controller.signal });
+        credentials: this.credentials, redirect: 'error', signal: controller.signal });
       if (!response.ok) throw networkMusicError('unreachable');
       const result = (await response.json())?.['subsonic-response'];
       if (result?.status !== 'ok') {

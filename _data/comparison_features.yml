@@ -1,0 +1,61 @@
+playback:
+  local-files:
+    'yes': [desktop, android, ios]
+    limited: [web]
+  live-input:
+    'yes': [web, desktop, android, ios]
+  desktop-browser:
+    'yes': [desktop]
+  tab-capture:
+    'yes': [extension]
+  url-presets:
+    'yes': [desktop, extension]
+  system-audio:
+    limited: [win]
+  app-audio:
+    limited: [mac-native]
+effects:
+  pipeline:
+    'yes': [all]
+  multichannel:
+    limited: [web, desktop, android, library, ios]
+  fir-room-eq:
+    'yes': [wasm, desktop-native, android, ios]
+    limited: [extension, library]
+  visualizer:
+    'yes': [web, desktop, android, ios]
+    limited: [extension]
+  vst3:
+    'yes': [desktop-native]
+  audio-unit:
+    'yes': [mac-native]
+    limited: [ios]
+  exclusive:
+    'yes': [win-native]
+tools:
+  acoustic:
+    'yes': [web, desktop, android, ios]
+  benchmark-native:
+    'yes': [desktop, android, ios]
+  offline:
+    'yes': [web, desktop, library]
+    limited: [android, ios]
+  presets:
+    'yes': [web, desktop, extension, android, ios]
+  programming:
+    'yes': [library]
+network:
+  receive:
+    'yes': [desktop, android]
+    limited: [ios]
+  airplay:
+    limited: [desktop]
+  network-output:
+    'yes': [desktop, android]
+    limited: [ios]
+  share-folders:
+    'yes': [desktop, android]
+    limited: [ios]
+  subsonic:
+    'yes': [desktop]
+    limited: [web, android, ios]

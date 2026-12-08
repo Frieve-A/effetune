@@ -7,7 +7,7 @@ permalink: /dsp/effects/
 ---
 # Effects
 
-Browse all 113 semantic types registered in the v1 binding catalog. The list remains readable without JavaScript.
+Browse all 114 semantic types registered in the v1 binding catalog. The list remains readable without JavaScript.
 
 <label for="effect-filter">Filter effects</label>
 <input id="effect-filter" type="search" placeholder="Name, type, category, seeded, or asset" data-dsp-effect-filter>
@@ -109,6 +109,7 @@ Browse all 113 semantic types registered in the v1 binding catalog. The list rem
 - [Chorus](/dsp/effects/chorus/) (`Chorus`) — Creates Chorus, Stereo Chorus, Ensemble, Flanger, or Vibrato effects with interpolated moving delay voices. <span data-effect-tags="modulation  "></span>
 - [Doppler Distortion](/dsp/effects/doppler-distortion/) (`DopplerDistortion`) — Modulates delay to model pitch movement caused by changing distance. <span data-effect-tags="modulation  "></span>
 - [Frequency Shifter](/dsp/effects/frequency-shifter/) (`FrequencyShifter`) — Provides Frequency Shifter, Ring Modulator, or Barber-pole Frequency Shifter processing with analytic-signal translation or direct multiplication. <span data-effect-tags="modulation  "></span>
+- [Just Intonation](/dsp/effects/just-intonation/) (`JustIntonation`) — Retunes notes in audio toward just intonation for a selected key and mode. <span data-effect-tags="modulation  "></span>
 - [Phaser](/dsp/effects/phaser/) (`Phaser`) — Creates moving peaks and notches as a classic Phaser or Barber-pole Phaser with all-pass sweeps. <span data-effect-tags="modulation  "></span>
 - [Pitch Shifter](/dsp/effects/pitch-shifter/) (`PitchShifter`) — Shifts pitch while retaining the input duration. <span data-effect-tags="modulation  "></span>
 - [Pitch Shifter HQ](/dsp/effects/pitch-shifter-hq/) (`PitchShifterHQ`) — Changes pitch in semitones and cents while preserving playback duration. <span data-effect-tags="modulation  "></span>

@@ -1,6 +1,5 @@
 import {
   DETAIL_VIEW_BY_TYPE,
-  PAGED_SEARCH_ENTITY_TYPES,
   createFolderNavigationKey,
   isMobileLayout,
   normalizeFolderDetail
@@ -20,9 +19,6 @@ export const navigationMethods = {
     return {
       currentView: this.currentView,
       detail: this.detail ? { ...this.detail } : null,
-      searchQuery: this.searchQuery,
-      searchEntityType: this.searchEntityType,
-      searchEntityReturnView: this.searchEntityReturnView,
       pagedPosition: {
         queryFingerprint,
         anchor,
@@ -46,14 +42,7 @@ export const navigationMethods = {
       );
     }
     this.detailSortOverride = false;
-    this.searchQuery = snapshot.searchQuery || '';
-    this.searchEntityType = PAGED_SEARCH_ENTITY_TYPES.includes(snapshot.searchEntityType)
-      ? snapshot.searchEntityType
-      : null;
-    this.searchEntityReturnView = snapshot.searchEntityReturnView || null;
-    this.searchEntityReturnSnapshot = null;
     this.pendingPagedNavigationPosition = snapshot.pagedPosition || null;
-    if (this.searchInput) this.searchInput.value = this.searchQuery;
     this.clearSelection({ keepMobileSelectionMode: false });
     this.render();
   },
@@ -101,13 +90,8 @@ export const navigationMethods = {
     this.currentView = view || 'tracks';
     this.detail = null;
     this.detailSortOverride = false;
-    this.searchQuery = '';
-    this.searchEntityType = null;
-    this.searchEntityReturnView = null;
-    this.searchEntityReturnSnapshot = null;
     this.navigationReturnSnapshot = null;
     this.clearSelection({ keepMobileSelectionMode: false });
-    if (this.searchInput) this.searchInput.value = '';
     if (pushHistory) this.pushMobileHistory(previousSnapshot);
     this.render();
   },
@@ -136,61 +120,14 @@ export const navigationMethods = {
       );
     }
     this.detailSortOverride = false;
-    this.searchQuery = '';
-    this.searchEntityType = null;
-    this.searchEntityReturnView = null;
-    this.searchEntityReturnSnapshot = null;
     this.clearSelection({ keepMobileSelectionMode: false });
-    if (this.searchInput) this.searchInput.value = '';
     if (pushHistory) this.pushMobileHistory(previousSnapshot);
     this.render();
-  },
-
-  navigateToSearchEntityResults(entityType, { pushHistory = true } = {}) {
-    if (!PAGED_SEARCH_ENTITY_TYPES.includes(entityType) || !this.searchQuery.trim()) return false;
-    this.invalidateNavigationIntent();
-    const previousSnapshot = this.getNavigationSnapshot();
-    this.searchEntityReturnSnapshot = previousSnapshot;
-    this.searchEntityReturnView = this.currentView;
-    this.currentView = DETAIL_VIEW_BY_TYPE[entityType];
-    this.detail = null;
-    this.detailSortOverride = false;
-    this.searchEntityType = entityType;
-    this.clearSelection({ keepMobileSelectionMode: false });
-    if (this.searchInput) this.searchInput.value = this.searchQuery;
-    if (pushHistory) this.pushMobileHistory(previousSnapshot);
-    this.render();
-    return true;
   },
 
   navigateBack({ fromPopState = false } = {}) {
-    if (this.detail?.type === 'folderNode' && (this.searchQuery || this.searchInput?.value)) {
-      this.invalidateNavigationIntent();
-      clearTimeout(this.searchDebounceTimer);
-      this.searchDebounceTimer = null;
-      this.searchQuery = '';
-      this.searchEntityType = null;
-      this.searchEntityReturnView = null;
-      if (this.searchInput) this.searchInput.value = '';
-      this.render();
-      return true;
-    }
     if (isMobileLayout() && !fromPopState && this.mobileHistoryDepth > 0 && typeof globalThis.history?.back === 'function') {
       globalThis.history.back();
-      return true;
-    }
-    if (this.searchEntityType) {
-      this.invalidateNavigationIntent();
-      const returnSnapshot = this.searchEntityReturnSnapshot;
-      this.currentView = returnSnapshot?.currentView || this.searchEntityReturnView || 'tracks';
-      this.searchEntityType = null;
-      this.searchEntityReturnView = null;
-      this.searchEntityReturnSnapshot = null;
-      this.pendingPagedNavigationPosition = returnSnapshot?.pagedPosition || null;
-      this.detail = normalizeFolderDetail(returnSnapshot?.detail);
-      this.clearSelection({ keepMobileSelectionMode: false });
-      if (this.searchInput) this.searchInput.value = this.searchQuery;
-      this.render();
       return true;
     }
     if (this.detail?.type === 'folderNode' && this.detail.path !== '') {
@@ -200,20 +137,15 @@ export const navigationMethods = {
       this.navigateToFolderPath(parentPath, { pushHistory: false });
       return true;
     }
-    if (!this.detail && !this.searchQuery) return false;
+    if (!this.detail) return false;
     this.invalidateNavigationIntent();
     const returnSnapshot = this.navigationReturnSnapshot;
     this.pendingFolderFocusPath = null;
     this.pendingFolderFocusFolderId = null;
     this.detail = null;
-    this.searchQuery = '';
-    this.searchEntityType = null;
-    this.searchEntityReturnView = null;
-    this.searchEntityReturnSnapshot = null;
     this.navigationReturnSnapshot = null;
     this.pendingPagedNavigationPosition = returnSnapshot?.pagedPosition || null;
     this.clearSelection({ keepMobileSelectionMode: false });
-    if (this.searchInput) this.searchInput.value = '';
     this.render();
     return true;
   },
@@ -228,7 +160,6 @@ export const navigationMethods = {
     const snapshot = state?.snapshot ?? null;
     if (!snapshot) return;
     const currentDetail = this.detail?.type === 'folderNode' ? { ...this.detail } : null;
-    const clearCurrentFolderSearch = Boolean(currentDetail && (this.searchQuery || this.searchInput?.value));
     if (Number.isSafeInteger(state.index)) {
       this.mobileHistoryIndex = Math.max(0, state.index);
       this.mobileHistoryDepth = Number.isSafeInteger(state.depth)
@@ -244,25 +175,6 @@ export const navigationMethods = {
         depth: this.mobileHistoryDepth,
         snapshot
       }, '');
-    }
-    if (clearCurrentFolderSearch) {
-      this.invalidateNavigationIntent();
-      clearTimeout(this.searchDebounceTimer);
-      this.searchDebounceTimer = null;
-      this.searchQuery = '';
-      this.searchEntityType = null;
-      this.searchEntityReturnView = null;
-      if (this.searchInput) this.searchInput.value = '';
-      this.render();
-      this.mobileHistoryIndex += 1;
-      this.mobileHistoryDepth += 1;
-      globalThis.history?.pushState?.({
-        effetuneLibrary: true,
-        index: this.mobileHistoryIndex,
-        depth: this.mobileHistoryDepth,
-        snapshot: this.getNavigationSnapshot()
-      }, '');
-      return;
     }
     const targetDetail = normalizeFolderDetail(snapshot.detail);
     this.saveCurrentFolderNavigationPosition();

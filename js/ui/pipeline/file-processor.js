@@ -6,7 +6,7 @@ import {
     snapshotOfflineOutputSettings
 } from '../../audio/offline-output-settings.js';
 import { loadClassicScript } from '../../utils/classic-script-loader.js';
-import { isAndroidHost, withAndroidScreenOn } from '../../android/bridge.js';
+import { isMobileHost, withMobileScreenOn } from '../../mobile/host.js';
 import { AndroidDocuments } from '../../android/documents.js';
 import { SCORE_EXTENSIONS } from '../../midi/score-file.js';
 import { pluginHostFormatsLabel } from '../../native/plugin-host-formats.js';
@@ -199,7 +199,7 @@ export class FileProcessor {
 
         const processingPromise = (async () => {
             try {
-                return await withAndroidScreenOn(operation);
+                return await withMobileScreenOn(operation);
             } finally {
                 if (this.processingPromise === processingPromise) {
                     this.processingPromise = null;
@@ -407,7 +407,7 @@ export class FileProcessor {
     }
 
     scrollToMobileProgress() {
-        if (isAndroidHost() && document.body.classList.contains('layout-mobile')) {
+        if (isMobileHost() && document.body.classList.contains('layout-mobile')) {
             this.dropArea.scrollIntoView({ block: 'center', behavior: 'instant' });
         }
     }
@@ -684,7 +684,7 @@ export class FileProcessor {
             this.showProgress();
             await this._processFilesToElectronFolder(files, result.filePaths[0], outputSettings);
 
-        } else if (isAndroidHost()) {
+        } else if (isMobileHost()) {
             const documents = new AndroidDocuments();
             let directory;
             try { directory = await documents.pick({ kind: 'tree' }); }
@@ -1032,8 +1032,8 @@ export class FileProcessor {
                 window.uiManager.t('ui.downloadSingleFile', { size: (blob.size / (1024 * 1024)).toFixed(1) })) :
                 `Download ${isZip ? 'processed files' : 'processed file'} (${(blob.size / (1024 * 1024)).toFixed(1)} MB)`;
 
-            const android = isAndroidHost();
-            const icon = android
+            const nativeMobile = isMobileHost();
+            const icon = nativeMobile
                 ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>'
                 : '<span class="download-icon">⭳</span>';
             downloadLink.innerHTML = `
@@ -1041,9 +1041,9 @@ export class FileProcessor {
                 ${downloadText}
             `;
 
-            // Clean up object URL when downloaded. Android keeps it until _clearDownload()
+            // Clean up object URL when downloaded. Native mobile apps keep it until _clearDownload()
             // so a cancelled save dialog can be retried with the same result.
-            if (!android) downloadLink.addEventListener('click', () => {
+            if (!nativeMobile) downloadLink.addEventListener('click', () => {
                 setTimeout(() => {
                     URL.revokeObjectURL(downloadUrl);
                     if (this._downloadUrl === downloadUrl) this._downloadUrl = null;

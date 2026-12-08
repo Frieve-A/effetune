@@ -1,6 +1,8 @@
 import { buildDspPipelineDescriptor } from '../js/audio/dsp-pipeline-descriptor.js';
 import { calculateUnderrunRisk } from './benchmark-underrun-risk.js';
 import { bytesToBase64, getAndroidBridge, isAndroidHost } from '../js/android/bridge.js';
+import { isIOSHost } from '../js/ios/bridge.js';
+import { IOSAudioEngine } from '../js/ios/audio-engine.js';
 import '../plugins/multires-spectrum.js';
 import {
     getPluginExecutionCapabilities,
@@ -1469,9 +1471,10 @@ async function createNativeBenchmarkRuntime({ sampleRate, blockSize, dependencie
             bridge: dependencies.androidBridge || getAndroidBridge(), sampleRate, blockSize, warning
         });
     }
-    const bridge = dependencies.audioEngine || globalThis.window?.electronAPI?.audioEngine;
+    const iosEngine = isIOSHost() ? new IOSAudioEngine(dependencies.iosBridge) : null;
+    const bridge = iosEngine || dependencies.audioEngine || globalThis.window?.electronAPI?.audioEngine;
     if (!bridge) throw new DspBenchmarkUnavailableError('Native DSP is unavailable');
-    const connect = dependencies.connectAudioEngine || connectAudioEngine;
+    const connect = iosEngine ? iosEngine.connect.bind(iosEngine) : dependencies.connectAudioEngine || connectAudioEngine;
     const runtime = new NativeBenchmarkRuntime({ connect, bridge, sampleRate, blockSize, warning });
     await runtime.openDriver();
     return runtime;

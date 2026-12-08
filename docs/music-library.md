@@ -8,11 +8,12 @@ lang: en
 
 Music Library indexes selected music folders so you can browse your local collection by tracks, files, albums, artists, genres, subfolders, folders, recently added tracks, or playlists. Playback still goes through the current EffeTune effect pipeline, so you can listen with the same effects used for normal music file playback.
 
-Music Library stores its catalog, artwork cache, and playlists inside the app. It does not edit, rename, move, or delete your audio files.
+Music Library stores its catalog, artwork cache and playlists inside the app. Scanning leaves your audio files unchanged. Writing ReplayGain tags is a separate operation that asks for confirmation.
 
 ## Availability
 
 - **Desktop app:** Uses the full folder scanner and can keep selected folders available between launches. Desktop builds can also show a track in its folder.
+- **Native iOS development build:** Choose a folder in Files to grant access. EffeTune remembers it between launches. If the folder moves or its provider withdraws access, select it again.
 - **PC Chromium browsers with File System Access:** Can keep access to selected folders after a reload. The browser may ask for permission again.
 - **Mobile browsers, Safari, Firefox, and other browsers without File System Access:** Keep access to selected files only for the current page session. The catalog remains stored, but select the folder or files again after every reload so EffeTune can reconnect them.
 
@@ -63,7 +64,13 @@ Use the navigation tabs to browse your collection:
 
 In **Folders**, open a registered root to browse its folders in **Tree view** or switch to **Flat view** to list all tracks inside that root at once. In **Tree view**, single-child folders that contain no direct tracks are combined into one row (such as `Artist / Album`) so you can jump straight to the album folder, while the breadcrumb path lets you open any intermediate folder.
 
-Use **Search library** to filter across tracks, albums, artists, and playlists. Search terms of three or more characters match anywhere in the title, artist, album, genre, file name, or path; one- or two-character terms match word starts. On PC, click track table headers (**Track No.**, **Title**, **Artist**, **Album**, **Genre**, or **Time**) or use the **Sort** list in other views. On mobile, use the **Sort** list to change order in any view outside saved playlists.
+Use **Search library** to filter the current view. Track lists show only matching tracks, and views such as **Albums** and **Artists** show items that contain at least one matching track. Open an item to see its matching tracks. You can also find a playlist by name. If its name contains every search term, opening the playlist shows all its tracks.
+
+In **Folders**, searching in **Tree view** shows matching tracks from the current folder and its subfolders in a single list. Your search stays active when you switch views. Clear the search field or press **Escape** to restore the full list in the current view.
+
+Search terms of three or more characters match anywhere in the title, artist, album, genre, file name, or path; one- or two-character terms match word starts.
+
+On PC, click track table headers (**Track No.**, **Title**, **Artist**, **Album**, **Genre**, or **Time**) or use the **Sort** list in other views. On mobile, use the **Sort** list to change order in any view outside saved playlists.
 
 When a search result, folder level, album, artist, genre, subfolder, or playlist contains 300 tracks or fewer, all tracks are selected by default so you can start playback immediately. Results with 301 tracks or more are not selected automatically; use the row checkboxes, **Select All**, or **Deselect All** to change the selection. On mobile, long-press any track row to show checkboxes and selection controls.
 
@@ -116,7 +123,7 @@ Choose **Analyze Loudness** at the top of Music Library to measure new and chang
 
 EffeTune can measure MP3, AAC, FLAC, WAV, Vorbis and Opus, including supported video soundtracks and individual CUE tracks. Support depends on the decoder. The macOS app also measures ALAC. Analysis supports mono, stereo and 5.1 audio. DSD, MIDI, MusicXML and network tracks are excluded. If files are unavailable, reconnect their folder and run the analysis again.
 
-In the desktop and Android apps, **Write ReplayGain Tags** saves the measurements to eligible FLAC, MP3 and M4A files for use in other players. In the Android app, the files must be in a folder where EffeTune can rename and delete files. Confirming changes the original files and replaces existing ReplayGain tags. The tags reach **Tag Target (LUFS)** in **Audio Configuration** (default −18 LUFS, the ReplayGain standard), regardless of the playback target. With another target and **Prevent Clipping** on, the written gains keep the true peak within **Peak Ceiling (dB)**. CUE tracks are skipped. Measurements stay in the library until you choose to write tags.
+In the desktop, Android and native iOS development apps, **Write ReplayGain Tags** saves the measurements to eligible FLAC, MP3 and M4A files for use in other players. In the Android app, the files must be in a folder where EffeTune can rename and delete files. Confirming changes the original files and replaces existing ReplayGain tags. The tags reach **Tag Target (LUFS)** in **Audio Configuration** (default −18 LUFS, the ReplayGain standard), regardless of the playback target. With another target and **Prevent Clipping** on, the written gains keep the true peak within **Peak Ceiling (dB)**. CUE tracks are skipped. Measurements stay in the library until you choose to write tags. In the iOS development build, select the containing folder in Files. The provider must allow EffeTune to write a temporary file and replace the original. If it only grants read access, keep the results in the library. Tag replacement on iOS devices has yet to be verified.
 
 ## Playlists
 
@@ -147,7 +154,7 @@ When exporting a playlist, enable **Relative paths** if you want the exported M3
 - Clearing browser site data removes the web app's catalog and playlists; export important playlists to keep them.
 - Large collections load progressively as you scroll. Use Music Library in one EffeTune window at a time.
 
-## Music on your network (desktop and Android apps)
+## Music on your network
 
 Use **Library** to browse this device or a discovered music server, and the device selector at the top of the window to choose where selected music plays. Switching the library changes browsing and search only. Adding folders, rescanning and other local library management are available with **This device** selected.
 
@@ -161,11 +168,13 @@ Other music servers show the categories and folder hierarchy they publish; searc
 
 <a id="subsonic"></a>
 
+When this iPhone or iPad is the playback device, music from a server that sends only whole tracks starts after the track has finished downloading.
+
 ### Subsonic / OpenSubsonic servers
 
-In the desktop or Android app, open **Settings > Config... > Network > Subsonic / OpenSubsonic**. Enter **Name**, **Server URL**, **Username**, and **Password**, then choose **Add**. In the Android app, the server URL must start with `https://`. Select the server under **Library** to browse albums, tracks, and server playlists, search, and play or queue music on the selected playback device. Playlist order and repeated tracks are preserved; edit server playlists on the server itself. **Test connection** checks a saved connection, and **Remove** disconnects it.
+In the desktop app, Android app or native iOS development build, open **Settings > Config... > Network > Subsonic / OpenSubsonic**. Enter **Name**, **Server URL**, **Username**, and **Password**, then choose **Add**. On Android and in the iOS development build, the server URL must start with `https://`. Select the server under **Library** to browse albums, tracks, and server playlists, search, and play or queue music on the selected playback device. Playlist order and repeated tracks are preserved; edit server playlists on the server itself. **Test connection** checks a saved connection, and **Remove** disconnects it.
 
-In the PWA, choose **Library > Add music server…** for a direct HTTPS connection. The server must allow browser access (CORS); the connection and sign-in last for the current session. For playback on another device, or when direct browser access fails, add the server on a registered EffeTune desktop or Android app and allow browsing other music servers there. Select the library offered through that device; see [PWA setup](openhome.md#pwa).
+In the PWA, choose **Library > Add music server…** for a direct HTTPS connection. The server must allow browser access (CORS); the connection and sign-in last for the current session. For playback on another device, or when direct browser access fails, add the server on a registered EffeTune desktop app, Android app or native iOS development build and allow browsing other music servers there. Select the library offered through that device; see [PWA setup](openhome.md#pwa).
 
 The original audio is preferred. A server-provided converted stream may be used when the destination needs it; its format and quality can differ from the stored file. EffeTune does not add codecs or convert the audio itself. Available formats and seeking depend on the server and player.
 
@@ -175,6 +184,6 @@ To play individual local files without enabling library sharing, choose another 
 
 ## Shared music in the PWA
 
-The PWA can browse a registered EffeTune desktop or Android app’s shared library and other music servers it permits, and play through this device’s effects or a permitted network player. Local PWA files cannot be sent to another player. See [PWA setup and playback](openhome.md#pwa) for adding a device, browser permissions, and connection requirements.
+The PWA can browse a registered EffeTune desktop app, Android app or native iOS development build’s shared library and other music servers it permits, and play through this device’s effects or a permitted network player. Local PWA files cannot be sent to another player. See [PWA setup and playback](openhome.md#pwa) for adding a device, browser permissions, and connection requirements.
 
 [← Back to README](../README.md)

@@ -243,7 +243,7 @@ label {
 
 input, select {
     width: 100%;
-    padding: 8px 12px;
+    padding: min(8px, var(--et-field-padding-limit, 8px)) 12px;
     background-color: var(--et-surface-17);
     border: 1px solid var(--border-color);
     color: var(--text-color);
@@ -348,7 +348,7 @@ input[type="radio"] {
 
 /* Button Styles */
 button {
-    padding: 8px 16px;
+    padding: max(0px, calc((var(--et-form-control-height) - 1lh) / 2)) 16px;
     border: none;
     border-radius: 4px;
     cursor: pointer;

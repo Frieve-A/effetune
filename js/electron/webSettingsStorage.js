@@ -9,6 +9,8 @@ import {
 } from './power-config-store.js';
 import { normalizeThemeId } from '../theme-registry.mjs';
 import { normalizeOfflineOutputSettings } from '../audio/offline-output-settings.js';
+import { NO_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
+import { isIOSHost } from '../ios/bridge.js';
 
 export const WEB_APP_CONFIG_KEY = 'effetune_app_config';
 export const WEB_AUDIO_PREFERENCES_KEY = 'effetune_audio_preferences';
@@ -529,7 +531,8 @@ export async function saveWebPowerSavingSettings(partialPowerSaving, options = {
 
 export function loadWebAudioPreferences() {
   const preferences = readObject(getLocalStorage(), WEB_AUDIO_PREFERENCES_KEY, null);
-  return preferences ? normalizeWebAudioPreferences(preferences) : null;
+  if (preferences) return normalizeWebAudioPreferences(preferences);
+  return isIOSHost() ? normalizeWebAudioPreferences({ inputDeviceId: NO_AUDIO_INPUT_DEVICE_ID, sampleRate: 48000 }) : null;
 }
 
 export function normalizeWebAudioPreferences(preferences) {

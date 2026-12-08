@@ -9,6 +9,7 @@ import {
   isAudioSessionTypeControlSupported
 } from '../../js/audio/audio-session-type-controller.js';
 import { AudioIOManager } from '../../js/audio/audio-io-manager.js';
+import { NativeInputAdapter } from '../../js/native/input-adapter.js';
 import { NO_AUDIO_INPUT_DEVICE_ID } from '../../js/audio/audio-device-constants.js';
 import { createConsoleHarness, withGlobals } from '../helpers/global-test-utils.mjs';
 
@@ -381,6 +382,35 @@ test('an input the user disabled leaves the platform default untouched', async (
     assert.deepEqual(typeAtGetUserMedia, [], 'no microphone was opened');
     assert.deepEqual(attempts, [AUDIO_SESSION_CAPTURE_TYPE, AUDIO_SESSION_IDLE_TYPE],
       'the acquiring hop is undone as soon as the preference is read');
+  });
+});
+
+test('Core Audio alone owns the iOS microphone and session even when input state changes', async () => {
+  const { session, attempts } = createSession();
+  const commands = [];
+  const windowRef = {
+    location: new URL('http://127.0.0.1:18765/effetune.html'),
+    webkit: { messageHandlers: { effetuneIOS: {
+      postMessage: async message => commands.push(message.command)
+    } } }
+  };
+  await withGlobals({
+    window: windowRef, navigator: { audioSession: session, userAgent: IPHONE_UA }
+  }, async () => {
+    const contextManager = createContextManager();
+    const native = new NativeInputAdapter({ contextManager, isIOSCoreAudio: true });
+    const base = new AudioIOManager(contextManager, { webAudioOwnsInput: false });
+    for (const manager of [base, native]) {
+      for (const state of ['live', 'released']) manager.inputResourceState = state;
+    }
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(attempts, []);
+    assert.deepEqual(commands, []);
+
+    new AudioIOManager(contextManager);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(attempts, ['playback']);
+    assert.deepEqual(commands, ['audio.configure']);
   });
 });
 

@@ -99,6 +99,8 @@ test('Color effect controls fold details, edit levels and mapping, and fit deskt
                 }, { width, locale });
                 assert.deepEqual(violations, [], `${locale} at ${width}px`);
             }
+            const quality = page.locator('.visualizer-editor-navigation .visualizer-quality-label > select');
+            assert.equal((await quality.boundingBox()).height, width === 390 ? 40 : 26);
         }
         assert.deepEqual(await page.evaluate(() => {
             manager.locale = 'en'; view.updateUITexts();

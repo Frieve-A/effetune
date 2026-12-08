@@ -26,10 +26,12 @@ function getLastRule(css, selector) {
   return css.slice(blockStart + 1, blockEnd);
 }
 
+const fixedControlHeight = /(?:^|;)\s*height:\s*(?:40px|var\(--et-mobile-control-height\));/;
+
 function assertControlHeight(rule, selector) {
   assert.match(
     rule,
-    /height:\s*(?:40px|var\(--et-mobile-control-height\));/,
+    fixedControlHeight,
     `${selector} should set 40px height on mobile`
   );
   assert.match(
@@ -65,10 +67,10 @@ function assertSquareIconButton(rule, selector) {
   assert.match(rule, /display:\s*inline-flex;/, `${selector} should use icon-button flex layout`);
 }
 
-test('mobile controls use 40px border-box height and 80px field width', () => {
+test('mobile controls use a 40px minimum height and 80px minimum field width', () => {
   const css = readCss('../../css/effetune-mobile.css');
 
-  assert.match(getRule(css, ':root'), /--et-mobile-control-height:\s*40px;/);
+  assert.match(getRule(readCss('../../css/effetune-theme.css'), ':root'), /--et-mobile-control-height:\s*40px;/);
   assert.match(getRule(css, ':root'), /--et-mobile-field-min-width:\s*80px;/);
   assert.match(getRule(css, ':root'), /--et-mobile-player-primary-button-size:\s*72px;/);
   const radioCheckboxRule = getRule(css, 'body.layout-mobile input[type="radio"]');
@@ -86,7 +88,7 @@ test('mobile controls use 40px border-box height and 80px field width', () => {
   }
   assert.doesNotMatch(
     css,
-    /(?:^|,)\s*body\.layout-mobile[^{,]*\sinput(?!\[|:not)/m,
+    /(?:^|,)\s*body\.layout-mobile[^{,]*\sinput(?!\[|:not|:is\(\s*\[type=[^\]]+\](?:\s*,\s*\[type=[^\]]+\])*\s*\))/m,
     'mobile descendant input sizing selectors should specify an input type or explicit :not() filter'
   );
   assert.doesNotMatch(
@@ -98,8 +100,6 @@ test('mobile controls use 40px border-box height and 80px field width', () => {
   for (const selector of [
     'body.layout-mobile .tab-button',
     'body.layout-mobile .preset-select',
-    'body.layout-mobile select',
-    'body.layout-mobile input:not([type="radio"]):not([type="checkbox"])',
     'body.layout-mobile .toggle-button'
   ]) {
     const rule = getRule(css, selector);
@@ -107,9 +107,24 @@ test('mobile controls use 40px border-box height and 80px field width', () => {
   }
 
   for (const selector of [
+    'body.layout-mobile select,',
+    'body.layout-mobile input:not([type="radio"]):not([type="checkbox"]):not(.vertical-slider) {'
+  ]) {
+    const rule = getRule(css, selector);
+    assert.match(rule, /(?:^|;)\s*height:\s*auto;/);
+    assert.match(rule, /min-height:\s*(?:40px|var\(--et-mobile-control-height\));/);
+    assertFieldMinWidth(rule, selector);
+  }
+
+  for (const selector of [
+    'body.layout-mobile select:is([multiple], [size]:not([size=""], [size="0"], [size="1"]))',
+    'body.layout-mobile input:is([type="range"], [type="color"], [type="file"]):not(.vertical-slider)'
+  ]) {
+    assert.match(getRule(css, selector), fixedControlHeight);
+  }
+
+  for (const selector of [
     'body.layout-mobile .preset-select',
-    'body.layout-mobile select',
-    'body.layout-mobile input:not([type="radio"]):not([type="checkbox"])',
     'body.layout-mobile .plugin-parameter-ui .parameter-row input[type="text"]',
     'body.layout-mobile .plugin-parameter-ui select'
   ]) {

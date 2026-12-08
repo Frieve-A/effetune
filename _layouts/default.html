@@ -69,6 +69,9 @@
             <div class="nav-section">
               <h2>{{ ui.nav_guides }}</h2>
               <a href="{{ overview_url | relative_url }}">{{ ui.overview }}</a>
+              {% assign comparison_url = docs_prefix | append: 'platform-comparison.html' %}
+              {% assign comparison_page = site.pages | where: "url", comparison_url | first %}
+              <a href="{{ comparison_url | relative_url }}">{{ comparison_page.title | escape }}</a>
               <a href="{{ docs_prefix | append: 'faq.html' | relative_url }}">{{ ui.faq_troubleshooting }}</a>
               <a href="{{ docs_prefix | append: 'music-player.html' | relative_url }}">{{ ui.music_player }}</a>
               <a href="{{ docs_prefix | append: 'music-library.html' | relative_url }}">{{ ui.music_library }}</a>
@@ -76,6 +79,7 @@
               <a href="{{ docs_prefix | append: 'bus-function.html' | relative_url }}">{{ ui.bus_function }}</a>
               <a href="{{ docs_prefix | append: 'controller-mapping.html' | relative_url }}">{{ ui.controller_mapping }}</a>
               <a href="{{ docs_prefix | append: 'measurement.html' | relative_url }}">{{ ui.measurement }}</a>
+              <a href="{{ docs_prefix | append: 'room-tuning.html' | relative_url }}">{{ ui.room_tuning }}</a>
               <a href="{{ docs_prefix | append: 'pipeline-analyzer.html' | relative_url }}">{{ ui.pipeline_analyzer }}</a>
               <a href="{{ docs_prefix | append: 'double-blind-test.html' | relative_url }}">{{ ui.double_blind_test }}</a>
               <a href="{{ docs_prefix | append: 'browser-extension.html' | relative_url }}">{{ ui.browser_extension }}</a>

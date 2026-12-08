@@ -1,0 +1,23 @@
+web:
+  web-js: [all, web, js, web-js]
+  web-wasm: [all, web, wasm, web-wasm]
+Windows:
+  win-js: [all, desktop, win, standard, js, win-js]
+  win-wasm: [all, desktop, win, standard, wasm, win-wasm]
+  win-native: [all, desktop, win, desktop-native, win-native]
+macOS:
+  mac-js: [all, desktop, mac, standard, js, mac-js]
+  mac-wasm: [all, desktop, mac, standard, wasm, mac-wasm]
+  mac-native: [all, desktop, mac, desktop-native, mac-native]
+Linux:
+  linux-js: [all, desktop, linux, standard, js, linux-js]
+  linux-wasm: [all, desktop, linux, standard, wasm, linux-wasm]
+  linux-native: [all, desktop, linux, desktop-native, linux-native]
+extension:
+  extension: [all, extension]
+Android:
+  android: [all, android]
+ios:
+  ios: [all, ios]
+library:
+  library: [all, library]

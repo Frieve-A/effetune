@@ -5,6 +5,7 @@ import { LocalInputSources } from './local-input-sources.js';
 import { McuProtocol } from './mcu-protocol.js';
 import { AutomationScheduler } from './automation-scheduler.js';
 import { isAndroidHost, getAndroidBridge } from '../android/bridge.js';
+import { getIOSBridge, isIOSHost } from '../ios/bridge.js';
 import { requestAndroidMidiAccess, prepareAndroidMidiConfiguration, subscribeAndroidMidiActions } from '../android/midi.js';
 
 const DUPLICATE_DEVICE_SEPARATOR = '\0';
@@ -175,7 +176,7 @@ export class MidiControllerManager {
   }
 
   isSupported() {
-    return isAndroidHost(this.window) || typeof this.navigator?.requestMIDIAccess === 'function';
+    return isAndroidHost(this.window) || isIOSHost(this.window) || typeof this.navigator?.requestMIDIAccess === 'function';
   }
 
   listInputs() {
@@ -262,8 +263,9 @@ export class MidiControllerManager {
     if (this.midiAccessStalled) return null;
     let request;
     try {
-      request = isAndroidHost(this.window) ? requestAndroidMidiAccess()
-        : Promise.resolve(this.navigator.requestMIDIAccess({ sysex }));
+      if (isIOSHost(this.window)) request = requestAndroidMidiAccess(getIOSBridge(this.window), { closeInputs: true });
+      else if (isAndroidHost(this.window)) request = requestAndroidMidiAccess();
+      else request = Promise.resolve(this.navigator.requestMIDIAccess({ sysex }));
     } catch (error) {
       request = Promise.reject(error);
     }

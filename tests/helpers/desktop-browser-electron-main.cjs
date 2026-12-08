@@ -22,15 +22,19 @@ if (process.env.EFFETUNE_AUDIO_ENGINE_NULL === '1') {
   const start = AudioEngineHost.prototype.start;
   const attach = AudioEngineHost.prototype.attachNetwork;
   let manualClock = process.env.EFFETUNE_BROWSER_TEST_MANUAL_AUDIO_CLOCK === '1';
+  let totalNonSilentPackets = 0;
   AudioEngineHost.prototype.attachNetwork = function () {
     const port = attach.call(this);
     if (port && !port.fixtureCounts) {
       port.fixtureCounts = {registration:(globalThis.fixtureAudioNetwork?.registration || 0) + 1,
-        packets:0,acknowledged:0,nonSilent:0};
+        packets:0,acknowledged:0,nonSilent:0,get totalNonSilent() { return totalNonSilentPackets; }};
       port.on('message',({data}) => {
         if (data.type !== 'pcm') return;
         ++port.fixtureCounts.packets;
-        if (new Int16Array(data.data).some(sample => Math.abs(sample) > 8)) ++port.fixtureCounts.nonSilent;
+        if (new Int16Array(data.data).some(sample => Math.abs(sample) > 8)) {
+          ++port.fixtureCounts.nonSilent;
+          ++totalNonSilentPackets;
+        }
       });
       const post = port.postMessage;
       port.postMessage = message => {

@@ -57,6 +57,8 @@ test('first connection requests approval without accepting a pairing link and mo
     const approval = deferred();
     const requests = [];
     const { controller, container } = fixture({
+        canManageConnection: id => id !== 'A',
+        manageConnection() { assert.fail('A discovered player uses explicit approval'); },
         getConnection: async () => ({ registered: false, requestAvailable: true }),
         requestConnection: (playerId, requestId) => { requests.push({ playerId, requestId }); return approval.promise; },
         cancelConnectionRequest: async () => true

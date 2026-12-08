@@ -68,7 +68,10 @@ public final class AudioService extends Service {
         void complete(JSONObject result, HostError error);
         default void permissionWaiting(boolean waiting) { }
     }
-    interface Events { void send(String name, JSONObject value); }
+    interface Events {
+        void send(String name, JSONObject value);
+        default void telemetry(Consumer<Events> collect) { collect.accept(this); }
+    }
     static final class HostError extends Exception {
         final String code;
         HostError(String code, String message) { super(message); this.code = code; }
@@ -4147,17 +4150,8 @@ public final class AudioService extends Service {
         return new int[] {channel, channel};
     }
 
-    private byte[] validatedTelemetry(byte[] data) {
-        if (data == null) return null;
-        ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
-        for (int offset = 0; offset < data.length;) {
-            if (data.length - offset < 16) return null;
-            int bytes = (16 + Short.toUnsignedInt(buffer.getShort(offset + 12)) + 3) & ~3;
-            int tap = buffer.getInt(offset + 4);
-            if (bytes > data.length - offset || !instanceTypes.containsKey(Integer.toString(tap)) && !visualizerTaps.contains(tap)) return null;
-            offset += bytes;
-        }
-        return data;
+    private boolean knownTelemetryTap(int tap) {
+        return instanceTypes.containsKey(Integer.toString(tap)) || visualizerTaps.contains(tap);
     }
 
     private void publishRuntimeEvents() {
@@ -4534,15 +4528,25 @@ public final class AudioService extends Service {
     };
 
     private boolean telemetryScheduled;
+    private final TelemetryBatch waitingTelemetry = new TelemetryBatch();
+    private long waitingTelemetryInstanceEpoch;
     private boolean telemetryWanted() { return engine != null && visible && telemetryVisible && events != null; }
 
     // Forwards telemetry at the Session generation rate (30 Hz) only while the UI shows it; the 100 ms tick restarts it.
     private final Runnable telemetryTick = new Runnable() {
         @Override public void run() {
-            if (!telemetryWanted()) { telemetryScheduled = false; return; }
-            double[] clock = engine.getVisualClock();
-            publishTelemetry(clock);
-            publishSpectrum(clock);
+            if (!telemetryWanted()) {
+                waitingTelemetry.clear();
+                telemetryScheduled = false;
+                return;
+            }
+            events.telemetry(output -> {
+                double[] clock = output == null ? null : engine.getVisualClock();
+                publishTelemetry(output, clock);
+                // Spectrum analysis runs in the drain, so keep consuming audio blocks even while
+                // there is no renderer credit. Only the display frames are discarded.
+                publishSpectrum(output, clock);
+            });
             control.postDelayed(this, 33);
         }
     };
@@ -4558,21 +4562,24 @@ public final class AudioService extends Service {
     }
 
     // One desktop dspTelemetry message per packet; see NativeEngine::telemetryPackets for the header.
-    private void publishTelemetry(double[] clock) {
-        byte[] data = engine.readTelemetryPackets();
-        if (data == null) return;
-        ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+    private void publishTelemetry(Events output, double[] clock) {
+        if (waitingTelemetryInstanceEpoch != instanceEpoch) {
+            waitingTelemetry.clear();
+            waitingTelemetryInstanceEpoch = instanceEpoch;
+        }
+        var packets = TelemetryBatch.read(engine.readTelemetryPackets(), this::knownTelemetryTap);
+        if (output == null || !waitingTelemetry.isEmpty()) {
+            waitingTelemetry.retain(packets, this::knownTelemetryTap);
+            if (output == null) return;
+            packets = waitingTelemetry.drain();
+        }
         try {
-            for (int offset = 0; data.length - offset >= 40;) {
-                int bytes = buffer.getInt(offset + 24), stage = buffer.getInt(offset + 32);
-                if (bytes < 0 || bytes > data.length - offset - 40) return;
-                byte[] packet = validatedTelemetry(Arrays.copyOfRange(data, offset + 40, offset + 40 + bytes));
-                if (packet != null && packet.length > 0) send("telemetry", withVisualClock(object("revision", revision,
-                        "packet", Base64.encodeToString(packet, Base64.NO_WRAP), "endFrame", buffer.getLong(offset),
-                        "mixerEndFrame", buffer.getLong(offset + 8), "contextFrameOffset", 0, "routeRevision", buffer.getLong(offset + 16),
-                        "droppedFrames", Integer.toUnsignedLong(buffer.getInt(offset + 28)),
-                        "visualizerTapStage", TELEMETRY_TAP_STAGES[stage >= 0 && stage < 4 ? stage : 0]), clock));
-                offset += 40 + bytes;
+            for (TelemetryBatch.Packet packet : packets) {
+                TelemetryBatch.Timing timing = packet.timing();
+                output.send("telemetry", withVisualClock(object("revision", revision,
+                        "packet", Base64.encodeToString(packet.data(), Base64.NO_WRAP), "endFrame", timing.endFrame(),
+                        "mixerEndFrame", timing.mixerEndFrame(), "contextFrameOffset", 0, "routeRevision", timing.routeRevision(),
+                        "droppedFrames", packet.dropped(), "visualizerTapStage", TELEMETRY_TAP_STAGES[timing.stage()]), clock));
             }
         } catch (JSONException error) { Log.w("EffeTuneTelemetry", "Telemetry dropped", error); }
     }
@@ -4585,9 +4592,9 @@ public final class AudioService extends Service {
     }
 
     // One desktop spectrumOverlay message per frame; see packSpectrumFrame in native_engine.cpp for the layout.
-    private void publishSpectrum(double[] clock) {
+    private void publishSpectrum(Events output, double[] clock) {
         byte[] data = engine.drainSpectrum();
-        if (data == null) return;
+        if (output == null || data == null) return;
         ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         try {
             for (int offset = 0; data.length - offset >= 188;) {
@@ -4612,7 +4619,7 @@ public final class AudioService extends Service {
                     message.put("outputSpectrum", spectrumAnalysis(f, 17, rate));
                     if (compare) message.put("inputSpectrum", spectrumAnalysis(f, 11, rate));
                 }
-                send("spectrum-overlay", withVisualClock(message, clock));
+                output.send("spectrum-overlay", withVisualClock(message, clock));
                 offset += (int) bytes;
             }
         } catch (JSONException error) { Log.w("EffeTuneTelemetry", "Spectrum overlay dropped", error); }

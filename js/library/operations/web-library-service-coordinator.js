@@ -6,6 +6,7 @@ import { validateBulkOperationStart } from './bulk-operation-protocol.js';
 import { assertRepositoryContract, createRepositoryError } from '../repository/contract-errors.js';
 import { WebFileSystemScanAdapter, queryFolderPermission } from '../scan/web-file-system-adapter.js';
 import { parsePlaylistStream } from '../playlists/playlist-stream.js';
+import { isIOSDocumentUri } from '../../ios/documents.js';
 
 const SUPPORTED_OPERATION_KINDS = new Set(['play', 'playNext', 'queue', 'addToPlaylist', 'importPlaylist']);
 const PLAYBACK_OPERATION_KINDS = new Set(['play', 'playNext', 'queue']);
@@ -450,7 +451,10 @@ export class WebLibraryServiceCoordinator {
       endFrame: track.endFrame,
       durationSec: track.durationSec,
       physicalSourceKey: track.physicalSourceKey,
-      ...(file?.androidUri ? { uri: file.androidUri } : { file })
+      ...(isIOSDocumentUri(file?.androidUri)
+        ? { file: { kind: 'android-document', uri: file.androidUri, name: file.name, mimeType: file.type,
+            size: file.size, lastModified: file.lastModified } }
+        : (file?.androidUri ? { uri: file.androidUri } : { file }))
     };
   }
 

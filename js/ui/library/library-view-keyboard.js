@@ -72,7 +72,7 @@ export const keyboardMethods = {
         return;
       }
     }
-    if (event.key === 'ArrowLeft' && (this.detail || this.searchEntityType) &&
+    if (event.key === 'ArrowLeft' && this.detail &&
         !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       this.navigateBack();
@@ -144,29 +144,17 @@ export const keyboardMethods = {
       this.closePlaylistMenu();
       return true;
     }
+    if (this.searchQuery || this.searchInput?.value) {
+      event.preventDefault?.();
+      this.clearSearch();
+      return true;
+    }
     if (this.getPagedSelectionProjection().hasAny || this.pagedMobileSelectionActive) {
       event.preventDefault?.();
       this.clearSelection({ keepMobileSelectionMode: false });
       if (this.pagedState?.phase === 'committed') {
         this.refreshPagedSelectionState();
       }
-      return true;
-    }
-    if (this.searchEntityType) {
-      event.preventDefault?.();
-      this.navigateBack();
-      return true;
-    }
-    if (this.searchQuery || this.searchInput?.value) {
-      event.preventDefault?.();
-      this.invalidateNavigationIntent();
-      clearTimeout(this.searchDebounceTimer);
-      this.searchDebounceTimer = null;
-      this.searchQuery = '';
-      this.searchEntityType = null;
-      this.searchEntityReturnView = null;
-      if (this.searchInput) this.searchInput.value = '';
-      this.render();
       return true;
     }
     if (this.detail) {

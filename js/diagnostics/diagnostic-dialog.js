@@ -1,11 +1,13 @@
 import { AndroidDocuments } from '../android/documents.js';
-import { isAndroidHost } from '../android/bridge.js';
+import { isIOSHost } from '../ios/bridge.js';
+import { getMobileBridge, isMobileHost } from '../mobile/host.js';
 import { collectDiagnosticFile } from './diagnostic-bundle.js';
+import { copyTextToClipboard } from '../utils/clipboard-utils.js';
 
 const SUMMARY_REFRESH_MS = 1000;
 
 async function saveFile(win, file, androidDocuments) {
-    if (win.electronAPI) {
+    if (!isMobileHost(win) && win.electronAPI) {
         const result = await win.electronAPI.showSaveDialog({
             defaultPath: file.name, filters: [{ name: 'Text', extensions: ['txt'] }]
         });
@@ -15,11 +17,12 @@ async function saveFile(win, file, androidDocuments) {
         return 'saved';
     }
     const blob = new Blob([file.text], { type: 'text/plain;charset=utf-8' });
-    if (isAndroidHost(win)) {
-        const documents = androidDocuments || new AndroidDocuments();
+    if (isMobileHost(win)) {
+        const documents = androidDocuments || new AndroidDocuments(getMobileBridge(win));
         try {
             const selected = await documents.pick({ kind: 'save', name: file.name, mimeType: 'text/plain' });
             await documents.write(selected.uri, blob);
+            if (isIOSHost(win)) await documents.bridge.request('documents.finishExport', { uri: selected.uri });
         } catch (error) {
             if (error?.name === 'AbortError') return null;
             throw error;
@@ -76,10 +79,11 @@ export async function openDiagnosticDialog({
     status.setAttribute('role', 'status');
     const actions = element('div', 'backup-restore-actions');
     const save = element('button', 'backup-restore-primary', translate('browser.save', 'Save'));
+    const copy = element('button', '', translate('menu.edit.copy', 'Copy'));
     const close = element('button', '', translate('backupRestore.action.close', 'Close'));
-    save.type = close.type = 'button';
-    save.disabled = true;
-    actions.append(save, close);
+    save.type = copy.type = close.type = 'button';
+    save.disabled = copy.disabled = true;
+    actions.append(save, copy, close);
     fileSection.appendChild(details);
     dialog.append(header, overview, fileSection, status, actions);
     overlay.appendChild(dialog);
@@ -108,7 +112,15 @@ export async function openDiagnosticDialog({
         const file = await collect(win, translate);
         overview.textContent = file.summary;
         preview.textContent = file.text;
-        save.disabled = false;
+        save.disabled = copy.disabled = false;
+        copy.addEventListener('click', async () => {
+            if (await copyTextToClipboard(file.text)) {
+                status.textContent = translate('dialog.remoteControl.copied', 'Copied');
+            } else {
+                details.open = true;
+                status.textContent = translate('diagnostics.copyFailed', 'Select the file contents and copy them manually.');
+            }
+        });
         // Clock offsets and running latencies keep changing, so the overview follows them while the dialog is open.
         // The file preview stays as collected so that it matches the saved file.
         let refreshing = false;

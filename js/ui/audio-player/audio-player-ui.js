@@ -1,4 +1,5 @@
 import { getSettingsStorage } from '../../settings-storage.js';
+import { isIOSHost } from '../../ios/bridge.js';
 /**
  * AudioPlayerUI - Handles player UI creation and management
  * Manages user input and display updates
@@ -512,6 +513,15 @@ export class AudioPlayerUI {
     this.videoExpandButton.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg>';
     this.artworkImage.parentNode.appendChild(this.videoExpandButton);
     this.videoExpandButton.addEventListener('click', () => this.setVideoExpanded(!this.videoExpanded));
+    if (isIOSHost()) {
+      this.iosPipButton = document.createElement('button');
+      this.iosPipButton.className = 'player-button player-video-expand ios-video-pip';
+      this.iosPipButton.type = 'button';
+      this.iosPipButton.hidden = true;
+      this.iosPipButton.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="15" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1"/></svg>';
+      this.iosPipButton.addEventListener('click', () => this.toggleIOSPip());
+      this.artworkImage.parentNode.appendChild(this.iosPipButton);
+    }
     for (const eventName of ['pointerenter', 'pointermove', 'pointerdown', 'focusin', 'keydown']) {
       container.addEventListener(eventName, () => this.showVideoControls());
     }
@@ -1240,6 +1250,7 @@ export class AudioPlayerUI {
 
   applyVideoElement(state, refresh = false) {
     const video = this.video.element;
+    this.updateIOSPip(video ? this.audioPlayer.audioElement : null);
     const changed = this.videoElement !== video;
     if (!changed && !refresh) return;
     if (changed) {
@@ -1271,6 +1282,45 @@ export class AudioPlayerUI {
     }
     if (changed || video) this.applyArtwork(state?.artworkUrl || '');
     if (changed) this.refreshVideoRotation();
+  }
+
+  updateIOSPip(source) {
+    if (!this.iosPipButton) return;
+    const next = typeof source?.webkitSetPresentationMode === 'function' && source.tagName === 'VIDEO' ? source : null;
+    if (next !== this.iosPipSource) {
+      const previous = this.iosPipSource;
+      previous?.removeEventListener('loadedmetadata', this.syncIOSPipButton);
+      previous?.removeEventListener('webkitpresentationmodechanged', this.syncIOSPipButton);
+      try {
+        if (previous?.webkitPresentationMode === 'picture-in-picture') previous.webkitSetPresentationMode('inline');
+      } catch (error) { console.warn('Picture in Picture could not close:', error); }
+      if (previous?.classList.contains('ios-pip-source')) previous.remove();
+      this.iosPipSource = next;
+      this.syncIOSPipButton ??= () => this.updateIOSPip(this.iosPipSource);
+      next?.addEventListener('loadedmetadata', this.syncIOSPipButton);
+      next?.addEventListener('webkitpresentationmodechanged', this.syncIOSPipButton);
+    }
+    const active = next?.webkitPresentationMode === 'picture-in-picture';
+    this.iosPipButton.hidden = !next?.webkitSupportsPresentationMode?.('picture-in-picture');
+    const title = this.t(active ? 'ui.title.exitPictureInPicture' : 'ui.title.pictureInPicture');
+    this.iosPipButton.title = title;
+    this.iosPipButton.setAttribute('aria-label', title);
+    this.iosPipButton.setAttribute('aria-pressed', String(active));
+  }
+
+  toggleIOSPip() {
+    const source = this.iosPipSource;
+    if (!source?.webkitSupportsPresentationMode?.('picture-in-picture')) return;
+    try {
+      if (!source.isConnected) {
+        source.classList.add('ios-pip-source');
+        this.container.appendChild(source);
+      }
+      source.webkitSetPresentationMode(source.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+    } catch (error) {
+      console.warn('Picture in Picture could not be opened:', error);
+      window.uiManager?.setError?.('error.pictureInPictureFailed', true);
+    }
   }
 
   refreshVideoPlayback() {
@@ -2196,6 +2246,8 @@ export class AudioPlayerUI {
     window.removeEventListener?.('resize', this.onVideoViewportChange);
     this.video.setEnabled(false);
     this.videoElement = null;
+    this.updateIOSPip(null);
+    this.iosPipButton = null;
     this.refreshVideoPlayback();
     this.videoExpandButton = null;
     this.documentRef?.removeEventListener?.('keydown', this.onVideoKeyDown, true);

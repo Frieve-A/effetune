@@ -15,13 +15,16 @@ import {
   saveAudioPreferences
 } from './audio-preference-store.js';
 import { APP_AUDIO_INPUT_DEVICE_ID, NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
+import { findPreferredOutputDevice } from '../audio/output-device-selection.js';
 import { bindAppAudioPicker } from './app-audio-picker.js';
 import { evaluateSystemAudioGuard } from '../audio/system-audio-guard.js';
 import { isAndroidHost, getAndroidBridge } from '../android/bridge.js';
+import { isIOSHost, getIOSBridge } from '../ios/bridge.js';
 import { nativeBufferControls, nativeBufferFields, bufferValue, desktopBufferSettings } from '../audio/native-buffer-settings.js';
 import { bindMidiDeviceSettings } from '../midi/device-settings.js';
 import { computeAutoTarget, getLoudnessClient } from '../ui/audio-player/replay-gain.js';
 import { nativeDriverFor, driverName, listDriverDevices, selectDriverDevices } from './audio-drivers.js';
+import { iosAudioDriver } from '../ios/audio-engine.js';
 export { isPlayerPreferenceOnlyChange, loadAudioPreferences, saveAudioPreferences };
 
 /**
@@ -29,7 +32,16 @@ export { isPlayerPreferenceOnlyChange, loadAudioPreferences, saveAudioPreference
  * @param {boolean} isElectron - Whether running in Electron environment
  * @returns {Promise<Array>} List of audio devices
  */
-export async function getAudioDevices(isElectron) {
+export async function getAudioDevices(isElectron, iosRoutes) {
+  if (isIOSHost()) {
+    const { inputs, outputs } = iosRoutes ?? await getIOSBridge().request('audio.routes');
+    const defaultLabel = window.uiManager?.t('dialog.audioConfig.driver.defaultDevice');
+    return [
+      { deviceId: 'default', kind: 'audioinput', label: defaultLabel },
+      ...inputs.map(device => ({ deviceId: device.id, label: device.label, kind: 'audioinput' })),
+      { deviceId: 'default', kind: 'audiooutput', label: outputs.map(device => device.label).join(', ') || defaultLabel }
+    ];
+  }
   if (isAndroidHost()) {
     const devices = await getAndroidBridge().request('audio.devices');
     // Native id 0 is the system default route; the dialog adds the single None input itself.
@@ -97,6 +109,7 @@ export async function getAudioDevices(isElectron) {
 }
 
 function getOutputDeviceSupport(isElectron) {
+  if (isIOSHost()) return { supported: false };
   if (isAndroidHost()) return { supported: true, reason: '' };
   if (isElectron) {
     return { supported: true, reason: '' };
@@ -159,6 +172,7 @@ function audioPipelineConfigurationEqual(left, right) {
     useWasmDsp: true,
     outputChannels: 2,
     latencyHint: 'interactive',
+    wasapiExclusive: false,
     ...desktopBufferSettings()
   };
   return Object.entries(defaults).every(([key, fallback]) =>
@@ -205,6 +219,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
     const driverBridge = isElectron && window.electronAPI?.audioEngine;
     const platform = window.electronAPI?.platform;
     const nativeDriver = nativeDriverFor(platform);
+    const exclusiveOffered = driverBridge && platform === 'win32';
     let driver = driverBridge && audioPreferences.audioDriver === nativeDriver ? nativeDriver : 'standard';
     const originalDriver = driver;
     const translate = key => window.uiManager?.t(key);
@@ -220,7 +235,9 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         return null;
       }) : null;
     const initialNative = driver !== 'standard' ? await nativeListing : null;
-    const devices = driver === 'standard' ? await getAudioDevices(isElectron) : initialNative?.devices || [];
+    const iosHost = isIOSHost();
+    let iosRoutes = iosHost ? await getIOSBridge().request('audio.routes') : null;
+    const devices = driver === 'standard' ? await getAudioDevices(isElectron, iosRoutes) : initialNative?.devices || [];
     
     // Group devices by kind
     let inputDevices = devices.filter(device => device.kind === 'audioinput');
@@ -235,6 +252,12 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       outputDevices.push({ deviceId: 'default', kind: 'audiooutput', label: 'Default Speaker' });
     }
 
+    if (iosHost && !iosRoutes.inputCapable && audioPreferences.inputDeviceId &&
+        !['default', NO_AUDIO_INPUT_DEVICE_ID].includes(audioPreferences.inputDeviceId) &&
+        !inputDevices.some(item => item.deviceId === audioPreferences.inputDeviceId)) {
+      inputDevices.push({ deviceId: audioPreferences.inputDeviceId, kind: 'audioinput',
+        label: audioPreferences.inputDeviceLabel || translate('dialog.audioConfig.inputDevice') });
+    }
     if (driver !== 'standard' && !initialNative) {
       // A failed query provides no evidence that a saved device disappeared.
       for (const [key,kind,options] of [['input','audioinput',inputDevices],['output','audiooutput',outputDevices]]) {
@@ -302,13 +325,14 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
     
     // Create dialog HTML
     const dialogHTML = `
-      <div class="audio-config-dialog${androidHost ? '' : ' audio-config-dialog-wide'}">
+      <div class="audio-config-dialog${androidHost || iosHost ? '' : ' audio-config-dialog-wide'}">
         <h2>${t('dialog.audioConfig.title')}</h2>
         <div class="audio-config-content">
           <div class="audio-config-column">
             <div class="device-section">
               <label for="input-device">${t('dialog.audioConfig.inputDevice')}</label>
               <select id="input-device"></select>
+              ${iosHost ? `<button type="button" class="header-button" id="ios-list-inputs">${t('dialog.audioConfig.listInputs')}</button>` : ''}
               ${appAudio ? `<div id="app-audio-picker" hidden>
                 <label for="app-audio-target">${t('dialog.audioConfig.appAudio.target')}</label>
                 <select id="app-audio-target"></select>
@@ -323,11 +347,19 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
               </div>
             </div>
             <div class="device-section">
-              ${driverBridge ? `<label for="audio-driver">${t('dialog.audioConfig.driver')}</label>
+              ${driverBridge || iosHost ? `<label for="audio-driver">${t('dialog.audioConfig.driver')}</label>
               <select id="audio-driver"></select>` : ''}
               <label for="output-device">${t('dialog.audioConfig.outputDevice')}</label>
               <select id="output-device"></select>
+              ${iosHost ? `<button type="button" class="header-button" id="ios-output-route">${t('dialog.audioConfig.outputDevice.showSystemRoutes')}</button>` : ''}
               <div class="device-help" id="output-device-support-message"></div>
+              ${exclusiveOffered ? `<div id="wasapi-exclusive-section" hidden>
+                <div class="checkbox-container">
+                  <input type="checkbox" id="wasapi-exclusive" aria-describedby="wasapi-exclusive-help" ${audioPreferences.wasapiExclusive ? 'checked' : ''}>
+                  <label for="wasapi-exclusive">${t('dialog.audioConfig.driver.exclusiveMode')}</label>
+                </div>
+                <div class="device-help" id="wasapi-exclusive-help">${t('dialog.audioConfig.driver.exclusiveHelp')}</div>
+              </div>` : ''}
             </div>
             <div class="device-section">
               <label for="output-channels">${t('dialog.audioConfig.outputChannels')}</label>
@@ -349,7 +381,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
               <label for="latency">${t('dialog.audioConfig.latency')}</label>
               <select id="latency"></select>
             </div>
-            ${driverBridge || androidHost ? `<div class="device-section" id="native-buffer-section" hidden>
+            ${driverBridge || androidHost || iosHost ? `<div class="device-section" id="native-buffer-section" hidden>
               <label for="native-buffer-size" id="native-buffer-label"></label>
               <select id="native-buffer-size"></select>
               <div id="native-buffer-periods-section" hidden>
@@ -477,6 +509,8 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       }
       .audio-config-dialog .device-section :is(select, input[type="number"]) {
         width: 100%;
+        height: auto;
+        min-height: max(35px, var(--et-form-control-height));
         box-sizing: border-box;
         padding: 8px;
         background-color: var(--et-surface-13);
@@ -484,11 +518,9 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         border: 1px solid var(--et-surface-20);
         border-radius: 4px;
       }
-      .audio-config-dialog :is(#midi-input-device, #midi-output-device, #refresh-midi-devices) {
-        min-height: 35px;
-      }
       .audio-config-dialog #refresh-midi-devices {
         box-sizing: border-box;
+        min-height: max(35px, var(--et-form-control-height));
         margin-top: 8px;
         max-width: 100%;
         padding: 4px 10px;
@@ -496,9 +528,6 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       }
       .audio-config-dialog :is(#reset-native-buffer, #native-buffer-periods-section) {
         margin-top: 8px;
-      }
-      body.layout-mobile .audio-config-dialog :is(#midi-input-device, #midi-output-device, #refresh-midi-devices) {
-        min-height: var(--et-mobile-control-height);
       }
       .audio-config-dialog .device-help {
         color: var(--et-surface-74);
@@ -555,7 +584,55 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       inputDeviceOptions,
       getSelectedInputDeviceId(inputDeviceOptions, audioPreferences?.inputDeviceId || 'default', inputDevices)
     );
-    replaceOptions(outputSelect, outputDevices, audioPreferences?.outputDeviceId || 'default');
+    let selectedOutput = audioPreferences.outputDeviceId || 'default';
+    let unavailableOutput;
+    if (isElectron && (outputSupport.supported || driver !== 'standard') && selectedOutput !== 'default') {
+      const savedOutput = driver === 'standard'
+        ? findPreferredOutputDevice(outputDevices, audioPreferences)
+        : outputDevices.find(device => device.deviceId === selectedOutput);
+      if (savedOutput) {
+        selectedOutput = savedOutput.deviceId;
+      } else {
+        // Applying other settings while this device is disconnected must keep the selection.
+        unavailableOutput = { deviceId: selectedOutput, kind: 'audiooutput',
+          label: audioPreferences.outputDeviceLabel };
+      }
+    }
+    replaceOptions(outputSelect, unavailableOutput ? [...outputDevices, {
+      ...unavailableOutput, label: unavailableOutput.label || t('dialog.audioConfig.outputDevice')
+    }] : outputDevices, selectedOutput);
+    let detachIOSRoutes;
+    if (iosHost) {
+      const bridge = getIOSBridge();
+      document.getElementById('ios-output-route').addEventListener('click', () => {
+        void bridge.request('audio.showRoutes').catch(error => {
+          console.warn('The iOS audio output picker could not open:', error);
+          window.uiManager?.setError?.('error.audioOutputRoutePickerFailed', true);
+        });
+      });
+      const refreshInputs = inputs => {
+        inputDevices = [{ deviceId: 'default', label: defaultDeviceLabel, kind: 'audioinput' },
+          ...inputs.map(device => ({ deviceId: device.id, label: device.label, kind: 'audioinput' }))];
+        inputDeviceOptions = inputOptionsFor(driver);
+        replaceOptions(inputSelect, inputDeviceOptions,
+          getSelectedInputDeviceId(inputDeviceOptions, inputSelect.value, inputDevices));
+      };
+      const listInputs = document.getElementById('ios-list-inputs');
+      listInputs.addEventListener('click', async () => {
+        listInputs.disabled = true;
+        try { refreshInputs((await bridge.request('audio.listInputs')).inputs); }
+        catch (error) {
+          console.warn('iOS input enumeration failed:', error);
+          window.uiManager?.setError?.('error.audioInputUnavailable', true);
+        } finally { listInputs.disabled = false; }
+      });
+      detachIOSRoutes = bridge.on('audio.routeChanged', routes => {
+        iosRoutes = routes;
+        outputSelect.children[0].textContent = routes.outputs.map(device => device.label).join(', ') || defaultDeviceLabel;
+        if (routes.inputCapable) refreshInputs(routes.inputs);
+        updateBufferControls();
+      });
+    }
     const appPicker = appAudio ? bindAppAudioPicker({input:inputSelect, output:outputSelect,
       manager:window.audioManager,t,replaceOptions}) : null;
     const channelSelect = document.getElementById('output-channels');
@@ -600,14 +677,17 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       })[value]
     );
     let backend = initialNative?.backend;
-    const bufferDraft = { ...audioPreferences };
+    const bufferDraft = { ...audioPreferences, ...(iosHost && { iosBufferMs: iosRoutes.preferredBufferMs }) };
     const bufferSection = document.getElementById('native-buffer-section');
     const bufferSelect = document.getElementById('native-buffer-size');
     const periodsSelect = document.getElementById('native-buffer-periods');
-    const bufferFields = () => nativeBufferFields(androidHost ? 'android' : platform, backend);
+    const exclusiveSection = document.getElementById('wasapi-exclusive-section');
+    const exclusiveCheckbox = document.getElementById('wasapi-exclusive');
+    const bufferFields = () => nativeBufferFields(iosHost ? 'ios' : androidHost ? 'android' : platform, backend);
     const updateBufferControls = () => {
-      const native = androidHost || driver !== 'standard';
+      const native = iosHost || androidHost || driver !== 'standard';
       document.getElementById('latency-section').hidden = native;
+      if (exclusiveSection) exclusiveSection.hidden = driver !== nativeDriver;
       if (!bufferSection) return;
       const [size, periods] = bufferFields();
       bufferSection.hidden = !native || !size;
@@ -617,13 +697,14 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       const session = window.audioManager?.session;
       const currentOutput = androidHost ? audioPreferences.outputDeviceId : window.audioManager?.openSettings?.outputDeviceId;
       const sameOutput = !window.audioManager?.failed && driver === originalDriver && outputSelect.value === currentOutput;
-      const rate = sameOutput && (androidHost ? nativeAudio?.deviceSampleRate : session?.deviceRate);
-      const frames = androidHost ? nativeAudio?.outputBufferFrames : session?.outputBufferFrames;
+      const rate = iosHost ? iosRoutes.sampleRate : sameOutput && (androidHost ? nativeAudio?.deviceSampleRate : session?.deviceRate);
+      const frames = iosHost ? Math.round(iosRoutes.bufferDuration * rate) : androidHost ? nativeAudio?.outputBufferFrames : session?.outputBufferFrames;
       document.getElementById('native-buffer-active').textContent = rate > 0 && frames > 0
         ? t('dialog.audioConfig.buffer.active', { frames, ms: (frames * 1000 / rate).toFixed(2) }) : '';
       for (const [key, select] of [[size, bufferSelect], [periods, periodsSelect]]) {
         if (!key) continue;
         replaceValueOptions(select, nativeBufferControls[key].values, bufferValue(key, bufferDraft), value => {
+          if (key === 'iosBufferMs' && value === 0) return defaultDeviceLabel;
           if (key === 'androidBufferBursts' && value <= 0)
             return t(value === 0 ? 'dialog.audioConfig.buffer.adaptive' : 'dialog.audioConfig.buffer.system');
           const count = key.endsWith('Frames') ? value : key === 'androidBufferBursts' ? value * nativeAudio?.outputBurstFrames : 0;
@@ -728,11 +809,17 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
     let applyInProgress = true;
     let loadingDriver = false, refreshRevision = 0;
     const driverSelect = driverBridge && document.getElementById('audio-driver');
+    const iosDriverSelect = iosHost && document.getElementById('audio-driver');
     const useWasmDspCheckbox = document.getElementById('use-wasm-dsp');
     const updateWasmDspAvailability = selectedDriver => {
       if (useWasmDspCheckbox) useWasmDspCheckbox.disabled = selectedDriver !== 'standard';
     };
-    updateWasmDspAvailability(driver);
+    updateWasmDspAvailability(iosHost ? iosAudioDriver(audioPreferences) : driver);
+    if (iosDriverSelect) {
+      replaceValueOptions(iosDriverSelect, ['coreaudio', 'standard'], iosAudioDriver(audioPreferences),
+        value => value === 'standard' ? t('dialog.audioConfig.driver.standard') : driverName('darwin'));
+      iosDriverSelect.addEventListener('change', () => updateWasmDspAvailability(iosDriverSelect.value));
+    }
     if (driverSelect) {
       replaceValueOptions(driverSelect, ['standard',nativeDriver], driver,
         value => value === 'standard' ? t('dialog.audioConfig.driver.standard') : driverName(platform, initialNative?.backend));
@@ -812,6 +899,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       applyButton.disabled = loadingDriver;
     }
     function closeDialog() {
+      detachIOSRoutes?.();
       if (dialogClosed) return;
       dialogClosed = true;
       appPicker?.close();
@@ -850,6 +938,15 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       applyInProgress = true;
       applyButton.disabled = true;
       try {
+      if (iosHost && Number(bufferSelect.value) !== iosRoutes.preferredBufferMs) {
+        const ms = Number(bufferSelect.value);
+        try { iosRoutes = await getIOSBridge().request('audio.setBuffer', { ms }); }
+        catch (error) {
+          console.warn('iOS buffer preference could not be saved:', error);
+          window.uiManager?.setError?.('error.audioSettingsSaveFailed', true);
+          return;
+        }
+      }
       // Get selected values
       const inputDeviceSelect = document.getElementById('input-device');
       const outputDeviceSelect = document.getElementById('output-device');
@@ -861,7 +958,8 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       
       const inputDevice = inputDeviceOptions.find(d => d.deviceId === inputDeviceSelect.value);
       let selectedOutputDeviceId = outputDeviceSelect.disabled ? 'default' : outputDeviceSelect.value;
-      let outputDevice = outputDevices.find(d => d.deviceId === selectedOutputDeviceId);
+      let outputDevice = outputDevices.find(d => d.deviceId === selectedOutputDeviceId) ||
+        (driver === originalDriver && unavailableOutput?.deviceId === selectedOutputDeviceId ? unavailableOutput : null);
       let replacedOutput = null;
       const recordReplacement = (reason, errorName) => {
         replacedOutput = { id: selectedOutputDeviceId, label: outputDevice?.label || '' };
@@ -903,6 +1001,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       // Save preferences
       const preferences = {
         ...(driverBridge && driver !== originalDriver ? { audioDriver: driver } : {}),
+        ...(iosDriverSelect && { iosAudioDriver: iosDriverSelect.value }),
         midiInputDeviceKey: document.getElementById('midi-input-device').value,
         midiOutputDeviceKey: document.getElementById('midi-output-device').value,
         replayGainMode: document.getElementById('replay-gain-mode').value,
@@ -923,6 +1022,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         useWasmDsp: useWasmDsp,
         gaplessPlayback: gaplessPlaybackCheckbox.checked,
         outputChannels: outputChannels,
+        ...(exclusiveCheckbox && driver === nativeDriver ? { wasapiExclusive: exclusiveCheckbox.checked } : {}),
         ...(androidHost || driver !== 'standard'
           ? Object.fromEntries(Object.entries(selectedBufferSettings()).filter(([key, value]) =>
               value !== bufferValue(key, audioPreferences)))
@@ -941,6 +1041,21 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       const hasChanges = fields => Object.keys(fields).some(key => fields[key] !== audioPreferences[key]);
       const midiChanged = hasChanges(midi);
       const playerChanged = hasChanges(player);
+      if (iosDriverSelect && iosDriverSelect.value !== iosAudioDriver(audioPreferences)) {
+        if (!await saveAudioPreferences(false, effectivePreferences)) {
+          window.uiManager?.setError?.('error.audioSettingsSaveFailed', true);
+          return;
+        }
+        closeDialog();
+        await window.app.reloadWithPipelineState();
+        return;
+      }
+      if (iosHost && !inputChanged && !midiChanged && !playerChanged &&
+          audioPipelineConfigurationEqual(audioPreferences, effectivePreferences)) {
+        closeDialog();
+        callback?.(effectivePreferences);
+        return;
+      }
       if (!androidHost && (!inputChanged || appInput || stopApp) &&
           (appInput || stopApp || midiChanged || playerChanged) &&
           audioPipelineConfigurationEqual(audioPreferences,effectivePreferences)) {

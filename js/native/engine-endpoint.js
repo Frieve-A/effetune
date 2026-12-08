@@ -23,7 +23,8 @@ export const ENGINE_PORT_ROUTES = new Map(Object.entries({
   pipeline:['updatePlugin','updatePlugins','batchUpdatePlugins','addPlugin','removePlugin','reorderPlugin','reset'],
   close:['setNetworkOutputPort','sfzAttachSupplyPort'],
   ignore:['updateAudioConfig','setLowLatencyMode','dspModule','dspEnableTypes','registerProcessor','dspTelemetryReturn',
-    'dspCleanupFailed','requestJsFallbackBudgetState','configureJsFallbackBudget']
+    'dspCleanupFailed','requestJsFallbackBudgetState','configureJsFallbackBudget',
+    'iosAudioUnitPrepared','iosAudioUnitRendered','iosAudioUnitRetry']
 }).flatMap(([route,types]) => types.map(type => [type,route])));
 
 const HOSTED_PLUGIN_LAYOUT_HASH = 0x56535433;

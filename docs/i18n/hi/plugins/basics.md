@@ -139,7 +139,7 @@ FIR design पारंपरिक filters की resonance के बिना
 ### Parameters
 
 - **Phase**: **Minimum Phase** या **Linear Phase** चुनता है।
-- **Taps**: FIR filter की लंबाई तय करता है। अधिक value bass resolution और processing load बढ़ाती है।
+- **Taps**: FIR फ़िल्टर की लंबाई 512 से 131072 टैप तक चुनें। हर अगले विकल्प में टैप की संख्या दोगुनी होती है। ज़्यादा टैप से कम आवृत्तियों पर रिज़ॉल्यूशन बेहतर होता है और तीखी ढलान तय मान के ज़्यादा करीब आती है। साथ ही मेमोरी का इस्तेमाल, फ़िल्टर तैयार करने का समय और Linear Phase में देरी बढ़ती है।
 - **Latency**: 0, 128, 256, 512 या 1024 samples की घोषित latency जोड़ता है।
 - **Band Count**: दो, तीन या चार bands चुनता है, जिनके लिए क्रमशः 4, 6 या 8 output channels चाहिए।
 - **Crossover Frequencies**: bands के बीच boundaries को बढ़ते क्रम में तय करता है।

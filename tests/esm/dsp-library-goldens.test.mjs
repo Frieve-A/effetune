@@ -18,10 +18,10 @@ import {
 } from '../../tools/verify-dsp-library-goldens.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const GOLDEN_CASE_COUNT = 1057;
-const EFFECT_COUNT = 113;
-const WORKLET_GOLDEN_CASE_COUNT = 115;
-const NON_IDENTITY_EFFECT_COUNT = 104;
+const GOLDEN_CASE_COUNT = 1060;
+const EFFECT_COUNT = 114;
+const WORKLET_GOLDEN_CASE_COUNT = 116;
+const NON_IDENTITY_EFFECT_COUNT = 105;
 
 test('MCP acceptance preserves eight-channel aggregates and defaults only their extended slots', async () => {
   const { cases } = await discoverFrozenGoldenCases(repoRoot);

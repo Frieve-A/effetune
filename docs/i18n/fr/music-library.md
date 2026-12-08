@@ -8,11 +8,12 @@ lang: fr
 
 La Bibliothèque musicale indexe les dossiers de musique que vous sélectionnez afin de parcourir votre collection locale par morceaux, fichiers, albums, artistes, genres, sous-dossiers, dossiers, ajouts récents ou listes de lecture. Comme pour la lecture normale de fichiers musicaux, le son passe par le pipeline d’effets EffeTune actif.
 
-La Bibliothèque musicale enregistre son catalogue, le cache des pochettes et les listes de lecture dans l’application. Elle ne modifie, ne renomme, ne déplace et ne supprime jamais vos fichiers audio.
+La Bibliothèque musicale conserve son catalogue, le cache des pochettes et les listes de lecture dans l’application. L’indexation laisse vos fichiers audio intacts. L’écriture des balises ReplayGain se fait séparément, après confirmation.
 
 ## Environnements disponibles {#availability}
 
 - **Application de bureau :** utilise l’analyse complète des dossiers et conserve les dossiers sélectionnés d’un lancement à l’autre. Elle permet aussi d’afficher un morceau dans son dossier.
+- **Version native iOS en développement :** choisissez un dossier dans Fichiers pour en autoriser l’accès. EffeTune le retrouve au prochain lancement. Si vous déplacez le dossier ou si le fournisseur retire l’accès, sélectionnez-le à nouveau.
 - **Navigateurs Chromium sur PC avec File System Access :** conservent l’accès aux dossiers sélectionnés après un rechargement. Le navigateur peut redemander l’autorisation.
 - **Navigateurs mobiles, Safari, Firefox et autres navigateurs sans File System Access :** ne conservent l’accès aux fichiers sélectionnés que pendant la session en cours. Le catalogue reste enregistré, mais sélectionnez de nouveau le dossier ou les fichiers après chaque rechargement pour qu’EffeTune puisse les rattacher.
 
@@ -63,7 +64,13 @@ Utilisez les onglets de navigation pour parcourir votre collection :
 
 Dans **Dossiers**, ouvrez une racine enregistrée pour parcourir ses dossiers en **Arborescence** ou passez en **Vue à plat** pour lister d’un coup tous les morceaux de cette racine. En **Arborescence**, les dossiers à sous-dossier unique qui ne contiennent aucun morceau direct sont regroupés sur une seule ligne (par exemple `Artist / Album`) pour accéder directement au dossier de l’album, tandis que le fil d’Ariane permet d’ouvrir tout dossier intermédiaire.
 
-Utilisez **Rechercher dans la bibliothèque** pour filtrer les morceaux, albums, artistes et listes de lecture. Les termes d’au moins trois caractères correspondent à n’importe quelle partie du titre, de l’artiste, de l’album, du genre, du nom de fichier ou du chemin ; les termes d’un ou deux caractères correspondent au début des mots. Sur PC, cliquez sur les en-têtes du tableau des morceaux (**N° de piste**, **Titre**, **Artiste**, **Album**, **Genre** ou **Durée**) ou utilisez la liste **Trier** dans les autres vues. Sur mobile, utilisez la liste **Trier** dans toutes les vues hors listes de lecture enregistrées.
+Utilisez **Rechercher dans la bibliothèque** pour filtrer la vue actuelle. Les listes de morceaux se limitent à ceux qui correspondent à la recherche. Les vues comme **Albums** et **Artistes** affichent les éléments qui contiennent au moins un morceau correspondant. Ouvrez un élément pour voir les morceaux qui correspondent. Vous pouvez aussi retrouver une liste de lecture par son nom. Si ce nom contient tous les termes de la recherche, vous verrez tous ses morceaux en l’ouvrant.
+
+Dans **Dossiers**, une recherche en mode **Arborescence** regroupe dans une seule liste les morceaux du dossier actuel et de ses sous-dossiers qui correspondent à la recherche. Le filtre reste actif quand vous changez de vue. Effacez le contenu du champ de recherche ou appuyez sur **Échap** pour retrouver la liste complète dans la vue actuelle.
+
+Les termes d’au moins trois caractères correspondent à n’importe quelle partie du titre, de l’artiste, de l’album, du genre, du nom de fichier ou du chemin ; les termes d’un ou deux caractères correspondent au début des mots.
+
+Sur PC, cliquez sur les en-têtes du tableau des morceaux (**N° de piste**, **Titre**, **Artiste**, **Album**, **Genre** ou **Durée**) ou utilisez la liste **Trier** dans les autres vues. Sur mobile, utilisez la liste **Trier** dans toutes les vues hors listes de lecture enregistrées.
 
 Lorsqu’un résultat de recherche, un niveau de dossier, un album, un artiste, un genre, un sous-dossier ou une liste de lecture contient 300 morceaux ou moins, tous les morceaux sont sélectionnés par défaut pour lancer la lecture immédiatement. À partir de 301 morceaux, rien n’est sélectionné automatiquement ; utilisez les cases à cocher des lignes, **Tout sélectionner** ou **Tout désélectionner** pour modifier la sélection. Sur mobile, maintenez le doigt sur une ligne de morceau pour afficher les cases à cocher et les commandes de sélection.
 
@@ -116,7 +123,7 @@ Sélectionnez **Analyser la sonie** en haut de la bibliothèque pour mesurer les
 
 EffeTune peut mesurer les fichiers MP3, AAC, FLAC, WAV, Vorbis et Opus, les bandes-son vidéo compatibles et chaque piste d’une feuille CUE. Les formats disponibles dépendent du décodeur. L’application macOS mesure également les fichiers ALAC. L’analyse prend en charge le mono, la stéréo et le 5.1. Les fichiers DSD, MIDI et MusicXML et la musique en réseau en sont exclus. Si des fichiers sont inaccessibles, reconnectez leur dossier et relancez l’analyse.
 
-Dans les applications de bureau et Android, **Écrire les balises ReplayGain** enregistre les mesures dans les fichiers FLAC, MP3 et M4A compatibles pour les utiliser dans d’autres lecteurs. Dans l’application Android, les fichiers doivent se trouver dans un dossier où EffeTune peut renommer et supprimer des fichiers. La confirmation modifie les fichiers originaux et remplace leurs balises ReplayGain existantes. Les balises visent la **Cible des balises (LUFS)** définie dans **Configuration audio** (−18 LUFS par défaut, la référence ReplayGain), quelle que soit la cible de lecture. Avec une autre cible et **Éviter l’écrêtage** activé, les gains écrits maintiennent la crête vraie sous le **Plafond de crête (dB)**. Les pistes CUE sont ignorées. Les mesures restent dans la bibliothèque tant que vous ne les écrivez pas dans les fichiers.
+Dans les applications de bureau, Android et iOS (version native en développement), **Écrire les balises ReplayGain** enregistre les mesures dans les fichiers FLAC, MP3 et M4A compatibles pour les utiliser dans d’autres lecteurs. Dans l’application Android, les fichiers doivent se trouver dans un dossier où EffeTune peut renommer et supprimer des fichiers. La confirmation modifie les fichiers originaux et remplace leurs balises ReplayGain existantes. Les balises visent la **Cible des balises (LUFS)** définie dans **Configuration audio** (−18 LUFS par défaut, la référence ReplayGain), quelle que soit la cible de lecture. Avec une autre cible et **Éviter l’écrêtage** activé, les gains écrits maintiennent la crête vraie sous le **Plafond de crête (dB)**. Les pistes CUE sont ignorées. Les mesures restent dans la bibliothèque tant que vous ne les écrivez pas dans les fichiers. Dans la version iOS en développement, sélectionnez le dossier des morceaux dans Fichiers. Le fournisseur de stockage doit permettre la création d’un fichier temporaire et le remplacement de l’original. Si le dossier est en lecture seule, conservez les résultats dans la bibliothèque. Le remplacement des balises sur appareil iOS reste à vérifier.
 
 ## Listes de lecture
 
@@ -147,7 +154,7 @@ Lors de l’exportation d’une liste de lecture, activez **Chemins relatifs** s
 - Effacer les données de site du navigateur supprime le catalogue et les listes de lecture de l’application web ; exportez vos listes importantes pour les conserver.
 - Les grandes collections sont chargées progressivement au fil du défilement. Utilisez la Bibliothèque musicale dans une seule fenêtre EffeTune à la fois.
 
-## Musique sur votre réseau (applications de bureau et Android)
+## Musique sur votre réseau
 
 Utilisez **Library** pour parcourir cet appareil ou un serveur détecté, et le sélecteur d’appareils en haut de la fenêtre pour choisir où écouter la musique. Changer de bibliothèque ne modifie que la navigation et la recherche. L’ajout de dossiers, leur nouvelle analyse et les autres tâches locales sont proposés lorsque **Cet appareil** est sélectionné.
 
@@ -157,11 +164,13 @@ Les autres serveurs musicaux affichent les catégories et l’arborescence qu’
 
 <a id="subsonic"></a>
 
+Sur cet iPhone ou iPad, la lecture depuis un serveur qui envoie uniquement des pistes entières commence une fois la piste téléchargée.
+
 ### Serveurs Subsonic / OpenSubsonic
 
-Dans l’application de bureau ou Android, ouvrez **Paramètres > Configuration... > Réseau > Subsonic / OpenSubsonic**. Renseignez **Nom**, **URL du serveur**, **Identifiant** et **Mot de passe**, puis choisissez **Ajouter**. Sur Android, l’URL du serveur doit commencer par `https://`. Sélectionnez le serveur dans **Library** pour parcourir albums, morceaux et playlists du serveur, rechercher, lire ou ajouter à la file du lecteur choisi. L’ordre et les morceaux répétés sont conservés ; modifiez les playlists sur le serveur. **Tester la connexion** vérifie une connexion enregistrée et **Retirer** la déconnecte.
+Sur ordinateur, sur Android ou dans la version native iOS en développement, ouvrez **Paramètres > Configuration... > Réseau > Subsonic / OpenSubsonic**. Renseignez **Nom**, **URL du serveur**, **Identifiant** et **Mot de passe**, puis choisissez **Ajouter**. Sur Android et dans la version iOS en développement, l’URL du serveur doit commencer par `https://`. Sélectionnez le serveur dans **Library** pour parcourir albums, morceaux et playlists du serveur, rechercher, lire ou ajouter à la file du lecteur choisi. L’ordre et les morceaux répétés sont conservés ; modifiez les playlists sur le serveur. **Tester la connexion** vérifie une connexion enregistrée et **Retirer** la déconnecte.
 
-Dans la PWA, choisissez **Library > Ajouter un serveur musical…** pour une connexion HTTPS directe. Le serveur doit autoriser l’accès du navigateur (CORS) ; la connexion et l’identification ne durent que pendant la session. Pour lire sur un autre appareil, ou si l’accès direct échoue, ajoutez le serveur dans une application EffeTune de bureau ou Android enregistrée et autorisez-y la consultation des autres serveurs. Choisissez la bibliothèque proposée par cet appareil ; consultez la [configuration PWA](openhome.md#pwa).
+Dans la PWA, choisissez **Library > Ajouter un serveur musical…** pour une connexion HTTPS directe. Le serveur doit autoriser l’accès du navigateur (CORS) ; la connexion et l’identification ne durent que pendant la session. Pour lire sur un autre appareil, ou si l’accès direct échoue, ajoutez le serveur dans une application EffeTune de bureau, sur Android ou dans la version native iOS en développement enregistrée et autorisez-y la consultation des autres serveurs. Choisissez la bibliothèque proposée par cet appareil ; consultez la [configuration PWA](openhome.md#pwa).
 
 L’audio original est privilégié. Un flux converti par le serveur peut être utilisé si le lecteur en a besoin ; son format et sa qualité peuvent différer du fichier stocké. EffeTune n’ajoute pas de codecs et ne convertit pas le son. Les formats et le déplacement dans les morceaux dépendent du serveur et du lecteur.
 
@@ -171,6 +180,6 @@ Pour lire des fichiers locaux individuels sans activer le partage de la biblioth
 
 ## Musique partagée dans la PWA
 
-Dans la PWA, vous pouvez parcourir la bibliothèque partagée par une application EffeTune de bureau ou Android enregistrée ainsi que les autres serveurs de musique auxquels elle autorise l’accès, puis écouter la musique avec les effets de cet appareil ou sur un lecteur réseau autorisé. Les fichiers locaux de la PWA ne peuvent pas être envoyés à un autre lecteur. Consultez la [configuration et la lecture depuis la PWA](openhome.md#pwa) pour ajouter un appareil et connaître les autorisations du navigateur et les conditions de connexion.
+Dans la PWA, vous pouvez parcourir la bibliothèque partagée par une application EffeTune de bureau, sur Android ou dans la version native iOS en développement enregistrée ainsi que les autres serveurs de musique auxquels elle autorise l’accès, puis écouter la musique avec les effets de cet appareil ou sur un lecteur réseau autorisé. Les fichiers locaux de la PWA ne peuvent pas être envoyés à un autre lecteur. Consultez la [configuration et la lecture depuis la PWA](openhome.md#pwa) pour ajouter un appareil et connaître les autorisations du navigateur et les conditions de connexion.
 
 [← Retour au README](README.md)

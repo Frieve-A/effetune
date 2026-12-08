@@ -6,10 +6,14 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { SHIPPED_ENABLED_TYPES } from '../../js/audio/dsp-rollout.js';
 import { packBassExtenderPluginParams } from '../../js/audio/dsp-params.generated.js';
+import { discoverCasePlan } from '../../tools/dsp-parity/cases.mjs';
+import { executeReferenceCase } from '../../tools/dsp-parity/node-host.mjs';
+import { runWasmCase } from '../../tools/dsp-parity/runners.mjs';
+import { generateStimulus } from '../../tools/dsp-parity/stimuli.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-async function loadPlugin() {
+async function loadPlugin({ audioManager, wasmOnly = false } = {}) {
   const source = await fs.readFile(
     path.join(repoRoot, 'plugins', 'saturation', 'bass_extender.js'), 'utf8');
   class PluginBase {
@@ -43,14 +47,14 @@ async function loadPlugin() {
       };
     }
   };
-  const context = { PluginBase, document, window: {} };
+  const context = { PluginBase, document, window: { audioManager }, __EFFECTUNE_WASM_ONLY__: wasmOnly };
   vm.runInNewContext(source, context, { filename: 'bass_extender.js' });
   return context.window.BassExtenderPlugin;
 }
 
-test('Bass Extender exposes the WASM-only mono/stereo reset-on-resume contract', async () => {
+test('Bass Extender exposes the mono/stereo reset-on-resume contract in JavaScript', async () => {
   const Plugin = await loadPlugin();
-  assert.equal(Plugin.executionCapabilities.requiresWasm, true);
+  assert.notEqual(Plugin.executionCapabilities.requiresWasm, true);
   assert.deepEqual(Array.from(Plugin.executionCapabilities.supportedSampleRates), [
     44100, 48000, 88200, 96000, 176400, 192000
   ]);
@@ -60,7 +64,7 @@ test('Bass Extender exposes the WASM-only mono/stereo reset-on-resume contract',
   assert.equal(Object.isFrozen(Plugin.executionCapabilities), true);
 
   const plugin = new Plugin();
-  assert.equal(plugin.processor, 'return data;');
+  assert.notEqual(plugin.processor, 'return data;');
   assert.equal(plugin.getTemporalCapability(), 'reset-on-resume');
   assert.equal(SHIPPED_ENABLED_TYPES.includes('BassExtenderPlugin'), true);
 });
@@ -118,13 +122,54 @@ test('Bass Extender uses the standard two-control UI and validated bypass status
     type: 'dspExecutionState', pluginId: plugin.id,
     pluginType: 'BassExtenderPlugin', state: 'bypassed', reason: 'wasmUnavailable', validated: true
   });
+  assert.equal(status.hidden, true);
+  plugin.onMessage({
+    type: 'dspExecutionState', pluginId: plugin.id,
+    pluginType: 'BassExtenderPlugin', state: 'bypassed', reason: 'unsupportedSampleRate', validated: true
+  });
   assert.equal(status.hidden, false);
   assert.equal(status.textContent,
-    'WASM audio processing is unavailable. Bass Extender is bypassed. Audio remains unchanged.');
+    'This sample rate is not supported. Bass Extender is bypassed. Audio remains unchanged.');
   plugin.onMessage({
     type: 'dspExecutionState', pluginId: plugin.id,
     pluginType: 'BassExtenderPlugin', state: 'active', validated: true
   });
   assert.equal(status.hidden, true);
   assert.equal(status.textContent, '');
+});
+
+test('Bass Extender reports unavailable WASM where JavaScript fallback cannot run', async () => {
+  for (const options of [{ wasmOnly: true }, { audioManager: { isAndroid: true } }]) {
+    const Plugin = await loadPlugin(options);
+    const plugin = new Plugin();
+    const status = plugin.createUI().children[2];
+    plugin.onMessage({
+      type: 'dspExecutionState', pluginId: plugin.id, pluginType: 'BassExtenderPlugin',
+      state: 'bypassed', reason: 'wasmUnavailable', validated: true
+    });
+    assert.equal(status.hidden, false);
+    assert.equal(status.textContent,
+      'WASM audio processing is unavailable. Bass Extender is bypassed. Audio remains unchanged.');
+  }
+});
+
+test('Bass Extender JavaScript audio matches WASM across the DSP cases', async () => {
+  const type = 'BassExtenderPlugin';
+  const { schema, cases } = await discoverCasePlan({ type });
+  for (const testCase of cases) {
+    const input = generateStimulus({ ...testCase, id: testCase.stimulus });
+    const [{ output: js }, wasm] = await Promise.all([
+      executeReferenceCase(type, testCase, input),
+      runWasmCase({ type, testCase, input, schema, variant: 'simd' })
+    ]);
+    let error = 0;
+    for (let index = 0; index < js.length; index++) {
+      error = Math.max(error, Math.abs(js[index] - wasm[index]));
+    }
+    assert.ok(error <= schema.tolerance.abs, `${testCase.id}: maximum error ${error}`);
+    if (testCase.id === 'octave-generation-sweep-mono') {
+      assert.ok(js.some((sample, index) => Math.abs(sample - input[index]) > 0.01),
+        'the JavaScript backend adds subharmonics');
+    }
+  }
 });

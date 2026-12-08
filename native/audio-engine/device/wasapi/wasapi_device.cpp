@@ -14,6 +14,7 @@
 
 #include "device/device.h"
 #include "device/planar_buffer.h"
+#include "exclusive_format.h"
 #include "loopback_silence.h"
 #include "render_priority.h"
 #include "sample_format.h"
@@ -102,8 +103,10 @@ DeviceError classify(HRESULT hr) noexcept {
   if (hr == E_NOTFOUND || hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND) ||
       hr == AUDCLNT_E_DEVICE_INVALIDATED || hr == AUDCLNT_E_ENDPOINT_CREATE_FAILED)
     return DeviceError::Unavailable;
-  if (hr == AUDCLNT_E_DEVICE_IN_USE || hr == AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED)
+  if (hr == AUDCLNT_E_DEVICE_IN_USE)
     return DeviceError::Busy;
+  if (hr == AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED)
+    return DeviceError::ExclusiveNotAllowed;
   if (hr == AUDCLNT_E_UNSUPPORTED_FORMAT)
     return DeviceError::UnsupportedFormat;
   if (hr == E_ACCESSDENIED)
@@ -315,6 +318,74 @@ HRESULT initializeSharedStream(IMMDevice *endpoint, ComPtr<IAudioClient> &client
                             duration <= defaultPeriod ? 0 : duration, 0, format, nullptr);
 }
 
+HRESULT initializeExclusiveStream(IMMDevice *endpoint, ComPtr<IAudioClient> &client,
+                                  const WAVEFORMATEX &mix, const DeviceRequest &request,
+                                  WasapiSampleFormat &sample, std::uint32_t &sampleRate) {
+  if (mix.wFormatTag != WAVE_FORMAT_EXTENSIBLE ||
+      mix.cbSize < sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX))
+    return AUDCLNT_E_UNSUPPORTED_FORMAT;
+  const auto &extendedMix = reinterpret_cast<const WAVEFORMATEXTENSIBLE &>(mix);
+  REFERENCE_TIME minimumPeriod = 0;
+  auto hr = client->GetDevicePeriod(nullptr, &minimumPeriod);
+  if (FAILED(hr))
+    return hr;
+  const auto period = wasapiExclusivePeriod(request.buffer.wasapiBufferMs, minimumPeriod);
+
+  WAVEFORMATEXTENSIBLE format{};
+  format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+  format.Format.nChannels = mix.nChannels;
+  format.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
+  format.dwChannelMask = extendedMix.dwChannelMask;
+  for (const auto rate : wasapiExclusiveRates(request.pipelineRate)) {
+    format.Format.nSamplesPerSec = rate;
+    for (const auto candidate : wasapiExclusiveSampleFormats) {
+      if (!client) {
+        hr = activateAudioClient(endpoint, client);
+        if (FAILED(hr))
+          return hr;
+      }
+      format.Format.wBitsPerSample = static_cast<WORD>(candidate.bytes * 8u);
+      format.Format.nBlockAlign = static_cast<WORD>(candidate.bytes * mix.nChannels);
+      format.Format.nAvgBytesPerSec = rate * format.Format.nBlockAlign;
+      format.Samples.wValidBitsPerSample = static_cast<WORD>(candidate.validBits);
+      format.SubFormat =
+          candidate.floating ? KSDATAFORMAT_SUBTYPE_IEEE_FLOAT : KSDATAFORMAT_SUBTYPE_PCM;
+      hr = client->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, &format.Format, nullptr);
+      if (hr == AUDCLNT_E_UNSUPPORTED_FORMAT)
+        continue;
+      if (hr != S_OK)
+        return FAILED(hr) ? hr : E_UNEXPECTED;
+
+      const auto initialize = [&](REFERENCE_TIME duration) {
+        return client->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                                  duration, duration, &format.Format, nullptr);
+      };
+      hr = initialize(period);
+      if (hr == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED) {
+        UINT32 alignedFrames = 0;
+        hr = client->GetBufferSize(&alignedFrames);
+        if (FAILED(hr) || alignedFrames == 0)
+          return FAILED(hr) ? hr : E_UNEXPECTED;
+        hr = activateAudioClient(endpoint, client);
+        if (FAILED(hr))
+          return hr;
+        hr = initialize(wasapiAlignedPeriod(alignedFrames, rate));
+      }
+      if (hr == AUDCLNT_E_UNSUPPORTED_FORMAT) {
+        // A failed Initialize needs a new client for the next candidate.
+        client.Reset();
+        continue;
+      }
+      if (FAILED(hr))
+        return hr;
+      sample = candidate;
+      sampleRate = rate;
+      return S_OK;
+    }
+  }
+  return AUDCLNT_E_UNSUPPORTED_FORMAT;
+}
+
 class WasapiStream {
 public:
   WasapiStream(DeviceCallbacks callbacks, DeviceDirection direction)
@@ -328,6 +399,7 @@ public:
     enumerator_ = enumerator;
     const bool input = direction_ == DeviceDirection::Input;
     loopback_ = input && request.selection.id == systemAudioId;
+    exclusive_ = !input && request.buffer.wasapiExclusive;
     measureClock_ = request.measureClock;
     const bool usingDefault = request.selection.id.empty() || request.selection.id == defaultId;
     ComPtr<IMMDevice> endpoint;
@@ -365,13 +437,18 @@ public:
       return classify(hr);
     const std::unique_ptr<WAVEFORMATEX, CoTaskMemory> mix(rawMix);
 
-    sample_ = sampleFormat(*mix);
-    if (mix->nChannels != listedFormat->nChannels || !sample_.supported() ||
-        mix->nSamplesPerSec == 0 ||
+    std::uint32_t sampleRate = mix->nSamplesPerSec;
+    if (!exclusive_)
+      sample_ = sampleFormat(*mix);
+    if (mix->nChannels != listedFormat->nChannels ||
+        (!exclusive_ && (!sample_.supported() || sampleRate == 0)) ||
         !selectDeviceChannels(mix->nChannels, request.selection.channels, channels_))
       return DeviceError::UnsupportedFormat;
-    hr = initializeSharedStream(endpoint.Get(), client_, mix.get(), direction_,
-                                request.buffer.wasapiBufferMs, loopback_, periodNs_);
+    if (exclusive_)
+      hr = initializeExclusiveStream(endpoint.Get(), client_, *mix, request, sample_, sampleRate);
+    else
+      hr = initializeSharedStream(endpoint.Get(), client_, mix.get(), direction_,
+                                  request.buffer.wasapiBufferMs, loopback_, periodNs_);
     if (FAILED(hr))
       return classify(hr);
     event_.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
@@ -388,10 +465,9 @@ public:
     if (FAILED(hr) || buffer == 0)
       return FAILED(hr) ? classify(hr) : DeviceError::Internal;
     const auto bufferedLatency =
-        (static_cast<std::uint64_t>(std::max(latency, REFERENCE_TIME{0})) * mix->nSamplesPerSec +
-         9999999u) /
+        (static_cast<std::uint64_t>(std::max(latency, REFERENCE_TIME{0})) * sampleRate + 9999999u) /
         10000000u;
-    format_ = {mix->nSamplesPerSec,
+    format_ = {sampleRate,
                mix->nChannels,
                static_cast<std::uint32_t>(channels_.size()),
                buffer,
@@ -400,11 +476,14 @@ public:
                buffer};
     planar_.resize(std::size_t(buffer) * channels_.size());
     notifications_.Attach(new StreamNotification(callbacks_, direction_, id_, usingDefault));
-    hr = client_->GetService(IID_PPV_ARGS(&sessionControl_));
-    if (SUCCEEDED(hr))
-      hr = sessionControl_->RegisterAudioSessionNotification(notifications_.Get());
-    if (SUCCEEDED(hr))
-      sessionRegistered_ = true;
+    // Session events are available only for shared streams. Both modes listen for endpoint events.
+    if (!exclusive_) {
+      hr = client_->GetService(IID_PPV_ARGS(&sessionControl_));
+      if (SUCCEEDED(hr))
+        hr = sessionControl_->RegisterAudioSessionNotification(notifications_.Get());
+      if (SUCCEEDED(hr))
+        sessionRegistered_ = true;
+    }
     if (SUCCEEDED(hr))
       hr = enumerator_->RegisterEndpointNotificationCallback(notifications_.Get());
     if (SUCCEEDED(hr))
@@ -451,13 +530,17 @@ private:
 
   HRESULT render(IAudioRenderClient *service, IAudioClock *clock, std::uint64_t frequency,
                  UINT32 &frames) noexcept {
-    UINT32 padding = 0;
-    const auto hr = client_->GetCurrentPadding(&padding);
-    if (FAILED(hr))
-      return hr;
-    if (padding >= format_.periodFrames)
-      return S_OK;
-    frames = format_.periodFrames - padding;
+    if (exclusive_) {
+      frames = format_.bufferFrames;
+    } else {
+      UINT32 padding = 0;
+      const auto hr = client_->GetCurrentPadding(&padding);
+      if (FAILED(hr))
+        return hr;
+      if (padding >= format_.periodFrames)
+        return S_OK;
+      frames = format_.periodFrames - padding;
+    }
     BYTE *bytes = nullptr;
     const auto got = service->GetBuffer(frames, &bytes);
     if (FAILED(got))
@@ -490,6 +573,23 @@ private:
   // can leave its last fragment to sound after the stream ends.
   void drain(IAudioRenderClient *service) noexcept {
     constexpr std::uint64_t limitNs = 500'000'000;
+    if (exclusive_) {
+      // Each event frees one of the two alternating endpoint buffers.
+      const auto deadline = monotonicNs() + limitNs;
+      for (int drained = 0; drained < 2; ++drained) {
+        const auto now = monotonicNs();
+        if (now >= deadline)
+          return;
+        const auto remainingMs = static_cast<DWORD>((deadline - now + 999'999) / 1'000'000);
+        if (WaitForSingleObject(event_.get(), remainingMs) != WAIT_OBJECT_0)
+          return;
+        BYTE *bytes = nullptr;
+        if (FAILED(service->GetBuffer(format_.bufferFrames, &bytes)) ||
+            FAILED(service->ReleaseBuffer(format_.bufferFrames, AUDCLNT_BUFFERFLAGS_SILENT)))
+          return;
+      }
+      return;
+    }
     ComPtr<IAudioClock> clock;
     UINT64 frequency = 0;
     if (FAILED(client_->GetService(IID_PPV_ARGS(&clock))) ||
@@ -582,8 +682,11 @@ private:
     }
     AudioThreadPriority priority;
     WasapiRenderPriority renderPriority;
-    if (SUCCEEDED(hr))
+    if (SUCCEEDED(hr)) {
+      if (exclusive_)
+        ResetEvent(event_.get());
       hr = client_->Start();
+    }
     result.set_value(hr);
     if (SUCCEEDED(hr)) {
       const auto timeout = static_cast<DWORD>(
@@ -650,6 +753,7 @@ private:
   std::uint64_t periodNs_{};
   LoopbackSilence silence_;
   bool loopback_{};
+  bool exclusive_{};
   bool measureClock_{};
   std::uint64_t writtenFrames_{};
   DeviceStreamFormat format_;

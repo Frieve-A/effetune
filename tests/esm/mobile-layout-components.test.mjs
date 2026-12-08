@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { MobileMenu } from '../../js/ui/mobile-menu.js';
 import { MobileNav } from '../../js/ui/mobile-nav.js';
+import { BrowserView } from '../../js/browser/browser-view.js';
 import { StateManager } from '../../js/ui/state-manager.js';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 
@@ -17,6 +18,7 @@ class FakeClassList {
   }
 
   add(...classNames) {
+    this.classes = new Set(this.element.className.split(/\s+/).filter(Boolean));
     classNames.forEach(className => this.classes.add(className));
     this.sync();
   }
@@ -41,7 +43,7 @@ class FakeClassList {
 
 function matchesSelector(element, selector) {
   if (selector.startsWith('.')) {
-    return element.className.split(/\s+/).includes(selector.slice(1));
+    return selector.slice(1).split('.').every(name => element.className.split(/\s+/).includes(name));
   }
   const attributeMatch = selector.match(/^([a-z0-9-]+)?\[([a-z0-9-]+)(?:="([^"]+)")?\]$/i);
   if (attributeMatch) {
@@ -79,6 +81,10 @@ class FakeElement {
     child.parentNode = this;
     this.children.push(child);
     return child;
+  }
+
+  append(...children) {
+    children.forEach(child => this.appendChild(child));
   }
 
   prepend(child) {
@@ -529,6 +535,66 @@ test('MobileMenu offers both bulk expansion actions in a populated Effects view'
     menu.open();
     assert.equal(collapse.hidden, true);
     assert.equal(expand.hidden, true);
+  });
+});
+
+test('opening the mobile overflow menu hides the native Browser surface and preserves its input', async () => {
+  const document = createDocument();
+  document.querySelectorAll = selectors => selectors.split(', ').flatMap(selector => document.body.querySelectorAll(selector));
+  document.titleContainer.getBoundingClientRect = () => ({ bottom: 32 });
+  document.body.classList.add('view-browser');
+  const navigation = Promise.withResolvers(), navigating = Promise.withResolvers();
+  const presentations = [], subscriptions = new Set();
+  const subscribe = fn => { subscriptions.add(fn); return () => subscriptions.delete(fn); };
+  let focusAddress;
+  const api = {
+    prepareCapture() { assert.fail('Opening a menu must not request another capture'); },
+    getState: async () => ({ settings: {} }),
+    navigate() { navigating.resolve(); return navigation.promise; },
+    setPresentation: async state => { presentations.push(state.visible); },
+    onState: subscribe, onCommand: subscribe, onMidi: subscribe, onMedia: subscribe,
+    onFocusAddress(fn) { focusAddress = fn; return subscribe(fn); }
+  };
+  const window = Object.assign(new EventTarget(), { electronAPI: { browser: api }, location: { search: '' } });
+  const observers = new Map();
+  class Observer {
+    constructor(callback) { this.callback = callback; }
+    observe(node) { observers.set(node, this.callback); }
+    disconnect() { for (const [node, fn] of observers) if (fn === this.callback) observers.delete(node); }
+  }
+  await withGlobals({ document, window, ResizeObserver: Observer, MutationObserver: Observer,
+    getComputedStyle: () => ({ zoom: '1', visibility: 'visible' }) }, async () => {
+    const ui = { t: key => key, audioManager: { ioManager: {} }, layoutMode: createLayoutMode('mobile') };
+    const view = new BrowserView(ui);
+    view.content.getBoundingClientRect = () => ({ x: 0, y: 32, width: 600, height: 400 });
+    view.address.focus = () => { document.activeElement = view.address; };
+    view.address.select = () => { view.address.selectedText = true; };
+    const menu = new MobileMenu(ui);
+    menu.panel.getClientRects = () => [menu.panel];
+    // The browser is already the selected playback source when its page opens.
+    ui.audioManager.ioManager.browserInput.selected = true;
+    const showing = view.show();
+    await navigating.promise;
+    focusAddress();
+    assert.equal(document.activeElement, view.address);
+    assert.equal(view.address.selectedText, true);
+    menu.button.click();
+    await observers.get(document.body)();
+    menu.backdrop.click();
+    await observers.get(document.body)();
+    assert.equal(view.input.selected, true);
+    assert.deepEqual(presentations, [true, false, true]);
+    view.hide();
+    window.dispatchEvent(new Event('pagehide'));
+    navigation.resolve({ url: 'https://example.com/music', settings: {} });
+    await showing;
+    assert.deepEqual(presentations, [true, false, true, false]);
+    assert.equal(view.root.hidden, true);
+    assert.equal(observers.size, 0);
+    assert.equal(subscriptions.size, 0);
+    assert.equal(document.listenerCount('pointerdown'), 0);
+    assert.equal(document.listenerCount('visibilitychange'), 0);
+    menu.dispose();
   });
 });
 

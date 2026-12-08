@@ -168,6 +168,8 @@ Just Intonation adjusts the pitch of notes in practice recordings and rendered M
 - In dense choir, string, or organ passages, some of the original pitch can remain audible alongside the adjusted note. Some organ and choir recordings can also beat more after processing.
 - The selected key and mode govern the tuning throughout playback. Chords outside that key and recordings already tuned differently can sound worse. Compare with the effect off if the beating becomes stronger or notes sound doubled.
 
+For use in Python, JavaScript, or AudioWorklet, see the [DSP Library API reference](/dsp/effects/just-intonation/#contract).
+
 ## Phaser
 
 Phaser mixes the original sound with filtered copies to create moving peaks and notches. **Classic** sweeps back and forth, while **Barber-pole** suggests continuous upward or downward movement.

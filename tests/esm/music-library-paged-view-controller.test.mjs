@@ -343,7 +343,7 @@ test('short standalone cursor pages preserve backward ordinals and seek past a s
   await controller.destroy();
 });
 
-test('playlist collection paging preserves system playlist visibility', async () => {
+test('playlist collection paging preserves system playlist visibility and the track filter', async () => {
   const manager = createPagedManager({ pageSize: 3 });
   const entityRequests = [];
   const queryEntities = manager.queryEntities.bind(manager);
@@ -357,6 +357,7 @@ test('playlist collection paging preserves system playlist visibility', async ()
     endpoint: 'entities',
     entityType: 'playlist',
     query: '',
+    trackQuery: 'needle',
     sort: 'name',
     direction: 'asc',
     includeSystemPlaylists: true
@@ -364,6 +365,8 @@ test('playlist collection paging preserves system playlist visibility', async ()
 
   assert.equal(manager.contexts[0].query.includeSystemPlaylists, true);
   assert.equal(entityRequests[0].includeSystemPlaylists, true);
+  assert.equal(manager.contexts[0].query.trackQuery, 'needle');
+  assert.equal(entityRequests[0].trackQuery, 'needle');
   await controller.destroy();
 });
 

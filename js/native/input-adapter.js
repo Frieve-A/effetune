@@ -5,7 +5,7 @@ import { listDriverDevices } from '../electron/audio-drivers.js';
 
 export class NativeInputAdapter extends AudioIOManager {
   constructor(manager) {
-    super(manager.contextManager);
+    super(manager.contextManager, { webAudioOwnsInput: !manager.isIOSCoreAudio });
     this.manager = manager;
     this.deviceSource = Object.freeze({nativeInput:true});
     this.silentSource = Object.freeze({silentInput:true});

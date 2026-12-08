@@ -5,7 +5,6 @@
     --et-mobile-fab-gap: 16px;
     --et-mobile-gap: 10px;
     --et-mobile-page-padding: 8px;
-    --et-mobile-control-height: 40px;
     --et-mobile-field-min-width: 80px;
     --et-mobile-effect-slider-basis: 96px;
     --et-mobile-effect-slider-min-width: 80px;
@@ -785,18 +784,17 @@ body.layout-mobile .preset-clear-button {
     inset-inline-end: var(--et-mobile-control-height);
 }
 
-body.layout-mobile select {
-    height: var(--et-mobile-control-height);
+body.layout-mobile select,
+body.layout-mobile input:not([type="radio"]):not([type="checkbox"]):not(.vertical-slider) {
+    height: auto;
     min-height: var(--et-mobile-control-height);
     min-width: var(--et-mobile-field-min-width);
     box-sizing: border-box;
 }
 
-body.layout-mobile input:not([type="radio"]):not([type="checkbox"]):not(.vertical-slider) {
+body.layout-mobile select:is([multiple], [size]:not([size=""], [size="0"], [size="1"])),
+body.layout-mobile input:is([type="range"], [type="color"], [type="file"]):not(.vertical-slider) {
     height: var(--et-mobile-control-height);
-    min-height: var(--et-mobile-control-height);
-    min-width: var(--et-mobile-field-min-width);
-    box-sizing: border-box;
 }
 
 body.layout-mobile #pipelineList {
@@ -1346,6 +1344,27 @@ body.layout-mobile .player-button {
     height: 48px;
     min-width: 0;
     padding: 0;
+}
+
+body.layout-mobile.view-browser #browserView.browser-ios {
+    bottom: calc(var(--et-bottom-nav-height) + env(safe-area-inset-bottom));
+}
+
+body.layout-mobile .browser-ios .browser-toolbar {
+    --browser-toolbar-control-height: 40px;
+    flex-wrap: wrap;
+    padding: 8px;
+    gap: 4px;
+}
+
+body.layout-mobile .browser-ios .browser-address {
+    flex: 1 0 calc(100% - 8px);
+    order: -1;
+    font-size: 16px;
+}
+
+body.layout-mobile .browser-ios :is(.browser-menu, .browser-bookmarks) {
+    top: 98px;
 }
 
 body.layout-mobile .shuffle-button {

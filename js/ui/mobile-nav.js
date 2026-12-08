@@ -1,9 +1,16 @@
 import { cancelExitMotion, runExitMotion } from './motion.js';
 import { featureReturnTab } from '../../features/measurement/return-to-effetune.js';
 import { isAndroidHost } from '../android/bridge.js';
+import { isIOSHost } from '../ios/bridge.js';
 import { getPipelineUrlSession } from '../utils/pipeline-state-codec.js';
 
 const ANDROID_TAB_KEY = 'effetune_android_mobile_tab';
+const IOS_TAB_KEY = 'effetune_ios_mobile_tab';
+
+function getTabStorageKey() {
+    if (isIOSHost()) return IOS_TAB_KEY;
+    return isAndroidHost() ? ANDROID_TAB_KEY : null;
+}
 
 const MOBILE_ICONS = {
     play: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" draggable="false"><path d="M8 5.14a1 1 0 0 1 1.52-.85l10.5 6.86a1 1 0 0 1 0 1.7L9.52 19.71A1 1 0 0 1 8 18.86z"/></svg>',
@@ -50,7 +57,8 @@ export class MobileNav {
     applyMode(mode) {
         if (mode === 'mobile') {
             this.removeDesktopResumeAction();
-            const savedTab = !this.nav && isAndroidHost() ? window.localStorage.getItem(ANDROID_TAB_KEY) : null;
+            const key = getTabStorageKey();
+            const savedTab = !this.nav && key ? window.localStorage.getItem(key) : null;
             this.ensureElements();
             this.mountAudioPlayer('mobile');
             const params = new URLSearchParams(window.location.search);
@@ -287,7 +295,10 @@ export class MobileNav {
     applyViewState(nextView, options = {}) {
         const visualizer = nextView === 'visualizer';
         if (visualizer) nextView = 'player';
-        else if (this.nav && isAndroidHost()) window.localStorage.setItem(ANDROID_TAB_KEY, nextView);
+        else if (this.nav) {
+            const key = getTabStorageKey();
+            if (key) window.localStorage.setItem(key, nextView);
+        }
         document.body.classList.toggle('view-player', nextView === 'player' && !visualizer);
         document.body.classList.toggle('view-effects', nextView === 'effects');
         document.body.classList.toggle('view-library', nextView === 'library');

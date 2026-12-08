@@ -36,8 +36,7 @@ export const GRAPH_V1_CAPACITY = Object.freeze({
 });
 const maximumAssetBytes = 32 * 1024 * 1024;
 export const APP_ONLY_EFFECT_TYPES = Object.freeze([
-  'SFZNotePlayerPlugin', 'NetworkReceivePlugin', 'NetworkSendPlugin', 'SpeakerDistortionCorrectionPlugin',
-  'JustIntonationPlugin'
+  'SFZNotePlayerPlugin', 'NetworkReceivePlugin', 'NetworkSendPlugin', 'SpeakerDistortionCorrectionPlugin'
 ]);
 const maximumUint32 = 0xffffffff;
 const digestPattern = /^[0-9a-f]{64}$/;
@@ -179,6 +178,7 @@ export const PUBLIC_EFFECT_TYPES = Object.freeze([
   'Chorus',
   'DopplerDistortion',
   'FrequencyShifter',
+  'JustIntonation',
   'Phaser',
   'PitchShifter',
   'PitchShifterHQ',
@@ -294,6 +294,7 @@ export const FROZEN_PARAM_DIRECTORIES = Object.freeze({
   ChorusPlugin: 'dsp/plugins/modulation/chorus',
   DopplerDistortionPlugin: 'dsp/plugins/modulation/doppler_distortion',
   FrequencyShifterPlugin: 'dsp/plugins/modulation/frequency_shifter',
+  JustIntonationPlugin: 'dsp/plugins/modulation/just_intonation',
   PhaserPlugin: 'dsp/plugins/modulation/phaser',
   PitchShifterPlugin: 'dsp/plugins/modulation/pitch_shifter',
   PitchShifterHQPlugin: 'dsp/plugins/modulation/pitch_shifter_hq',

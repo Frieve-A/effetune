@@ -4,6 +4,9 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { instantiateDsp } from '../../js/audio/dsp-wasm-loader.js';
+import { DSP_PARAM_PACKERS } from '../../js/audio/dsp-params.generated.js';
+import { parseTelemetryPacket } from '../../js/audio/telemetry-hub.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const pluginPath = path.join(repoRoot, 'plugins', 'analyzer', 'analog_meter.js');
@@ -164,11 +167,81 @@ test('the loudness table keeps its columns and row spacing when true peak gains 
     assert.deepEqual(draw(), before);
 });
 
+test('Analog Meter JS passes audio through and matches WASM needle and loudness readings', async () => {
+    const { Plugin, plugin } = await loadPlugin();
+    const process = new Function('context', 'data', 'parameters', plugin.processor);
+    const binding = await instantiateDsp(await fs.readFile(path.join(repoRoot, 'plugins/dsp/effetune-dsp.wasm')));
+    // One telemetry interval per block lets both implementations observe identical peak windows.
+    const sampleRate = 48000, blockSize = 800, channelCount = 6;
+    const buffer = new Float32Array(blockSize * channelCount), packet = new ArrayBuffer(4096);
+    const context = {};
+    const packer = DSP_PARAM_PACKERS.get('AnalogMeterPlugin');
+    const close = (a, b, name) => assert.ok(Math.abs(a - b) < 0.001, `${name}: JS ${a}, WASM ${b}`);
+    try {
+        assert.ok(binding.createEngine());
+        assert.equal(binding.prepare(sampleRate, channelCount, blockSize, packet.byteLength), 0);
+        assert.equal(binding.setTelemetryRate(60), 0);
+        const instance = binding.createInstance('AnalogMeterPlugin');
+        assert.ok(instance);
+        assert.equal(binding.instanceSetTap(instance, 7), 0);
+        const arena = binding.getArenaViews();
+        const detectors = ['Average Rectified', 'RMS', 'Sample Peak', 'True Peak'];
+        const cases = [...Plugin.MODES.slice(0, -1).map(md => ({ md })),
+            ...detectors.map(de => ({ md: 'Custom', de, os: 0, nr: 17 }))];
+        let elapsed = 0;
+        for (const settings of cases) {
+            plugin.setParameters(settings);
+            const p = { ...plugin.getParameters(), sampleRate, blockSize, channelCount };
+            assert.equal(binding.instanceSetParams(instance, packer.pack(p), packer.hash), 0);
+            const loudness = settings.md === 'Loudness';
+            const iterations = loudness ? 235 : 9;
+            for (let block = 0; block < iterations; block++) {
+                if (block === 5 && !loudness) {
+                    Object.assign(p, { it: 0.7, rt: 0.3, at: 17, os: 15, nr: 22 });
+                    assert.equal(binding.instanceSetParams(instance, packer.pack(p), packer.hash), 0);
+                }
+                for (let c = 0; c < channelCount; c++) {
+                    const amplitude = (block % 15 < 9 ? 0.33 : 0.03) * (1 + 0.3 * c);
+                    for (let i = 0; i < blockSize; i++) {
+                        buffer[c * blockSize + i] = block % 8 === 4 ? 0 :
+                            amplitude * Math.sin((block * blockSize + i + 0.5) * (c % 2 ? 0.13 : Math.PI / 2));
+                    }
+                }
+                arena.combined.set(buffer);
+                assert.equal(process(context, buffer, p), buffer);
+                assert.ok(buffer.every((sample, i) => sample === arena.combined[i]), 'JS preserves input samples');
+                assert.equal(binding.instanceProcess(instance, arena.offsets.combined, channelCount, blockSize, elapsed), 0);
+                elapsed += blockSize / sampleRate;
+                let native;
+                const length = binding.telemetryRead(packet);
+                assert.equal(parseTelemetryPacket(packet, length, frame => { native = Plugin.parseTelemetryFrame(frame); }).ok, true);
+                plugin.onMessage({ type: 'processBuffer', measurements: buffer.measurements });
+                const reading = plugin.reading;
+                assert.ok(native && reading, settings.md);
+                assert.equal(reading.mode, native.mode);
+                assert.equal(reading.channelCount, native.channelCount);
+                assert.equal(reading.integratedValid, native.integratedValid);
+                assert.equal(reading.lraValid, native.lraValid);
+                reading.channels.forEach((ch, index) => {
+                    close(ch.needleDb, native.channels[index].needleDb, settings.md + ' needle');
+                    close(ch.maxDb, native.channels[index].maxDb, settings.md + ' max');
+                });
+                if (loudness) {
+                    for (const key of Object.keys(native.program)) close(reading.program[key], native.program[key], key);
+                }
+                delete buffer.measurements;
+            }
+            if (loudness) assert.equal(plugin.reading.lraValid, true);
+        }
+    } finally {
+        binding.close();
+    }
+});
+
 test('Analog Meter declares its parameter contract and execution requirements', async () => {
     const { Plugin, plugin } = await loadPlugin();
     assert.equal(plugin.name, 'Analog Meter');
-    assert.equal(plugin.processor, 'return data;');
-    assert.equal(Plugin.executionCapabilities.requiresWasm, true);
+    assert.notEqual(Plugin.executionCapabilities?.requiresWasm, true);
     assert.equal(plugin.temporalCapability, 'stateless');
     assert.deepEqual(JSON.parse(JSON.stringify(plugin.getParameters())), {
         type: 'AnalogMeterPlugin', enabled: true,

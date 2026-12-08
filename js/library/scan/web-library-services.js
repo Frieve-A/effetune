@@ -2,7 +2,7 @@ import { createRepositoryError } from '../repository/contract-errors.js';
 import { normalizeRelativePath } from '../constants.js';
 import { WebFolderHandleStore } from './web-folder-handle-store.js';
 import { queryFolderPermission } from './web-file-system-adapter.js';
-import { isAndroidHost, getAndroidBridge } from '../../android/bridge.js';
+import { isMobileHost, getMobileBridge } from '../../mobile/host.js';
 
 const STORAGE_PERSIST_TIMEOUT_MS = 2_000;
 
@@ -167,10 +167,10 @@ function selectionFrom(options = {}) {
 async function pickLibraryFolder(windowRef, options = {}) {
   const supplied = selectionFrom(options);
   if (supplied) return supplied;
-  if (isAndroidHost(windowRef)) {
+  if (isMobileHost(windowRef)) {
     let result;
     try {
-      result = await runUserInteraction(options, () => getAndroidBridge().request('documents.pick', { kind: 'tree' }));
+      result = await runUserInteraction(options, () => getMobileBridge(windowRef).request('documents.pick', { kind: 'tree' }));
     } catch (error) {
       if (error?.name === 'AbortError') return null;
       throw error;

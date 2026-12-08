@@ -41,10 +41,10 @@ const CAPTURE_INPUT_STATES = Object.freeze(['live', 'acquiring']);
 // accept the assignment.
 const MAX_TYPE_FAILURES = 3;
 
-function desiredAudioSessionType(inputResourceState) {
+function desiredAudioSessionType(inputResourceState, idleType) {
   return CAPTURE_INPUT_STATES.includes(inputResourceState)
     ? AUDIO_SESSION_CAPTURE_TYPE
-    : AUDIO_SESSION_IDLE_TYPE;
+    : idleType;
 }
 
 /**
@@ -69,8 +69,9 @@ export function isAudioSessionTypeControlSupported({
 }
 
 export class AudioSessionTypeController {
-  constructor({ session = null } = {}) {
+  constructor({ session = null, idleType = AUDIO_SESSION_IDLE_TYPE } = {}) {
     this.session = session;
+    this.idleType = idleType;
     // The applied value is tracked here rather than read back from
     // session.type: when the microphone permissions-policy is disabled WebKit
     // makes the setter a silent no-op while the getter keeps reporting 'auto',
@@ -86,7 +87,7 @@ export class AudioSessionTypeController {
    */
   sync(inputResourceState) {
     if (this.disposed) return;
-    this.applyType(desiredAudioSessionType(inputResourceState));
+    this.applyType(desiredAudioSessionType(inputResourceState, this.idleType));
   }
 
   applyType(next) {
@@ -110,7 +111,7 @@ export class AudioSessionTypeController {
 
   dispose() {
     if (this.disposed) return;
-    this.applyType(AUDIO_SESSION_IDLE_TYPE);
+    this.applyType(this.idleType);
     this.disposed = true;
   }
 }
@@ -120,8 +121,12 @@ export class AudioSessionTypeController {
  */
 export function createAudioSessionTypeController({
   navigatorRef = null,
-  isElectron = false
+  isElectron = false,
+  isIOSApp = false
 } = {}) {
+  if (isIOSApp && navigatorRef?.audioSession) {
+    return new AudioSessionTypeController({ session: navigatorRef.audioSession, idleType: 'playback' });
+  }
   if (!isAudioSessionTypeControlSupported({ navigatorRef, isElectron })) return null;
   return new AudioSessionTypeController({ session: navigatorRef.audioSession });
 }

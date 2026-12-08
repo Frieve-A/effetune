@@ -76,6 +76,7 @@ export class MobileMenu {
             this.panel.appendChild(pluginHostSettings);
             this.panel.appendChild(this.createLocalizedAction('menu.settings.performanceBenchmark', 'Performance Benchmark', () => this.uiManager.stateManager?.openFeaturePage?.('features/effetune_bench.html')));
             this.panel.appendChild(this.createLocalizedAction('menu.settings.frequencyResponseMeasurement', 'Acoustic Measurement', () => this.uiManager.stateManager?.openFeaturePage?.('features/measurement/measurement.html')));
+            this.panel.appendChild(this.createLocalizedAction('menu.settings.roomTuning', 'Room Tuning', () => this.uiManager.stateManager?.openFeaturePage?.('features/room-tuning/room-tuning.html')));
             this.panel.appendChild(this.createLocalizedAction('menu.settings.backupRestore', 'Backup / Restore', () => this.uiManager.stateManager?.openBackupRestore?.()));
             this.panel.appendChild(this.createLocalizedAction('ui.resetButton', 'Reset Audio', () => this.uiManager.stateManager?.resetAudio?.()));
             this.panel.appendChild(this.createLocalizedAction('menu.help.diagnostics', 'Diagnostic Information…', () => this.uiManager.stateManager?.openDiagnostics?.()));

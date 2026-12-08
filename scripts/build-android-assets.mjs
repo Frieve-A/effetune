@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadParamSpecs } from './gen-dsp-params.mjs';
 import * as parameterPackers from '../js/audio/dsp-params.generated.js';
-import { MAX_QUEUE } from '../js/network-music/upnp/host-core.js';
+import { writeMobileMusicProtocol } from './mobile-music-protocol.mjs';
 import { buildAndroidTemporalContract } from './android-temporal-contract.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,6 +31,7 @@ async function includeDirectory(relative) {
     }
 }
 await includeDirectory('features/measurement');
+await includeDirectory('features/room-tuning');
 for (const file of [...inputs].sort()) {
     const output = path.join(destination, file);
     await mkdir(path.dirname(output), { recursive: true });
@@ -43,16 +44,8 @@ for (const line of (await readFile(path.join(root, 'plugins/plugins.txt'), 'utf8
     if (match) names[match[2]] = match[1].trim();
 }
 const specs = loadParamSpecs();
-const musicImport = "const { MAX_QUEUE } = require('./network-music-host.cjs');";
-const musicExport = 'module.exports = { MUSIC_OPS, dispatchMusic, projectPlayback, projectBrowse, projectDevices };';
-let musicProtocol = await readFile(path.join(root, 'electron/remote-music-dispatcher.cjs'), 'utf8');
-if (musicProtocol.split(musicImport).length !== 2 || musicProtocol.split(musicExport).length !== 2) {
-    throw new Error('The shared music dispatcher module boundaries changed. Update the Android asset adapter.');
-}
-musicProtocol = musicProtocol.replace(musicImport, `const MAX_QUEUE = ${MAX_QUEUE};`)
-    .replace(musicExport, 'export { MUSIC_OPS, dispatchMusic, projectPlayback, projectBrowse, projectDevices };');
 await mkdir(path.join(destination, 'js/android'), { recursive: true });
-await writeFile(path.join(destination, 'js/android/remote-music-protocol.js'), musicProtocol);
+await writeMobileMusicProtocol(root, destination);
 await cp(path.join(path.dirname(require.resolve('qrcode-generator')), 'qrcode.mjs'), path.join(destination, 'js/android/qrcode.mjs'));
 await mkdir(path.join(root, 'out/android/assets/licenses'), { recursive: true });
 const notices = await readFile(path.join(root, 'electron/THIRD_PARTY_NOTICES.txt'), 'utf8');

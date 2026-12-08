@@ -252,6 +252,7 @@
                     <button type="button" class="settings-menu-item" id="pluginHostSettingsButton" hidden>VST 3 Plug-ins</button>
                     <button class="settings-menu-item" id="benchmarkSettingsButton">Performance Benchmark</button>
                     <button class="settings-menu-item" id="measurementSettingsButton">Acoustic Measurement</button>
+                    <button class="settings-menu-item" id="roomTuningSettingsButton">Room Tuning</button>
                     <button class="settings-menu-item" id="backupRestoreSettingsButton">Backup / Restore</button>
                     <button class="settings-menu-item" id="resetAudioSettingsButton">Reset Audio</button>
                     <button type="button" class="settings-menu-item" id="diagnosticsSettingsButton">Save Diagnostic Information…</button>
@@ -285,8 +286,8 @@
                 <div class="plugin-list-header">
                     <div class="tab-switcher" id="tabSwitcher">
                         <button class="tab-button active" id="effectsTab">Effects</button>
-                        <button class="tab-button" id="systemPresetsTab">System</button>
-                        <button class="tab-button" id="userPresetsTab">User</button>
+                        <button class="tab-button" id="systemPresetsTab">S.Preset</button>
+                        <button class="tab-button" id="userPresetsTab">U.Preset</button>
                     </div>
                     <h2 id="availableEffectsTitle" style="display: none;">Available Effects</h2>
                     <input type="text" id="effectSearchInput" class="effect-search-input" placeholder="Search effects..." style="display: none;">
@@ -397,6 +398,7 @@
     <link rel="modulepreload" href="js/audio/event-manager.js">
     <link rel="modulepreload" href="js/audio/native-buffer-settings.js">
     <link rel="modulepreload" href="js/audio/offline-output-settings.js">
+    <link rel="modulepreload" href="js/audio/output-device-selection.js">
     <link rel="modulepreload" href="js/audio/pipeline-processor.js">
     <link rel="modulepreload" href="js/audio/plugin-execution-capabilities.js">
     <link rel="modulepreload" href="js/audio/power-diagnostics.js">
@@ -412,6 +414,7 @@
     <link rel="modulepreload" href="js/browser/browser-media-info.js">
     <link rel="modulepreload" href="js/browser/browser-midi-source.js">
     <link rel="modulepreload" href="js/browser/browser-view.js">
+    <link rel="modulepreload" href="js/browser/platform.js">
     <link rel="modulepreload" href="js/browser/shortcuts.js">
     <link rel="modulepreload" href="js/browser/url-rules.js">
     <link rel="modulepreload" href="js/diagnostics/diagnostic-bundle.js">
@@ -428,6 +431,13 @@
     <link rel="modulepreload" href="js/electron/networkOutputPicker.js">
     <link rel="modulepreload" href="js/electron/power-config-store.js">
     <link rel="modulepreload" href="js/electron/webSettingsStorage.js">
+    <link rel="modulepreload" href="js/ios/audio-engine.js">
+    <link rel="modulepreload" href="js/ios/audio-manager.js">
+    <link rel="modulepreload" href="js/ios/audio-session.js">
+    <link rel="modulepreload" href="js/ios/bridge.js">
+    <link rel="modulepreload" href="js/ios/documents.js">
+    <link rel="modulepreload" href="js/ios/network-output.js">
+    <link rel="modulepreload" href="js/ios/plugin-host.js">
     <link rel="modulepreload" href="js/ir-library/audio-header-metadata.js">
     <link rel="modulepreload" href="js/ir-library/electron-ir-library-backend.js">
     <link rel="modulepreload" href="js/ir-library/ir-analysis-sidecar.js">
@@ -461,6 +471,7 @@
     <link rel="modulepreload" href="js/midi/smf-timeline.js">
     <link rel="modulepreload" href="js/midi/system-reset.js">
     <link rel="modulepreload" href="js/midi/wrd-parser.js">
+    <link rel="modulepreload" href="js/mobile/host.js">
     <link rel="modulepreload" href="js/native/app-audio-input.js">
     <link rel="modulepreload" href="js/native/audio-manager.js">
     <link rel="modulepreload" href="js/native/engine-connection.js">
@@ -470,6 +481,12 @@
     <link rel="modulepreload" href="js/native/input-adapter.js">
     <link rel="modulepreload" href="js/native/instrument-transport.js">
     <link rel="modulepreload" href="js/native/plugin-host-formats.js">
+    <link rel="modulepreload" href="js/network-music/live-flac.js">
+    <link rel="modulepreload" href="js/network-music/live-protocol.js">
+    <link rel="modulepreload" href="js/network-music/output-timing.js">
+    <link rel="modulepreload" href="js/network-music/upnp/content.js">
+    <link rel="modulepreload" href="js/network-music/upnp/host-core.js">
+    <link rel="modulepreload" href="js/network-music/upnp/protocol.js">
     <link rel="modulepreload" href="js/plugin-manager.js">
     <link rel="modulepreload" href="js/plugin-support-scripts.js">
     <link rel="modulepreload" href="js/settings-storage.js">
@@ -543,6 +560,7 @@
     <link rel="modulepreload" href="js/utils/classic-script-loader.js">
     <link rel="modulepreload" href="js/utils/clipboard-utils.js">
     <link rel="modulepreload" href="js/utils/escape-html.js">
+    <link rel="modulepreload" href="js/utils/forward-abort.js">
     <link rel="modulepreload" href="js/utils/measurement-dsp/analysis.js">
     <link rel="modulepreload" href="js/utils/measurement-dsp/clock-drift.js">
     <link rel="modulepreload" href="js/utils/measurement-dsp/ess.js">

@@ -8,6 +8,8 @@
  * @returns {Promise<Object>} - Object with inputs and outputs arrays
  */
 import { isAndroidHost, getAndroidBridge } from '../../../js/android/bridge.js';
+import { isIOSHost } from '../../../js/ios/bridge.js';
+import { forwardAbort } from '../../../js/utils/forward-abort.js';
 import { androidInputChannel } from '../../../js/android/measurement.js';
 import { nativeMeasurementDevice, nativeMeasurementInputIndices } from './native-measurement.js';
 import i18n from '../i18n.js';
@@ -86,12 +88,14 @@ async function startMicrophoneInput(deviceId = null, channel = 'left',
     { signal: ownerSignal, outputDeviceId, outputChannelCount } = {}) {
     ownerSignal?.throwIfAborted();
     const android = isAndroidHost();
+    const ios = isIOSHost();
     const previousNativeClose = this.nativeMeasurement ? this.stopMicrophoneInput() : null;
     if (android) this.microphoneRequest?.abort();
     else if (!this.nativeMeasurement) this.stopMicrophoneInput();
     const request = new AbortController();
     this.microphoneRequest = request;
-    const signal = ownerSignal ? AbortSignal.any([request.signal, ownerSignal]) : request.signal;
+    const signal = request.signal;
+    if (ownerSignal) signal.addEventListener('abort', forwardAbort(ownerSignal, request), { once: true });
     const useRightChannel = channel === 'right' || channel === 1;
     try {
         if (this.nativeMeasurement) {
@@ -138,7 +142,7 @@ async function startMicrophoneInput(deviceId = null, channel = 'left',
             await this.ensureAudioContextRunning();
         }
         signal.throwIfAborted();
-        
+
         // Get microphone stream
         const constraints = {
             audio: {
@@ -253,6 +257,7 @@ async function startMicrophoneInput(deviceId = null, channel = 'left',
         
         // If there's a permissions error, provide a more user-friendly message
         if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+            if (ios) throw new Error(i18n.t('error:iosMicrophoneAccess'));
             throw new Error('Microphone access is not allowed. Please allow microphone access in your browser settings.');
         }
         if (useRightChannel && error.name === 'OverconstrainedError') {

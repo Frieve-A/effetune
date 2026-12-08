@@ -522,6 +522,50 @@ test('the effects region follows EffeTune effect capability and excludes third-p
   assert.deepEqual(selected, ['effetune', null, null, 'effetune', null, null]);
 });
 
+test('the library view updates playback availability when a paired player loses its direct gateway', async t => {
+  let paired = true;
+  const { controller, uiManager, calls } = fixture({ isPwa: true,
+    acceptsLocalLibrary: player => paired && player === 'player-b',
+    canPlayItem: (item, player) => paired && item.serverId === 'server-a' && player === 'player-b' });
+  t.after(() => controller.dispose());
+  controller.state.libraries[0].externalPlayback = false;
+  controller.selectedPlayerId = 'player-b';
+  controller.selectedLibraryId = 'server-a';
+
+  const view = new NetworkMusicView({ controller, uiManager });
+  const errors = [];
+  const checkbox = {};
+  const row = { classList: { toggle() {} }, setAttribute() {}, removeAttribute() {},
+    querySelector: selector => selector === '.library-paged-select' ? checkbox : {} };
+  const main = {};
+  view.effectsContainer = {};
+  view.effects = { selectPlayer() {} };
+  view.bindPlaybackTarget = async () => {};
+  view.renderLibrary = async () => {};
+  view.libraryPanel = {};
+  view.libraryNav = {};
+  view.localPlaybackNotice = {};
+  view.sourcePlaybackNotice = {};
+  view.libraryView = { root: { classList: { toggle() {} }, querySelector: () => main }, nav: {}, closeContextMenu() {} };
+  view.libraryRows = [{ item: { id: 'track', serverId: 'server-a', requiresGateway: true }, row, sourceOrdinal: 4 }];
+  view.librarySelection = new Set();
+  uiManager.setError = text => errors.push(text);
+  const document = { body: { classList: { toggle() {} } }, querySelector: () => null };
+  await withGlobals({ document }, async () => {
+    view.render();
+    view.selectLibraryTrack(0, true);
+    assert.deepEqual([view.localPlaybackNotice.hidden, view.sourcePlaybackNotice.hidden, checkbox.checked], [true, true, true]);
+
+    paired = false;
+    view.render();
+    assert.deepEqual([view.localPlaybackNotice.hidden, view.sourcePlaybackNotice.hidden, checkbox.disabled], [false, false, true]);
+    assert.equal(view.librarySelection.size, 0);
+    assert.deepEqual(view.playLibrarySelection('server-a', 'play', 0), { accepted: false });
+    assert.deepEqual(errors, ['networkMusic.settings.gatewayRequired']);
+    assert.ok(calls.every(([kind]) => kind !== 'command'));
+  });
+});
+
 test('external queue commands preserve source identity and target the player captured at activation', async () => {
   const pending = deferred();
   const { controller, calls } = fixture({ networkMusicPlayerCommand: request => { calls.push(['command', request]); return pending.promise; } });

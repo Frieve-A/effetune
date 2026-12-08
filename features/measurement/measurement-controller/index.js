@@ -22,7 +22,8 @@ import {
     prepareMeasurementOutputRoute,
     releaseMeasurementOutputRoute
 } from '../audio-utils/output-routing.js';
-import { getAndroidBridge, isAndroidHost, withAndroidScreenOn } from '../../../js/android/bridge.js';
+import { isAndroidHost } from '../../../js/android/bridge.js';
+import { getMobileBridge, isMobileHost, withMobileScreenOn } from '../../../js/mobile/host.js';
 import { configureAndroidMeasurementOutput } from '../../../js/android/measurement.js';
 import { nativeMeasurementDevice } from '../audio-utils/native-measurement.js';
 
@@ -132,8 +133,8 @@ export class MeasurementController {
     async initialize() {
         try {
             await audioUtils.initialize();
-            if (isAndroidHost()) {
-                this.detachNativeInvalidation ??= getAndroidBridge().on('measurement-invalidated',
+            if (isMobileHost()) {
+                this.detachNativeInvalidation ??= getMobileBridge().on('measurement-invalidated',
                     event => this.handleNativeMeasurementInvalidated(event?.reason));
             }
 
@@ -171,7 +172,7 @@ export class MeasurementController {
 
         const operation = (async () => {
             try {
-                return await withAndroidScreenOn(() => this.startNewMeasurementOperation(config));
+                return await withMobileScreenOn(() => this.startNewMeasurementOperation(config));
             } finally {
                 if (this.startMeasurementPromise === operation) {
                     this.startMeasurementPromise = null;

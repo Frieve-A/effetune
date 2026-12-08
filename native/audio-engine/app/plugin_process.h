@@ -82,6 +82,10 @@ private:
   void *stdin_ = nullptr;
   void *stdout_ = nullptr;
 #else
+#if defined(ET_AUDIO_ENGINE_EMBEDDED)
+  struct MobileUnit;
+  MobileUnit *mobile_ = nullptr;
+#endif
   int pid_ = -1;
   int stdin_ = -1;
   int stdout_ = -1;

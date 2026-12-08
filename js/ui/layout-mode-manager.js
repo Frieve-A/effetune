@@ -1,17 +1,25 @@
+export const LAYOUT_MODES = ['desktop', 'mobile', 'auto'];
+
+export function normalizeLayoutMode(mode, isElectron) {
+    return LAYOUT_MODES.includes(mode) ? mode : (isElectron ? 'desktop' : 'auto');
+}
+
 export class LayoutModeManager {
     constructor({
         // The desktop layout (plugin list + pipeline) needs at least 1159px of
-        // viewport width before horizontal scrolling kicks in, so tablets and
-        // narrower windows get the mobile layout.
+        // viewport width before horizontal scrolling kicks in. Auto uses the
+        // mobile layout below that width.
         mediaQuery = '(max-width: 1158px)',
+        preference,
         // Standalone (installed PWA) detection is tracked so UI such as the
-        // install action can react to it; the layout itself is width-driven.
+        // install action can react to it.
         installedQuery = '(display-mode: standalone)',
         windowRef = typeof window !== 'undefined' ? window : {},
         documentRef = typeof document !== 'undefined' ? document : { body: null }
     } = {}) {
         this.windowRef = windowRef;
         this.documentRef = documentRef;
+        this.preference = normalizeLayoutMode(preference, this.isElectron);
         this.listeners = new Set();
         const stubQuery = { matches: false, addEventListener() {}, removeEventListener() {} };
         this.query = this.windowRef.matchMedia
@@ -56,8 +64,8 @@ export class LayoutModeManager {
     }
 
     get mode() {
-        if (this.modeOverride) return this.modeOverride;
-        if (this.isElectron) return 'desktop';
+        const mode = this.modeOverride || this.preference;
+        if (mode !== 'auto') return mode;
         return this.query.matches ? 'mobile' : 'desktop';
     }
 
@@ -67,6 +75,11 @@ export class LayoutModeManager {
 
     setModeOverride(mode) {
         this.modeOverride = mode === 'desktop' || mode === 'mobile' ? mode : null;
+        this.applyMode();
+    }
+
+    setPreference(preference) {
+        this.preference = normalizeLayoutMode(preference, this.isElectron);
         this.applyMode();
     }
 

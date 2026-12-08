@@ -1,6 +1,7 @@
 const FIR_CROSSOVER_CHANNEL_COUNT_FRAME = 9;
 const FIR_CROSSOVER_TELEMETRY_VERSION = 1;
 const FIR_CROSSOVER_CHANNEL_COUNT_BYTES = 4;
+const FIR_CROSSOVER_TAPS = [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072];
 const FIR_CROSSOVER_SLOPES = [-24, -48, -72, -96, -144, -192, -288, -384];
 
 class FIRCrossoverPlugin extends PluginBase {
@@ -138,7 +139,7 @@ class FIRCrossoverPlugin extends PluginBase {
     if (maximumBandCount) this.bc = Math.min(this.bc, maximumBandCount);
     if (params.pm === 'min' || params.pm === 'lin') this.pm = params.pm;
     const taps = Number(params.tp);
-    if ([8192, 16384, 32768, 65536, 131072].includes(taps)) this.tp = taps;
+    if (FIR_CROSSOVER_TAPS.includes(taps)) this.tp = taps;
     if (['0', '128', '256', '512', '1024'].includes(String(params.lt))) {
       this.lt = String(params.lt);
     }
@@ -637,7 +638,7 @@ class FIRCrossoverPlugin extends PluginBase {
       { value: 'lin', label: 'Linear Phase' }
     ], this.pm, value => this.setParameters({ pm: value }), 'pm'));
     settings.appendChild(this.createSelectControl('Taps',
-      [8192, 16384, 32768, 65536, 131072].map(value => ({
+      FIR_CROSSOVER_TAPS.map(value => ({
         value: String(value),
         label: String(value)
       })),

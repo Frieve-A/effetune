@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleDisplayName</key><string>EffeTune</string>
+    <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+    <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>LSRequiresIPhoneOS</key><true/>
+    <key>UIApplicationSceneManifest</key><dict>
+        <key>UIApplicationSupportsMultipleScenes</key><false/>
+    </dict>
+    <key>UILaunchScreen</key><dict/>
+    <key>UISupportedInterfaceOrientations</key><array>
+        <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UISupportedInterfaceOrientations~ipad</key><array>
+        <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>NSMicrophoneUsageDescription</key><string>EffeTune uses the microphone to process live audio and measure your speakers.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>EffeTune connects to music servers and audio devices you choose on your network.</string>
+    <key>NSBonjourServices</key><array><string>_googlecast._tcp</string><string>_CC1AD845._googlecast._tcp</string></array>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key><true/>
+    </dict>
+    <key>UIBackgroundModes</key><array><string>audio</string></array>
+    <key>UIFileSharingEnabled</key><true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+    <key>CFBundleDocumentTypes</key><array>
+        <dict><key>CFBundleTypeName</key><string>EffeTune documents</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Owner</string>
+            <key>LSItemContentTypes</key><array><string>com.frieve.effetune.preset</string><string>com.frieve.effetune.backup</string></array></dict>
+        <dict><key>CFBundleTypeName</key><string>Audio and video</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.audio</string><string>public.movie</string><string>public.midi-audio</string></array></dict>
+        <dict><key>CFBundleTypeName</key><string>Music scores and archives</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>com.frieve.imported.cue-sheet</string><string>public.xml</string><string>public.zip-archive</string><string>public.tar-archive</string><string>org.gnu.gnu-zip-archive</string><string>com.recordare.musicxml.uncompressed</string><string>com.recordare.musicxml</string><string>com.frieve.imported.karaoke-midi</string><string>com.frieve.imported.lha-archive</string><string>com.frieve.imported.tar-gzip</string><string>com.frieve.imported.dsf</string><string>com.frieve.imported.dff</string></array></dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key><array>
+        <dict><key>UTTypeIdentifier</key><string>com.frieve.imported.cue-sheet</string>
+            <key>UTTypeDescription</key><string>CUE sheet</string><key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>cue</string></array>
+                <key>public.mime-type</key><array><string>application/x-cue</string><string>application/x-cue-sheet</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>com.recordare.musicxml.uncompressed</string>
+            <key>UTTypeDescription</key><string>MusicXML</string><key>UTTypeConformsTo</key><array><string>public.xml</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>musicxml</string></array>
+                <key>public.mime-type</key><array><string>application/vnd.recordare.musicxml+xml</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>com.recordare.musicxml</string>
+            <key>UTTypeDescription</key><string>Compressed MusicXML</string><key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>mxl</string></array>
+                <key>public.mime-type</key><array><string>application/vnd.recordare.musicxml</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>com.frieve.imported.karaoke-midi</string>
+            <key>UTTypeDescription</key><string>Karaoke MIDI</string><key>UTTypeConformsTo</key><array><string>public.midi-audio</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>kar</string></array>
+                <key>public.mime-type</key><array><string>audio/x-kar</string><string>audio/kar</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>com.frieve.imported.lha-archive</string>
+            <key>UTTypeDescription</key><string>LHA archive</string><key>UTTypeConformsTo</key><array><string>public.data</string><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>lzh</string><string>lha</string></array>
+                <key>public.mime-type</key><array><string>application/x-lzh-compressed</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>com.frieve.imported.tar-gzip</string>
+            <key>UTTypeDescription</key><string>Compressed tar archive</string><key>UTTypeConformsTo</key><array><string>org.gnu.gnu-zip-archive</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>tgz</string></array>
+                <key>public.mime-type</key><array><string>application/x-compressed-tar</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>com.frieve.imported.dsf</string>
+            <key>UTTypeDescription</key><string>DSD Stream File</string><key>UTTypeConformsTo</key><array><string>public.audio</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>dsf</string></array>
+                <key>public.mime-type</key><array><string>audio/x-dsf</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>com.frieve.imported.dff</string>
+            <key>UTTypeDescription</key><string>DSD Interchange File</string><key>UTTypeConformsTo</key><array><string>public.audio</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>dff</string></array>
+                <key>public.mime-type</key><array><string>audio/x-dff</string></array></dict></dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key><array>
+        <dict><key>UTTypeIdentifier</key><string>com.frieve.effetune.preset</string>
+            <key>UTTypeDescription</key><string>EffeTune Preset</string><key>UTTypeConformsTo</key><array><string>public.json</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>effetune_preset</string></array></dict></dict>
+        <dict><key>UTTypeIdentifier</key><string>com.frieve.effetune.backup</string>
+            <key>UTTypeDescription</key><string>EffeTune Backup</string><key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>effetune_backup</string></array></dict></dict>
+    </array>
+</dict></plist>

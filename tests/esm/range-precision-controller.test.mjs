@@ -113,18 +113,29 @@ class FakeDocument {
   }
 
   dispatchPointer(type, overrides = {}) {
-    const event = {
-      target: overrides.target,
+    return this.dispatch(type, {
+      ...overrides,
       pointerId: overrides.pointerId ?? 1,
       pointerType: overrides.pointerType ?? 'mouse',
       clientX: overrides.clientX ?? 0,
       clientY: overrides.clientY ?? 0,
       button: overrides.button ?? 0,
       shiftKey: overrides.shiftKey === true,
-      isPrimary: overrides.isPrimary ?? true,
+      isPrimary: overrides.isPrimary ?? true
+    });
+  }
+
+  dispatch(type, options) {
+    const event = {
+      type,
+      ...options,
       prevented: 0,
+      stopped: false,
       preventDefault() {
         this.prevented++;
+      },
+      stopImmediatePropagation() {
+        this.stopped = true;
       }
     };
     for (const listener of this.listeners.get(type) || []) {
@@ -314,6 +325,32 @@ test('mobile touch changes an effect slider only after horizontal dragging begin
   assert.equal(slider.dataset.rangeFineActive, undefined);
   dispose();
 });
+
+for (const [gesture, options] of [['keydown', { key: 'ArrowRight' }], ['pointerdown', { pointerType: 'mouse' }]]) {
+  test(`mobile touch preserves the next ${gesture} edit before touch cleanup`, () => {
+    const documentRef = new FakeDocument();
+    documentRef.mobile = true;
+    const slider = documentRef.add(new FakeControl(documentRef));
+    const dispose = installRangePrecisionControl(documentRef);
+    const touch = { target: slider, pointerType: 'touch' };
+    documentRef.dispatchPointer('pointerdown', touch);
+    documentRef.dispatchPointer('pointerup', touch);
+    assert.equal(documentRef.dispatch('touchend', touch).prevented, 0);
+
+    const nativeEvent = { target: slider, isTrusted: true };
+    slider.value = '50';
+    assert.equal(documentRef.dispatch('input', nativeEvent).stopped, true);
+    assert.equal(slider.value, '0');
+    assert.equal(documentRef.dispatch('change', nativeEvent).stopped, true);
+
+    documentRef.dispatch(gesture, { target: slider, ...options });
+    slider.value = '1';
+    assert.equal(documentRef.dispatch('input', nativeEvent).stopped, false);
+    assert.equal(slider.value, '1');
+    assert.equal(documentRef.dispatch('change', nativeEvent).stopped, false);
+    dispose();
+  });
+}
 
 test('mobile vertical swipes leave the effect value unchanged and allow scrolling', () => {
   const documentRef = new FakeDocument();

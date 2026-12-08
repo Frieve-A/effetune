@@ -4492,6 +4492,26 @@ input[type="radio"]:disabled {
     line-height: 1.45;
 }
 
+.ios-au-parameters[open] {
+    width: min(480px, calc(100% - 2rem));
+    max-height: calc(100dvh - 3rem);
+    gap: 0.85rem;
+}
+
+.ios-au-parameters::backdrop {
+    background: rgba(0, 0, 0, 0.62);
+}
+
+.ios-au-parameters .parameter-row {
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.ios-au-parameters input {
+    width: 8rem;
+    max-width: 45%;
+}
+
 .plugin-host-settings-status {
     margin: 0;
     color: var(--et-text-secondary);
@@ -5188,6 +5208,22 @@ body .audio-player .player-video-expand {
 
 body .audio-player .player-video-expand[hidden] {
     display: none;
+}
+
+body .audio-player .player-video-expand.ios-video-pip {
+    right: 44px;
+}
+
+body .audio-player[data-video-expanded="true"][data-video="true"] .player-video-expand.ios-video-pip {
+    right: calc(var(--video-safe-right) + 48px);
+}
+
+.ios-pip-source {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
 }
 
 html:has(.audio-player[data-video-expanded="true"][data-video="true"]) {

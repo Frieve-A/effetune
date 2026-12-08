@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { AudioContextManager } from '../../js/audio/audio-context-manager.js';
+import { AudioIOManager } from '../../js/audio/audio-io-manager.js';
 import { flushMicrotasks, withGlobals } from '../helpers/global-test-utils.mjs';
 
 function createConsole(calls) {
@@ -44,7 +45,7 @@ function createAudioContextClass(calls, AudioNodeClass, options = {}) {
     constructor(audioContextOptions = {}) {
       calls.push(['newAudioContext', { ...audioContextOptions }]);
       if (options.throwWhenOptions?.(audioContextOptions)) {
-        throw new Error('AudioContext option rejected');
+        throw options.constructorError ?? new Error('AudioContext option rejected');
       }
       this.options = audioContextOptions;
       this.destination = {
@@ -152,6 +153,7 @@ async function withAudioGlobals(options, callback) {
     'webkitOfflineAudioContext',
     'mozOfflineAudioContext',
     'AudioWorkletNode',
+    'navigator',
     'fetch',
     'Blob',
     'URL'
@@ -233,6 +235,38 @@ test('initAudioContext applies Electron preferences and handles macOS context st
     await Promise.resolve();
     assert.ok(calls.some(call => call[0] === 'consoleError' && String(call[1]).includes('_doMacosRelaunch')));
   });
+});
+
+test('desktop startup matches a saved output by ID or unique name and keeps its preferences', async () => {
+  const saved = { outputDeviceId: 'saved', outputDeviceLabel: 'USB DAC', sampleRate: 48000 };
+  for (const [listedIds, expectedId] of [
+    [['renamed'], 'renamed'],
+    [['renamed', 'saved'], 'saved'],
+    [['renamed', 'duplicate'], undefined],
+    [[], undefined]
+  ]) {
+    const outputs = ['default', ...listedIds].map(deviceId => ({ kind: 'audiooutput', deviceId, label: 'USB DAC' }));
+    await withAudioGlobals({
+      window: { electronAPI: { platform: 'darwin' } },
+      navigator: { mediaDevices: { enumerateDevices: async () => outputs } }
+    }, async ({ calls, AudioNodeClass }) => {
+      globalThis.window.AudioContext = createAudioContextClass(calls, AudioNodeClass, {
+        throwWhenOptions: options => options.sinkId && !listedIds.includes(options.sinkId),
+        constructorError: new DOMException('The output device is missing', 'NotFoundError')
+      });
+      const manager = new AudioContextManager();
+      assert.equal(await manager.initAudioContext(saved), '');
+      assert.equal(manager.audioContext.options.sinkId, expectedId);
+      assert.equal(manager.audioContext.options.sampleRate, 48000);
+      if (expectedId) {
+        const io = new AudioIOManager(manager);
+        assert.equal(await io.initAudioOutput(), '');
+        assert.equal(manager.audioContext.sinkId, expectedId);
+      }
+      assert.equal(globalThis.window.audioPreferences.outputDeviceId, 'saved');
+      assert.equal(globalThis.window.audioPreferences.outputDeviceLabel, 'USB DAC');
+    });
+  }
 });
 
 test('initAudioContext applies Web audioPreferences without Electron APIs', async () => {

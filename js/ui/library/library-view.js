@@ -1,5 +1,5 @@
 import { getSettingsStorage } from '../../settings-storage.js';
-import { isAndroidHost } from '../../android/bridge.js';
+import { isMobileHost } from '../../mobile/host.js';
 import { normalizeWebAudioPreferences } from '../../electron/webSettingsStorage.js';
 import {
   MUSIC_LIBRARY_UI_STORAGE_KEY,
@@ -31,7 +31,6 @@ import {
   ICONS,
   LIBRARY_SEARCH_DEBOUNCE_MS,
   PAGED_DEFAULT_SELECT_ALL_LIMIT,
-  PAGED_SEARCH_ENTITY_TYPES,
   createFolderDirKey,
   decodeFolderDirKey,
   getActiveLibraryDialogBackdrop,
@@ -170,8 +169,6 @@ export class LibraryView {
     this.currentView = 'tracks';
     this.detail = null;
     this.searchQuery = '';
-    this.searchEntityType = null;
-    this.searchEntityReturnView = null;
     this.sort = 'artist';
     this.sortDirection = 'asc';
     this.fileSort = 'path';
@@ -188,6 +185,8 @@ export class LibraryView {
     this.removingFolderIds = new Set();
     this.folderRemovalProgress = new Map();
     this.deferredCatalogInvalidationScopes = null;
+    this.pagedCountsRequest = null;
+    this.pagedCountsInvalidated = false;
     this.trackScrollCleanup = null;
     this.desktopLayoutHeightCleanup = null;
     this.refreshDesktopLayoutHeightObservers = null;
@@ -217,7 +216,6 @@ export class LibraryView {
     this.mobileHistoryDepth = 0;
     this.mobileHistoryIndex = 0;
     this.navigationReturnSnapshot = null;
-    this.searchEntityReturnSnapshot = null;
     this.pendingPagedNavigationPosition = null;
     this.pagedNavigationRestorePosition = null;
     this.suppressPopStateCount = 0;
@@ -250,7 +248,7 @@ export class LibraryView {
         libraryButton(this.t('library.action.addFolder'), { className: 'library-add-folder', icon: ICONS.add }) +
         libraryButton(this.t('library.action.rescan'), { className: 'library-rescan', icon: ICONS.refresh, iconOnly: true }) +
         libraryButton(this.t('library.action.analyzeLoudness'), { className: 'library-analyze', icon: ICONS.loudness, iconOnly: true }) +
-        (this.manager.runtime === 'electron' || isAndroidHost() ? libraryButton(this.t('library.action.writeLoudnessTags'), { className: 'library-write-tags', icon: ICONS.edit, iconOnly: true }) : '')
+        (this.manager.runtime === 'electron' || isMobileHost() ? libraryButton(this.t('library.action.writeLoudnessTags'), { className: 'library-write-tags', icon: ICONS.edit, iconOnly: true }) : '')
       )}
     `;
     const mainContainer = document.querySelector('.main-container');
@@ -398,11 +396,8 @@ export class LibraryView {
       }
       return;
     }
-    const query = this.getPagedQuery();
-    const dependentQueries = (this.searchQuery || '').trim() && query.endpoint === 'tracks'
-      ? PAGED_SEARCH_ENTITY_TYPES.map(entityType => ({ endpoint: 'entities', entityType }))
-      : [];
-    const decision = getPagedInvalidationDecision(query, event, dependentQueries);
+    this.pagedCountsInvalidated = true;
+    const decision = getPagedInvalidationDecision(this.getPagedQuery(), event);
     if (!decision.restart) {
       this.renderPagedNav();
       void this.renderPagedStatus();
@@ -655,10 +650,7 @@ export class LibraryView {
       this.currentView = normalizeMusicLibraryStartupView(initialView);
       this.detail = null;
       this.detailSortOverride = false;
-      this.searchQuery = '';
-      this.searchEntityType = null;
-      this.searchEntityReturnView = null;
-      if (this.searchInput) this.searchInput.value = '';
+      this.clearSearch({ render: false });
     }
     this.mount();
     this.captureLibraryReturnFocus(returnFocus || document.activeElement);
@@ -673,7 +665,7 @@ export class LibraryView {
   }
 
   hide(options = {}) {
-    const { restoreFocus = true, returnFocus = null, fallbackFocus = null } = options || {};
+    const { restoreFocus = true, returnFocus = null, fallbackFocus = null, destroy = false } = options || {};
     const shouldRestoreFocus = restoreFocus && this.shouldRestoreLibraryFocus();
     this.isViewShown = false;
     this.invalidateNavigationIntent();
@@ -684,8 +676,9 @@ export class LibraryView {
       this.pagedAnchorRestoreRequestId += 1;
       this.pagedAnchorRestoreInProgress = false;
       this.pagedRestorePending = false;
-      void this.pagedController.destroy();
-      this.pagedController = null;
+      const release = destroy ? this.pagedController.destroy() : this.pagedController.reset();
+      void release.catch(error => console.warn('Unable to release Music Library context:', error));
+      if (destroy) this.pagedController = null;
       this.pagedQueryKey = null;
       this.pagedState = null;
     }
@@ -699,7 +692,8 @@ export class LibraryView {
     // handler does not survive teardown and re-render the hidden view.
     this.trackScrollCleanup?.();
     this.trackScrollCleanup = null;
-    this.destroyPagedArtworkLoader();
+    if (destroy) this.destroyPagedArtworkLoader();
+    else this.resetPagedArtworkLoaders(null);
     if (this.mobileHistoryDepth > 0 && typeof globalThis.history?.go === 'function') {
       this.suppressPopStateCount += 1;
       globalThis.history.go(-this.mobileHistoryDepth);
@@ -720,19 +714,22 @@ export class LibraryView {
   }
 
   scheduleSearchQuery() {
-    const intentId = this.beginNavigationIntent();
+    this.invalidateNavigationIntent();
     clearTimeout(this.searchDebounceTimer);
     this.searchDebounceTimer = setTimeout(() => {
-      if (!this.isNavigationIntentCurrent(intentId)) return;
       this.searchDebounceTimer = null;
       this.searchQuery = this.searchInput?.value || '';
-      if (!this.searchQuery.trim()) {
-        this.searchEntityType = null;
-        this.searchEntityReturnView = null;
-      }
-      if (this.detail?.type !== 'folderNode') this.detail = null;
       this.render();
     }, LIBRARY_SEARCH_DEBOUNCE_MS);
+  }
+
+  clearSearch({ render = true } = {}) {
+    this.invalidateNavigationIntent();
+    clearTimeout(this.searchDebounceTimer);
+    this.searchDebounceTimer = null;
+    this.searchQuery = '';
+    if (this.searchInput) this.searchInput.value = '';
+    if (render) this.render();
   }
 
   beginNavigationIntent() {
@@ -963,6 +960,7 @@ export class LibraryView {
     const intentId = this.beginNavigationIntent();
     const track = await this.manager.getTrack(trackId);
     if (!this.isNavigationIntentCurrent(intentId) || !track) return false;
+    this.clearSearch({ render: false });
     const target = options.view === 'artist'
       ? this.getTrackArtistDetail(track)
       : (track.albumKey ? { type: 'album', key: track.albumKey } : null);
@@ -1157,68 +1155,39 @@ export class LibraryView {
   }
 
   getPagedQuery() {
-    const trackSort = this.getTrackSort();
-    if (this.searchQuery.trim() && PAGED_SEARCH_ENTITY_TYPES.includes(this.searchEntityType)) {
-      const preference = this.getEntitySort(this.searchEntityType);
-      return {
-        endpoint: 'entities',
-        entityType: this.searchEntityType,
-        query: this.searchQuery.trim(),
-        sort: preference.sort,
-        direction: preference.direction,
-        scope: null
-      };
-    }
-    if (this.searchQuery.trim()) {
-      return {
-        endpoint: 'tracks',
-        query: this.searchQuery.trim(),
-        sort: trackSort.sort,
-        direction: trackSort.direction,
-        scope: null
-      };
-    }
-    if (this.detail) {
-      if (this.detail.type === 'folderNode') {
-        return {
-          endpoint: 'tracks',
-          query: '',
-          sort: this.sort,
-          direction: this.sortDirection,
-          scope: this.folderBrowseMode === 'flat'
-            ? { folderKey: this.detail.folderId }
-            : { folderDirKey: createFolderDirKey(this.detail.folderId, this.detail.path) }
-        };
-      }
-      const scopeKey = this.detail.type === 'playlist' ? 'playlistId' : `${this.detail.type}Key`;
-      const useAlbumTrackOrder = this.detail.type === 'album' && !this.detailSortOverride;
-      return {
-        endpoint: 'tracks',
-        query: '',
-        sort: useAlbumTrackOrder ? 'album' : this.sort,
-        direction: useAlbumTrackOrder ? 'asc' : this.sortDirection,
-        scope: { [scopeKey]: this.detail.key }
-      };
-    }
-    const entityType = PAGED_ENTITY_TYPE_BY_VIEW[this.currentView];
+    const query = this.searchQuery.trim();
+    const entityType = !this.detail && PAGED_ENTITY_TYPE_BY_VIEW[this.currentView];
     if (entityType) {
       const preference = this.getEntitySort(entityType);
       return {
         endpoint: 'entities',
         entityType,
         query: '',
+        ...(query ? { trackQuery: query } : {}),
         sort: preference.sort,
         direction: preference.direction,
         scope: null,
         ...(entityType === 'playlist' ? { includeSystemPlaylists: true } : {})
       };
     }
+    let scope = null;
+    if (this.detail?.type === 'folderNode') {
+      const { folderId, path } = this.detail;
+      const directoryScopeKey = query ? 'folderSubtreeKey' : 'folderDirKey';
+      scope = this.folderBrowseMode === 'flat'
+        ? { folderKey: folderId }
+        : { [directoryScopeKey]: createFolderDirKey(folderId, path) };
+    } else if (this.detail) {
+      const scopeKey = this.detail.type === 'playlist' ? 'playlistId' : `${this.detail.type}Key`;
+      scope = { [scopeKey]: this.detail.key };
+    } else if (this.currentView === 'recent') {
+      scope = { recent: true };
+    }
     return {
       endpoint: 'tracks',
-      query: '',
-      sort: trackSort.sort,
-      direction: trackSort.direction,
-      scope: this.currentView === 'recent' ? { recent: true } : null
+      query,
+      ...this.getTrackSort(),
+      scope
     };
   }
 
@@ -1244,9 +1213,29 @@ export class LibraryView {
   renderPagedNav() {
     const nav = this.nav;
     this.updateNav();
-    Promise.resolve(this.manager.getCounts()).then(counts => {
+    this.getPagedCatalogCounts().then(counts => {
       if (this.nav === nav) this.updateNav(counts);
     }).catch(() => {});
+  }
+
+  getPagedCatalogCounts() {
+    this.pagedCountsRequest ??= Promise.resolve().then(async () => {
+      try {
+        let counts;
+        do {
+          this.pagedCountsInvalidated = false;
+          try {
+            counts = await this.manager.getCounts();
+          } catch (error) {
+            if (!this.pagedCountsInvalidated) throw error;
+          }
+        } while (this.pagedCountsInvalidated);
+        return counts;
+      } finally {
+        this.pagedCountsRequest = null;
+      }
+    });
+    return this.pagedCountsRequest;
   }
 
   updateNav(counts) {
@@ -1324,134 +1313,6 @@ export class LibraryView {
     `;
   }
 
-  createPagedSearchEntitySections(state, { showEmptyWhenNoResults = false } = {}) {
-    const container = document.createElement('div');
-    container.className = 'library-paged-search-entities';
-    container.setAttribute('aria-live', 'polite');
-    const previousContainer = this.content?.querySelector?.('.library-paged-search-entities');
-    const previousChildren = previousContainer && !previousContainer.hidden
-      ? [...(previousContainer.childNodes ?? previousContainer.children ?? [])]
-      : [];
-    if (previousChildren.length > 0) {
-      container.replaceChildren(...previousChildren);
-      container.pagedSearchEntitySignature = previousContainer.pagedSearchEntitySignature ?? null;
-    }
-    void this.loadPagedSearchEntitySections(container, state, { showEmptyWhenNoResults });
-    return container;
-  }
-
-  refreshPagedSearchEntitySections(state, { showEmptyWhenNoResults = false } = {}) {
-    const container = this.content?.querySelector?.('.library-paged-search-entities');
-    if (!container) return null;
-    return this.loadPagedSearchEntitySections(container, state, { showEmptyWhenNoResults });
-  }
-
-  loadPagedSearchEntitySections(container, state, { showEmptyWhenNoResults = false } = {}) {
-    const query = this.searchQuery.trim();
-    const load = () => {
-      container.setAttribute('aria-busy', 'true');
-      container.inert = true;
-      container.setAttribute('aria-hidden', 'true');
-      return this.loadPagedSearchEntities(query).then(groups => {
-        if (!this.isCurrentPagedAttempt(state) || this.searchQuery.trim() !== query) return;
-        container.setAttribute('aria-busy', 'false');
-        container.inert = false;
-        container.removeAttribute?.('aria-hidden');
-        const visibleGroups = groups.filter(group => group.rows.length > 0);
-        const mode = showEmptyWhenNoResults && groups.failedCount > 0
-          ? 'error'
-          : visibleGroups.length > 0
-            ? 'groups'
-            : showEmptyWhenNoResults ? 'empty' : 'hidden';
-        const signature = mode === 'groups'
-          ? JSON.stringify(['groups', visibleGroups.map(group => [group.entityType, group.rows])])
-          : mode === 'empty' ? JSON.stringify(['empty', query]) : mode;
-        if (container.pagedSearchEntitySignature === signature) {
-          container.hidden = mode === 'hidden';
-          return;
-        }
-        if (showEmptyWhenNoResults && groups.failedCount > 0) {
-          const failure = document.createElement('section');
-          failure.className = 'library-paged-error library-paged-search-error';
-          failure.setAttribute('role', 'alert');
-          failure.innerHTML = `
-            <p>${escapeHtml(this.t('library.paged.loadFailed'))}</p>
-            <button type="button" class="library-button library-paged-search-retry">${escapeHtml(this.t('library.paged.retry'))}</button>
-          `;
-          failure.querySelector('.library-paged-search-retry')?.addEventListener('click', () => {
-            void load();
-          });
-          container.replaceChildren(failure);
-          container.hidden = false;
-          container.pagedSearchEntitySignature = signature;
-          return;
-        }
-        if (!visibleGroups.length) {
-          if (showEmptyWhenNoResults) {
-            container.replaceChildren(this.createPagedEmptyState());
-            container.hidden = false;
-          } else {
-            container.replaceChildren();
-            container.hidden = true;
-          }
-          container.pagedSearchEntitySignature = signature;
-          return;
-        }
-        const fragment = document.createDocumentFragment?.() ?? document.createElement('div');
-        for (const group of visibleGroups) {
-          const section = document.createElement('section');
-          section.className = 'library-search-section';
-          const header = document.createElement('div');
-          header.className = 'library-search-section-head';
-          const heading = document.createElement('h3');
-          heading.textContent = this.t(VIEW_LABELS[DETAIL_VIEW_BY_TYPE[group.entityType]]);
-          const showAll = document.createElement('button');
-          showAll.type = 'button';
-          showAll.className = 'library-button library-search-show-all';
-          showAll.textContent = this.t('library.search.showAll');
-          showAll.addEventListener('click', () => this.navigateToSearchEntityResults(group.entityType));
-          header.appendChild(heading);
-          header.appendChild(showAll);
-          section.appendChild(header);
-          const list = document.createElement('div');
-          list.className = 'library-simple-list library-search-entity-list';
-          for (const item of group.rows) {
-            const entityId = this.getPagedEntityId(item);
-            if (!entityId) continue;
-            const title = item.name || item.displayName || entityId;
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'library-simple-row';
-            button.innerHTML = `<span>${escapeHtml(title)}</span><span>${escapeHtml(this.getPagedEntityCaption(item, group.entityType))}</span>`;
-            button.addEventListener('click', () => this.navigateToDetail({
-              type: group.entityType,
-              key: entityId,
-              title,
-              ...(typeof item.representativeTrackUid === 'string'
-                ? { representativeTrackUid: item.representativeTrackUid }
-                : {})
-            }));
-            list.appendChild(button);
-          }
-          section.appendChild(list);
-          fragment.appendChild(section);
-        }
-        container.replaceChildren(fragment);
-        container.hidden = false;
-        container.pagedSearchEntitySignature = signature;
-      }).catch(error => {
-        if (!this.isCurrentPagedAttempt(state) || this.searchQuery.trim() !== query) return;
-        console.warn('Unable to load Music Library entity search results:', error);
-        container.setAttribute('aria-busy', 'false');
-        container.inert = false;
-        container.removeAttribute?.('aria-hidden');
-        container.replaceChildren();
-        container.hidden = true;
-      });
-    };
-    return load();
-  }
-
   createPagedEmptyState() {
     const query = this.getPagedQuery();
     const isSearch = Boolean(this.searchQuery.trim());
@@ -1480,42 +1341,6 @@ export class LibraryView {
     empty.classList?.add?.('library-paged-empty');
     empty.dataset.emptyScope = scope;
     return empty;
-  }
-
-  async loadPagedSearchEntities(query) {
-    const settled = await Promise.allSettled(PAGED_SEARCH_ENTITY_TYPES.map(async entityType => {
-      let contextToken = null;
-      try {
-        const page = await this.manager.queryEntities({
-          type: entityType,
-          query,
-          sort: 'name',
-          direction: 'asc',
-          scope: null,
-          cursor: null
-        });
-        contextToken = page?.contextToken ?? null;
-        return { entityType, rows: Array.isArray(page?.rows) ? page.rows : [] };
-      } finally {
-        if (contextToken) {
-          await Promise.resolve(this.manager.releaseContext(contextToken)).catch(error => {
-            console.warn('Unable to release a Music Library search context:', error);
-          });
-        }
-      }
-    }));
-    const groups = [];
-    let failedCount = 0;
-    settled.forEach((result, index) => {
-      if (result.status === 'fulfilled') {
-        groups.push(result.value);
-      } else {
-        failedCount += 1;
-        console.warn(`Unable to load Music Library ${PAGED_SEARCH_ENTITY_TYPES[index]} search results:`, result.reason);
-      }
-    });
-    Object.defineProperty(groups, 'failedCount', { value: failedCount, enumerable: false });
-    return groups;
   }
 
   markPagedRowsInert() {
@@ -1754,6 +1579,8 @@ export class LibraryView {
         (state.pageStartOrdinal ?? 0) !== 0) return null;
     try {
       return JSON.stringify({
+        view: this.currentView,
+        folderPath: this.detail?.type === 'folderNode' ? this.detail.path : undefined,
         sort: query.sort,
         direction: query.direction,
         scope: query.scope,
@@ -1834,7 +1661,6 @@ export class LibraryView {
     }
     this.pagedResetScrollOnCommit = false;
     this.pagedScrollToAnchorOnCommit = false;
-    this.refreshPagedSearchEntitySections(state, { showEmptyWhenNoResults: false });
     this.syncContentScrollbarInset();
     return true;
   }
@@ -1873,13 +1699,7 @@ export class LibraryView {
       tracksHeading.textContent = this.t('library.browse.tracksInFolder');
       shell.appendChild(tracksHeading);
     }
-    if (this.searchQuery.trim() && isTrackQuery) {
-      shell.appendChild(this.createPagedSearchEntitySections(state, {
-        showEmptyWhenNoResults: logicalCount === 0
-      }));
-    }
-    const isPlaylistCollection = this.currentView === 'playlists' && !this.detail &&
-      !this.searchEntityType && !this.searchQuery.trim();
+    const isPlaylistCollection = this.currentView === 'playlists' && !this.detail && !this.searchQuery.trim();
     if (isPlaylistCollection) {
       shell.appendChild(this.createPagedPlaylistCollectionControls());
     }
@@ -1890,9 +1710,9 @@ export class LibraryView {
     const actionToast = this.createPagedActionToast();
     if (actionToast) shell.appendChild(actionToast);
     const hasTrackSort = isTrackQuery && this.detail?.type !== 'playlist' && !(
-      this.currentView === 'recent' && !this.searchQuery.trim() && !this.detail
+      this.currentView === 'recent' && !this.detail
     );
-    if (logicalCount === 0 && !(this.searchQuery.trim() && isTrackQuery) && !isFolderTreeBrowse) {
+    if (logicalCount === 0 && !isFolderTreeBrowse) {
       shell.appendChild(this.createPagedEmptyState());
     }
     const hasTrackHeader = hasTrackSort && !hasNoTrackSearchResults && !isMobileLayout();
@@ -2252,7 +2072,7 @@ export class LibraryView {
       }
     } else {
       header.innerHTML = librarySectionHeading(this.getPagedTitle(), statusText,
-        this.detail || this.searchEntityType ? this.t('library.paged.previous') : '');
+        this.detail ? this.t('library.paged.previous') : '');
     }
     const query = this.getPagedQuery();
     const sortControl = !this.detail && query.endpoint === 'entities'
@@ -2263,7 +2083,7 @@ export class LibraryView {
       header.className += ' library-section-head-sortable';
       header.appendChild(sortControl);
     }
-    if (this.detail?.type === 'folderNode' && !this.searchQuery.trim()) {
+    if (this.detail?.type === 'folderNode') {
       header.className += ' library-folder-detail-head';
       header.appendChild(this.createFolderBrowseHeaderControls());
     }
@@ -2427,14 +2247,15 @@ export class LibraryView {
 
   preparePagedArtworkLoader(state) {
     const attemptKey = `${state.queryGeneration}:${state.pageAttemptId}`;
-    if (this.pagedArtworkLoaderAttemptKey !== attemptKey) {
-      this.destroyPagedArtworkLoader();
-      this.pagedArtworkLoaderAttemptKey = attemptKey;
-    } else {
-      this.pagedArtworkLoader?.resetTargets();
-      this.pagedDetailArtworkLoader?.resetTargets();
-    }
+    this.resetPagedArtworkLoaders(attemptKey);
     if (!this.pagedArtworkLoader) this.pagedArtworkLoader = this.createPagedArtworkLoader();
+  }
+
+  resetPagedArtworkLoaders(attemptKey) {
+    const clearCache = this.pagedArtworkLoaderAttemptKey !== attemptKey;
+    this.pagedArtworkLoader?.resetTargets({ clearCache });
+    this.pagedDetailArtworkLoader?.resetTargets({ clearCache });
+    this.pagedArtworkLoaderAttemptKey = attemptKey;
   }
 
   destroyPagedArtworkLoader() {
@@ -2776,6 +2597,8 @@ export class LibraryView {
     const entityId = isTrackQuery ? this.getPagedTrackIdentity(item) : this.getPagedEntityId(item);
     const systemPlaylist = entityType === 'playlist' && isSystemPlaylistId(entityId);
     const playlistItemKey = isTrackQuery ? this.getPagedPlaylistMutationKey(item) : null;
+    const isPlaylistDetail = this.detail?.type === 'playlist';
+    const canReorderPlaylistItem = isPlaylistDetail && playlistItemKey !== null && !this.searchQuery.trim();
     const unresolvedPlaylistItem = isTrackQuery && this.isPagedPlaylistItemUnresolved(item);
     const unresolvedStatusId = unresolvedPlaylistItem
       ? `library-paged-unresolved-${state.queryGeneration}-${state.pageAttemptId}-${ordinal}`
@@ -2795,8 +2618,8 @@ export class LibraryView {
     const nowPlaying = isTrackQuery && this.nowPlayingTrackId === trackUid;
     const canFavorite = Boolean(trackUid && !unresolvedPlaylistItem);
     const favorite = canFavorite && this.favoriteTrackUids?.has(trackUid) === true;
-    const isFirstPlaylistItem = this.detail?.type === 'playlist' && ordinal === 0;
-    const isLastPlaylistItem = this.detail?.type === 'playlist' &&
+    const isFirstPlaylistItem = ordinal === 0;
+    const isLastPlaylistItem =
       Number.isSafeInteger(state.totalCount) && ordinal === state.totalCount - 1;
     row.className = `library-paged-row${isTrackQuery ? '' : ' library-paged-entity-card'}${isMediaCard ? ' library-paged-media-card' : ''}${isFolder ? ' library-paged-folder-row' : ''}${systemPlaylist ? ' library-system-playlist-card' : ''}${unresolvedPlaylistItem ? ' library-paged-unresolved' : ''}${nowPlaying ? ' now-playing' : ''}`;
     if (isFileRow) row.className += ' library-file-row';
@@ -2828,9 +2651,7 @@ export class LibraryView {
       const artistDetail = this.getTrackArtistDetail(item);
       setClass(row, 'selected', selected);
       row.setAttribute('aria-selected', selected ? 'true' : 'false');
-      row.draggable = !isMobileLayout() && (
-        this.detail?.type !== 'playlist' || playlistItemKey !== null
-      );
+      row.draggable = !isMobileLayout() && (!isPlaylistDetail || canReorderPlaylistItem);
       row.innerHTML = libraryTrackCells(item, {
         title: trackTitle, selected, nowPlaying, fileRow: isFileRow,
         selectLabel: this.t('library.paged.selectTrack', { title: trackTitle }), moreLabel: this.t('library.action.more'),
@@ -2839,9 +2660,11 @@ export class LibraryView {
         artist: artistDetail ? `<button type="button" class="library-link library-artist-link">${escapeHtml(this.getTrackArtistLabel(item))}</button>` : escapeHtml(item.artist || item.albumArtist || ''),
         album: item.albumKey ? `<button type="button" class="library-link library-album-link">${escapeHtml(this.getTrackAlbumLabel(item))}</button>` : escapeHtml(item.album || '')
       }) + `
-        ${this.detail?.type === 'playlist' && (item.itemKey ?? item.playlistItemKey) != null ? `<span class="library-paged-playlist-row-actions" role="gridcell">
-          <button type="button" class="library-icon-button library-paged-item-up" aria-label="${escapeHtml(this.t('library.action.moveUp'))}"${isFirstPlaylistItem ? ' disabled' : ''}>${ICONS.up}</button>
-          <button type="button" class="library-icon-button library-paged-item-down" aria-label="${escapeHtml(this.t('library.action.moveDown'))}"${isLastPlaylistItem ? ' disabled' : ''}>${ICONS.down}</button>
+        ${isPlaylistDetail && playlistItemKey !== null ? `<span class="library-paged-playlist-row-actions" role="gridcell">
+          ${canReorderPlaylistItem ? `
+            <button type="button" class="library-icon-button library-paged-item-up" aria-label="${escapeHtml(this.t('library.action.moveUp'))}"${isFirstPlaylistItem ? ' disabled' : ''}>${ICONS.up}</button>
+            <button type="button" class="library-icon-button library-paged-item-down" aria-label="${escapeHtml(this.t('library.action.moveDown'))}"${isLastPlaylistItem ? ' disabled' : ''}>${ICONS.down}</button>
+          ` : ''}
           <button type="button" class="library-icon-button library-paged-item-remove" aria-label="${escapeHtml(this.t('library.action.removeFromPlaylist'))}">${ICONS.trash}</button>
         </span>` : ''}
       `;
@@ -2861,13 +2684,13 @@ export class LibraryView {
         selectionMode: () => this.pagedMobileSelectionActive,
         enterSelectionMode: () => this.setPagedMobileSelectionActive(true)
       });
-      if (this.detail?.type === 'playlist') {
+      if (canReorderPlaylistItem) {
         row.addEventListener('dragstart', event => this.handlePagedPlaylistItemDragStart(event, item, ordinal));
         row.addEventListener('dragover', event => this.handlePagedPlaylistItemDragOver(event, item));
         row.addEventListener('dragleave', event => this.handlePagedPlaylistItemDragLeave(event));
         row.addEventListener('drop', event => this.handlePagedPlaylistItemDrop(event, row, item));
         row.addEventListener('dragend', event => this.handlePagedPlaylistItemDragEnd(event));
-      } else {
+      } else if (!isPlaylistDetail) {
         row.addEventListener('dragstart', event => this.handlePagedTrackDragStart(event, trackUid, ordinal));
       }
       row.querySelector('.library-artist-link')?.addEventListener('click', event => {
@@ -3060,6 +2883,7 @@ export class LibraryView {
     const scopeKey = PAGED_CARD_SCOPE_KEYS[entityType];
     const entityId = this.getPagedEntityId(entity);
     if (!scopeKey || !entityId) return Promise.resolve({ kind: 'unavailable' });
+    const query = this.searchQuery.trim();
     const targetName = entityType === 'playlist' && isSystemPlaylistId(entityId)
       ? this.getSystemPlaylistName(entityId, entity.name || entity.displayName)
       : entity.name || entity.displayName || '';
@@ -3084,7 +2908,7 @@ export class LibraryView {
         try {
           contextToken = await this.manager.createContext({
             endpoint: 'tracks',
-            query: '',
+            query,
             sort: entityType === 'album' ? 'album' : this.sort,
             direction: entityType === 'album' ? 'asc' : this.sortDirection,
             scope: { [scopeKey]: entityId }
@@ -3409,10 +3233,11 @@ export class LibraryView {
   }
 
   getPagedEntityCaption(item, entityType) {
-    const trackCount = Number.isSafeInteger(item?.trackCount)
+    const isSearch = Boolean(this.searchQuery.trim());
+    const trackCount = !isSearch && Number.isSafeInteger(item?.trackCount)
       ? this.countText('library.count.tracks', item.trackCount)
       : '';
-    const playlistCount = Number.isSafeInteger(item?.itemCount)
+    const playlistCount = !isSearch && Number.isSafeInteger(item?.itemCount)
       ? this.countText('library.count.tracks', item.itemCount)
       : '';
     if (entityType === 'album') {
@@ -3434,10 +3259,6 @@ export class LibraryView {
   }
 
   getPagedTitle() {
-    if (this.searchEntityType) {
-      return this.t(VIEW_LABELS[DETAIL_VIEW_BY_TYPE[this.searchEntityType]] || 'library.search.results');
-    }
-    if (this.searchQuery.trim()) return this.t('library.search.results');
     if (this.detail?.type === 'playlist' && isSystemPlaylistId(this.detail.key)) {
       return this.getSystemPlaylistName(this.detail.key, this.detail.title);
     }
@@ -3454,7 +3275,7 @@ export class LibraryView {
   }
 
   getTrackSort() {
-    if (this.detail?.type === 'album' && !this.detailSortOverride && !this.searchQuery.trim()) {
+    if (this.detail?.type === 'album' && !this.detailSortOverride) {
       return { sort: 'album', direction: 'asc' };
     }
     if (this.currentView === 'recent' && !this.detail) {
@@ -3584,9 +3405,9 @@ export class LibraryView {
   }
 
   async writeLoudnessTags() {
-    // The Android Web catalog client mirrors the desktop tag API.
+    // The mobile Web catalog client mirrors the desktop tag API.
     const api = this.manager.runtime === 'electron' ? window.electronAPI.libraryCatalogV1
-      : isAndroidHost() ? this.manager.client : null;
+      : isMobileHost() ? this.manager.client : null;
     if (!api) return;
     const { eligible, snapshotId } = await api.prepareLoudnessTagWrite();
     if (!eligible) {
@@ -3684,7 +3505,7 @@ export class LibraryView {
     }
     if (this.removingFolderIds?.size) this.renderPagedStatusContent(scanState);
     try {
-      const counts = await this.manager.getCounts();
+      const counts = await this.getPagedCatalogCounts();
       if (!this.status || requestVersion !== this.pagedStatusVersion) return;
       this.lastStatusCounts = counts;
       this.renderPagedStatusContent(scanState, counts);
@@ -3923,8 +3744,6 @@ function fallbackText(key, params = {}) {
     'library.nav.recentlyAdded': 'Recently Added',
     'library.search.placeholder': 'Search library',
     'library.search.playlistsPlaceholder': 'Search playlists',
-    'library.search.results': 'Search Results',
-    'library.search.showAll': 'Show all',
     'library.action.addFolder': 'Add Music Folder',
     'library.action.rescan': 'Rescan',
     'library.action.analyzeLoudness': 'Analyze Loudness',
@@ -4165,45 +3984,34 @@ function removeStyleProperty(element, name) {
   }
 }
 
-export function getPagedInvalidationDecision(query, event, dependentQueries = []) {
+export function getPagedInvalidationDecision(query, event) {
   const changedScopes = Array.isArray(event?.changedScopes) ? event.changedScopes : [];
   if (changedScopes.length === 0) return { restart: false, reason: 'no-changed-scope' };
   const relevantScopes = new Set();
-  const queries = [query, ...(Array.isArray(dependentQueries) ? dependentQueries : [])].filter(Boolean);
-  for (const visibleQuery of queries) {
-    if (visibleQuery.endpoint === 'tracks') {
-      relevantScopes.add('tracks');
-      const playlistId = visibleQuery.scope?.playlistId;
-      if (playlistId) {
-        relevantScopes.add('playlists');
-        relevantScopes.add(`playlist:${playlistId}`);
-      }
-      const folderId = visibleQuery.scope?.folderKey ?? visibleQuery.scope?.folderId ??
-        decodeFolderDirKey(visibleQuery.scope?.folderDirKey)?.folderId;
-      if (folderId) {
-        relevantScopes.add('folders');
-        relevantScopes.add(`folder:${folderId}`);
-      }
-    } else if (visibleQuery.endpoint === 'entities') {
-      const plural = {
-        album: 'albums',
-        artist: 'artists',
-        genre: 'genres',
-        folder: 'folders',
-        subfolder: 'subfolders',
-        playlist: 'playlists'
-      }[visibleQuery.entityType];
-      if (plural) relevantScopes.add(plural);
+  if (query?.endpoint === 'tracks') {
+    relevantScopes.add('tracks');
+    const playlistId = query.scope?.playlistId;
+    if (playlistId) {
+      relevantScopes.add('playlists');
+      relevantScopes.add(`playlist:${playlistId}`);
     }
+    const folderId = query.scope?.folderKey ?? query.scope?.folderId ??
+      decodeFolderDirKey(query.scope?.folderDirKey ?? query.scope?.folderSubtreeKey)?.folderId;
+    if (folderId) {
+      relevantScopes.add('folders');
+      relevantScopes.add(`folder:${folderId}`);
+    }
+  } else if (query?.endpoint === 'entities') {
+    const plural = DETAIL_VIEW_BY_TYPE[query.entityType];
+    if (plural) relevantScopes.add(plural);
+    if (query.trackQuery) relevantScopes.add('tracks');
   }
   const changedScope = changedScopes.find(scope => relevantScopes.has(scope) || (
-    queries.some(visibleQuery => visibleQuery.endpoint === 'entities' && visibleQuery.entityType === 'folder') &&
+    query?.endpoint === 'entities' && query.entityType === 'folder' &&
     scope.startsWith('folder:')
   ) || (
-    scope.startsWith('playlist:') && queries.some(visibleQuery =>
-      visibleQuery.endpoint === 'entities' && visibleQuery.entityType === 'playlist' &&
-      (visibleQuery.includeSystemPlaylists || !isSystemPlaylistId(scope.slice('playlist:'.length)))
-    )
+    scope.startsWith('playlist:') && query?.endpoint === 'entities' && query.entityType === 'playlist' &&
+    (query.includeSystemPlaylists || !isSystemPlaylistId(scope.slice('playlist:'.length)))
   ));
   return changedScope
     ? { restart: true, reason: 'visible-scope-changed', changedScope }

@@ -166,6 +166,8 @@ Just Intonation ajuste la hauteur des notes dans les enregistrements de travail 
 - Dans les passages denses de chœur, de cordes ou d’orgue, on peut entendre la hauteur d’origine en même temps que la note corrigée, ce qui donne l’impression d’un doublage. Dans certains enregistrements d’orgue ou de chœur, les battements peuvent aussi s’accentuer.
 - La tonalité choisie s’applique pendant toute la lecture. Les accords qui sortent de cette tonalité et les enregistrements déjà accordés autrement peuvent sonner moins bien. Désactivez l’effet pour comparer si les battements s’accentuent ou si des notes semblent dédoublées.
 
+Pour utiliser cet effet avec Python, JavaScript ou AudioWorklet, consultez la [référence de l’API de la bibliothèque DSP (en anglais)](/dsp/effects/just-intonation/#contract).
+
 ## Phaser
 
 Phaser mélange le son d'origine à des copies filtrées pour créer des pics et des creux mobiles. **Classic** effectue un balayage aller-retour, tandis que **Barber-pole** suggère un mouvement continu vers le haut ou le bas.

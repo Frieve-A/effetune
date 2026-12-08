@@ -1,0 +1,63 @@
+@import url("../../css/effetune-theme.css");
+
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; font: 14px Arial,sans-serif; color: var(--et-text-primary); background: var(--et-surface-3); }
+button, select, input { font: inherit; color: inherit }
+button, select, dialog input[type=text] { border: 1px solid var(--et-surface-32); border-radius: 4px; padding-inline: 9px; min-height: var(--et-control-height-compact); background: var(--et-control-gradient); box-shadow: var(--et-control-shadow); }
+select, dialog input[type=text] { padding-block: 3px }
+select { max-width: 100% }
+button { cursor: pointer }
+button:disabled { opacity: .45; cursor: default }
+button:hover:enabled { background: var(--et-control-hover-gradient) }
+button.primary,button.active,button[aria-pressed=true] { color: var(--et-on-accent); border-color: var(--et-accent); background: var(--et-accent-pressed) }
+:focus-visible { outline: 2px solid var(--et-accent); outline-offset: 1px }
+.page-header, .toolbar, nav, .actions, .status { display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+.page-header { padding:8px 12px; background:var(--et-panel-gradient); border-bottom:1px solid var(--et-border-strong) }
+h1 { font-size:18px; margin:0 8px }
+h2,h3 { font-size:14px; margin: 11px 0 6px }
+.status { margin-inline-start:auto; color:var(--et-text-secondary) }
+progress { width:80px; height:6px; accent-color:var(--et-accent) }
+main { min-height:0; flex:1; padding:8px; gap:8px; display:grid; grid-template-columns:minmax(250px,22%) minmax(280px,1fr) minmax(280px,30%) }
+.pane,.view-frame,.toolbar { border:1px solid var(--et-border-subtle); border-radius:4px; background:var(--et-panel-gradient); }
+.pane { min-width:0; min-height:0; overflow:auto }
+#controls { display:flex; flex-direction:column }
+nav,.toolbar { padding:7px }
+nav { border-bottom:1px solid var(--et-border-subtle) }
+nav button { padding-inline:6px; flex:1 }
+.pane-body { padding:3px 10px 12px; overflow:auto }
+.actions { margin-block:7px }
+#editor { display:flex; flex-direction:column; gap:5px; min-height:0; min-width:0 }
+#views { display:flex; flex:1; flex-direction:column; min-height:0; --primary-size:58% }
+.view-frame { position:relative; flex:1; min-height:0; overflow:hidden; background:var(--et-graph-base) }
+#views.secondary #primary-frame { flex:0 0 var(--primary-size) }
+.view-host { position:absolute; inset:0 }
+.view-select,.plan-band { position:absolute; z-index:2; top:6px }
+.view-select { left:6px; max-width:50% }
+.plan-band { display:none; right:5px; padding:3px 8px; background:var(--et-accent-pressed); color:var(--et-on-accent); border-radius:3px }
+#views.is-plan .view-frame { border-color:var(--et-accent) }
+#views.is-plan .plan-band { display:block }
+#split { min-height:8px; cursor:row-resize; touch-action:none }
+#metrics,#graph-controls { padding:6px 10px }
+.metric { display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid var(--et-border-subtle) }
+.metric span:last-child { font-variant-numeric: tabular-nums; text-align:end }
+#graph-host,.returns-graph { position:relative; width:100%; min-width:0; height:250px; background:var(--et-graph-base) }
+.returns-graph { height:145px }
+#graph-host canvas,.returns-graph canvas { display:block; width:100%; height:100% }
+#results.stale { opacity:.65 }
+#mobile-summary { display:none }
+#map-legend { font-size:12px; text-align:center }
+.map-scale { display:inline-block; height:8px; width:75px; margin:0 6px; }
+.parameter-row > label:first-child { flex:1 1 90px }
+.pane-body.plugin-parameter-ui .parameter-row > input[type=range],dialog .parameter-row > input[type=range] { flex:1 1 50px; min-width:40px }
+.parameter-row > select { min-width:0; max-width:65% }
+.pane-body.plugin-parameter-ui .parameter-row > input[type=number] { width:65px }
+.object-list { display:grid; gap:3px }
+.object-list button { text-align:start }
+.card { margin-block:8px; padding:8px; border:1px solid var(--et-border-subtle); border-radius:4px }
+.card p { margin:4px 0; font-variant-numeric: tabular-nums }
+.hint,small,.status { color:var(--et-text-secondary) }
+dialog { width:min(450px,92vw); max-height:85dvh; overflow:auto; color:var(--et-text-primary); background:var(--et-surface-10); border:1px solid var(--et-border-strong); border-radius:6px; box-shadow:var(--et-panel-shadow) }
+dialog::backdrop { background:color-mix(in srgb,var(--et-base) 65%,transparent) }
+dialog .actions { justify-content:flex-end }
+dialog h2 { font-size:18px; margin-top:0 }

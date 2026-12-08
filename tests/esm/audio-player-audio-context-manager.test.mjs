@@ -1595,6 +1595,72 @@ test('speed changes stop the old buffer before media readiness and preserve posi
   }
 });
 
+test('iOS Files playback switches from native PCM to a processing media source once when speed changes', async () => {
+  await withAudioContextGlobals({ Worker: class {} }, async ({ calls }) => {
+    const mediaUrl = 'http://127.0.0.1:18765/media?uri=content%3A%2F%2Feffetune-ios%2Ftree%2Fmusic%2Fsong.wav';
+    const file = new FakeFile('song.wav');
+    file.mediaSource = mediaUrl;
+    const track = { name: file.name, file };
+    const { manager, audioPlayer, state } = createHarness({
+      calls, playlist: [track], currentTrack: track, isPlaying: true, playbackMode: 'rollingPcm',
+      audioManager: { isIOSCoreAudio: true, filePlayback: { available: true } }
+    });
+    audioPlayer.gaplessPlayback = false;
+    let preparations = 0;
+    manager.createRollingPcmTransport = () => ({
+      currentTime: 4,
+      async prepare() {
+        preparations++;
+        return { decoderConfigVerified: true, codec: 'pcm-s16', sampleRate: 48000, channelCount: 2, durationSec: 20 };
+      },
+      async dispose() {}
+    });
+    const descriptor = manager.createPlaybackSourceDescriptor(track);
+    const record = await manager.preparePlaybackDecisionRecord(track, descriptor);
+    assert.equal(record.committedMode, 'rolling');
+    manager.currentPlaybackDecision = record;
+    manager.rollingTransport = record.rollingTransport;
+    const operations = observePlaybackRebinds(manager);
+    Object.assign(state, { playbackSpeed: 1.5, preservePitch: false });
+    manager.applyPlaybackSpeed();
+    await operations[0];
+    assert.equal(preparations, 1);
+    assert.equal(state.playbackMode, 'audioElement');
+    assert.equal(audioPlayer.audioElement.src, mediaUrl);
+    assert.equal(audioPlayer.audioElement.playbackRate, 1.5);
+    assert.equal(audioPlayer.audioElement.preservesPitch, false);
+    assert.equal(audioPlayer.audioElement.currentTime, 4);
+    assert.equal(state.isPlaying, true);
+    assert.ok(manager.mediaSource);
+    manager.convergePlaybackSpeedBackend();
+    assert.equal(operations.length, 1);
+    manager.disconnect();
+  });
+});
+
+test('iOS remote PCM keeps its required native transport and displays its supported speed', async () => {
+  await withAudioContextGlobals({ Worker: class {} }, async ({ calls }) => {
+    const track = { name: 'Remote song', mediaSource: 'http://127.0.0.1:18765/upnp-media?id=track' };
+    const harness = createHarness({
+      calls, playlist: [track], noUi: true, isPlaying: true, playbackMode: 'rollingPcm',
+      audioManager: { isIOSCoreAudio: true, filePlayback: { available: true } }
+    });
+    const { manager, audioPlayer, state } = harness;
+    const { playbackManager } = installMaterializedPlaybackManager(harness);
+    audioPlayer.applyPlaybackSpeed = AudioPlayer.prototype.applyPlaybackSpeed;
+    manager.currentPlaybackDecision = manager.createPlaybackDecisionRecord(state.currentTrack,
+      manager.createPlaybackSourceDescriptor(state.currentTrack));
+    assert.equal(manager.currentPlaybackDecision.iosRemoteFile, true);
+    manager.rebindCurrentPlayback = () => assert.fail('remote PCM must keep its native transport');
+    playbackManager.setPlaybackSpeed(1.5);
+    assert.equal(state.playbackSpeed, 1);
+    assert.equal(state.playbackMode, 'rollingPcm');
+    assert.equal(state.isPlaying, true);
+    manager.disconnect();
+    playbackManager.dispose();
+  });
+});
+
 test('a speed change invalidates a buffer Play awaiting its activation stage', async () => {
   await withAudioContextGlobals({}, async ({ calls }) => {
     const track = { name: 'Staged speed', path: '/staged-speed.wav' };

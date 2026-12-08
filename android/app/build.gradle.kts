@@ -8,8 +8,8 @@ android {
         applicationId = "com.frieve.effetune"
         minSdk = 29
         targetSdk = 37
-        versionCode = 22100
-        versionName = "2.21.0"
+        versionCode = 22200
+        versionName = "2.22.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON", "-DANDROID_STL=c++_shared") } }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -63,8 +63,8 @@ dependencies {
     implementation("androidx.core:core:1.19.1")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.google.oboe:oboe:1.11.2")
-    implementation("io.netty:netty-codec-http:4.2.21.Final")
-    implementation("io.netty:netty-handler:4.2.21.Final")
+    implementation("io.netty:netty-codec-http:4.2.22.Final")
+    implementation("io.netty:netty-handler:4.2.22.Final")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
     androidTestImplementation("androidx.test:runner:1.7.0")

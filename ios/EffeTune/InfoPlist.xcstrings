@@ -1,0 +1,134 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune uses the microphone to process live audio and measure your speakers."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブ音声の処理とスピーカーの測定にマイクを使用します。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم EffeTune الميكروفون لمعالجة الصوت المباشر وقياس استجابة مكبّرات الصوت."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune usa el micrófono para procesar audio en directo y medir la respuesta de tus altavoces."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune utilise le microphone pour traiter le son en direct et mesurer la réponse de vos enceintes."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune लाइव ऑडियो प्रोसेस करने और आपके स्पीकर की प्रतिक्रिया मापने के लिए माइक्रोफ़ोन का उपयोग करता है।"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune은 실시간 오디오 처리와 스피커 응답 측정에 마이크를 사용합니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O EffeTune usa o microfone para processar áudio ao vivo e medir a resposta das suas caixas de som."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune использует микрофон для обработки звука в реальном времени и измерения характеристик акустики."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune 使用麦克风处理实时音频并测量扬声器的响应。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune connects to music servers and audio devices you choose on your network."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じネットワーク上で選んだ音楽サーバーやオーディオ機器に接続します。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتصل EffeTune بخوادم الموسيقى وأجهزة الصوت التي تختارها على شبكتك."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune se conecta a los servidores de música y dispositivos de audio que elijas en tu red."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune se connecte aux serveurs de musique et aux appareils audio que vous choisissez sur votre réseau."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune आपके नेटवर्क पर आपके चुने हुए संगीत सर्वर और ऑडियो उपकरणों से जुड़ता है।"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune은 네트워크에서 선택한 음악 서버와 오디오 기기에 연결합니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O EffeTune se conecta aos servidores de música e dispositivos de áudio que você escolher na rede."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune подключается к выбранным вами музыкальным серверам и аудиоустройствам в локальной сети."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune 会连接到你在局域网中选择的音乐服务器和音频设备。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

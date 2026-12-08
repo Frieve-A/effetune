@@ -80,6 +80,18 @@ async function seedDerivedTrack(host, {
   });
 }
 
+test('Electron entity and playlist contexts filter by matching tracks', async t => {
+  const { verifyScopedCatalogSearch } = await import('../helpers/catalog-scoped-search-contract.mjs');
+  const { directory, host } = await openCatalog(t);
+  await seedFolder(host, directory);
+  const scan = await host.beginScanFolder({
+    scanId: 'scoped-search', folderId: 'folder', normalizedRoot: directory,
+    expectedLifecycleVersion: 1, resume: false, rootEnumerationRequired: true,
+    continuityBroken: false, sweepEligibility: 'INELIGIBLE'
+  });
+  await verifyScopedCatalogSearch(host.request.bind(host), scan);
+});
+
 test('semicolon-delimited album artists create separate artist memberships', async t => {
   const { directory, host } = await openCatalog(t);
   await seedFolder(host, directory);
@@ -730,7 +742,8 @@ test('entity contexts enforce type and limit and preserve their bounded read sna
     host.queryEntities({ type: 'artist', query: '', catalogVersion: 0, limit: 1 }),
     assertCode('STALE_CURSOR')
   );
-  const page = await host.queryEntities({ type: 'artist', query: '', limit: 1 });
+  const artistQuery = { type: 'artist', trackQuery: 'song', limit: 1 };
+  const page = await host.queryEntities(artistQuery);
   await assert.rejects(
     host.queryEntities({
       type: 'album',
@@ -751,6 +764,11 @@ test('entity contexts enforce type and limit and preserve their bounded read sna
   assert.deepEqual(sameSnapshot.rows.map(row => row.name), ['Artist A']);
   assert.deepEqual(sameSnapshot.totalCount, { pending: true });
   assert.equal((await host.getContextCount({ contextToken: page.contextToken })).totalCount, 1);
+  const refreshed = await host.queryEntities(artistQuery);
+  assert.equal((await host.getContextCount({ contextToken: refreshed.contextToken })).totalCount, 2);
+  assert.deepEqual((await host.readContextPageAtOrdinal({
+    contextToken: refreshed.contextToken, ordinal: 1, limit: 1
+  })).rows.map(row => row.name), ['Artist B']);
 
   const context = await host.createContext({
     endpoint: 'entities:playlist',

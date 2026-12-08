@@ -57,7 +57,7 @@ test('native capture applies playback gain, interleaves selected channels, and r
     const { signal } = new AbortController();
     try {
         await withGlobals({ window: { electronAPI: { loadAudioPreferences: async () =>
-            ({ success: true, preferences: { wasapiBufferMs: 20 } }) } } }, () =>
+            ({ success: true, preferences: { wasapiBufferMs: 20, wasapiExclusive: true } }) } } }, () =>
             native.open({ sampleRate: 48000, inputDeviceId: 'microphone', inputChannelIndices: [4],
                 outputDeviceId: 'speakers', outputChannels: 3 }, signal));
         const channels = [[1, 2], [0, 0], [3, 4]];
@@ -74,6 +74,7 @@ test('native capture applies playback gain, interleaves selected channels, and r
         const [open, begin, chunk] = messages;
         assert.deepEqual(open.inputChannelIndices, [4]);
         assert.equal(open.wasapiBufferMs, 20);
+        assert.equal(Object.hasOwn(open, 'wasapiExclusive'), false);
         assert.equal(begin.overloadTailFrames, 4800);
         assert.equal(begin.overloadPeak, .999);
         assert.deepEqual([...new Float32Array(chunk.attachment)], [.25, 0, .75, .5, 0, 1]);

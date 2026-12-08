@@ -1,5 +1,7 @@
 import { recordDiagnosticEvent, rememberDiagnosticNames } from '../diagnostics/diagnostic-log.js';
 import { NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from './audio-device-constants.js';
+import { findPreferredOutputDevice } from './output-device-selection.js';
+import { getIOSBridge, isIOSHost } from '../ios/bridge.js';
 
 /**
  * AudioContextManager - Manages the Web Audio API context
@@ -171,8 +173,28 @@ export class AudioContextManager {
                 }
                 
                 const preferences = audioPreferences || await this._loadAudioPreferences();
+                if (isIOSHost() && !nativeFeed) {
+                    await getIOSBridge().request('audio.prepareOutput', {
+                        channels: preferences?.outputChannels || 2, sampleRate: preferences?.sampleRate || null
+                    });
+                }
 
-                const inputSelection = this.captureDiagnosticRequest(preferences, nativeFeed);
+                const isElectron = this._isElectronEnvironment();
+                this.resolvedOutputDeviceId = preferences?.outputDeviceId;
+                if (isElectron && !nativeFeed && this.resolvedOutputDeviceId &&
+                    this.resolvedOutputDeviceId !== 'default' && preferences.outputDeviceLabel) {
+                    try {
+                        const devices = await navigator.mediaDevices.enumerateDevices();
+                        const device = findPreferredOutputDevice(devices, preferences);
+                        if (device) this.resolvedOutputDeviceId = device.deviceId;
+                    } catch (error) {
+                        console.warn('Could not resolve the saved audio output:', error);
+                    }
+                }
+
+                const inputSelection = this.captureDiagnosticRequest(preferences && {
+                    ...preferences, outputDeviceId: this.resolvedOutputDeviceId
+                }, nativeFeed);
                 // Default audio context options
                 let audioContextOptions = { };
                 
@@ -186,30 +208,42 @@ export class AudioContextManager {
                 // Try to set sinkId if available (experimental Chrome/Chromium feature)
                 if (nativeFeed) {
                     audioContextOptions.sinkId = {type:'none'};
-                } else if (preferences?.outputDeviceId && preferences.outputDeviceId !== 'default' &&
-                    (this._isElectronEnvironment() || typeof AudioContext.prototype?.setSinkId === 'function')) {
-                    audioContextOptions.sinkId = preferences.outputDeviceId;
-                    console.log('Attempting to use sinkId in AudioContext:', preferences.outputDeviceId);
+                } else if (this.resolvedOutputDeviceId && this.resolvedOutputDeviceId !== 'default' &&
+                    (isElectron || typeof AudioContext.prototype?.setSinkId === 'function')) {
+                    audioContextOptions.sinkId = this.resolvedOutputDeviceId;
+                    console.log('Attempting to use sinkId in AudioContext:', this.resolvedOutputDeviceId);
                 }
                 
                 // Create audio context with options
-                const contextResult = this._isElectronEnvironment()
-                    ? {
-                        audioContext: new AudioContext(audioContextOptions),
-                        options: audioContextOptions,
-                        removedOptions: []
+                let contextResult;
+                if (isElectron) {
+                    try {
+                        contextResult = { audioContext: new AudioContext(audioContextOptions),
+                            options: audioContextOptions, removedOptions: [] };
+                    } catch (error) {
+                        if (typeof audioContextOptions.sinkId !== 'string' || error.name !== 'NotFoundError') throw error;
+                        const { sinkId, ...defaultOptions } = audioContextOptions;
+                        contextResult = { audioContext: new AudioContext(defaultOptions),
+                            options: defaultOptions, removedOptions: ['sinkId'] };
                     }
-                    : this._createAudioContextWithFallback(AudioContext, audioContextOptions);
+                } else {
+                    contextResult = this._createAudioContextWithFallback(AudioContext, audioContextOptions);
+                }
                 this.audioContext = contextResult.audioContext;
                 this._intentionalPowerSuspend = false;
                 console.log('AudioContext created with options:', contextResult.options);
                 window.audioContext = this.audioContext; // Global reference
-                this.resumeOnUserGesture();
+                this.nativeOwnsOutput = nativeFeed && isIOSHost();
+                if (this.nativeOwnsOutput) {
+                    // RemoteIO owns the physical device. WebKit runs only for a connected PCM feeder.
+                    await this.audioContext.suspend();
+                } else this.resumeOnUserGesture();
                 if (preferences) {
                     this._setEffectiveAudioPreferences({
                         ...preferences,
                         sampleRate: this.audioContext.sampleRate,
-                        ...(contextResult.removedOptions.includes('sinkId') ? { outputDeviceId: 'default', outputDeviceLabel: '' } : {})
+                        ...(!isElectron && contextResult.removedOptions.includes('sinkId')
+                            ? { outputDeviceId: 'default', outputDeviceLabel: '' } : {})
                     });
                 }
 
@@ -230,6 +264,7 @@ export class AudioContextManager {
                 }
                 this.audioContext.onstatechange = () => {
                     const state = this.audioContext?.state;
+                    if (this.nativeOwnsOutput && state !== 'closed') return;
                     if (this.powerStateDelegate?.enabled) {
                         this.powerStateDelegate.handleContextStateChange?.({
                             state,
@@ -384,6 +419,11 @@ export class AudioContextManager {
             if (this.audioContext.audioWorklet) {
                 try {
                     const moduleUrl = requestedModuleUrl || `${basePath}/plugins/audio-processor.js`;
+                    if (isIOSHost()) {
+                        await this.audioContext.audioWorklet.addModule(
+                            new URL('ios-au-renderer.js', new URL(moduleUrl, window.location.href)).href
+                        );
+                    }
                     try {
                         // addModule performs asynchronous fetch, parse, and worklet
                         // registration. A cold but valid load must be allowed to finish;
@@ -573,6 +613,7 @@ export class AudioContextManager {
         }
         
         // Clear worklet node
+        window.effetuneIOSPluginHost?.closeWorklet(this.workletNode);
         if (window.workletNode && (!this.workletNode || window.workletNode === this.workletNode)) {
             window.workletNode = null;
         }
@@ -588,6 +629,7 @@ export class AudioContextManager {
             this.powerStateDelegate?.audioManager?.needsSystemResumeRecovery)) {
             return this.powerStateDelegate.ensureActive?.(resumeKind);
         }
+        if (this.nativeOwnsOutput && !this.requiresWebAudioFeed?.()) return;
         if (this.audioContext && this.audioContext.state === 'running') {
             this._intentionalPowerSuspend = false;
             this.stopResumeOnUserGesture();
@@ -661,7 +703,7 @@ export class AudioContextManager {
      * is actually running: resumeAudioContext() deregisters it on success.
      */
     resumeOnUserGesture() {
-        if (this._isElectronEnvironment() ||
+        if (this.nativeOwnsOutput || this._isElectronEnvironment() ||
             this.powerStateDelegate?.enabled ||
             this._resumeGestureHandler ||
             !this.audioContext ||

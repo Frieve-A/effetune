@@ -124,6 +124,7 @@ export async function updateApplicationMenu(isElectron) {
       'settings.pluginHost': { label: t('menu.settings.pluginHost', { format: pluginHostFormatsLabel(window) }) },
       'settings.performanceBenchmark': { label: t('menu.settings.performanceBenchmark') },
       'settings.frequencyResponseMeasurement': { label: t('menu.settings.frequencyResponseMeasurement') },
+      'settings.roomTuning': { label: t('menu.settings.roomTuning') },
       'menu.help': { label: t('menu.help') },
       'help.help': { label: t('menu.help.help') },
       'help.tour': { label: t('tour.menu') },

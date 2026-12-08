@@ -1,6 +1,9 @@
 import { recordDiagnosticEvent, rememberDiagnosticNames } from '../diagnostics/diagnostic-log.js';
 import { NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from './audio-device-constants.js';
+import { findPreferredOutputDevice } from './output-device-selection.js';
 import { createAudioSessionTypeController } from './audio-session-type-controller.js';
+import { isIOSHost } from '../ios/bridge.js';
+import { setIOSAudioInput } from '../ios/audio-session.js';
 import {
     evaluateSystemAudioGuard as evaluateSystemAudioOutputGuard,
     getDefaultOutputGroupId
@@ -22,7 +25,7 @@ export class AudioIOManager {
      * Create a new AudioIOManager instance
      * @param {Object} contextManager - Reference to the AudioContextManager
      */
-    constructor(contextManager) {
+    constructor(contextManager, { webAudioOwnsInput = true } = {}) {
         this.contextManager = contextManager;
         // Canonical microphone ownership is deliberately separate from sourceNode.
         // The player may replace sourceNode with a file or silent route while the
@@ -52,14 +55,15 @@ export class AudioIOManager {
         this._mutedSystemAudioStreams = new WeakSet();
         // iOS gates background Web Audio and the OS now-playing session on
         // navigator.audioSession.type; the controller mirrors microphone
-        // liveness into it and is null on every other host. The initial
-        // 'unknown' above is deliberately not synced: the platform default is
-        // already the idle type, so the session stays untouched until the
-        // microphone is actually acquired.
-        this.audioSessionType = createAudioSessionTypeController({
+        // liveness into it. The native iOS app also activates a playback
+        // session before it starts building the graph.
+        this.iosHost = webAudioOwnsInput && isIOSHost();
+        this.audioSessionType = webAudioOwnsInput ? createAudioSessionTypeController({
             navigatorRef: typeof navigator !== 'undefined' ? navigator : null,
-            isElectron: typeof window !== 'undefined' && this._isElectronEnvironment()
-        });
+            isElectron: typeof window !== 'undefined' && this._isElectronEnvironment(),
+            isIOSApp: this.iosHost
+        }) : null;
+        if (this.iosHost) this._syncAudioSessionType();
         this.stream = null;
         this.sourceNode = null;
         this.destinationNode = null;
@@ -90,10 +94,23 @@ export class AudioIOManager {
         this._pollRunning = false;
     }
 
-    // Invoked after every inputResourceState assignment. Idempotent, synchronous,
-    // and a no-op off iOS, so it is safe on the user-activation path.
+    // Invoked after every inputResourceState assignment. The WebKit type
+    // changes synchronously, before microphone acquisition can begin.
     _syncAudioSessionType() {
         this.audioSessionType?.sync(this.inputResourceState);
+        if (this.iosHost && !['acquiring', 'live'].includes(this.inputResourceState)) {
+            void setIOSAudioInput(null).catch(error => console.warn('iOS audio input could not be released:', error));
+        }
+    }
+
+    async _getMicrophone(audio, iosInputId, acquisitionGeneration) {
+        if (this.iosHost) {
+            this._syncAudioSessionType();
+            await setIOSAudioInput(iosInputId || 'default');
+            audio = { ...audio, channelCount: { ideal: this.contextManager.outputChannelCount || 2 } };
+            if (acquisitionGeneration !== this._inputAcquisitionGeneration) throw this._createStaleInputAcquisitionError();
+        }
+        return navigator.mediaDevices.getUserMedia({ audio });
     }
 
     _setInputAvailability(nextAvailability) {
@@ -295,28 +312,6 @@ export class AudioIOManager {
         return effectivePreferences;
     }
 
-    async _persistElectronDefaultOutputPreference(preferences) {
-        const effectivePreferences = this._applyDefaultOutputPreference(preferences);
-        const savePreferences = window.electronIntegration?.saveAudioPreferences;
-        if (!this._isElectronEnvironment() || preferences?.outputDeviceId === 'default' ||
-            typeof savePreferences !== 'function') {
-            return effectivePreferences;
-        }
-        try {
-            const saved = await savePreferences.call(
-                window.electronIntegration,
-                effectivePreferences,
-                { applyInPlace: 'output-device-fallback' }
-            );
-            if (saved !== true) {
-                console.warn('[audioCtxSink] Failed to save the default output fallback.');
-            }
-        } catch (error) {
-            console.warn('[audioCtxSink] Failed to save the default output fallback:', error);
-        }
-        return effectivePreferences;
-    }
-
     _connectOutputGainToDefaultDestination() {
         // A failed multichannel bridge must stay disconnected even when startup
         // or a later pipeline rebuild attempts to reconnect the output.
@@ -412,7 +407,7 @@ export class AudioIOManager {
             this.systemAudioDisabled = false;
             this.systemAudioDefaultGroupId = null;
             this.inputResourceState = 'acquiring';
-            this._syncAudioSessionType();
+            if (!this.iosHost) this._syncAudioSessionType();
             this._setInputAvailability('unknown');
             // Variable to store microphone error message
             let microphoneError = null;
@@ -453,14 +448,14 @@ export class AudioIOManager {
                 return '';
             }
 
-            if (preferences && preferences.inputDeviceId) {
+            if (!this.iosHost && preferences?.inputDeviceId) {
                 audioConstraints.deviceId = { exact: preferences.inputDeviceId };
             } else {
                 console.log('No audio preferences found or no input device specified, using default audio input');
                 // Use default input device by not specifying deviceId
             }
             const acquireMicrophone = () =>
-                acquireStream(() => navigator.mediaDevices.getUserMedia({ audio: audioConstraints }));
+                acquireStream(() => this._getMicrophone(audioConstraints, preferences?.inputDeviceId, acquisitionGeneration));
 
             // On macOS, trigger TCC permission dialog from the main process before getUserMedia.
             // We ignore the return value and let getUserMedia() be the final arbiter —
@@ -748,7 +743,7 @@ export class AudioIOManager {
         });
     }
 
-    async _initMultichannelMediaStreamOutput(preferences) {
+    async _initMultichannelMediaStreamOutput(deviceId) {
         const channels = this.contextManager.outputChannelCount;
         try {
             // Chromium's Linux PulseAudio backend can underreport the selected
@@ -764,7 +759,6 @@ export class AudioIOManager {
             if (typeof this.audioElement.setSinkId !== 'function') {
                 throw new Error('Multichannel media output requires audio element device selection.');
             }
-            const deviceId = preferences?.outputDeviceId || 'default';
             await this._setSinkIdWithTimeout(this.audioElement, deviceId);
             this.currentOutputDeviceId = deviceId;
             this.audioElement.srcObject = this.destinationNode.stream;
@@ -810,12 +804,13 @@ export class AudioIOManager {
             this.outputGainNode.gain.value = 0;
 
             const preferences = await this._loadAudioPreferences();
+            const isElectron = this._isElectronEnvironment();
+            const resolvedDeviceId = isElectron ? this.contextManager.resolvedOutputDeviceId : null;
+            const requestedOutputDeviceId = resolvedDeviceId || preferences?.outputDeviceId || 'default';
             if (this.contextManager.useMediaStreamOutput) {
-                return await this._initMultichannelMediaStreamOutput(preferences);
+                return await this._initMultichannelMediaStreamOutput(requestedOutputDeviceId);
             }
             const context = this.contextManager.audioContext;
-            const isElectron = this._isElectronEnvironment();
-            const requestedOutputDeviceId = preferences?.outputDeviceId || 'default';
             const hasExplicitOutputDevice = requestedOutputDeviceId !== 'default';
             const hasContextSink = typeof context.setSinkId === 'function';
 
@@ -831,7 +826,9 @@ export class AudioIOManager {
                         await this._setSinkIdWithTimeout(context, requestedOutputDeviceId, 3000);
                     } catch (error) {
                         console.warn('[audioCtxSink] setSinkId failed:', error);
-                        await this._persistElectronDefaultOutputPreference(preferences);
+                        // The desktop keeps the saved device available for reconnect recovery.
+                        this.currentOutputDeviceId = 'default';
+                        if (!isElectron) this._applyDefaultOutputPreference(preferences);
                         try {
                             await this._setSinkIdWithTimeout(context, 'default', 3000);
                             this._recordOutputFallback(preferences, 'sinkFailed', 'success', { errorName: error.name });
@@ -844,7 +841,8 @@ export class AudioIOManager {
                 } else if (hasExplicitOutputDevice) {
                     this._recordOutputFallback(preferences, 'selectionUnavailable', 'unknown');
                     console.warn('AudioContext output selection is unavailable; using default output.');
-                    await this._persistElectronDefaultOutputPreference(preferences);
+                    this.currentOutputDeviceId = 'default';
+                    if (!isElectron) this._applyDefaultOutputPreference(preferences);
                 }
 
                 if (isElectron && typeof window.electronIntegration?.loadAudioPreferences === 'function') {
@@ -1048,15 +1046,8 @@ export class AudioIOManager {
             return;
         }
 
-        const outputs = devices.filter(d => d.kind === 'audiooutput');
-
-        // Try exact ID match first; fall back to label match (HDMI may get new ID on reconnect)
-        let foundDevice = outputs.find(d => d.deviceId === prefs.outputDeviceId);
-        let foundByLabel = false;
-        if (!foundDevice && prefs.outputDeviceLabel) {
-            foundDevice = outputs.find(d => d.label === prefs.outputDeviceLabel);
-            foundByLabel = !!foundDevice;
-        }
+        const foundDevice = findPreferredOutputDevice(devices, prefs);
+        const foundByLabel = !!foundDevice && foundDevice.deviceId !== prefs.outputDeviceId;
 
         const wasAbsent = this._pollDeviceWasAbsent;
         this._pollDeviceWasAbsent = !foundDevice;
@@ -1107,7 +1098,15 @@ export class AudioIOManager {
             return;
         }
 
-        if (currentSinkId !== activeDeviceId || foundByLabel) {
+        if (this.audioContextSinkMode && this.currentOutputDeviceId === 'default' && activeDeviceId !== 'default') {
+            // A device can be listed while it still refuses to open. Retry without restarting the app.
+            if (await this.reapplyOutputDevice(activeDeviceId)) {
+                this.contextManager.diagnosticRequestedOutputId = activeDeviceId;
+            }
+            return;
+        }
+
+        if (currentSinkId !== activeDeviceId) {
             // sinkId mismatch or device got a new ID — full reset needed
             if (wasAbsent || foundByLabel) {
                 await new Promise(resolve => setTimeout(resolve, 2000));
@@ -1321,9 +1320,9 @@ export class AudioIOManager {
                 noiseSuppression: false,
                 autoGainControl: false
             };
-            if (preferences?.inputDeviceId) audio.deviceId = { exact: preferences.inputDeviceId };
-            acquisitionKey = JSON.stringify(audio);
-            acquire = () => navigator.mediaDevices.getUserMedia({ audio });
+            if (!this.iosHost && preferences?.inputDeviceId) audio.deviceId = { exact: preferences.inputDeviceId };
+            acquisitionKey = this.iosHost ? preferences?.inputDeviceId || 'default' : JSON.stringify(audio);
+            acquire = () => this._getMicrophone(audio, preferences?.inputDeviceId, acquisitionGeneration);
         }
         if (this._pendingInputAcquisition?.key === acquisitionKey) {
             return this._pendingInputAcquisition.promise;

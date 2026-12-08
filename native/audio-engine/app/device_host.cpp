@@ -21,6 +21,7 @@ DeviceBufferSettings deviceBufferSettings(const JsonValue &message) {
   read("pulseBufferMs", settings.pulseBufferMs, 5, 80);
   read("alsaPeriodFrames", settings.alsaPeriodFrames, 32, 4096);
   read("alsaPeriods", settings.alsaPeriods, 2, 8);
+  settings.wasapiExclusive = message.GetBool("wasapiExclusive").value_or(false);
   return settings;
 }
 
@@ -42,7 +43,11 @@ DeviceHost::DeviceHost(std::string_view backend, bool muteOutput) : muteOutput_(
 #endif
     return;
   }
-#if defined(ET_AUDIO_ENGINE_WASAPI)
+#if defined(ET_AUDIO_ENGINE_EMBEDDED)
+  extern std::unique_ptr<AudioDevice> makeIOSAudioDevice(DeviceCallbacks);
+  if (backend == "coreaudio")
+    device_ = makeIOSAudioDevice(callbacks);
+#elif defined(ET_AUDIO_ENGINE_WASAPI)
   if (backend == "wasapi")
     device_ = makeWasapiDevice(callbacks);
 #elif defined(ET_AUDIO_ENGINE_MINIAUDIO)

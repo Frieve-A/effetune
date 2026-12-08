@@ -9,6 +9,7 @@ export const pluginHostRegistrationName = id => FORMATS.find(format => format.id
 
 export function pluginHostFormatsLabel(win = globalThis.window, plugins = []) {
     const present = FORMATS.filter(format => plugins.some(plugin => plugin?.constructor?.name === format.type));
-    const formats = present.length ? present : FORMATS.slice(0, win?.electronAPI?.platform === 'darwin' ? 2 : 1);
+    const formats = present.length ? present : win?.effetuneIOSPluginHost ? FORMATS.filter(format => format.id === 'au')
+        : FORMATS.slice(0, win?.electronAPI?.platform === 'darwin' ? 2 : 1);
     return formats.map(format => format.name).join(' / ');
 }

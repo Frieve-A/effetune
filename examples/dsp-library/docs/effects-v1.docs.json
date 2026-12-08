@@ -100,6 +100,7 @@
     "Chorus": { "displayName": "Chorus", "category": "modulation", "summary": "Creates Chorus, Stereo Chorus, Ensemble, Flanger, or Vibrato effects with interpolated moving delay voices.", "sourceGenerating": false },
     "DopplerDistortion": { "displayName": "Doppler Distortion", "category": "modulation", "summary": "Modulates delay to model pitch movement caused by changing distance.", "sourceGenerating": false },
     "FrequencyShifter": { "displayName": "Frequency Shifter", "category": "modulation", "summary": "Provides Frequency Shifter, Ring Modulator, or Barber-pole Frequency Shifter processing with analytic-signal translation or direct multiplication.", "sourceGenerating": false },
+    "JustIntonation": { "displayName": "Just Intonation", "category": "modulation", "summary": "Retunes notes in audio toward just intonation for a selected key and mode.", "sourceGenerating": false },
     "Phaser": { "displayName": "Phaser", "category": "modulation", "summary": "Creates moving peaks and notches as a classic Phaser or Barber-pole Phaser with all-pass sweeps.", "sourceGenerating": false },
     "PitchShifter": { "displayName": "Pitch Shifter", "category": "modulation", "summary": "Shifts pitch while retaining the input duration.", "sourceGenerating": false },
     "RotarySpeaker": { "displayName": "Rotary Speaker", "category": "modulation", "summary": "Creates rotary motion by varying the amplitudes of crossover-separated horn and drum paths and applying Doppler shifts.", "sourceGenerating": false },

@@ -696,32 +696,44 @@ test('Web output selects a media element only for a selected stereo sink without
   }
 });
 
-test('rejected desktop sinks persist the default without reloading and retain device recovery', async () => {
+test('rejected desktop sinks use the default temporarily and recover a saved output with a new ID', async () => {
+  const saved = { outputDeviceId: 'missing', outputDeviceLabel: 'USB DAC', outputChannels: 2 };
+  let relaunches = 0;
+  const devices = [{ kind: 'audiooutput', deviceId: 'default', label: 'System Default' }];
   await withAudioIO({
     context: { audioContext: { contextSetSinkId: true } },
-    window: { electron: true, preferences: { outputDeviceId: 'missing', outputChannels: 2 } }
+    window: { electron: true, electronAPI: { platform: 'darwin' }, preferences: saved,
+      app: { _doMacosRelaunch: async () => { relaunches++; } } },
+    navigator: { devices }
   }, async ({ manager, contextManager, windowRef, calls, intervals }) => {
     contextManager.diagnosticRequestedOutputId = 'missing';
-    let connected = false;
+    let canOpenReconnectedDevice = false;
     contextManager.audioContext.setSinkId = async id => {
-      if (id === 'missing' && !connected) throw new Error('Device not found');
+      if (id !== 'default' && !(id === 'reconnected' && canOpenReconnectedDevice)) throw new Error('Device not ready');
       contextManager.audioContext.sinkId = id;
     };
     assert.equal(await manager.initAudioOutput(), '');
     assert.equal(manager.currentOutputDeviceId, 'default');
     assert.equal(manager.audioContextSinkMode, true);
-    assert.equal(windowRef.audioPreferences.outputDeviceId, 'default');
-    assert.deepEqual(calls.find(call => call[0] === 'saveAudioPreferences')?.slice(1), [
-      { outputDeviceId: 'default', outputChannels: 2, outputDeviceLabel: '' },
-      { applyInPlace: 'output-device-fallback' }
-    ]);
+    assert.deepEqual(windowRef.audioPreferences, saved);
+    assert.equal(calls.some(call => call[0] === 'saveAudioPreferences'), false);
     assert.equal(intervals.size, 1);
     await intervals.values().next().value.callbackFn();
     assert.equal(calls.some(call => call[0] === 'audioManager.reset'), false);
     assert.equal(manager.getDiagnosticDeviceStatus({}).outputMatch, 'fellBackToDefault');
-    connected = true;
-    assert.equal(await manager.reapplyOutputDevice('missing'), true);
+    devices.push({ kind: 'audiooutput', deviceId: 'reconnected', label: 'USB DAC' });
+    const poll = intervals.values().next().value.callbackFn;
+    await poll();
+    assert.equal(manager.currentOutputDeviceId, 'default');
+    canOpenReconnectedDevice = true;
+    await poll();
+    assert.equal(manager.currentOutputDeviceId, 'reconnected');
+    assert.equal(contextManager.audioContext.sinkId, 'reconnected');
     assert.equal(manager.getDiagnosticDeviceStatus({}).outputMatch, 'matched');
+    await poll();
+    assert.equal(relaunches, 0);
+    assert.deepEqual(await windowRef.electronIntegration.loadAudioPreferences(), saved);
+    assert.equal(calls.some(call => call[0] === 'saveAudioPreferences'), false);
     contextManager.diagnosticRequest = {nativeFeed:true};
     contextManager.audioContext.sinkId = {type:'none'};
     assert.equal(manager.getDiagnosticDeviceStatus({}).outputMatch, 'unknown');

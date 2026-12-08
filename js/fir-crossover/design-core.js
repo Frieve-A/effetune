@@ -2,7 +2,7 @@ import FFT from '../utils/measurement-dsp/fft.js';
 
 const MIN_MAGNITUDE = 1e-8;
 const OCTAVE_DECIBELS = 20 * Math.log10(2);
-const ALLOWED_TAPS = new Set([8192, 16384, 32768, 65536, 131072]);
+const ALLOWED_TAPS = new Set([512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072]);
 const ALLOWED_SLOPES = new Set([24, 48, 72, 96, 144, 192, 288, 384]);
 const designCache = new Map();
 let fftBackend = null;

@@ -31,11 +31,13 @@ const targets = [
   'css/onboarding-tour.css',
   'effetune.html',
   'features/measurement/measurement.html',
+  'features/room-tuning/room-tuning.html',
   'features/effetune_bench.html',
   '404.html',
   ...collectFiles('js', /\.js$/).filter(file => !file.startsWith('js/vendor/')),
   ...collectFiles('plugins', /\.(?:css|js)$/).filter(file => !file.startsWith('plugins/dsp/')),
   ...collectFiles('features/measurement', /\.css$/),
+  ...collectFiles('features/room-tuning', /\.css$/),
   ...collectFiles('features', /\.js$/),
   ...collectFiles('electron', /\.js$/).filter(file => file.split('/').length === 2)
 ].filter(file => !excludedFiles.has(file));

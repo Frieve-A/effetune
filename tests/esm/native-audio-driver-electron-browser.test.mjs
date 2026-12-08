@@ -425,13 +425,13 @@ test('Audio Configuration switches drivers, renders the player feed and carries 
       const checkHeldOutput = async () => {
         await page.waitForFunction(() => !!window.fixtureContinuePreparation && !!window.fixtureFinishRecoveryHold)
           .catch(cause => { throw new Error('Waiting for held graph preparation failed', {cause}); });
-        const sent = await application.evaluate(() => globalThis.fixtureAudioNetwork.nonSilent);
+        const sent = await application.evaluate(() => globalThis.fixtureAudioNetwork.totalNonSilent);
         await readOutput();
         await new Promise(resolve => setTimeout(resolve,150));
         const held = await readOutput();
         assert.ok(held.frames > 0);
         assert.equal(held.peak,0,'The physical sink must be silent while the new graph is unprepared');
-        assert.equal(await application.evaluate(() => globalThis.fixtureAudioNetwork.nonSilent),sent,
+        assert.equal(await application.evaluate(() => globalThis.fixtureAudioNetwork.totalNonSilent),sent,
           'An unprepared primary must not send audio to the network');
         await page.evaluate(() => { window.fixtureFinishRecoveryHold(); delete window.fixtureFinishRecoveryHold; });
       };
@@ -634,10 +634,10 @@ test('Audio Configuration switches drivers, renders the player feed and carries 
 
     await recover({unavailableOutputId:'null-out'},1,44100);
     await page.waitForFunction(() => window.audioManager.ioManager.currentOutputDeviceId === 'default' &&
-      window.audioPreferences.outputDeviceId === 'default');
+      window.audioPreferences.outputDeviceId === 'null-out');
     assert.equal(await page.evaluate(() => window.audioManager.session.inputChannels),0);
     const saved = JSON.parse(await readFile(path.join(profile,'audio-preferences.json'),'utf8'));
-    assert.equal(saved.outputDeviceId,'default');
+    assert.equal(saved.outputDeviceId,'null-out');
     assert.equal(saved.audioDriver,driver);
     assert.ok(await page.evaluate(async () => {
       const m = window.audioManager;

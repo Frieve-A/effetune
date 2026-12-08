@@ -15,6 +15,7 @@ import {
   PowerConfigStore,
   SerializedMemoryPowerConfigBackend
 } from '../../js/electron/power-config-store.js';
+import { LayoutModeManager } from '../../js/ui/layout-mode-manager.js';
 import { DEFAULT_OFFLINE_OUTPUT_SETTINGS } from '../../js/audio/offline-output-settings.js';
 import { createFakeDocument } from '../helpers/fake-dom.mjs';
 import {
@@ -1255,6 +1256,7 @@ test('showConfigDialog opens in Web and hides Electron-only settings', async () 
     await visualSync.dispatchEvent('change');
     assert.equal(JSON.parse(localStorage.snapshot().effetune_app_config).visualSync, false);
     assert.deepEqual(visualSyncCalls, [false]);
+    assert.equal(harness.document.getElementById('layout-mode').value, 'auto');
     const themeSelect = harness.document.getElementById('theme-select');
     assert.equal(themeSelect.value, 'graphite');
     themeSelect.value = 'paper';
@@ -2709,6 +2711,32 @@ test('Web pipeline column mode restores from saved configuration', async () => {
   }
 });
 
+test('Config restores the layout preference and applies only successful layout saves', async () => {
+  for (const [stored, success] of [['auto', true], [undefined, false]]) {
+    const layoutMode = new LayoutModeManager({ preference: 'mobile' });
+    layoutMode.setModeOverride('desktop');
+    const harness = createConfigHarness({
+      config: stored ? { layoutMode: stored } : {},
+      saveConfigResult: { success },
+      uiManager: { layoutMode }
+    });
+    await withGlobals({ window: harness.window, document: harness.document }, async () => {
+      await showConfigDialog(true, {});
+      const select = harness.document.getElementById('layout-mode');
+      const initial = stored ?? 'mobile';
+      assert.equal(select.value, initial);
+      assert.equal(layoutMode.preference, initial);
+      select.value = 'desktop';
+      await withMutedConsole('error', () => select.dispatchEvent('change'));
+      assert.equal(harness.calls.findLast(call => call[0] === 'saveConfig')[1].layoutMode, 'desktop');
+      assert.equal(select.value, success ? 'desktop' : initial);
+      assert.equal(layoutMode.preference, select.value);
+      assert.equal(layoutMode.mode, 'desktop');
+    });
+    layoutMode.dispose();
+  }
+});
+
 test('theme settings use registry order, apply after persistence and restore failed saves', async () => {
   for (const success of [true, false]) {
     const applied = [];
@@ -3081,4 +3109,31 @@ test('all locales include Browser URL rule controls and clear validation message
     }
     assert.ok(text.includes('"browser.ruleError":'), language);
   }
+});
+
+test('iOS settings expose its OpenHome and UPnP receivers independently of AirPlay reception', async () => {
+  const harness = createConfigHarness({ window: {
+    location: { origin: 'http://127.0.0.1:18765', pathname: '/effetune.html' },
+    addEventListener() {}, removeEventListener() {},
+    webkit: { messageHandlers: { effetuneIOS: { postMessage: async () => ({}) } } }
+  } });
+  harness.window.effetuneIOSOpenHome = harness.window.electronAPI.openHomeV1;
+  await withGlobals({ window: harness.window, document: harness.document }, async () => {
+    await showConfigDialog(false, {});
+    const openHome = harness.document.getElementById('openhome-enabled');
+    const upnp = harness.document.getElementById('upnp-av-enabled');
+    assert.equal(harness.document.getElementById('config-category-browser'), null);
+    assert.equal(harness.document.getElementById('startup-view-browser'), null);
+    assert.equal(harness.document.getElementById('airplay-enabled'), null);
+    assert.equal(harness.document.getElementById('network-device-name').value, 'Test PC');
+    assert.equal(openHome.disabled, false);
+    assert.equal(upnp.disabled, false);
+    openHome.checked = true;
+    await openHome.dispatchEvent('change');
+    upnp.checked = true;
+    await upnp.dispatchEvent('change');
+    assert.ok(harness.openHomeCalls.some(([action, value]) => action === 'setEnabled' && value));
+    assert.ok(harness.openHomeCalls.some(([action, value]) => action === 'setUpnpAvEnabled' && value));
+    await harness.document.getElementById('close-btn').dispatchEvent('click');
+  });
 });

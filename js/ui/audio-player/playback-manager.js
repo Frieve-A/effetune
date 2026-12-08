@@ -18,6 +18,7 @@ import {
 import { findPlaybackLoudnessWork, playbackLoudnessPolicy, preparePlaybackLoudness } from './playback-loudness.js';
 import { isValidPlaybackSpeed } from './playback-speed.js';
 import { snapshotPlaybackSessionQueue } from './playback-session.js';
+import { collectBrowserDownloadPaths } from '../../ios/browser-downloads.js';
 
 export class PlaybackManager {
   constructor(audioPlayer) {
@@ -48,6 +49,7 @@ export class PlaybackManager {
     this.committedRegionTransportPlans = this.committedAutomaticMovePlans;
     this.activeBulkPlay = null;
     this.sessionTransportUndo = null;
+    this.restoringSessionStates = new Set();
     this.repeatModeNormalizer = null;
     this.queueChangeListener = null;
     this.sessionWriteBlocks = 0;
@@ -1701,20 +1703,31 @@ export class PlaybackManager {
     return this.sessionTransportUndo !== null;
   }
 
+  getBrowserDownloadPaths() {
+    return collectBrowserDownloadPaths(this.sequence, [
+      this.sessionTransportUndo, this.activeBulkPlay?.previousSessionState, ...this.restoringSessionStates
+    ]);
+  }
+
   async undoSessionTransport() {
     const snapshot = this.sessionTransportUndo;
-    this.sessionTransportUndo = null;
     if (!snapshot) return { kind: 'notAvailable' };
+    this.sessionTransportUndo = null;
+    this.restoringSessionStates.add(snapshot);
     const release = this.blockPlaybackSessionWrites();
+    let restored = false;
     try {
-      if (!await this.#restoreSessionPlaybackState(snapshot)) return { kind: 'notAvailable' };
+      restored = await this.#restoreSessionPlaybackState(snapshot);
+      if (!restored) return { kind: 'notAvailable' };
+      this.activeBulkPlay = null;
+      if (this.sequence.itemCount) this.savePlaybackSession(true, { committed: true });
+      else this.removePlaybackSession();
+      return { kind: 'published' };
     } finally {
+      this.restoringSessionStates.delete(snapshot);
       release();
+      if (!restored) this.audioPlayer.playbackSession?.recycleReleasedBrowserDownloads?.(this);
     }
-    this.activeBulkPlay = null;
-    if (this.sequence.itemCount) this.savePlaybackSession(true, { committed: true });
-    else this.removePlaybackSession();
-    return { kind: 'published' };
   }
 
   #captureSessionPlaybackState(operationId) {
@@ -1745,15 +1758,19 @@ export class PlaybackManager {
     operation.previousSessionState = null;
     if (!snapshot || !operation.provisionalInstalled ||
         expectedGeneration !== this.playbackGeneration) {
+      if (snapshot) this.audioPlayer.playbackSession?.recycleReleasedBrowserDownloads?.(this);
       return false;
     }
+    this.restoringSessionStates.add(snapshot);
     const release = this.blockPlaybackSessionWrites({ suppress: true });
     try {
       return await this.#restoreSessionPlaybackState(snapshot, {
         restoreMedia: operation.provisionalLoaded
       });
     } finally {
+      this.restoringSessionStates.delete(snapshot);
       release();
+      this.audioPlayer.playbackSession?.recycleReleasedBrowserDownloads?.(this);
     }
   }
 
@@ -3272,6 +3289,7 @@ export class PlaybackManager {
 
     this.repeatModeNormalizer = null;
     this.clear({ saveSession: false });
+    this.audioPlayer?.playbackSession?.recycleReleasedBrowserDownloads?.(this, { disposed: true });
   }
 }
 

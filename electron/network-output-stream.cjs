@@ -1,4 +1,5 @@
 const http = require('node:http');
+const { createLiveFlacEncoder } = require('../js/network-music/live-flac.js');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { isLanAddress } = require('./network-music-upnp.cjs');
@@ -10,7 +11,6 @@ const CHANNEL_COUNT = 2;
 const DLNA_FEATURES = 'DLNA.ORG_OP=00;DLNA.ORG_FLAGS=01700000000000000000000000000000';
 const WAV_MIME_TYPE = 'audio/wav';
 const MAX_TIMED_PACKETS = 512;
-const MAX_ENCODER_QUEUED_FRAMES = SAMPLE_RATE * 2;
 // Silence sent ahead of the live audio so a Chromecast receiver starts with a full player buffer. The receiver plays
 // it in real time, so it adds to the measured Cast latency that the local delay follows. Shorter prerolls (1-1.5 s)
 // let some receivers stall for about 8 s right after starting; 2 s did not in the trials.
@@ -25,56 +25,8 @@ function loadMediabunny() {
   return mediabunnyPromise;
 }
 
-// Encodes 44.1 kHz / 16 bit / stereo interleaved PCM into an endless FLAC stream. The output is never finalized, so
-// the STREAMINFO block keeps an unknown length; only the monotonically growing tail of the file reaches onData.
-async function createFlacEncoder({ onData, onError = () => {}, load = loadMediabunny }) {
-  const { Output, FlacOutputFormat, StreamTarget, AudioSampleSource, AudioSample } = await load();
-  let sent = 0; let frames = 0; let closed = false; let processing = false; let queuedFrames = 0;
-  const queue = [];
-  const writable = new WritableStream({ write(chunk) {
-    if (closed) return;
-    const end = chunk.position + chunk.data.length;
-    if (end <= sent) return;
-    onData(Buffer.from(chunk.position < sent ? chunk.data.subarray(sent - chunk.position) : chunk.data));
-    sent = end;
-  } });
-  const output = new Output({ format: new FlacOutputFormat({ appendOnly: true }), target: new StreamTarget(writable, { chunked: false }) });
-  const source = new AudioSampleSource({ codec: 'flac' });
-  output.addAudioTrack(source);
-  await output.start();
-  async function drain() {
-    if (processing) return;
-    processing = true;
-    while (queue.length) {
-      if (closed) break;
-      const { samples, timestamp } = queue.shift();
-      const sample = new AudioSample({ data: samples, format: 's16', numberOfChannels: CHANNEL_COUNT, sampleRate: SAMPLE_RATE, timestamp });
-      try { await source.add(sample); } catch (error) { if (!closed) onError(error); } finally {
-        sample.close();
-        queuedFrames -= samples.length / CHANNEL_COUNT;
-      }
-    }
-    processing = false;
-    if (closed) await output.cancel().catch(() => {});
-  }
-  return {
-    write(samples) {
-      if (closed) return false;
-      const count = samples.length / CHANNEL_COUNT;
-      if (queuedFrames + count > MAX_ENCODER_QUEUED_FRAMES) return false;
-      queue.push({ samples: samples.slice(), timestamp: frames / SAMPLE_RATE });
-      frames += count;
-      queuedFrames += count;
-      void drain();
-      return true;
-    },
-    close() {
-      if (closed) return;
-      closed = true;
-      queue.length = 0;
-      if (!processing) void output.cancel().catch(() => {});
-    }
-  };
+function createFlacEncoder({ onData, onError, load = loadMediabunny }) {
+  return createLiveFlacEncoder({ onData: bytes => onData(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)), onError, load });
 }
 
 // Writes the same PCM as an endless RIFF/WAVE stream: a header with unknown (0xFFFFFFFF) sizes followed by raw

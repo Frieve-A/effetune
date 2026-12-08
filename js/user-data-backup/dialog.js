@@ -1,4 +1,4 @@
-import { holdAndroidScreenOn, isAndroidHost } from '../android/bridge.js';
+import { holdMobileScreenOn, isMobileHost } from '../mobile/host.js';
 import { exportAndroidFile } from '../android/file-downloads.js';
 
 const KIND_ORDER = ['pipeline', 'plugin', 'visualizer', 'ir', 'measurement'];
@@ -501,7 +501,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
   const loadBackupCatalog = async () => {
     setBusy(true);
     status.textContent = t('backupRestore.status.reading', 'Reading saved data…');
-    const releaseScreen = holdAndroidScreenOn();
+    const releaseScreen = holdMobileScreenOn();
     try {
       catalog = await service.listBackup();
       items = catalog.items || [];
@@ -533,7 +533,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
     setBusy(true);
     resultArea.hidden = true;
     status.textContent = t('backupRestore.status.opening', 'Checking backup file…');
-    const releaseScreen = holdAndroidScreenOn();
+    const releaseScreen = holdMobileScreenOn();
     try {
       catalog = await service.openBackup(file);
       const initial = new Set((catalog.items || []).filter(item => item.available !== false).map(item => item.key));
@@ -583,7 +583,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
       ? t('backupRestore.status.creating', 'Creating backup…')
       : t('backupRestore.status.restoring', 'Restoring selected data…');
     updateProgress({ completed: 0, total: selectedKeys.size, currentName: '' });
-    const releaseScreen = holdAndroidScreenOn();
+    const releaseScreen = holdMobileScreenOn();
     try {
       if (mode === 'backup') {
         const output = await service.createBackup(catalog, selectedKeys, {
@@ -592,7 +592,7 @@ export function openUserDataBackupDialog({ service, translate = fallbackTranslat
           signal: controller.signal,
           onProgress: updateProgress
         });
-        if (isAndroidHost()) {
+        if (isMobileHost()) {
           progressArea.hidden = true;
           const result = await exportAndroidFile(output.blob, output.fileName, t, {
             signal: controller.signal,

@@ -20,7 +20,8 @@ import {
 } from '../measurement-model.js';
 import { NativeMeasurementInterruptedError, SweepCancelledError } from './audio-processing.js';
 import { MAX_REPLAYS } from '../../../js/utils/measurement-dsp/recording-gaps.js';
-import { holdAndroidScreenOn, isAndroidHost, withAndroidScreenOn } from '../../../js/android/bridge.js';
+import { isAndroidHost } from '../../../js/android/bridge.js';
+import { holdMobileScreenOn, withMobileScreenOn } from '../../../js/mobile/host.js';
 
 function setDisplay(id, display) {
     const element = globalThis.document?.getElementById(id);
@@ -143,7 +144,7 @@ const SweepMeasurement = {
      * Perform a single sweep measurement
      */
     performSweepMeasurement(run = this.sweepRun = {}) {
-        return withAndroidScreenOn(() => this.runSweepMeasurement(run));
+        return withMobileScreenOn(() => this.runSweepMeasurement(run));
     },
 
     async runSweepMeasurement(run) {
@@ -398,7 +399,7 @@ const SweepMeasurement = {
                 if (button) button.disabled = true;
             }
             try {
-                return await withAndroidScreenOn(action);
+                return await withMobileScreenOn(action);
             } finally {
                 for (const id of ['saveAndContinueBtn', 'saveAndFinishBtn']) {
                     const button = globalThis.document?.getElementById(id);
@@ -481,7 +482,7 @@ const SweepMeasurement = {
         for (const id of ['measurementActionsExplanation', 'redoBtn',
             'saveAndContinueBtn', 'saveAndFinishBtn']) setDisplay(id, 'none');
         setRedoChannelControlsVisible(false);
-        const releaseScreen = holdAndroidScreenOn();
+        const releaseScreen = holdMobileScreenOn();
         try {
             if (this.interfaceCalibrationImpulseResponsesByChannel) {
                 this.interfaceCalibrationImpulseResponse =

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <script src="../../js/theme-boot.js"></script>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Room Tuning · EffeTune</title>
+    <link rel="icon" href="../../images/favicon.ico">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="../../css/parameter-controls.css">
+    <link rel="stylesheet" href="../../plugins/graph-readout.css">
+    <link rel="stylesheet" href="view.css">
+    <link rel="stylesheet" href="styles-mobile.css">
+    <script src="../../plugins/theme-palette.js"></script>
+    <script src="../../plugins/frequency-axis.js"></script>
+    <script src="../../plugins/graph-readout.js"></script>
+</head>
+<body hidden>
+    <header class="page-header">
+        <button id="back" data-i18n="back">Back to EffeTune</button>
+        <h1 data-i18n="title">Room Tuning</h1>
+        <select id="projects" aria-label="Project"></select>
+        <input type="file" accept=".json,application/json" id="import-file" hidden>
+        <div class="status"><span role="status" id="status"></span><progress max="1" id="progress" hidden></progress><button id="cancel-work" data-i18n="cancel" hidden>Cancel</button></div>
+    </header>
+    <main>
+        <aside id="controls" class="pane"><nav id="tabs"></nav><div class="pane-body plugin-parameter-ui" id="inspector"></div></aside>
+        <section id="editor">
+            <div id="toolbar" class="toolbar">
+                <button id="recommend" class="primary" data-i18n="find">Find recommendations</button>
+                <select id="layout"></select><select id="overlay"></select>
+                <button id="undo" data-i18n-title="undo" aria-label="Undo">↶</button><button id="redo" data-i18n-title="redo" aria-label="Redo">↷</button>
+                <button id="two-views" data-i18n="twoViews">Second view</button><button id="swap" data-i18n-title="swap" aria-label="Swap views">⇅</button>
+            </div>
+            <div id="views">
+                <div class="view-frame" id="primary-frame"><select class="view-select" id="primary-kind"></select><span class="plan-band" data-i18n="plan">Plan</span><div class="view-host" id="primary-view"></div></div>
+                <div id="split" role="separator" aria-orientation="horizontal" aria-label="Resize views" tabindex="0"></div>
+                <div class="view-frame" id="secondary-frame"><select class="view-select" id="secondary-kind"></select><span class="plan-band" data-i18n="plan">Plan</span><div class="view-host" id="secondary-view"></div></div>
+            </div>
+            <div id="map-legend" hidden></div><div id="mobile-summary"></div>
+        </section>
+        <aside id="results" class="pane">
+            <section id="metrics"></section>
+            <section id="graphs"><nav id="graph-tabs"></nav><div id="graph-controls" class="plugin-parameter-ui"></div><div id="graph-host"></div></section>
+        </aside>
+    </main>
+    <dialog id="dialog"><form class="plugin-parameter-ui" id="dialog-form"></form></dialog>
+    <script type="module" src="../measurement/layout-mode.js"></script>
+    <script type="module" src="app.js"></script>
+</body>
+</html>

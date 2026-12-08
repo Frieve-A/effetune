@@ -1,0 +1,157 @@
+# Display names and order follow plugins/plugins.txt.
+# App support follows effect execution capabilities and host routing. Library
+# support follows the public effect catalog under docs/dsp/catalog/.
+profiles:
+  all: {'yes': [all]}
+  dsp: {'yes': [wasm, desktop-native, extension, android, ios, library]}
+  just-intonation: {limited: [wasm, desktop-native, extension, android, ios, library]}
+  bass-extender: {limited: [all]}
+  soundfont-note: {'yes': [wasm, desktop-native, android, ios], limited: [extension]}
+  js-capacity: {'yes': [all], limited: [js]}
+  divider: {limited: [web, desktop, android, ios, library]}
+  fir-crossover: {limited: [wasm, desktop-native, android, ios, library]}
+  measurement: {'yes': [wasm, desktop-native, android, ios], limited: [extension, library]}
+  distortion: {'yes': [wasm, desktop-native, android, ios], limited: [extension]}
+  soundfont: {'yes': [wasm, desktop-native, android, ios, library]}
+  hosted-au: {'yes': [mac-native], limited: [ios]}
+  hosted-vst3: {'yes': [desktop-native]}
+  network: {'yes': [desktop, android, ios]}
+  section: {'yes': [web, desktop, extension, android, ios]}
+groups:
+  "Analyzer":
+    - {name: "Analog Meter", support: all}
+    - {name: "Chroma Spiral", support: all}
+    - {name: "Level Meter", support: all}
+    - {name: "Note Spectrogram", support: dsp}
+    - {name: "Oscilloscope", support: all}
+    - {name: "Pitch Meter", support: dsp}
+    - {name: "Rhythm Analyzer", support: dsp}
+    - {name: "Spectrogram", support: all}
+    - {name: "Spectrum Analyzer", support: all}
+    - {name: "Stereo Meter", support: all}
+  "Audio Unit":
+    - {name: "Audio Unit", support: hosted-au}
+  "Basics":
+    - {name: "Bass Management", support: dsp}
+    - {name: "Channel Divider", support: divider}
+    - {name: "DC Offset", support: all}
+    - {name: "FIR Crossover", support: fir-crossover}
+    - {name: "Matrix", support: all}
+    - {name: "MultiChannel Panel", support: all}
+    - {name: "Mute", support: all}
+    - {name: "Polarity Inversion", support: all}
+    - {name: "Stereo Balance", support: all}
+    - {name: "Volume", support: all}
+  "Delay":
+    - {name: "Delay", support: all}
+    - {name: "Time Alignment", support: all}
+  "Dynamics":
+    - {name: "Attack Tonal Balance", support: dsp}
+    - {name: "Auto Leveler", support: all}
+    - {name: "Brickwall Limiter", support: all}
+    - {name: "Compressor", support: all}
+    - {name: "Expander", support: all}
+    - {name: "Gate", support: all}
+    - {name: "Multiband Compressor", support: all}
+    - {name: "Multiband Expander", support: all}
+    - {name: "Multiband Transient", support: all}
+    - {name: "Power Amp Sag", support: all}
+    - {name: "Transient Shaper", support: all}
+  "EQ":
+    - {name: "15Band GEQ", support: all}
+    - {name: "15Band PEQ", support: all}
+    - {name: "5Band Dynamic EQ", support: all}
+    - {name: "5Band FIR PEQ", support: dsp}
+    - {name: "5Band PEQ", support: all}
+    - {name: "Band Pass Filter", support: all}
+    - {name: "Comb Filter", support: all}
+    - {name: "Earphone Cable Sim", support: all}
+    - {name: "Group Delay EQ", support: dsp}
+    - {name: "Group Delay PEQ", support: dsp}
+    - {name: "Headphone EQ", support: dsp}
+    - {name: "Hi Pass Filter", support: all}
+    - {name: "Lo Pass Filter", support: all}
+    - {name: "Loudness Equalizer", support: all}
+    - {name: "Narrow Range", support: all}
+    - {name: "Room EQ", support: measurement}
+    - {name: "Tilt EQ", support: all}
+    - {name: "Tonal Balance EQ", support: dsp}
+    - {name: "Tone Control", support: all}
+  "Lo-Fi":
+    - {name: "AM Radio Simulator", support: dsp}
+    - {name: "Bit Crusher", support: all}
+    - {name: "Cassette Artifacts", support: all}
+    - {name: "Digital Error Emulator", support: all}
+    - {name: "DSD64 IMD Simulator", support: all}
+    - {name: "FM Radio Simulator", support: all}
+    - {name: "G.726 Simulator", support: dsp}
+    - {name: "GSM-FR Simulator", support: dsp}
+    - {name: "Hum Generator", support: all}
+    - {name: "MD Simulator", support: dsp}
+    - {name: "MP3 Codec Simulator", support: dsp}
+    - {name: "Noise Blender", support: all}
+    - {name: "SBC Codec Simulator", support: dsp}
+    - {name: "Simple Jitter", support: all}
+    - {name: "SW Radio Simulator", support: dsp}
+    - {name: "Tape Artifacts", support: all}
+    - {name: "TV Audio Simulator", support: dsp}
+    - {name: "Vinyl Artifacts", support: all}
+    - {name: "Vinyl Simulator", support: all}
+  "Modulation":
+    - {name: "Auto Filter", support: js-capacity}
+    - {name: "Auto Pan", support: all}
+    - {name: "Chorus", support: js-capacity}
+    - {name: "Doppler Distortion", support: all}
+    - {name: "Frequency Shifter", support: js-capacity}
+    - {name: "Just Intonation", support: just-intonation}
+    - {name: "Phaser", support: js-capacity}
+    - {name: "Pitch Shifter", support: all}
+    - {name: "Pitch Shifter HQ", support: dsp}
+    - {name: "Rotary Speaker", support: js-capacity}
+    - {name: "Tremolo", support: all}
+    - {name: "Wow Flutter", support: all}
+  "Resonator":
+    - {name: "Adaptive Prediction", support: dsp}
+    - {name: "Horn Resonator", support: all}
+    - {name: "Horn Resonator Plus", support: all}
+    - {name: "Modal Resonator", support: all}
+  "Restoration":
+    - {name: "Click Remover", support: dsp}
+    - {name: "Clip Restorer", support: dsp}
+    - {name: "Hum Remover", support: dsp}
+    - {name: "Noise Reduction", support: dsp}
+  "Reverb":
+    - {name: "Dattorro Plate Reverb", support: all}
+    - {name: "FDN Reverb", support: all}
+    - {name: "IR Reverb", support: all}
+    - {name: "RS Reverb", support: all}
+  "Saturation":
+    - {name: "Bandwidth Extender", support: dsp}
+    - {name: "Bass Extender", support: bass-extender}
+    - {name: "Dynamic Saturation", support: all}
+    - {name: "Exciter", support: all}
+    - {name: "Hard Clipping", support: all}
+    - {name: "Harmonic Distortion", support: all}
+    - {name: "Multiband Saturation", support: all}
+    - {name: "Saturation", support: all}
+    - {name: "Sub Synth", support: all}
+    - {name: "Tube Simulator", support: dsp}
+  "Spatial":
+    - {name: "Crossfeed Filter", support: all}
+    - {name: "Crosstalk Cancellation", support: measurement}
+    - {name: "MS Matrix", support: all}
+    - {name: "Multiband Balance", support: all}
+    - {name: "Phase Select EQ", support: dsp}
+    - {name: "Spatial Mapper", support: dsp}
+    - {name: "Stereo Blend", support: all}
+  "VST 3":
+    - {name: "VST 3", support: hosted-vst3}
+  "Others":
+    - {name: "Distortion Correction", support: distortion}
+    - {name: "Oscillator", support: all}
+    - {name: "SoundFont Note Player", support: soundfont-note}
+    - {name: "SoundFont Player", support: soundfont}
+  "Control":
+    - {name: "Live Audio Receive", support: network}
+    - {name: "Live Audio Send", support: network}
+    - {name: "Section", support: section}

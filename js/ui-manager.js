@@ -5,6 +5,9 @@ import { initNetworkOutputPicker } from './electron/networkOutputPicker.js';
 import { LIBRARY_STYLESHEET, PIPELINE_ANALYZER_STYLESHEET } from './utils/app-stylesheets.js';
 import { getAndroidBridge, isAndroidHost } from './android/bridge.js';
 import { shareAndroidContent } from './android/file-downloads.js';
+import { isIOSHost } from './ios/bridge.js';
+import { isIOSDocumentUri } from './ios/documents.js';
+import { getMobileBridge, isMobileHost } from './mobile/host.js';
 import { getDsdPlaybackErrorKey } from './ui/audio-player/dsd-source.js';
 import { ARCHIVE_EXTENSIONS } from './library/archive/archive-reader.js';
 import { SCORE_EXTENSIONS } from './midi/score-file.js';
@@ -44,6 +47,7 @@ import { MobileNumberKeypad } from './ui/mobile-number-keypad.js';
 import { normalizeMusicLibraryStartupView } from './library/constants.js';
 import { PowerStateView } from './ui/power-state-view.js';
 import { BrowserView } from './browser/browser-view.js';
+import { getBrowserAPI } from './browser/platform.js';
 import { attachLyricsFiles, attachArtworkFiles, getLyricsFiles, getArtworkFiles } from './ui/audio-player/lyrics-file-links.js';
 import { expandArchivePlaybackSelection, isArchivePlaybackInput } from './ui/audio-player/archive-playback-selection.js';
 import { installRangePrecisionControl } from './ui/range-precision-controller.js';
@@ -315,7 +319,7 @@ export class UIManager {
 
         // Initialize layout mode before child managers so mobile-specific
         // branches can consult one shared source of truth.
-        this.layoutMode = new LayoutModeManager();
+        this.layoutMode = new LayoutModeManager({ preference: window.appConfig?.layoutMode });
 
         // Make UIManager instance globally available for URL updates and layout checks
         window.uiManager = this;
@@ -1523,13 +1527,11 @@ export class UIManager {
 
         const systemPresetsTab = document.getElementById('systemPresetsTab');
         if (systemPresetsTab) {
-            systemPresetsTab.textContent = this.t('ui.tab.systemPresets');
             systemPresetsTab.title = this.t('ui.title.systemPresets');
         }
 
         const userPresetsTab = document.getElementById('userPresetsTab');
         if (userPresetsTab) {
-            userPresetsTab.textContent = this.t('ui.tab.userPresets');
             userPresetsTab.title = this.t('ui.title.userPresets');
         }
     }
@@ -1672,12 +1674,13 @@ export class UIManager {
                     this.reportPipelineUrlTooLarge();
                     return;
                 }
-                if (isAndroidHost()) {
+                if (isMobileHost()) {
                     try {
                         await shareAndroidContent({ text: url, title: this.t('ui.title.sharePipeline') });
                         return;
                     } catch (error) {
-                        console.warn('Unable to open the Android sharing screen:', error);
+                        if (error?.name === 'AbortError') return;
+                        console.warn('Unable to open the sharing screen:', error);
                         if (attemptRevision !== this.shareAttemptRevision) return;
                     }
                 }
@@ -1750,15 +1753,7 @@ export class UIManager {
         if (this.openMusicButton) {
             this.openMusicButton.addEventListener('click', async () => {
                 if (this.audioManager.isAndroid) {
-                    try {
-                        const selected = await getAndroidBridge().request('documents.pick', { kind: 'file', mimeType: '*/*', multiple: true });
-                        const { AndroidDocumentFile } = await import('./android/library-io.js');
-                        await this.openWebPlaybackSelection((selected.files || []).map(record => new AndroidDocumentFile(record)), true);
-                    } catch (error) {
-                        if (error.name === 'AbortError') return;
-                        console.error('Android music selection failed:', error);
-                        this.setError('error.musicSelectionUnavailable', true);
-                    }
+                    await this.openWebMusicFilePicker({ onFiles: files => this.openWebPlaybackSelection(files, true) });
                     return;
                 }
                 // Check if running in Electron environment
@@ -1773,7 +1768,7 @@ export class UIManager {
                     }
                     await this.openWebMusicFilePicker({
                         accept: WEB_MUSIC_FILE_ACCEPT,
-                        onFiles: (files, fileHandles) => this.handleWebPlaybackFiles(files, fileHandles)
+                        onFiles: (files, fileHandles, gestureResume) => this.handleWebPlaybackFiles(files, fileHandles, gestureResume)
                     });
                 }
             });
@@ -1781,6 +1776,25 @@ export class UIManager {
     }
 
     async openWebMusicFilePicker({ accept, onFiles, onCancel = null }) {
+        if (isMobileHost()) {
+            const local = !this.networkMusic || this.networkMusic.selectedPlayerId === 'local';
+            const gestureResume = local && isIOSHost() ? this.beginPlaybackSelectionGestureResume() : null;
+            try {
+                const { files = [] } = await getMobileBridge().request('documents.pick', {
+                    kind: 'file', mimeType: '*/*', multiple: true
+                });
+                const { AndroidDocumentFile } = await import('./android/library-io.js');
+                if (files.length) await onFiles(files.map(record => new AndroidDocumentFile(record)), null, gestureResume);
+                else onCancel?.();
+            } catch (error) {
+                if (error?.name === 'AbortError') onCancel?.();
+                else {
+                    console.error('Music selection failed:', error);
+                    this.setError('error.musicSelectionUnavailable', true);
+                }
+            }
+            return null;
+        }
         if (!usesIOSFilePicker(window) && typeof window.showOpenFilePicker === 'function') {
             try {
                 const handles = await window.showOpenFilePicker({
@@ -1833,8 +1847,7 @@ export class UIManager {
         return fileInput;
     }
 
-    handleWebPlaybackFiles(files, fileHandles = null) {
-        const gestureResume = this.beginPlaybackSelectionGestureResume();
+    handleWebPlaybackFiles(files, fileHandles = null, gestureResume = this.beginPlaybackSelectionGestureResume()) {
         return this.openWebPlaybackSelection(files, gestureResume, { fileHandles });
     }
 
@@ -1860,6 +1873,19 @@ export class UIManager {
         files = selectedFiles.filter(file => !/^(lrc|wrd)$/.test(fileExtension(file?.name)) && !artworkFiles.includes(file));
         const controller = files.length ? this.beginPlaybackFileSelection() : null;
         if (this.networkMusic && this.networkMusic.selectedPlayerId !== 'local') {
+            const playerId = this.networkMusic.selectedPlayerId;
+            if (isIOSHost() && files.length && this.networkMusic.api?.acceptsLocalLibrary?.(playerId) &&
+                files.every(file => isIOSDocumentUri(file?.androidUri))) {
+                if (files.some(file => fileExtension(file.name) === 'cue' || file.sourceKind === 'cue-track' || file.startFrame != null || file.endFrame != null)) {
+                    this.setError('networkMusic.cueUnsupported', true);
+                    return false;
+                }
+                if (files.some(file => isArchivePlaybackInput(file) || file.sourceKind === 'archive-entry')) {
+                    this.setError('networkMusic.unsupported', true);
+                    return false;
+                }
+                return this.networkMusic.playFiles(files.map(file => file.androidUri), playerId);
+            }
             this.setError('networkMusic.libraryRequired', true);
             return false;
         }
@@ -1974,7 +2000,7 @@ export class UIManager {
     initOpenLibraryButton() {
         this.effectPipelineButton = document.getElementById('effectPipelineButton');
         this.browserButton = document.getElementById('browserButton');
-        if (this.browserButton && window.electronAPI?.browser) {
+        if (this.browserButton && getBrowserAPI()) {
             this.browserButton.hidden = false;
             this.browserButton.addEventListener('click', () => this.showBrowserView());
         }
@@ -2293,6 +2319,7 @@ export class UIManager {
             ]);
             const api = window.electronAPI?.networkMusicGetState ? window.electronAPI
                 : isAndroidHost() ? new (await import('./android/network-music-transport.js')).AndroidNetworkMusicTransport()
+                : isIOSHost() ? new (await import('./ios/network-music-transport.js')).IOSNetworkMusicTransport()
                 : new (await import('./network-music/pwa-transport.js')).PwaNetworkMusicTransport();
             this.networkMusic = new NetworkMusicController({ api, uiManager: this });
             this.networkMusicView = new NetworkMusicView({ controller: this.networkMusic, uiManager: this });
@@ -2350,7 +2377,7 @@ export class UIManager {
         this.libraryInitialization = null;
         if (window.libraryManager === manager) window.libraryManager = null;
         if (options.destroyView && view) {
-            view.hide?.({ restoreFocus: false });
+            view.hide?.({ restoreFocus: false, destroy: true });
             for (const unsubscribe of view.unsubscribe || []) unsubscribe?.();
             view.unsubscribe = [];
             view.handleGlobalLibraryKeyDown = () => {};
@@ -2518,12 +2545,12 @@ export class UIManager {
     }
 
     showBrowserView() {
-        if (!window.electronAPI?.browser) return Promise.resolve(false);
+        if (!getBrowserAPI()) return Promise.resolve(false);
         if (this.browserView?.closing) return Promise.resolve(false);
         if (this.libraryView?.hasActiveDialog?.()) return Promise.resolve(false);
         this.browserView ||= new BrowserView(this);
         // Start acquisition on the click stack, including a return from local playback.
-        const capture = this.browserView.input.select();
+        const capture = this.browserView.input?.select();
         const show = async () => {
             if ((this.miniPlayerMode || this.miniPlayerTargetMode) && !await this.setMiniPlayerMode(false)) return false;
             this.visualizerOpenRevision = (this.visualizerOpenRevision || 0) + 1;
@@ -2686,7 +2713,7 @@ export class UIManager {
 
     async updateOpenHomeRendererPlayer() {
         if (this.isNetworkPlayerRequired()) {
-            const bridge = window.electronAPI?.openHomeV1 ?? window.effetuneAndroidOpenHome;
+            const bridge = window.electronAPI?.openHomeV1 ?? window.effetuneAndroidOpenHome ?? window.effetuneIOSOpenHome;
             if (!this.openHomeRemoteRuntimeReady || (!bridge && !window.electronAPI?.airPlayV1)) {
                 return this.audioPlayer;
             }
@@ -2710,8 +2737,8 @@ export class UIManager {
     async setOpenHomeRemoteRuntimeReady() {
         this.openHomeRemoteRuntimeReady = true;
         const observers = [
-            { bridge: window.electronAPI?.openHomeV1 ?? window.effetuneAndroidOpenHome, key: 'openHomeStatusUnsubscribe', apply: status => {
-                if (isAndroidHost()) this.openHomeRemoteControlEnabled = status?.enabled === true;
+            { bridge: window.electronAPI?.openHomeV1 ?? window.effetuneAndroidOpenHome ?? window.effetuneIOSOpenHome, key: 'openHomeStatusUnsubscribe', apply: status => {
+                if (isAndroidHost() || isIOSHost()) this.openHomeRemoteControlEnabled = status?.enabled === true;
                 this.openHomeLocalControlEnabled = status?.localControlEnabled === true;
                 this.upnpAvRemoteControlEnabled = status?.upnpAvEnabled === true;
             } },

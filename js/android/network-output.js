@@ -1,4 +1,6 @@
 import { getAndroidBridge, isAndroidHost } from './bridge.js';
+import { getIOSBridge, isIOSHost } from '../ios/bridge.js';
+import { IOSNetworkOutput } from '../ios/network-output.js';
 
 export function createAndroidNetworkOutput(bridge) {
     const request = (name, payload) => bridge.request('network.output.' + name, payload);
@@ -37,7 +39,9 @@ export function createAndroidNetworkOutput(bridge) {
 }
 
 let androidOutput;
+let iosOutput;
 export function getNetworkOutputBridge(windowRef = globalThis.window) {
+    if (isIOSHost(windowRef)) return iosOutput ??= new IOSNetworkOutput(getIOSBridge(windowRef), windowRef);
     if (!isAndroidHost(windowRef)) return windowRef?.electronAPI?.networkOutputV1;
     return androidOutput ??= createAndroidNetworkOutput(getAndroidBridge());
 }

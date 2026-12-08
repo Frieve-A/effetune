@@ -33,7 +33,7 @@
   min-width: 0;
   border: 1px solid var(--et-surface-28);
   border-radius: 4px;
-  padding: 6px 8px;
+  padding: min(6px, var(--et-field-padding-limit, 6px)) 8px;
   color: var(--et-text-primary);
   background: var(--et-input-gradient);
 }

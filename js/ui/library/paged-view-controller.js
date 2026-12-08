@@ -283,6 +283,7 @@ export class PagedLibraryViewController {
     this.seekOrdinalHook = seekOrdinal;
     this.seekAnchorHook = seekAnchor;
     this.contextToken = null;
+    this.contextRelease = null;
     this.selection = null;
     this.selectionAnchor = null;
     this.staleSelectionDescriptor = null;
@@ -305,6 +306,8 @@ export class PagedLibraryViewController {
     this.prefetchActiveRange = null;
     this.prefetchWaiters = new Set();
     this.navigationRequestId = 0;
+    this.firstPageLoadActive = false;
+    this.pendingFirstPageLoad = null;
     this.firstPage = new PagedViewController({
       setTimeoutFn,
       clearTimeoutFn,
@@ -346,24 +349,53 @@ export class PagedLibraryViewController {
   }
 
   retry() {
+    if (!this.query) return Promise.resolve({ accepted: false, reason: 'not-retryable' });
     return this.firstPage.retry();
   }
 
-  async loadFirstPage(identity) {
+  loadFirstPage(identity) {
+    this.pendingFirstPageLoad?.resolve(null);
+    return new Promise((resolve, reject) => {
+      this.pendingFirstPageLoad = { identity, resolve, reject };
+      void this.runPendingFirstPageLoads();
+    });
+  }
+
+  async runPendingFirstPageLoads() {
+    if (this.firstPageLoadActive) return;
+    this.firstPageLoadActive = true;
+    try {
+      while (this.pendingFirstPageLoad) {
+        const { identity, resolve, reject } = this.pendingFirstPageLoad;
+        this.pendingFirstPageLoad = null;
+        try {
+          resolve(this.isLoadingFirstPage(identity) ? await this.loadCurrentFirstPage(identity) : null);
+        } catch (error) {
+          reject(error);
+        }
+      }
+    } finally {
+      this.firstPageLoadActive = false;
+    }
+  }
+
+  isLoadingFirstPage({ queryGeneration, pageAttemptId }) {
+    return this.firstPage.state.phase === 'loading' && this.firstPage.isCurrent(queryGeneration, pageAttemptId);
+  }
+
+  async loadCurrentFirstPage(identity) {
     const staleSelection = this.preserveStaleSelectionDuringStart
       ? (this.staleSelectionDescriptor ?? this.markSelectionStale())
       : null;
     await this.releaseContext();
     identity.reportProgress?.();
+    if (!this.isLoadingFirstPage(identity)) return null;
     this.staleSelectionDescriptor = staleSelection;
-    if (!this.firstPage.isCurrent(identity.queryGeneration, identity.pageAttemptId)) {
-      return { rows: [], totalCount: { pending: true } };
-    }
-    const contextToken = await this.manager.createContext(this.query);
+    const contextToken = await this.manager.createContext(identity.query);
     identity.reportProgress?.();
-    if (!this.firstPage.isCurrent(identity.queryGeneration, identity.pageAttemptId)) {
+    if (!this.isLoadingFirstPage(identity)) {
       await this.manager.releaseContext(contextToken);
-      return { rows: [], totalCount: { pending: true } };
+      return null;
     }
     this.contextToken = contextToken;
     this.selection = new LogicalSelection(contextToken);
@@ -372,6 +404,7 @@ export class PagedLibraryViewController {
     this.preserveStaleSelectionDuringStart = false;
     let page = normalizePageStart(await this.queryPage(null), 0);
     identity.reportProgress?.();
+    if (!this.isLoadingFirstPage(identity)) return null;
     const needsInitialCount = this.query.endpoint === 'entities' || this.defaultSelectAllLimit !== null;
     if (needsInitialCount && !Number.isSafeInteger(page?.totalCount) &&
         typeof this.manager.getContextCount === 'function') {
@@ -379,9 +412,7 @@ export class PagedLibraryViewController {
       try {
         const totalCount = await this.loadCount(identity);
         identity.reportProgress?.();
-        if (!this.firstPage.isCurrent(identity.queryGeneration, identity.pageAttemptId)) {
-          return { rows: [], totalCount: { pending: true } };
-        }
+        if (!this.isLoadingFirstPage(identity)) return null;
         if (Number.isSafeInteger(totalCount) && totalCount >= 0) {
           page = { ...page, totalCount };
         } else if (this.defaultSelectAllLimit !== null) {
@@ -389,6 +420,7 @@ export class PagedLibraryViewController {
         }
       } catch (_) {
         // The page remains usable when its count is temporarily unavailable.
+        if (!this.isLoadingFirstPage(identity)) return null;
         if (this.defaultSelectAllLimit !== null) this.defaultSelectionAttemptKey = attemptKey;
       }
     }
@@ -1214,18 +1246,36 @@ export class PagedLibraryViewController {
     this.contextToken = null;
     this.selection = null;
     this.selectionAnchor = null;
-    if (contextToken) await this.manager.releaseContext(contextToken);
+    if (contextToken) this.contextRelease = this.manager.releaseContext(contextToken);
+    const release = this.contextRelease;
+    try {
+      await release;
+    } finally {
+      if (this.contextRelease === release) this.contextRelease = null;
+    }
   }
 
-  async destroy() {
+  reset() {
+    this.query = null;
+    this.queryKey = null;
+    this.staleSelectionDescriptor = null;
+    this.selectionRejection = null;
     this.viewportRequestId += 1;
     this.navigationRequestId += 1;
     this.viewportRequestedOrdinal = null;
     this.viewportRequestPromise = null;
     this.invalidatePrefetch();
     this.firstPage.abort();
+    this.pendingFirstPageLoad?.resolve(null);
+    this.pendingFirstPageLoad = null;
     this.pages.clear();
-    await this.releaseContext();
+    return this.releaseContext();
+  }
+
+  destroy() {
+    this.onStateChange = () => {};
+    this.onCacheChange = () => {};
+    return this.reset();
   }
 
   createViewState(state = this.firstPage.state) {
@@ -1276,6 +1326,7 @@ function normalizePagedQuery(query = {}) {
       endpoint: 'entities',
       entityType: query.entityType,
       query: String(query.query ?? ''),
+      ...(query.trackQuery ? { trackQuery: String(query.trackQuery) } : {}),
       sort: query.sort ?? 'name',
       direction: query.direction === 'desc' ? 'desc' : 'asc',
       scope: null,

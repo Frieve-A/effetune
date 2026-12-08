@@ -288,8 +288,287 @@ function formatAnalogMeterDuration(seconds) {
     return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
+// Serialized into the worklet and the offline processor. Keep the detector response and
+// measurement windows aligned with dsp/plugins/analyzer/analog_meter/kernel.cpp.
+function createAnalogMeterProcessor(rate, count, mode, detector, modeIndex) {
+    const custom = mode === 'Custom';
+    const rms = mode === 'RMS' || (custom && detector === 'RMS');
+    const loudness = mode === 'Loudness';
+    const truePeak = mode === 'True Peak' || (custom && detector === 'True Peak') || loudness;
+    const rectifiedNeedle = mode === 'VU' || (custom && detector === 'Average Rectified');
+    const db = (value, power = false) => {
+        const result = power ? 10 * Math.log10(value) - 0.691 : 20 * Math.log10(value);
+        return result > -240 ? result : -240;
+    };
+    function bessel(x) {
+        let sum = 1, term = 1;
+        for (let k = 1; k < 40; k++) {
+            term *= (x / (2 * k)) ** 2;
+            sum += term;
+        }
+        return sum;
+    }
+    // Phase zero is the delayed sample; the other phases use a 16-tap Kaiser-windowed sinc.
+    const factor = truePeak && rate < 176400 ? (rate < 88200 ? 4 : 2) : 1;
+    const phases = Array.from({ length: factor - 1 }, (_, phase) => {
+        const taps = new Float64Array(16);
+        let sum = 0;
+        for (let k = 0; k < 16; k++) {
+            const u = k - 8 + (phase + 1) / factor;
+            const value = Math.sin(Math.PI * u) / (Math.PI * u) * bessel(6 * Math.sqrt(1 - (u / 8) ** 2));
+            taps[15 - k] = value;
+            sum += value;
+        }
+        return taps.map(value => value / sum);
+    });
+    function samplePeak(ch, sample) {
+        if (!phases.length) return sample < 0 ? -sample : sample;
+        const pos = ch.peakPosition;
+        ch.history[pos] = ch.history[pos + 16] = sample;
+        ch.peakPosition = (pos + 1) & 15;
+        const center = ch.history[pos + 8];
+        let peak = center < 0 ? -center : center;
+        for (let phase = 0; phase < phases.length; phase++) {
+            const taps = phases[phase];
+            let value = 0;
+            for (let k = 0; k < 16; k++) value += taps[k] * ch.history[pos + 1 + k];
+            if (value < 0) value = -value;
+            if (value > peak) peak = value;
+        }
+        return peak;
+    }
+    // The two BS.1770 K-weighting stages are designed for the host's sample rate.
+    function weightingStage(shelf) {
+        const k = Math.tan(Math.PI * (shelf ? 1681.974450955533 : 38.13547087602444) / rate);
+        const kq = k / (shelf ? 0.7071752369554196 : 0.5003270373238773);
+        const kk = k * k;
+        const a0 = 1 + kq + kk;
+        const vh = 10 ** (3.999843853973347 / 20);
+        const vb = vh ** 0.4996667741545416;
+        const b0 = shelf ? (vh + vb * kq + kk) / a0 : 1;
+        const b1 = shelf ? 2 * (kk - vh) / a0 : -2;
+        const b2 = shelf ? (vh - vb * kq + kk) / a0 : 1;
+        const a1 = 2 * (kk - 1) / a0;
+        const a2 = (1 - kq + kk) / a0;
+        let z1 = 0, z2 = 0;
+        return sample => {
+            const y = b0 * sample + z1;
+            z1 = b1 * sample - a1 * y + z2;
+            z2 = b2 * sample - a2 * y;
+            return y;
+        };
+    }
+    const channels = Array.from({ length: count }, () => ({
+        level: 0, previous: 0, maximum: 0, detected: 0, sum: 0,
+        peakPosition: 0, history: phases.length ? new Float32Array(32) : null,
+        bucketPosition: 0, bucketIndex: 0, buckets: rms ? new Float64Array(128) : null,
+        highpass: loudness ? weightingStage(false) : null, shelf: loudness ? weightingStage(true) : null,
+        windows: loudness ? new Float64Array(300) : null, momentary: 0, shortTerm: 0
+    }));
+    // The histogram stores only a bounded number of bins, even for multi-hour programs.
+    function gatedHistory(range) {
+        const counts = new Float64Array(10000), powers = new Float64Array(10000);
+        const binOf = lufs => {
+            const index = Math.floor((lufs + 70) * 100);
+            return index < 0 ? 0 : index > 9999 ? 9999 : index;
+        };
+        let sum = 0, observations = 0, lastBin = 0, result = null;
+        return power => {
+            const lufs = db(power, true);
+            if (lufs < -70) return result;
+            const bin = binOf(lufs);
+            counts[bin]++;
+            powers[bin] += power;
+            sum += power;
+            observations++;
+            if (bin > lastBin) lastBin = bin;
+            const gate = binOf(db(sum / observations, true) - (range ? 20 : 10));
+            let n = 0, gatedPower = 0;
+            for (let i = gate; i <= lastBin; i++) {
+                n += counts[i];
+                gatedPower += powers[i];
+            }
+            if (range) {
+                const lowRank = Math.round((n - 1) * 0.1), highRank = Math.round((n - 1) * 0.95);
+                let low = -1, seen = 0;
+                for (let i = gate; i <= lastBin; i++) {
+                    seen += counts[i];
+                    if (low < 0 && seen > lowRank) low = i;
+                    if (seen > highRank) { result = (i - low) / 100; break; }
+                }
+            } else {
+                result = db(gatedPower / n, true);
+            }
+            return result;
+        };
+    }
+    const integratedHistory = loudness ? gatedHistory(false) : null;
+    const rangeHistory = loudness ? gatedHistory(true) : null;
+    const blockLength = Math.round(rate / 10);
+    let blockPosition = 0, subBlock = 0, windowIndex = 0, blocks = 0;
+    let momentary = 0, shortTerm = 0, integrated = null, lra = null, maxTruePeak = 0;
+    function completeWindow() {
+        momentary = shortTerm = 0;
+        for (let c = 0; c < count; c++) {
+            const ch = channels[c];
+            ch.windows[windowIndex] = ch.sum;
+            ch.sum = 0;
+            let recent = 0, total = 0;
+            for (let i = 0; i < 40; i++) recent += ch.windows[(windowIndex + 300 - i) % 300];
+            for (let i = 0; i < 300; i++) total += ch.windows[i];
+            ch.momentary = recent / (4 * blockLength);
+            ch.shortTerm = total / (30 * blockLength);
+            const weight = count !== 6 ? 1 : (c === 3 ? 0 : c >= 4 ? 1.41 : 1);
+            momentary += weight * ch.momentary;
+            shortTerm += weight * ch.shortTerm;
+        }
+        windowIndex = (windowIndex + 1) % 300;
+        if (++subBlock === 10) {
+            subBlock = blockPosition = 0;
+            blocks++;
+            if (blocks >= 4) integrated = integratedHistory(momentary);
+            if (blocks >= 30) lra = rangeHistory(shortTerm);
+        }
+    }
+    function processLoudness(data, frames) {
+        for (let offset = 0; offset < frames;) {
+            const remaining = Math.floor((subBlock + 1) * blockLength / 10) - blockPosition;
+            const length = remaining < frames - offset ? remaining : frames - offset;
+            for (let c = 0; c < count; c++) {
+                const ch = channels[c], start = c * frames + offset;
+                for (let i = start; i < start + length; i++) {
+                    const sample = data[i];
+                    const weighted = ch.shelf(ch.highpass(sample));
+                    ch.sum += weighted * weighted;
+                    const peak = samplePeak(ch, sample);
+                    if (peak > maxTruePeak) maxTruePeak = peak;
+                }
+            }
+            offset += length;
+            blockPosition += length;
+            if (length === remaining) completeWindow();
+        }
+    }
+    let response, overshoot, integration, attack, release;
+    let a1, a2, gain, bucketLength, ppmHold, ppmRise, decay;
+    function configure(p) {
+        if ((rectifiedNeedle || custom) && (response !== p.nr || overshoot !== p.os)) {
+            response = p.nr;
+            overshoot = p.os;
+            let damping = 0.81271698642867751, normalized = 4.0535737687598132;
+            if (custom) {
+                const log = Math.log(overshoot / 100);
+                damping = overshoot ? -log / Math.hypot(Math.PI, log) : 1;
+                const frequency = Math.sqrt(1 - damping * damping);
+                let low = 0, high = damping === 1 ? 16 : Math.PI / frequency;
+                for (let i = 0; i < 64; i++) {
+                    const t = (low + high) / 2;
+                    const residual = damping === 1 ? (1 + t) * Math.exp(-t)
+                        : Math.exp(-damping * t) * (Math.cos(frequency * t) + damping / frequency * Math.sin(frequency * t));
+                    if (residual > 0.01) low = t; else high = t;
+                }
+                normalized = (low + high) / 2;
+            }
+            const angularStep = normalized / ((custom ? response / 1000 : 0.3) * rate);
+            const radius = Math.exp(-damping * angularStep);
+            a1 = -2 * radius * Math.cos(angularStep * Math.sqrt(1 - damping * damping));
+            a2 = radius * radius;
+            gain = 1 + a1 + a2;
+        }
+        if (rms && integration !== p.it) {
+            integration = p.it;
+            bucketLength = Math.round(Math.fround(integration) * rate / 128) || 1;
+            for (const ch of channels) {
+                ch.buckets.fill(0);
+                ch.bucketIndex = ch.bucketPosition = ch.sum = 0;
+            }
+        }
+        if (release !== p.rt || attack !== p.at) {
+            release = p.rt;
+            attack = p.at;
+            decay = 10 ** (-1 / (release * rate));
+            ppmHold = Math.exp(-1 / (5 * (attack / 1000) * rate));
+            ppmRise = 1 - Math.exp(-1 / (1.0222396 * (attack / 1000) * rate));
+        }
+    }
+    function processLevels(data, frames) {
+        for (let c = 0; c < count; c++) {
+            const ch = channels[c];
+            for (let i = c * frames, end = i + frames; i < end; i++) {
+                const sample = data[i], abs = sample < 0 ? -sample : sample;
+                let needleInput = ch.detected;
+                if (rectifiedNeedle) {
+                    needleInput = abs * (Math.PI / 2);
+                } else if (rms) {
+                    ch.sum += sample * sample;
+                    if (++ch.bucketPosition === bucketLength) {
+                        ch.buckets[ch.bucketIndex] = ch.sum;
+                        ch.bucketIndex = (ch.bucketIndex + 1) & 127;
+                        ch.bucketPosition = ch.sum = 0;
+                        let total = 0;
+                        for (let j = 0; j < 128; j++) total += ch.buckets[j];
+                        ch.detected = Math.sqrt(2 * total / (128 * bucketLength));
+                        if (!custom) ch.level = ch.detected;
+                    }
+                } else if (mode === 'PPM') {
+                    const hold = ch.detected * ppmHold;
+                    ch.detected = abs > hold ? abs : hold;
+                    if (ch.detected > ch.level) {
+                        ch.level += ppmRise * (ch.detected - ch.level);
+                    } else {
+                        const fallen = ch.level * decay;
+                        ch.level = fallen > ch.detected ? fallen : ch.detected;
+                    }
+                } else {
+                    const peak = truePeak ? samplePeak(ch, sample) : abs;
+                    const fallen = ch.detected * decay;
+                    ch.detected = peak > fallen ? peak : fallen;
+                    needleInput = ch.detected;
+                    if (!custom) ch.level = ch.detected;
+                }
+                if (rectifiedNeedle || custom) {
+                    const next = gain * needleInput - a1 * ch.level - a2 * ch.previous;
+                    ch.previous = ch.level;
+                    ch.level = next;
+                }
+                if (ch.level > ch.maximum) ch.maximum = ch.level;
+            }
+            if (Math.abs(ch.level) < 1e-20 && Math.abs(ch.previous) < 1e-20) ch.level = ch.previous = 0;
+            if (ch.detected < 1e-20) ch.detected = 0;
+        }
+    }
+    let sinceReading = 0;
+    function process(data, p) {
+        if (loudness) {
+            processLoudness(data, p.blockSize);
+        } else {
+            configure(p);
+            processLevels(data, p.blockSize);
+        }
+        sinceReading += p.blockSize;
+        if (sinceReading >= rate / 60) {
+            sinceReading %= rate / 60;
+            data.measurements = {
+                mode: modeIndex, channelCount: count, integratedValid: integrated !== null, lraValid: lra !== null,
+                channels: channels.map(ch => {
+                    const needleDb = loudness ? db(ch.momentary, true) : db(ch.level);
+                    const maxDb = loudness ? db(ch.shortTerm, true) : db(ch.maximum);
+                    ch.maximum = ch.level;
+                    return { needleDb, maxDb };
+                }),
+                program: loudness ? {
+                    momentary: db(momentary, true), shortTerm: db(shortTerm, true),
+                    integrated: integrated ?? 0, lra: lra ?? 0,
+                    maxTruePeak: db(maxTruePeak), integratedSeconds: blocks / 10
+                } : null
+            };
+        }
+        return data;
+    }
+    return { rate, count, mode, detector, process };
+}
+
 class AnalogMeterPlugin extends PluginBase {
-    static executionCapabilities = Object.freeze({ requiresWasm: true });
     static MODES = ANALOG_METER_MODES;
     static scale = analogMeterScale;
     static sparseLabels = analogMeterSparseLabels;
@@ -329,7 +608,17 @@ class AnalogMeterPlugin extends PluginBase {
         this.isVisible = false;
         this.animationFrameId = null;
 
-        this.registerProcessor('return data;');
+        this.registerProcessor(`
+            const { sampleRate, channelCount, md, de } = parameters;
+            if (parameters.enabled === false || !channelCount || channelCount > ${ANALOG_METER_MAX_CHANNELS}) return data;
+            let meter = context.analogMeter;
+            if (!meter || meter.rate !== sampleRate || meter.count !== channelCount ||
+                meter.mode !== md || (md === 'Custom' && meter.detector !== de)) {
+                const modes = ${JSON.stringify(ANALOG_METER_MODES)};
+                meter = context.analogMeter = (${createAnalogMeterProcessor})(sampleRate, channelCount, md, de, modes.indexOf(md));
+            }
+            return meter.process(data, parameters);
+        `);
     }
 
     // Display state only; the Visualizer item host shares it on an uninitialized instance
@@ -429,6 +718,9 @@ class AnalogMeterPlugin extends PluginBase {
 
     onMessage(message) {
         this.ensureDspTelemetrySubscription();
+        if (message?.type === 'processBuffer' && this.enabled && this._sectionEnabled) {
+            this.applyReading(message.measurements);
+        }
         super.onMessage(message);
     }
 

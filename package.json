@@ -1,6 +1,6 @@
 {
   "name": "effetune",
-  "version": "2.21.0",
+  "version": "2.22.0",
   "private": true,
   "description": "Desktop Audio Effect Processor",
   "main": "electron/main.js",
@@ -13,6 +13,7 @@
     "gen:dsp": "node scripts/gen-dsp-params.mjs",
     "build:dsp": "node scripts/build-dsp-wasm.mjs",
     "build:dsd": "node scripts/build-dsd-wasm.mjs",
+    "build:room-wasm": "node scripts/build-room-wasm.mjs",
     "build:audio-engine": "node scripts/build-audio-engine.mjs",
     "build:openhome-sidecar": "node scripts/build-openhome-sidecar.mjs",
     "build:airplay-receiver": "node scripts/build-airplay-receiver.mjs",

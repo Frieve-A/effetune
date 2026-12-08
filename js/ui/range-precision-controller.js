@@ -132,16 +132,24 @@ export function installRangePrecisionControl(
     // Range controls also update on touchstart, independently of pointerdown.
     // Intercept those native writes before plugin handlers run, while leaving
     // touchstart uncancelled so the browser can still scroll vertically.
-    const onNativeInput = event => {
+    const onNativeRangeEvent = event => {
         if (event.isTrusted !== true || event.target !== nativeTouch?.slider) return;
-        nativeTouch.slider.value = nativeTouch.value;
+        if (event.type === 'input') nativeTouch.slider.value = nativeTouch.value;
         event.stopImmediatePropagation();
     };
     const onTouchEnd = event => {
-        if (event.target !== nativeTouch?.slider) return;
-        // The pointer handler already commits; prevent the native touch commit.
-        event.preventDefault();
-        nativeTouch = null;
+        const completedTouch = nativeTouch;
+        if (event.target !== completedTouch?.slider) return;
+        // WebKit's range thumb releases its native drag in the touchend default
+        // action. Let it run and ignore its duplicate change event instead.
+        completedTouch.ended = true;
+        setTimeout(() => {
+            if (nativeTouch === completedTouch) nativeTouch = null;
+        }, 0);
+    };
+
+    const onNewRangeGesture = event => {
+        if (nativeTouch?.ended && event.target === nativeTouch.slider) nativeTouch = null;
     };
 
     const finish = (event, dispatchChange) => {
@@ -165,6 +173,7 @@ export function installRangePrecisionControl(
 
     const onPointerDown = event => {
         const slider = event.target;
+        if (event.pointerType !== 'touch') onNewRangeGesture(event);
         if (
             session ||
             event.isPrimary === false ||
@@ -270,20 +279,24 @@ export function installRangePrecisionControl(
     const onPointerUp = event => finish(event, true);
     const onPointerCancel = event => finish(event, false);
 
+    documentRef.addEventListener('keydown', onNewRangeGesture, true);
     documentRef.addEventListener('pointerdown', onPointerDown, true);
     documentRef.addEventListener('pointermove', onPointerMove, true);
     documentRef.addEventListener('pointerup', onPointerUp, true);
     documentRef.addEventListener('pointercancel', onPointerCancel, true);
-    documentRef.addEventListener('input', onNativeInput, true);
-    documentRef.addEventListener('touchend', onTouchEnd, { capture: true, passive: false });
-    documentRef.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: false });
+    documentRef.addEventListener('input', onNativeRangeEvent, true);
+    documentRef.addEventListener('change', onNativeRangeEvent, true);
+    documentRef.addEventListener('touchend', onTouchEnd, { capture: true, passive: true });
+    documentRef.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: true });
 
     const dispose = () => {
+        documentRef.removeEventListener('keydown', onNewRangeGesture, true);
         documentRef.removeEventListener('pointerdown', onPointerDown, true);
         documentRef.removeEventListener('pointermove', onPointerMove, true);
         documentRef.removeEventListener('pointerup', onPointerUp, true);
         documentRef.removeEventListener('pointercancel', onPointerCancel, true);
-        documentRef.removeEventListener('input', onNativeInput, true);
+        documentRef.removeEventListener('input', onNativeRangeEvent, true);
+        documentRef.removeEventListener('change', onNativeRangeEvent, true);
         documentRef.removeEventListener('touchend', onTouchEnd, true);
         documentRef.removeEventListener('touchcancel', onTouchEnd, true);
         nativeTouch = null;

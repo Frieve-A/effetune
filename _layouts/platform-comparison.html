@@ -1,0 +1,140 @@
+---
+layout: default
+---
+{% assign labels = page.labels %}
+{% assign columns = site.data.comparison_columns %}
+{% assign symbols = '✓|△|—' | split: '|' %}
+{% assign statuses = 'supported|limited|unavailable' | split: '|' %}
+<link rel="stylesheet" href="{{ '/assets/css/platform-comparison.css' | relative_url }}">
+<div class="platform-comparison">
+  <h1>{{ page.title | escape }}</h1>
+  {{ content }}
+
+  {% capture column_headers %}
+    {% for host in columns %}
+      {% assign host_key = host[0] %}
+      {% assign host_label = labels[host_key] | default: host_key %}
+      {% for column in host[1] %}
+        {% assign engine = column[0] | split: '-' | last %}
+        <th scope="col">{{ host_label | escape }}{% if host[1].size > 1 %}<br>{% case engine %}{% when 'js' %}JavaScript{% when 'wasm' %}WASM{% else %}{{ labels.native | escape }}{% endcase %}{% endif %}</th>
+      {% endfor %}
+    {% endfor %}
+  {% endcapture %}
+  <fieldset class="comparison-controls" hidden>
+    <legend>{{ labels.configurations | escape }}</legend>
+    <label class="comparison-all"><input type="checkbox" data-select-all checked> {{ labels.all | escape }}</label>
+    <div class="comparison-options">
+      {% for host in columns %}
+        {% assign host_key = host[0] %}
+        {% assign host_label = labels[host_key] | default: host_key %}
+        <fieldset>
+          <legend{% if host[1].size == 1 %} class="visually-hidden"{% endif %}>{{ host_label | escape }}</legend>
+          {% for column in host[1] %}
+            {% assign engine = column[0] | split: '-' | last %}
+            <label><input type="checkbox" data-configuration="{{ column[0] }}" checked>
+              {% case engine %}{% when 'js' %}JavaScript{% when 'wasm' %}WASM{% when 'native' %}{{ labels.native | escape }}{% else %}{{ host_label | escape }}{% endcase %}
+            </label>
+          {% endfor %}
+        </fieldset>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <p data-empty-selection hidden>{{ labels.empty | escape }}</p>
+  <div data-comparison-results>
+    <ul class="comparison-legend">
+      {% for status in statuses %}
+        <li><strong class="comparison-{{ status }}" aria-hidden="true">{{ symbols[forloop.index0] }}</strong> {{ labels[status] | escape }}</li>
+      {% endfor %}
+    </ul>
+    {% assign sections = 'features|effects' | split: '|' %}
+    {% for section in sections %}
+      <h2 id="{{ section }}">{{ labels[section] | escape }}</h2>
+      {% if section == 'features' %}
+        {% assign groups = site.data.comparison_features %}
+        {% assign item_heading = labels.item %}
+      {% else %}
+        {% assign groups = site.data.comparison_effects.groups %}
+        {% assign item_heading = labels.effect %}
+        <p>{{ page.effect_intro | escape }}</p>
+      {% endif %}
+      {% for group in groups %}
+        {% assign group_key = group[0] %}
+        {% assign group_id = section | append: '-' | append: group_key | slugify %}
+        {% if section == 'features' %}
+          <h3 id="{{ group_id }}">{{ page.groups[group_key] | escape }}</h3>
+        {% else %}
+          {% assign category_slug = group_key | downcase | remove: '-' %}
+          {% case group_key %}
+            {% when 'Audio Unit' %}{% assign category_file = 'au.md' %}
+            {% when 'VST 3' %}{% assign category_file = 'vst3.md' %}
+            {% else %}{% assign category_file = 'plugins/' | append: category_slug | append: '.md' %}
+          {% endcase %}
+          {% assign category_path = page.path | remove: 'platform-comparison.md' | append: category_file %}
+          {% assign category = site.pages | where: 'path', category_path | first %}
+          <h3 id="{{ group_id }}">{% if category %}<a href="{{ category.url | relative_url }}">{{ category.title | split: ' - ' | first | escape }}</a>{% else %}{{ group_key | escape }}{% endif %}</h3>
+        {% endif %}
+        <div class="comparison-scroll" tabindex="0" role="region" aria-labelledby="{{ group_id }}">
+          <table aria-labelledby="{{ group_id }}">
+            <thead><tr><th scope="col">{{ item_heading | escape }}</th>{{ column_headers }}</tr></thead>
+            <tbody>
+              {% for row in group[1] %}
+                {% if section == 'features' %}
+                  {% assign key = row[0] %}
+                  {% assign name = page.features[key] %}
+                  {% assign support = row[1] %}
+                  {% assign note = page.notes[key] %}
+                  {% assign note_id = 'note-' | append: key %}
+                  {% assign note_number = forloop.index %}
+                {% else %}
+                  {% assign name = row.name %}
+                  {% assign support = site.data.comparison_effects.profiles[row.support] %}
+                  {% assign note_key = row.support | replace: 'fir-crossover', 'divider' %}
+                  {% assign note = page.effect_notes[note_key] %}
+                  {% assign note_id = group_id | append: '-' | append: note_key %}
+                  {% if note %}
+                    {% for entry in page.effect_notes %}
+                      {% if entry[0] == note_key %}{% assign note_number = forloop.index %}{% break %}{% endif %}
+                    {% endfor %}
+                  {% endif %}
+                {% endif %}
+                <tr>
+                  <th scope="row">{{ name | escape }}{% if note %} <sup><a href="#{{ note_id }}">[{{ note_number }}]</a></sup>{% endif %}</th>
+                  {%- for host in columns -%}
+                    {%- for column in host[1] -%}
+                      {%- assign status_index = 2 -%}
+                      {%- for tag in column[1] -%}
+                        {%- if support.limited contains tag -%}
+                          {%- assign status_index = 1 -%}
+                          {%- break -%}
+                        {%- elsif support.yes contains tag -%}
+                          {%- assign status_index = 0 -%}
+                        {%- endif -%}
+                      {%- endfor -%}
+                      {%- assign status = statuses[status_index] -%}
+                      <td class="comparison-{{ status }}" title="{{ labels[status] | escape }}"><span aria-hidden="true">{{ symbols[status_index] }}</span><span class="visually-hidden">{{ labels[status] | escape }}</span></td>
+                    {%- endfor -%}
+                  {%- endfor -%}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if section == 'features' %}
+          {% for row in group[1] %}
+            {% assign key = row[0] %}
+            {% if page.notes[key] %}<p class="comparison-note" id="note-{{ key }}"><sup>[{{ forloop.index }}]</sup> {{ page.notes[key] | escape }}</p>{% endif %}
+          {% endfor %}
+        {% else %}
+          {% assign profiles = group[1] | map: 'support' %}
+          {% for entry in page.effect_notes %}
+            {% assign note_key = entry[0] %}
+            {% if profiles contains note_key %}
+              <p class="comparison-note" id="{{ group_id }}-{{ note_key }}"><sup>[{{ forloop.index }}]</sup> {{ entry[1] | escape }}</p>
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+  </div>
+</div>
+<script src="{{ '/assets/js/platform-comparison.js' | relative_url }}" defer></script>

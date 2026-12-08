@@ -4,6 +4,7 @@ import { PwaSubsonicSource } from './subsonic-source.js';
 import { ensureAndroidNetworkAccess } from '../android/network.js';
 import { isAndroidHost } from '../android/bridge.js';
 import { AndroidSubsonicTransport } from '../android/subsonic.js';
+import { getIOSBridge, isIOSHost } from '../ios/bridge.js';
 
 const STORAGE_KEY = 'effetune.networkMusic.devices.v1';
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
@@ -20,7 +21,18 @@ export class PwaNetworkMusicTransport {
     this.isPwa = true;
     this.records = new Map();
     this.sources = new Map();
-    this.androidSubsonic = isAndroidHost(windowRef) ? new AndroidSubsonicTransport({ windowRef, fetchImpl }) : null;
+    this.nativeSubsonic = isIOSHost(windowRef)
+      ? new AndroidSubsonicTransport({ windowRef, fetchImpl, bridge: getIOSBridge(windowRef), origin: windowRef.location.origin, credentials: 'same-origin' })
+      : isAndroidHost(windowRef) ? new AndroidSubsonicTransport({ windowRef, fetchImpl }) : null;
+    if (isIOSHost(windowRef)) {
+      const sharedLibrary = async () => (await import('../ios/shared-library.js')).getIOSSharedLibrary(windowRef);
+      this.networkMusicSetSharing = async request => (await sharedLibrary()).setSharing(request);
+      this.loadSharingFolders = async () => {
+        const service = await sharedLibrary();
+        await service.loadShareStatus(true);
+        return service.sharingState({ loadSharingFolders: true });
+      };
+    }
     this.connectingSources = new Set();
     this.listeners = new Set();
     this.effectListeners = new Set();
@@ -180,19 +192,22 @@ export class PwaNetworkMusicTransport {
     } catch { if (this.records.get(record.hostId) === record && generation === record.refreshGeneration) record.available = false; }
   }
 
-  loadAndroidSources() {
-    this.androidSourcesReady ??= this.androidSubsonic.command('list').then(({ sources }) => {
+  loadNativeSources() {
+    this.nativeSourcesReady ??= this.nativeSubsonic.command('list').then(({ sources }) => {
       if (this.closed) return;
-      for (const entry of sources) this.sources.set(entry.id, new PwaSubsonicSource({ ...entry, android: this.androidSubsonic }));
+      for (const entry of sources) this.sources.set(entry.id, new PwaSubsonicSource({ ...entry, android: this.nativeSubsonic }));
     }).catch(error => {
-      this.androidSourcesReady = null;
+      this.nativeSourcesReady = null;
       throw error;
     });
-    return this.androidSourcesReady;
+    return this.nativeSourcesReady;
   }
 
-  networkMusicGetState() {
-    if (this.androidSubsonic) return this.loadAndroidSources().then(() => this.stateSnapshot());
+  networkMusicGetState(options = {}) {
+    if (options.loadSharingFolders && this.loadSharingFolders) {
+      return Promise.all([this.networkMusicGetState(), this.loadSharingFolders()]).then(([state, sharing]) => ({ ...state, sharing }));
+    }
+    if (this.nativeSubsonic) return this.loadNativeSources().then(() => this.stateSnapshot());
     return Promise.resolve(this.stateSnapshot());
   }
 
@@ -216,13 +231,13 @@ export class PwaNetworkMusicTransport {
   }
 
   async networkMusicConfigure({ subsonic }) {
-    if (this.androidSubsonic) {
+    if (this.nativeSubsonic) {
       if (!subsonic || this.closed) throw networkMusicError('unavailable');
-      await this.loadAndroidSources();
-      const result = await this.androidSubsonic.configure(subsonic);
+      await this.loadNativeSources();
+      const result = await this.nativeSubsonic.configure(subsonic);
       if (this.closed) throw networkMusicError('unavailable');
       if (subsonic.action === 'add') {
-        this.sources.set(result.id, new PwaSubsonicSource({ ...result, android: this.androidSubsonic }));
+        this.sources.set(result.id, new PwaSubsonicSource({ ...result, android: this.nativeSubsonic }));
       } else if (subsonic.action === 'remove') {
         this.sources.get(subsonic.id)?.dispose();
         this.sources.delete(subsonic.id);
@@ -287,7 +302,7 @@ export class PwaNetworkMusicTransport {
   }
 
   async networkMusicResolveTrack({ serverId, trackId, localPlayback = false, target, resources }) {
-    if (this.androidSubsonic && localPlayback && this.sources.has(serverId)) {
+    if (this.nativeSubsonic && localPlayback && this.sources.has(serverId)) {
       return this.sources.get(serverId).resolveTrack(trackId);
     }
     if (localPlayback) {
@@ -362,7 +377,7 @@ export class PwaNetworkMusicTransport {
   canPlayItem(item, destination) {
     if (this.sources.has(item.serverId)) {
       if (destination !== 'local' || item.playable === false) return false;
-      if (this.androidSubsonic) return true;
+      if (this.nativeSubsonic) return true;
     } else {
       let source;
       try { source = this.deviceFor(item.serverId, 'library'); } catch { return false; }

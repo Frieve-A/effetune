@@ -45,8 +45,6 @@ export const DETAIL_VIEW_BY_TYPE = Object.freeze({
   playlist: 'playlists'
 });
 
-export const PAGED_SEARCH_ENTITY_TYPES = Object.freeze(['album', 'artist', 'playlist']);
-
 export const WEB_PLAYLIST_BLOB_EXPORT_MAX_BYTES = 32 * 1024 * 1024;
 
 export class WebPlaylistExportLimitError extends Error {

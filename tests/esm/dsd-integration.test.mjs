@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getEventListeners } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { RollingPcmTransport } from '../../js/ui/audio-player/rolling-pcm-transport.js';
 import { createVirtualDsfReader } from '../helpers/dsd-fixture.mjs';
@@ -33,6 +34,34 @@ test('DSD HTTP range source rejects ignored Range without reading a whole respon
     await assert.rejects(openDsdRangeSource({ path: 'https://example.test/track.dsf' }), { code: 'DSD_RANGE' });
     assert.equal(canceled, true);
   } finally { globalThis.fetch = previous; }
+});
+
+test('an HTTP DSD source can be cancelled before or during a range read without AbortSignal.any', async t => {
+  const owner = new AbortController();
+  const reason = new Error('Playback cancelled');
+  t.mock.method(AbortSignal, 'any', () => { throw new Error('Unavailable on iOS 17.0'); });
+  let reads = 0;
+  t.mock.method(globalThis, 'fetch', async (_url, { signal }) => {
+    if (++reads === 1) return new Response(new Uint8Array(1), { status: 206, headers: { 'content-range': 'bytes 0-0/32' } });
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  });
+  const track = { path: 'https://example.test/music.dsf' };
+  await assert.rejects(openDsdRangeSource(track, { signal: AbortSignal.abort(reason) }), error => error === reason);
+  assert.equal(reads, 0);
+  const source = await openDsdRangeSource(track, { signal: owner.signal });
+  const pending = source.read(1, 2);
+  owner.abort(reason);
+  await assert.rejects(pending, error => error === reason);
+  await source.dispose();
+  assert.equal(getEventListeners(owner.signal, 'abort').length, 0);
+  const other = new AbortController();
+  reads = 0;
+  const disposable = await openDsdRangeSource(track, { signal: other.signal });
+  assert.equal(getEventListeners(other.signal, 'abort').length, 1);
+  const interrupted = disposable.read(1, 2);
+  await disposable.dispose();
+  await assert.rejects(interrupted, { name: 'AbortError' });
+  assert.equal(getEventListeners(other.signal, 'abort').length, 0);
 });
 
 test('DSD HTTP range source verifies total size and short response', async () => {

@@ -5,6 +5,7 @@
 const PLUGIN_HOST_STATIC_STATUS = {
     webOnly: ['pluginHost.status.desktopOnly', '{format} plug-ins are available only in the desktop app.'],
     standard: ['pluginHost.status.nativeDriverOnly', '{format} plug-ins work only with a native audio driver.'],
+    iosStandardRequired: ['pluginHost.status.iosStandardRequired', 'Choose the Standard driver in Audio Configuration to use {format} during playback.'],
     missing: ['pluginHost.status.notInstalled', 'This plug-in is not installed on this computer.'],
     loadFailed: ['pluginHost.status.loadFailed', 'This plug-in could not be loaded.', true]
 };
@@ -81,6 +82,7 @@ class HostedPlugin extends PluginBase {
 
     // Reasons that apply to every hosted node in this app instance.
     static hostUnavailableReason() {
+        if (window.effetuneIOSPluginHost) return null;
         if (!window.electronAPI?.pluginHostV1 || window.audioManager?.isAndroid) return 'webOnly';
         if (HostedPlugin._startupDriver === undefined) {
             HostedPlugin._startupDriver = window.electronAPI.audioEngine?.startupDriver?.() ?? null;
@@ -168,11 +170,17 @@ class HostedPlugin extends PluginBase {
     }
 
     staticUnavailableReason() {
+        if (window.effetuneIOSPluginHost && this.constructor.format !== 'au') return 'webOnly';
         const hostReason = HostedPlugin.hostUnavailableReason();
         if (hostReason) return hostReason;
         const classes = HostedPlugin.catalog?.classes;
         if (classes && !classes.some(entry => entry.format === this.constructor.format && entry.cid === this.cid)) return this._catalogFailure() ? 'loadFailed' : 'missing';
         return null;
+    }
+
+    getTemporalCapability() {
+        if (window.effetuneIOSPluginHost && this.kd === 'inst' && this.staticUnavailableReason() === null) return 'must-process';
+        return super.getTemporalCapability();
     }
 
     // The catalog associates a load failure with its affected classes.
@@ -239,7 +247,18 @@ class HostedPlugin extends PluginBase {
         return takeReleasedPluginHostNode(this.cid);
     }
 
-    _openEditor() {
+    _openEditor(preferParameters = false) {
+        if (this.constructor.format === 'au' && window.audioManager?.isIOSCoreAudio) {
+            if (this._editorOpen || this._editorParamsPending) return;
+            this._editorParamsPending = true;
+            this._editorPreferParameters = preferParameters;
+            this._post({ type: 'pluginHostGetParams', id: this.id });
+            return;
+        }
+        this._openHostedEditor();
+    }
+
+    _openHostedEditor() {
         this._editorOpen = true;
         // The editor window takes the color theme's scheme and background, as EffeTune's own windows do.
         const style = getComputedStyle(document.documentElement);
@@ -251,16 +270,47 @@ class HostedPlugin extends PluginBase {
         });
     }
 
+    _openCoreAudioEditor(data) {
+        this._editorParamsPending = false;
+        if (!this._running) return;
+        if (data.customEditor === true && !this._editorPreferParameters) {
+            this._openHostedEditor();
+            return;
+        }
+        try {
+            if (!data.editor) throw new Error('This Audio Unit has no adjustable parameters');
+            const target = this._messageHandlerWorkletNode;
+            const dialog = window.effetuneIOSPluginHost.openCoreAudioParameterEditor(this, data.params,
+                message => {
+                    if (target === window.workletNode && this._messageHandlerWorkletNode === target && this._running) {
+                        this._post(message);
+                    }
+                }, () => {
+                    if (this._parameterEditor === dialog) {
+                        this._parameterEditor = null;
+                        this._editorOpen = false;
+                    }
+                });
+            this._parameterEditor = dialog;
+            this._editorOpen = true;
+        } catch (error) {
+            console.warn('AUv3 editor could not open:', error);
+            window.uiManager?.setError?.('pluginHost.editor.openFailed', true);
+        }
+    }
+
     // A Double Blind Test removes every effect's UI, so the open editor closes and reopens afterwards.
     setBlindTestHidden(hidden) {
         if (hidden) {
             this._reopenAfterBlindTest = this._editorOpen;
+            this._editorParamsPending = false;
             if (!this._editorOpen) return;
             this._editorOpen = false;
-            this._post({ type: 'pluginHostEditor', id: this.id, open: false });
+            if (this._parameterEditor) this._parameterEditor.close();
+            else this._post({ type: 'pluginHostEditor', id: this.id, open: false });
         } else if (this._reopenAfterBlindTest) {
             this._reopenAfterBlindTest = false;
-            if (this._running) this._openEditor();
+            if (this._running) this._openEditor(this._editorPreferParameters);
         }
     }
 
@@ -273,10 +323,13 @@ class HostedPlugin extends PluginBase {
     // The body travels as a binary attachment, never inside the parameter payload.
     getWorkletPluginData(parameters = this.getParameters()) {
         const { st, ...rest } = parameters;
+        const iosAudioUnit = Boolean(window.effetuneIOSPluginHost && this.constructor.format === 'au');
+        const coreAudio = iosAudioUnit && window.audioManager?.isIOSCoreAudio;
         return {
             ...super.getWorkletPluginData(rest),
             stateRev: this._stateRev,
-            unavailable: this.staticUnavailableReason() !== null
+            ...(iosAudioUnit && !coreAudio && { iosAudioUnit: true }),
+            unavailable: this.staticUnavailableReason() !== null || (coreAudio && !window.audioManager.supportsNativeAudioUnits)
         };
     }
 
@@ -293,9 +346,10 @@ class HostedPlugin extends PluginBase {
         }
     }
 
-    // Engine messages for hosted nodes are only posted while the port is the native engine.
     _post(message) {
         if (this.id === null || this.staticUnavailableReason() !== null) return;
+        if (window.effetuneIOSPluginHost && !window.audioManager?.isIOSCoreAudio)
+            return window.effetuneIOSPluginHost.command(this, message);
         window.workletNode?.port?.postMessage?.(message);
     }
 
@@ -318,6 +372,10 @@ class HostedPlugin extends PluginBase {
                     recoveredUntil: data.state === 'recovered' ? performance.now() + PLUGIN_HOST_RECOVERED_NOTICE_MS : 0
                 });
                 this._presetError = null;
+                if (!this._running) {
+                    this._editorParamsPending = false;
+                    this._parameterEditor?.close();
+                }
                 this._renderStatus();
                 this._renderActionButtons();
                 // A started or restarted host may offer an editor the last one did not.
@@ -338,17 +396,23 @@ class HostedPlugin extends PluginBase {
             case 'pluginHostStateBody':
                 this._adoptStateBody(data);
                 break;
-            case 'pluginHostParams':
+            case 'pluginHostParams': {
+                const selected = data.params?.find?.(param => param.pid === data.programs?.pid);
                 this._programs = data.programs?.names?.length ? {
                     pid: data.programs.pid,
                     names: data.programs.names,
-                    value: data.params?.find?.(param => param.pid === data.programs.pid)?.value ?? 0
+                    value: selected?.value === null ? null : selected?.value ?? 0
                 } : null;
                 this._editorAvailable = data.editor === true;
+                this._hasSeparateParameterEditor = data.customEditor === true && Array.isArray(data.params) &&
+                    data.params.some(param => Number.isFinite(param?.min) && Number.isFinite(param?.max) && param.max > param.min);
+                if (this._editorParamsPending) this._openCoreAudioEditor(data);
                 this._renderControls();
                 break;
+            }
             case 'pluginHostEditorClosed':
                 this._editorOpen = false;
+                if (data.useGenericEditor && this._running) this._openEditor();
                 break;
         }
     }
@@ -434,7 +498,9 @@ class HostedPlugin extends PluginBase {
         if (!this._statusElement) return;
         clearTimeout(this._statusTimer);
         this._statusTimer = null;
-        const staticReason = this.staticUnavailableReason();
+        const staticReason = this.staticUnavailableReason() ||
+            (window.audioManager?.isIOSCoreAudio && !window.audioManager.supportsNativeAudioUnits &&
+                this.constructor.format === 'au' ? 'iosStandardRequired' : null);
         const runtime = staticReason ? null : pluginHostRuntimeStates.get(this.id);
         let status = staticReason ? PLUGIN_HOST_STATIC_STATUS[staticReason] : PLUGIN_HOST_RUNTIME_STATUS[runtime?.state];
         if (runtime?.state === 'recovered') {
@@ -456,7 +522,7 @@ class HostedPlugin extends PluginBase {
             `${samples} samples / ${(samples * 1000 / sampleRate).toFixed(1)} ms · ${running ? 'active' : 'bypass'}`;
     }
 
-    // The node shows no generic parameter list; the plug-in's own editor covers it (H-27).
+    // Parameters stay in the editor instead of using space in the effect chain.
     _renderControls() {
         if (!this._programBox) return;
         this._programBox.replaceChildren();
@@ -468,6 +534,7 @@ class HostedPlugin extends PluginBase {
         const buttons = document.createElement('div');
         buttons.className = 'parameter-row';
         buttons.append(this._editorButton, this._importButton, this._exportButton, this._retryButton);
+        if (this._parameterEditorButton) this._editorButton.after(this._parameterEditorButton);
         columns.appendChild(buttons);
         if (this._programs) columns.appendChild(this._createProgramRow());
         this._programBox.appendChild(columns);
@@ -476,6 +543,10 @@ class HostedPlugin extends PluginBase {
     // Every host action needs a running host; the editor also needs one to offer an editor.
     _renderActionButtons() {
         if (this._editorButton) this._editorButton.disabled = !(this._running && this._editorAvailable);
+        if (this._parameterEditorButton) {
+            this._parameterEditorButton.hidden = !this._hasSeparateParameterEditor;
+            this._parameterEditorButton.disabled = !this._running;
+        }
         for (const button of [this._importButton, this._exportButton]) {
             if (button) button.disabled = !this._running;
         }
@@ -484,9 +555,11 @@ class HostedPlugin extends PluginBase {
     _createProgramRow() {
         const { pid, names, value: current } = this._programs;
         const last = names.length - 1;
-        const index = last > 0 ? Math.round(current * last) : 0;
+        const index = current === null ? '' : String(last > 0 ? Math.round(current * last) : 0);
         const options = names.map((name, i) => ({ value: String(i), label: name }));
-        return this.createSelectControl('Program', options, String(index), value => {
+        if (current === null) options.unshift({ value: '', label: pluginHostText('pluginHost.program.custom', 'Custom') });
+        return this.createSelectControl('Program', options, index, value => {
+            if (value === '') return;
             this._programs.value = last > 0 ? Number(value) / last : 0;
             this._post({ type: 'pluginHostSetParam', id: this.id, pid, value: this._programs.value, end: true });
             this._programFetchId = ++this._fetchRequestId;
@@ -508,9 +581,10 @@ class HostedPlugin extends PluginBase {
         this._renderStatus();
         let result;
         try {
-            result = await window.electronAPI?.pluginHostV1?.[action]?.(this.id, this.constructor.format);
+            if (window.effetuneIOSPluginHost) await window.effetuneIOSPluginHost.runPresetAction(this, action);
+            else result = await window.electronAPI?.pluginHostV1?.[action]?.(this.id, this.constructor.format);
         } catch (error) {
-            result = { ok: false, reason: error };
+            result = { ok: false, reason: error, cancelled: error?.name === 'AbortError' };
         }
         if (result?.ok !== false || result.cancelled === true) return;
         console.warn(`[Plug-in host] ${action} failed:`, result.reason);
@@ -582,6 +656,10 @@ class HostedPlugin extends PluginBase {
         this._programBox = document.createElement('div');
         container.appendChild(this._programBox);
         this._editorButton = this._createButton('Editor', () => this._openEditor());
+        if (this.constructor.format === 'au' && window.audioManager?.isIOSCoreAudio) {
+            this._parameterEditorButton = this._createButton(
+                pluginHostText('pluginHost.editor.parameters', 'Parameters'), () => this._openEditor(true));
+        }
         this._importButton = this._createButton('Import', () => this._runPresetAction('importPreset'));
         this._exportButton = this._createButton('Export', () => this._runPresetAction('exportPreset'));
         this._retryButton = this._createButton('Retry', () => this._retry());
@@ -614,8 +692,11 @@ class HostedPlugin extends PluginBase {
         this._latencyElement = null;
         this._programBox = null;
         this._editorButton = null;
+        this._parameterEditorButton = null;
         this._retryButton = null;
         releasePluginHostNode(this.cid, this.st, this._editorOpen);
+        this._editorParamsPending = false;
+        this._parameterEditor?.close();
         super.cleanup();
     }
 }

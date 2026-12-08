@@ -16,6 +16,8 @@
   </details>
 </div>
 
+[Compara las funciones de las distintas ediciones de EffeTune](platform-comparison.md)
+
 Un procesador de efectos de audio en tiempo real, diseñado para entusiastas del audio que desean mejorar su experiencia musical. EffeTune te permite procesar cualquier fuente de audio a través de diversos efectos de alta calidad, lo que te posibilita personalizar y perfeccionar tu experiencia auditiva en tiempo real.
 
 [![Screenshot](../../../images/screenshot.png)](https://effetune.frieve.com/effetune.html)
@@ -46,6 +48,16 @@ Sin mitos audiófilos, solo pura ciencia.
 - Diseño web adaptado para teléfonos y tabletas
 
 ## Guía de Configuración
+
+### iPhone y iPad
+
+Abre la aplicación web en Safari. Para añadirla a la pantalla de inicio, abre el menú Compartir y pulsa **Añadir a pantalla de inicio**. La aplicación nativa para iOS 17 y posteriores está disponible como proyecto de desarrollo para hacer pruebas en dispositivos. [Compilar la aplicación para iOS](../../../BUILD.md#ios-builds)
+
+En la configuración de audio, **Buscar entradas de audio** muestra los micrófonos y las entradas USB aunque la entrada esté desactivada. Selecciona una entrada y aplica el cambio para iniciar la captura. Reduce **Duración objetivo del búfer (ms)** para disminuir el retardo o auméntalo si el sonido se corta. El búfer actual muestra el tamaño que utiliza el dispositivo.
+
+En la aplicación nativa, los enlaces web se abren en el navegador predeterminado. Los efectos de EffeTune no se aplican al audio que se reproduce allí.
+
+La aplicación nativa usa **Core Audio** y DSP nativo de forma predeterminada. Para usar Web Audio, elige el controlador **Estándar** en **Configuración de audio**. Para medir el rendimiento del DSP nativo, abre **Prueba de rendimiento**, selecciona **Native** en **Processing Engine** y pulsa **Run Benchmarks**.
 
 ### Aplicación para Android
 
@@ -100,7 +112,7 @@ Para cambiar los efectos automáticamente según el sitio, guarda primero tus ca
 
 Las reglas funcionan mientras esté seleccionado el audio del navegador, aunque cambies de vista. Al guardar las reglas, abrir el navegador o navegar a una página coincidente, se puede cargar su preajuste. La navegación entre páginas que usan el mismo preajuste conserva tus ajustes manuales. Si ninguna regla coincide, la cadena actual se mantiene.
 
-Algunos sitios no permiten navegadores integrados, el inicio de sesión, la reproducción protegida o la captura de audio. La disponibilidad depende del sitio y del sistema operativo; no se garantiza la reproducción con DRM. Si se rechaza el inicio de sesión, prueba otro método que ofrezca el sitio o usa tu navegador habitual. Iniciar sesión allí no inicia la sesión dentro de EffeTune. navegador solo está disponible en la aplicación de escritorio.
+Algunos sitios no permiten navegadores integrados, el inicio de sesión, la reproducción protegida o la captura de audio. La disponibilidad depende del sitio y del sistema operativo; no se garantiza la reproducción con DRM. Si se rechaza el inicio de sesión, prueba otro método que ofrezca el sitio o usa tu navegador habitual. Iniciar sesión allí no inicia la sesión dentro de EffeTune.
 
 ### Configuración de la extensión de navegador
 
@@ -150,6 +162,8 @@ Abre **Configuración > Configuración de audio** y elige un **Controlador**. Lo
 Ajusta la **Tasa de muestreo** de los efectos como siempre. Si el dispositivo de salida utiliza otra tasa, EffeTune convierte el audio después de procesarlo. Las diferencias de redondeo pueden cambiar ligeramente los valores de las muestras respecto al controlador **Estándar**.
 
 Para escuchar antes la entrada en directo, reduce el búfer. Si oyes chasquidos o cortes, súbelo un paso. Core Audio ofrece de 16 a 4096 fotogramas de audio (512 de forma predeterminada), WASAPI de 3 a 80 ms (50 ms) y PulseAudio de 5 a 80 ms (40 ms). En ALSA puedes elegir entre 32 y 4096 fotogramas por período y entre 2 y 8 períodos por búfer. El valor inicial es 512 × 3. El dispositivo puede ajustar el tamaño solicitado. El diálogo muestra el búfer de salida actual en fotogramas y milisegundos. Pulsa **Restablecer el búfer predeterminado** y aplica el cambio para recuperar los valores del controlador seleccionado.
+
+En Windows, selecciona WASAPI y activa **Modo exclusivo** debajo de **Dispositivo de salida** para enviar el audio directamente al dispositivo sin pasar por el mezclador ni por la conversión de frecuencia de muestreo de Windows. La opción está desactivada de forma predeterminada. EffeTune usa la frecuencia de muestreo de procesamiento si el dispositivo la admite. Si no, convierte el audio a la frecuencia compatible inmediatamente superior o, si todas son inferiores, a la más alta. EffeTune mantiene el control del dispositivo incluso cuando no hay reproducción, por lo que no se oirán por él otras aplicaciones ni los sonidos del sistema. Puede que el volumen de Windows no tenga efecto. Si el dispositivo no se puede abrir, cierra las demás aplicaciones que lo usen y comprueba la opción **Permitir que las aplicaciones tomen el control exclusivo de este dispositivo** en las opciones de sonido de Windows para ese dispositivo.
 
 EffeTune utiliza los canales que el sistema operativo detecta en el dispositivo de entrada seleccionado. Para capturar hasta 16 canales a la vez, elige una interfaz que el sistema muestre como un único dispositivo multicanal. Activa **Entrada de audio incluso cuando se usa el reproductor** para mezclar la entrada con el reproductor. En Windows, **System Audio (sonido de otras aplicaciones)** requiere un dispositivo de salida distinto al predeterminado de Windows.
 
@@ -358,6 +372,8 @@ Antes de compartir una copia de seguridad, revisa la selección: puede contener 
 
 Abre **Configuración > Configuración...** para elegir el **Idioma**, ajustar **Vista al inicio:** (`Effect Pipeline (predeterminado)`, `Biblioteca musical` o `Visualizer`), configurar **Pipeline de efectos al inicio:** y seleccionar un **Tema** (`Graphite`, `Paper`, `Midnight`, `Ember` o `Mint`). Si **Vista al inicio:** es **Biblioteca musical**, también puedes elegir qué categoría de la biblioteca se abre primero. En la aplicación de escritorio, también puedes elegir **Browser** como vista al inicio.
 
+En la parte superior de la aplicación, abre el menú **Configuración** (icono de engranaje) en el diseño de escritorio o el menú de tres puntos en el diseño móvil. Ve a **Configuración > Visualización > Diseño** y elige **Escritorio**, **Móvil** o **Automático**. **Escritorio** y **Móvil** mantienen ese diseño con cualquier ancho de ventana. **Automático** cambia a Móvil con un ancho de 1158 píxeles CSS o menos y a Escritorio con un ancho mayor; también se actualiza al cambiar el tamaño de la ventana. El valor predeterminado es **Escritorio** en la aplicación de escritorio y **Automático** en la web y Android.
+
 Para guardar ajustes separados en la aplicación de escritorio, indica un nombre de configuración al iniciar EffeTune. Por ejemplo, en Windows:
 
 ```text
@@ -376,6 +392,10 @@ La edición de Microsoft Store recibe las actualizaciones a través de Microsoft
 ### Medición acústica
 
 Mide tu sistema de audio con un micrófono para revisar la respuesta en frecuencia, la respuesta impulsional, la distorsión y el decaimiento, y crea un EQ de corrección que se puede importar en EffeTune; consulta [Medición acústica](measurement.md) y la [guía de Pipeline Analyzer](pipeline-analyzer.md).
+
+### Ajuste acústico de la sala
+
+Antes de mover los altavoces o los asientos, compara posiciones y tratamientos con el [ajuste acústico de la sala](room-tuning.md).
 
 ### Reinicio de Audio
 

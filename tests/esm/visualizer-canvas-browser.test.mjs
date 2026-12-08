@@ -1919,6 +1919,7 @@ test('PWA network artwork stays origin clean through Visualizer canvas handoff',
                 body: Buffer.from(artwork, 'base64') });
         });
         await page.goto('https://visualizer.test/');
+        await page.addScriptTag({ content: moduleScript('../../js/ios/bridge.js') });
         await page.addScriptTag({ content: moduleScript('../../js/network-music/pwa-connection.js') });
         for (const name of ['visualizer-model', 'visualizer-effects', 'visualizer-text', 'visualizer-renderer']) {
             await page.addScriptTag({ content: moduleScript(`../../js/visualizer/${name}.js`) });

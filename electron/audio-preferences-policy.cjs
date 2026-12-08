@@ -57,6 +57,7 @@ const AUDIO_PIPELINE_DEFAULTS = Object.freeze({
   useWasmDsp: AUDIO_PREFERENCE_DEFAULTS.useWasmDsp,
   outputChannels: AUDIO_PREFERENCE_DEFAULTS.outputChannels,
   latencyHint: AUDIO_PREFERENCE_DEFAULTS.latencyHint,
+  wasapiExclusive: false,
   ...desktopBufferSettings()
 });
 
@@ -180,20 +181,6 @@ function canPersistAudioPreferencesWithoutReload(
   }
   if (applyInPlace === 'player-preferences') {
     return isPlayerPreferenceOnlyChange(previous, next);
-  }
-  if (applyInPlace === 'output-device-fallback') {
-    const previousOutputDeviceId = previous.outputDeviceId;
-    if (!previousOutputDeviceId || previousOutputDeviceId === 'default' ||
-        next.outputDeviceId !== 'default' || next.outputDeviceLabel !== '') {
-      return false;
-    }
-    const ignoredKeys = new Set(['outputDeviceId', 'outputDeviceLabel']);
-    const keys = new Set([
-      ...Object.keys(previous),
-      ...Object.keys(next)
-    ]);
-    return [...keys].every(key => ignoredKeys.has(key) ||
-      Object.is(previous[key], next[key]));
   }
   if (!audioPipelineConfigurationEqual(previous, next)) return false;
   if (applyInPlace === 'silent-input') {

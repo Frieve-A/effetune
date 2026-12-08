@@ -569,7 +569,9 @@
 "label:audioInput": "音频输入设备：", // Label for audio input device selection
 "label:inputChannel": "输入通道：", // Label for input channel selection
 "help:inputChannel": "选择已连接校准麦克风的输入通道。", // Help text for input channel
+"label:systemDefaultAudioDevice": "系统默认",
 "label:audioOutput": "音频输出设备：", // Label for audio output device selection
+"label:showSystemAudioRoutes": "选择输出设备",
 "help:audioOutput": "选择用于输出测量信号的音频设备。", // Help text for audio output
 "label:effectPipeline": "效果管道：",
 "option:effectPipelineNone": "无",
@@ -700,6 +702,7 @@
 "error:pipelineRenderFailed": "效果管道无法处理测试信号。请返回主应用，重新打开本页面后重试。",
 "error:vst3ProcessingFailed": "外部插件未能正常运行，处理已停止。未保存任何结果。",
 "error:measurementSetupFailed": "无法准备测量。请检查音频设备后重试。",
+"error:iosMicrophoneAccess": "请在“设置”中允许 EffeTune 使用麦克风，然后重试。",
 "error:measurementDevicesUnavailable": "无法打开所选的音频设备进行测量。请确认设备已连接且可用，然后重试。",
 "error:measurementRateUnavailable": "所选音频设备不支持此采样率。请选择其他采样率或更换设备。",
 "error:measurementInputChannelUnavailable": "所选输入声道不可用。请选择麦克风或音频接口支持的声道。",

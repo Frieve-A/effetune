@@ -5,6 +5,7 @@
 
 import audioUtils from './audio-utils/index.js';
 import { getAndroidBridge, isAndroidHost } from '../../js/android/bridge.js';
+import { getIOSBridge, isIOSHost } from '../../js/ios/bridge.js';
 import { installAndroidFileDownloads } from '../../js/android/file-downloads.js';
 import dataStorage from './dataStorage.js';
 installAndroidFileDownloads(window, () =>
@@ -670,7 +671,7 @@ async function populateAudioDevices(refresh = false) {
         // Wait for audio to be initialized
         if (!audioUtils.initialized) {
             await audioUtils.initialize();
-        } else if (refresh && (audioUtils.nativeMeasurement || isAndroidHost())) {
+        } else if (refresh && (audioUtils.nativeMeasurement || isAndroidHost() || isIOSHost())) {
             await audioUtils.enumerateDevices();
         }
         
@@ -700,7 +701,7 @@ async function populateAudioDevices(refresh = false) {
             option.text = device.label;
             outputSelect.appendChild(option);
         });
-        if (isAndroidHost()) {
+        if (isAndroidHost() || isIOSHost()) {
             for (const [select, previous] of [[inputSelect, previousInput], [outputSelect, previousOutput]])
                 if ([...select.options].some(option => option.value === previous)) select.value = previous;
             syncNativeMeasurementChannels();
@@ -1053,6 +1054,19 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isAndroidHost()) {
         getAndroidBridge();
         syncNativeMeasurementChannels();
+    }
+    if (isIOSHost()) {
+        const bridge = getIOSBridge();
+        const picker = document.getElementById('iosMeasurementOutputRoute');
+        picker.hidden = false;
+        document.getElementById('audioOutput').disabled = true;
+        picker.addEventListener('click', () => {
+            void bridge.request('audio.showRoutes').catch(error => {
+                console.warn('The iOS measurement output picker could not open:', error);
+                uiManager.showNotification(i18n.t('error:measurementOutputFailed'), 'error');
+            });
+        });
+        bridge.on('audio.routeChanged', () => { if (audioUtils.initialized) void populateAudioDevices(true); });
     }
     initializeApp();
 

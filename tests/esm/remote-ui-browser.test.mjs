@@ -252,10 +252,21 @@ test('remote settings show useful failure messages and ignore an old request aft
 test('Network settings shares the Remote Control permission, subscription and failed-save state with the original dialog', { timeout: 30000 }, async t => {
     const { page, errors } = await openDialog(t);
     await page.evaluate(async () => {
+        const openHomeStatus = { enabled: false, friendlyName: 'Test PC' };
         window.electronAPI = {
             loadConfig: async () => ({ success: true, config: {} }),
             remoteV1: { settings: remoteSettingsApi },
-            openHomeV1: { getStatus: async () => ({ enabled: false, friendlyName: 'Test PC' }) },
+            openHomeV1: {
+                getStatus: async () => ({ ...openHomeStatus }),
+                setFriendlyName: async friendlyName => {
+                    openHomeStatus.friendlyName = friendlyName;
+                    return { ...openHomeStatus };
+                },
+                setEnabled: async enabled => {
+                    openHomeStatus.enabled = enabled;
+                    return { ...openHomeStatus };
+                }
+            },
             networkMusicGetState: async () => ({ sharing: { enabled: false, folderIds: [], folders: [] } })
         };
         const { showConfigDialog } = await import('./js/electron/configIntegration.js');

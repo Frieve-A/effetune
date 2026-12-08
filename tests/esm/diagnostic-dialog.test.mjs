@@ -30,7 +30,7 @@ function dialogFixture(host = {}) {
         assert.ok(!details.open);
         assert.equal(preview.textContent, file.text);
         assert.equal(find(node => node.className === 'diagnostic-summary').textContent, file.summary);
-        return { save: find(node => node.textContent === 'browser.save'),
+        return { save: find(node => node.textContent === 'browser.save'), copy: find(node => node.textContent === 'menu.edit.copy'),
             close: find(node => node.textContent === 'backupRestore.action.close'),
             overview: find(node => node.className === 'diagnostic-summary'),
             status: find(node => node.getAttribute('role') === 'status'), preview };
@@ -56,6 +56,29 @@ test('Electron writes the previewed text once, handles cancellation and reports 
     ok = false;
     await save.click();
     assert.equal(status.textContent, 'error.fileExportFailed');
+});
+
+test('iOS exports exactly the preview bytes through Files and can copy the same preview', async t => {
+    const location = new URL('http://127.0.0.1:18765/effetune.html');
+    let clipboard, exported, written;
+    const { win, file, open } = dialogFixture({ location, electronAPI: { pluginHostV1: {} },
+        webkit: { messageHandlers: { effetuneIOS: { postMessage: ({ command, payload }) => {
+            assert.equal(command, 'clipboard.writeText'); clipboard = payload.text; return { copied: true };
+        } } } } });
+    const prior = globalThis.window;
+    globalThis.window = win;
+    t.after(() => { if (prior === undefined) delete globalThis.window; else globalThis.window = prior; });
+    const { copy, save, status } = await open({ androidDocuments: {
+        pick: async () => ({ uri: 'staging' }),
+        write: async (_, blob) => { written = await blob.text(); },
+        bridge: { request: async (cmd, payload) => { exported = [cmd, payload]; } }
+    } });
+    await copy.click();
+    assert.equal(clipboard, file.text);
+    assert.equal(status.textContent, 'dialog.remoteControl.copied');
+    await save.click();
+    assert.equal(written, file.text);
+    assert.deepEqual(exported, ['documents.finishExport', { uri: 'staging' }]);
 });
 
 test('Android saves the previewed bytes via Documents and distinguishes cancellation from failure', async t => {

@@ -278,7 +278,6 @@ body.layout-mobile #measurementResults .analysis-graph-header:has(.analysis-grap
 body.layout-mobile .analysis-graph-actions { flex-basis: 100%; }
 
 /* Match the Effect UI's intrinsic labels and naturally wrapped touch-size controls. */
-body.layout-mobile .plugin-parameter-ui { --et-mobile-control-height: 40px; }
 body.layout-mobile .plugin-parameter-ui .parameter-row {
     flex-wrap: wrap; align-items: center; min-width: 0; max-width: 100%; box-sizing: border-box;
 }
