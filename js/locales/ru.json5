@@ -1701,6 +1701,7 @@
   "visualizer.param.lyricsVerse": "Куплет",
   "visualizer.param.lyricsView": "Вид",
   "visualizer.param.lyricsNext": "Показать следующую строку",
+  "visualizer.param.lyricsRuby": "Чтение",
   "visualizer.param.lyricsMotion": "Прокрутка",
   "visualizer.param.lyricsStepDuration": "Время перехода между строками",
   "visualizer.param.lyricsWordFill": "Подсветка слов",

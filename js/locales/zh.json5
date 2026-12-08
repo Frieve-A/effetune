@@ -1694,6 +1694,7 @@
   "visualizer.param.lyricsVerse": "段落",
   "visualizer.param.lyricsView": "视图",
   "visualizer.param.lyricsNext": "显示下一行",
+  "visualizer.param.lyricsRuby": "读音（注音）",
   "visualizer.param.lyricsMotion": "滚动",
   "visualizer.param.lyricsStepDuration": "逐行过渡时间",
   "visualizer.param.lyricsWordFill": "单词高亮",

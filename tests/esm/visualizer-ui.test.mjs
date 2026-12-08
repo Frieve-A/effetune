@@ -1164,6 +1164,35 @@ test('Lyrics display only an editing placeholder without data and keep unsynced 
     assert.equal(frame.list, true);
 });
 
+test('Lyrics draw XF readings above the base text at the annotated character span', () => {
+    const item = createItem('lyrics', 'ruby'), drawn = [];
+    item.style.verticalAlign = 'top';
+    const ctx = { save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, globalAlpha: 1,
+        measureText: text => ({ width: [...text].length * 10 }),
+        fillText: (text, x, y) => drawn.push({ text, x, y }) };
+    const frame = { rows: [{ time: 0, text: '楽しい', ruby: [{ start: 0, end: 1, text: 'たの' }] }],
+        synced: true, current: 0, p: 0, fill: null, list: false, next: false };
+    drawLyrics(ctx, item, frame, 400, 300, 1, '#fff');
+    const base = drawn.find(entry => entry.text === '楽しい'), ruby = drawn.find(entry => entry.text === 'たの');
+    assert.ok(base && ruby, 'both the base text and its reading are drawn');
+    assert.ok(ruby.y < base.y, 'the reading sits above the lyric line');
+    assert.ok(ruby.x < base.x, 'the reading starts at the annotated character');
+    assert.ok(!frame.rows[0].text.includes('たの'), 'readings never leak into the displayed lyric text');
+    item.params.lyricsRuby = false;
+    drawn.length = 0;
+    drawLyrics(ctx, item, frame, 400, 300, 1, '#fff');
+    assert.ok(drawn.some(entry => entry.text === '楽しい'), 'the base text remains visible');
+    assert.ok(!drawn.some(entry => entry.text === 'たの'), 'Readings turns ruby off');
+    item.params.lyricsRuby = true;
+    drawn.length = 0;
+    const merged = { rows: [{ time: 0, text: '大丈夫', ruby: [
+        { start: 0, end: 1, text: 'だい' }, { start: 1, end: 2, text: 'じょう' }, { start: 2, end: 3, text: 'ぶ' }
+    ] }], synced: true, current: 0, p: 0, fill: null, list: false, next: false };
+    drawLyrics(ctx, item, merged, 400, 300, 1, '#fff');
+    assert.deepEqual(drawn.filter(entry => entry.text.includes('だい')).map(entry => entry.text),
+        ['だいじょうぶ'], 'consecutive readings merge into one furigana run');
+});
+
 test('Lyrics horizontal steps share vertical easing and scroll through the final line while Single line stays vertical', () => {
     const item = createItem('lyrics', 'lyrics');
     const data = { synced: true, lines: [{ time: 1, text: 'First' }, { time: 3, text: 'Last' }] };
