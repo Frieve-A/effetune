@@ -357,6 +357,30 @@ test('SFZ range port reuses the granted handle and still detects source changes'
   assert.equal(Buffer.from(recovered.data.bytes).toString(), 'cha');
 });
 
+test('SFZ range port closes a handle when its initial file inspection fails', async t => {
+  const f = await fixture(t);
+  const { id } = (await f.call('select')).data.banks[0];
+  const target = await fs.promises.realpath(path.join(f.source, 'tone.wav'));
+  const { revision } = (await f.call('statRelative', { id, relativePath: 'tone.wav' })).data;
+  const send = await f.openPort(id);
+  const open = fs.promises.open;
+  let inspections = 0, closes = 0;
+  t.after(() => { fs.promises.open = open; });
+  fs.promises.open = async (file, ...args) => {
+    const handle = await open(file, ...args);
+    if (file === target && ++inspections === 1) {
+      const close = handle.close.bind(handle);
+      handle.stat = async () => { throw Object.assign(new Error('inspection failed'), { code: 'EIO' }); };
+      handle.close = async () => { closes++; await close(); };
+    }
+    return handle;
+  };
+  const range = { relativePath: 'tone.wav', revision, offset: 0, length: 3 };
+  assert.equal((await send({ ...range, requestId: 1 })).ok, false);
+  assert.equal(closes, 1);
+  assert.equal((await send({ ...range, requestId: 2 })).ok, true);
+});
+
 test('SFZ range port bounds open handles, retries failed opens, and rejects bad requests', async t => {
   const f = await fixture(t);
   const { id } = (await f.call('select')).data.banks[0];

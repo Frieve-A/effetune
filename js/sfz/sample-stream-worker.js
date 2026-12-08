@@ -3,6 +3,7 @@ import { attachSfzWorkerSupply } from './sample-supply-port.js';
 import { SFZ_MAX_SAMPLES } from './limits.js';
 
 const failure = code => Object.assign(new Error('The instrument sample could not be prepared.'), { code });
+const MAX_PROTECTED_RANGE_READS = 4;
 
 // One preparation worker serves a bank. Range readers retain the existing file
 // grants in the host; only exact, bounded byte slices cross the worker boundary.
@@ -88,7 +89,7 @@ export function attachSfzSampleStreamWorker(endpoint) {
       if (bytes.length !== length) throw failure('source-changed');
       return bytes;
     }
-    if (source.kind !== 'protected' || !rangePort || rangeReads.size >= 4) throw failure('sample-capacity');
+    if (source.kind !== 'protected' || !rangePort || rangeReads.size >= MAX_PROTECTED_RANGE_READS) throw failure('sample-capacity');
     const requestId = nextRead++;
     return new Promise((resolve, reject) => {
       rangeReads.set(requestId, { resolve, reject, length, revision: source.revision });
@@ -136,6 +137,7 @@ export function attachSfzSampleStreamWorker(endpoint) {
           const serial = new Map();
           const local = {
             statelessPcmReads: true, statelessCompressedReads: true,
+            ...(rangePort && { rangeReadLimit: MAX_PROTECTED_RANGE_READS }),
             async open(sample) {
               if (streams.has(sample)) return streams.get(sample).metadata;
               const source = directSources[sample];

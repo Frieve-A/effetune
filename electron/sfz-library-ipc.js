@@ -301,7 +301,7 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
     // replacement or an in-place write before any bytes leave the process.
     const streamHandles = new Map();
     const STREAM_HANDLE_LIMIT = 8;
-    // A cached handle may still be serving reads when the LRU evicts it or the
+    // A cached handle may still be serving reads when the cache evicts it or the
     // port closes; defer the close until those reads finish so a read never
     // touches a handle that close() already released.
     const closeStreamEntry = async cached => {
@@ -310,10 +310,9 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
       const stream = await cached.handle.catch(() => null);
       if (stream) await stream.handle.close().catch(() => {});
     };
-    const closeStreamHandle = key => {
-      const cached = streamHandles.get(key);
+    const closeStreamHandle = (key, cached = streamHandles.get(key)) => {
       if (!cached) return;
-      streamHandles.delete(key);
+      if (streamHandles.get(key) === cached) streamHandles.delete(key);
       cached.closing = true;
       return closeStreamEntry(cached);
     };
@@ -324,11 +323,14 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
         cached = { active: 0, closing: false, closed: false, handle: (async () => {
           const target = await resolve({ id: request.id, relativePath });
           const handle = await fs.promises.open(target, 'r');
-          return { target, handle, identity: await fileIdentity(handle) };
+          try {
+            return { target, handle, identity: await fileIdentity(handle) };
+          } catch (error) {
+            await handle.close().catch(() => {});
+            throw error;
+          }
         })() };
         streamHandles.set(relativePath, cached);
-        // A failed open must not pin a rejected promise for later pages.
-        cached.handle.catch(() => { if (streamHandles.get(relativePath) === cached) streamHandles.delete(relativePath); });
         if (streamHandles.size > STREAM_HANDLE_LIMIT) {
           const oldest = streamHandles.keys().next().value;
           if (oldest !== relativePath) void closeStreamHandle(oldest);
@@ -357,7 +359,7 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
         }
         if (identityFromStats(await fs.promises.stat(stream.target, { bigint: true })).revision !== revision) throw changedSource();
         return { bytes, revision };
-      } catch (error) { await closeStreamHandle(data.relativePath); throw error; }
+      } catch (error) { await closeStreamHandle(data.relativePath, entry); throw error; }
       finally {
         entry.active--;
         if (entry.closing && entry.active === 0) await closeStreamEntry(entry);

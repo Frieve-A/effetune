@@ -6,6 +6,8 @@ import { predictRoom,robustChange,BASS_FREQUENCIES,seatMapSampler } from './pred
 import { moveObjects,seatsOnSofa } from './model.js';
 import { attachPlacement,attachmentTargets,edgeFragment,boxesOverlap,objectFaces,worldPose } from './placement.js';
 
+export const MIN_PLACEMENT_GAIN=0.01;
+
 const cm=v=>Math.round(v*100)/100;
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const moved=(a,b)=>Object.fromEntries([...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>!equal(a[k],b[k])).map(k=>[k,b[k]??null]));
@@ -186,7 +188,7 @@ export async function optimizeRoom(project,tables,options={}) {
                 seenSolids.add(shape);
             }
             const r=evaluate(next,quick);
-            if(r.score>baseline.score+0.01) pool.push({p:next,r});
+            if(r.score>baseline.score+MIN_PLACEMENT_GAIN) pool.push({p:next,r});
             if(attempted.size%15===0) await tick();
         }
         pool.sort((a,b)=>b.r.score-a.r.score);
@@ -208,7 +210,7 @@ export async function optimizeRoom(project,tables,options={}) {
         const table=tables.get(modeKey(p,'plan',options.mobile));
         const pred=table?.indices && options.exactPrediction?await options.exactPrediction(p):evaluate(p,options);
         const candidate={...result(p,project.plan,pred,baseline),rank:pred.score+0.3*Math.min(...changes(baseline,pred))};
-        if(candidate.gain>0.01) candidates.push(candidate);
+        if(candidate.gain>MIN_PLACEMENT_GAIN) candidates.push(candidate);
     }
     candidates.sort((a,b)=>b.rank-a.rank);
     const relaxations=[];

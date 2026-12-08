@@ -1,4 +1,5 @@
 import { decodeLegacyMetadataBytes, detectLegacyMetadataEncoding } from '../library/metadata/text-encoding.js';
+import { quarterToSeconds } from './lyrics-timeline.js';
 import { recognizeMidiSystemReset, recognizeMidiDrumMode } from './system-reset.js';
 import { decodeXfText, parseXfHeader, parseXfLyricTag, parseXfLyricsHeader, parseXfSongTags, xfEncoding, xfPlainText } from './xf.js';
 
@@ -118,15 +119,18 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
         referenceTexts: [...(Array.isArray(languageHints?.referenceTexts) ? languageHints.referenceTexts : []), fileName] };
     const textFragments = [];
     const names = [];
-    const xfHeaderBytes = [], xfLyricEvents = [], xfCueEvents = [], xfLyricsHeaderTexts = [];
+    const xfHeaderBytes = [], xfLyricEvents = [], xfCueEvents = [];
+    const inlineLyricTracks = new Set(), xfTrackHeaders = new Map();
+    const xfTracks = new Set();
     const xfTagInfo = {};
-    let eventCount = 0, durationTicks = 0, tracksRead = 0, xfOrder = 0, xfStreamLanguage = '', xfTaggedLyrics = false;
+    let firstXfChunkHeader = null;
+    let eventCount = 0, xfEventCount = 0, durationTicks = 0, tracksRead = 0, xfOrder = 0, xfInlineLanguage = '';
     const readXfEvents = end => {
         const events = [];
         let tick = 0;
         while (position < end) {
             tick += vlq(end);
-            if (tick > MAX_TICKS || ++eventCount > SMF_MAX_EVENTS) {
+            if (tick > MAX_TICKS || ++xfEventCount > SMF_MAX_EVENTS) {
                 fail('midi-too-large', 'This MIDI file contains too many events or is too long.');
             }
             requireBytes(1, end);
@@ -154,42 +158,35 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
             if (tracksRead >= trackCount) break;
             throw error;
         }
-        if (chunk === 'XFIH') {
-            // An unreadable XF chunk must not fail an otherwise playable file.
-            // Parse into a scratch list and only commit it on success so bad
-            // XF data falls back to plain MIDI playback.
-            const headers = [];
+        if (chunk === 'XFIH' || chunk === 'XFKM') {
+            // Optional XF chunks have their own event budget and leave playback timing to MTrk.
+            let events = [];
             try {
-                for (const event of readXfEvents(end)) {
-                    if (event.meta === 1 && event.data.length) headers.push({ data: event.data, priority: 2 });
+                if (xfEventCount < SMF_MAX_EVENTS) events = readXfEvents(end);
+            } catch (error) { /* Ignore the unreadable chunk and keep parsing. */ }
+            const stream = { header: null };
+            for (const event of events) {
+                if (!event.data.length) continue;
+                if (chunk === 'XFIH') {
+                    if (event.meta === 1) xfHeaderBytes.push({ data: event.data, priority: 2 });
+                } else if (event.meta === 5) xfLyricEvents.push({ ...event, order: xfOrder++, stream });
+                else if (event.meta === 7) {
+                    const text = decodeXfText(event.data, 'L1');
+                    stream.header ??= parseXfLyricsHeader(text.trim());
+                    firstXfChunkHeader ??= stream.header;
+                    xfCueEvents.push({ tick: event.tick, order: xfOrder++, byteLength: event.data.length, text });
                 }
-                xfHeaderBytes.push(...headers);
-            } catch (error) { /* Unreadable XFIH: ignore the header and keep parsing. */ }
-            position = end;
-            continue;
-        }
-        if (chunk === 'XFKM') {
-            // Playback length comes from the MTrk tracks, not the XF karaoke
-            // stream, so a trailing XF end marker cannot extend the duration.
-            const lyrics = [], cues = [], order = xfOrder;
-            try {
-                for (const event of readXfEvents(end)) {
-                    if (event.meta === 5 && event.data.length) lyrics.push({ ...event, order: xfOrder++ });
-                    else if (event.meta === 7 && event.data.length) cues.push({ ...event, order: xfOrder++ });
-                }
-                xfLyricEvents.push(...lyrics);
-                xfCueEvents.push(...cues);
-            } catch (error) { xfOrder = order; /* Unreadable XFKM: ignore the stream and keep parsing. */ }
+            }
             position = end;
             continue;
         }
         if (chunk !== 'MTrk') {
-            if (tracksRead >= trackCount) break;
             position = end;
             continue;
         }
         if (tracksRead >= trackCount) break;
         const track = tracksRead++;
+        let xfTrackLanguage = '';
         let tick = 0, runningStatus = 0, order = 0, ended = false;
         while (position < end) {
             tick += vlq(end);
@@ -218,7 +215,7 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
                 if (meta === 1 && length >= 5) {
                     const prefix = String.fromCharCode(...bytes.subarray(position, position + 5));
                     if (prefix === 'XFhd:' || prefix === 'XFln:') {
-                        xfHeaderBytes.push({ data: bytes.subarray(position, position + length), priority: 1 });
+                        xfHeaderBytes.push({ data: bytes.subarray(position, position + length), priority: 1, track });
                     }
                 }
                 if (meta === 0x2f) {
@@ -235,20 +232,26 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
                 } else if (meta === 3 && length && length <= 4096) {
                     names.push({ track, bytes: bytes.subarray(position, position + length) });
                 } else if (meta === 5 && length) {
+                    inlineLyricTracks.add(track);
                     const raw = bytes.subarray(position, position + length);
-                    const tag = parseXfLyricTag(raw, xfStreamLanguage);
-                    if (tag.tagged) xfTaggedLyrics = true;
-                    if (tag.language) xfStreamLanguage = tag.language;
-                    const parsed = parseXfSongTags(decodeXfLyric(raw.subarray(tag.offset), xfStreamLanguage, lyricHints));
-                    if (Object.keys(parsed.info).length) {
-                        xfTaggedLyrics = true;
+                    const tag = parseXfLyricTag(raw, xfTrackLanguage);
+                    xfTrackLanguage = tag.language;
+                    if (xfTrackLanguage) xfInlineLanguage = xfTrackLanguage;
+                    const parsed = parseXfSongTags(decodeXfLyric(raw.subarray(tag.offset), xfTrackLanguage, lyricHints));
+                    const hasInfo = Object.keys(parsed.info).length > 0;
+                    if (tag.tagged || hasInfo) xfTracks.add(track);
+                    if (hasInfo) {
                         Object.assign(xfTagInfo, parsed.info);
                     }
                     allEvents.push({ ...base, type: 'lyric', text: parsed.text, part: String(track), verse: '1',
-                        ...(tag.tagged || Object.keys(parsed.info).length ? { xfTagged: true } : {}) });
+                        ...(tag.tagged || hasInfo || xfTrackLanguage ? { xfTagged: true } : {}) });
                 } else if (meta === 7 && length) {
                     const text = decodeXfText(bytes.subarray(position, position + length), 'L1').trim();
-                    if (text.startsWith('$Lyrc:')) xfLyricsHeaderTexts.push(text);
+                    const header = parseXfLyricsHeader(text);
+                    if (header) {
+                        xfTracks.add(track);
+                        if (!xfTrackHeaders.has(track)) xfTrackHeaders.set(track, header);
+                    }
                 }
                 if (meta !== 0x51 && meta !== 0x58 && !(meta === 5 && length)) {
                     allEvents.push({ ...base, type: 'meta', meta, byteLength: length,
@@ -298,39 +301,53 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
     const xfHeaders = [];
     const seenXfHeaders = new Set();
     xfHeaderBytes.sort((a, b) => b.priority - a.priority);
-    for (const { data } of xfHeaderBytes) {
+    for (const { data, track } of xfHeaderBytes) {
         const prefix = String.fromCharCode(...data.subarray(0, Math.min(data.length, 32)));
         const language = /^XFln:([^:]*):/.exec(prefix)?.[1] ?? (prefix.startsWith('XFhd:') ? 'L1' : null);
         const header = parseXfHeader(decodeXfText(data, language));
         if (!header) continue;
+        if (track !== undefined) xfTracks.add(track);
         const key = JSON.stringify(header);
         if (seenXfHeaders.has(key)) continue;
         seenXfHeaders.add(key);
         xfHeaders.push(header);
     }
-    for (const event of xfCueEvents) {
-        const text = decodeXfText(event.data, 'L1').trim();
-        if (text.startsWith('$Lyrc:')) xfLyricsHeaderTexts.push(text);
+    const singleInlineLyricTrack = inlineLyricTracks.size === 1
+        ? inlineLyricTracks.values().next().value : undefined;
+    let globalXfLyricsHeader = null;
+    // A header outside the lyric tracks can supply the default for a stream with no declaration.
+    for (const [track, header] of xfTrackHeaders) {
+        if (!inlineLyricTracks.has(track)) {
+            globalXfLyricsHeader = header;
+            break;
+        }
     }
-    const xfLyricsHeader = xfLyricsHeaderTexts.map(parseXfLyricsHeader).find(Boolean) ?? null;
+    if (singleInlineLyricTrack !== undefined) {
+        globalXfLyricsHeader ??= xfTrackHeaders.get(singleInlineLyricTrack)
+            ?? (!xfLyricEvents.length ? firstXfChunkHeader : null);
+    }
+    const xfLyricsHeader = xfTrackHeaders.values().next().value ?? firstXfChunkHeader;
     const xf = xfHeaders.length ? {
         common: xfHeaders.find(header => header.id === 'XFhd') ?? null,
         languages: xfHeaders.filter(header => header.id === 'XFln')
     } : null;
     const xfLanguage = xfLyricsHeader?.language || xf?.languages[0]?.language || '';
-    const isXf = !!xf || !!xfLyricsHeader || xfLyricEvents.length > 0 || xfTaggedLyrics;
-    let xfChunkLanguage = xfLanguage || xfStreamLanguage;
+    const isXf = !!xf || !!xfLyricsHeader || xfLyricEvents.length > 0 || xfTracks.size > 0;
+    let xfChunkLanguage = xfLanguage || xfInlineLanguage;
+    const xfChunkOffsets = new Map();
     for (const event of xfLyricEvents) {
         const tag = parseXfLyricTag(event.data, xfChunkLanguage);
         if (tag.language) xfChunkLanguage = tag.language;
         const parsed = parseXfSongTags(decodeXfLyric(event.data.subarray(tag.offset), xfChunkLanguage, lyricHints));
         Object.assign(xfTagInfo, parsed.info);
-        allEvents.push({ tick: event.tick, track: trackCount, order: event.order, type: 'lyric', xfChunk: true,
-            text: parsed.text, part: 'xf', verse: '1' });
+        const lyric = { tick: event.tick, track: trackCount, order: event.order, type: 'lyric', xfChunk: true,
+            text: parsed.text, part: 'xf', verse: '1' };
+        if (event.stream.header) xfChunkOffsets.set(lyric, event.stream.header.offset);
+        allEvents.push(lyric);
     }
     for (const event of xfCueEvents) {
         allEvents.push({ tick: event.tick, track: trackCount, order: event.order, type: 'meta', meta: 7,
-            xfCue: true, byteLength: event.data.length, text: decodeXfText(event.data, 'L1') });
+            xfCue: true, byteLength: event.byteLength, text: event.text });
     }
     // Names can contain only full-width Latin letters, or a single character.
     // Use the other text fields as evidence before decoding these short names.
@@ -367,16 +384,19 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
     }
     allEvents.sort((a, b) => a.tick - b.tick || a.track - b.track || a.order - b.order);
     if (isXf) {
-        let singer = '';
+        // A file-level header is enough when there is only one inline lyric track.
+        if (!xfLyricEvents.length && singleInlineLyricTrack !== undefined) xfTracks.add(singleInlineLyricTrack);
+        const singers = new Map();
         for (const event of allEvents) {
+            if (event.track !== trackCount && !xfTracks.has(event.track)) continue;
             const cue = event.xfCue ? event.text
                 : event.type === 'meta' && event.meta === 7 ? event.text : '';
             if (cue !== '') {
                 const match = /^&([a-z])/.exec(cue.trim());
-                if (match) singer = match[1];
+                if (match) singers.set(event.track, match[1]);
             } else if (event.type === 'lyric') {
                 event.xf = true;
-                event.singer = singer;
+                event.singer = singers.get(event.track) ?? '';
             }
         }
     }
@@ -427,24 +447,24 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
     const cues = useXfChunk ? xfChunkCues : useLyric ? normalLyricCues
         : karaokeCues.some(cue => /\S/.test(cue.text.replace(/^[\\/]/, '')))
             ? karaokeCues.map(cue => ({ ...cue, part: String(cue.track), verse: '1' })) : [];
-    const useXf = isXf && (useXfChunk || useLyric);
-    if (useXf && xfLyricsHeader?.offset) {
-        let offsetSeconds;
-        if (secondsPerTick !== null) offsetSeconds = xfLyricsHeader.offset * secondsPerTick;
-        else {
-            const quarter = xfLyricsHeader.offset / division;
-            let low = 0, high = tempoMap.length;
-            while (low < high) {
-                const middle = (low + high) >>> 1;
-                if (tempoMap[middle].quarter <= quarter) low = middle + 1; else high = middle;
+    const useXf = cues.some(cue => cue.xf);
+    if (useXf) {
+        const offsetsInSeconds = new Map();
+        for (const cue of cues) {
+            if (!cue.xf) continue;
+            const localOffset = cue.xfChunk ? xfChunkOffsets.get(cue) : xfTrackHeaders.get(cue.track)?.offset;
+            const offset = localOffset ?? globalXfLyricsHeader?.offset;
+            if (!offset) continue;
+            if (!offsetsInSeconds.has(offset)) {
+                offsetsInSeconds.set(offset, secondsPerTick === null
+                    ? quarterToSeconds({ tempoMap }, offset / division) : offset * secondsPerTick);
             }
-            const at = tempoMap[Math.max(0, low - 1)];
-            offsetSeconds = at.seconds + (quarter - at.quarter) * at.microsecondsPerQuarter / 1000000;
+            cue.seconds = Math.max(0, cue.seconds - offsetsInSeconds.get(offset));
         }
-        for (const cue of cues) cue.seconds = Math.max(0, cue.seconds - offsetSeconds);
+        if (offsetsInSeconds.size) cues.sort((a, b) => a.seconds - b.seconds);
     }
     const xfLanguageHeader = xf?.languages.find(header => header.language === xfLanguage) ?? xf?.languages[0] ?? null;
-    const xfDisplayLanguage = xfLanguage || xfLanguageHeader?.language || xfChunkLanguage || xfStreamLanguage || '';
+    const xfDisplayLanguage = xfLanguage || xfLanguageHeader?.language || xfChunkLanguage || xfInlineLanguage || '';
     const xfTagTitle = xfPlainText(xfTagInfo.title);
     const xfTagArtist = xfPlainText(xfTagInfo.artist);
     const xfTitle = xfLanguageHeader?.songName?.replaceAll('/', ' ').trim() || xfTagTitle || null;

@@ -118,7 +118,7 @@ export function getMidiLyricsData(timeline, { part = '', verse = '' } = {}) {
     let paragraph = 0;
     if (lyrics.source === 'wrd') {
         for (const cue of cues) lines.push({ time: cue.seconds, text: cue.text });
-    } else if (lyrics.source === 'xf') {
+    } else if (lyrics.source === 'xf' && cues.some(cue => cue.xf)) {
         paragraph = buildXfLines(cues, timeline.duration, lines);
     } else {
         let line = null, previous = null;

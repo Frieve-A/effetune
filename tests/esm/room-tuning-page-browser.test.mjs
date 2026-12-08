@@ -393,6 +393,67 @@ test('Treatment cards refresh after a Plan edit and apply the displayed cumulati
     }finally{await browser.close();}
 });
 
+test('Room Tuning recommends placement against the latest Plan edits',async()=>{
+    const browser=await chromium.launch({args:['--allow-file-access-from-files','--disable-webgl']});
+    try{
+        const page=await browser.newPage({viewport:{width:1320,height:800}});await createRoom(page);
+        await page.evaluate(async()=>{
+            const {RoomEngine}=await import('./engine.js');
+            window.placementSearches=0;
+            window.placementRescores=0;
+            RoomEngine.prototype.optimize=project=>new Promise(resolve=>{
+                const speakers=project.objects.filter(o=>o.type==='speaker');
+                const candidates=[.06,.09].map((offset,index)=>({
+                    placements:Object.fromEntries(speakers.map(o=>[o.id,{...project.plan[o.id],y:project.plan[o.id].y+offset}])),
+                    gain:2-index,physical:{},robust:true,score:60-index
+                }));
+                window.finishPlacementSearch=()=>resolve({candidates,relaxations:[],treatments:[],returns:[]});
+                window.placementSearches++;
+            });
+            RoomEngine.prototype.candidates=(_project,candidates)=>new Promise(resolve=>{
+                window.finishPlacementRescore?.(null);
+                window.finishPlacementRescore=gains=>resolve(gains?.map((gain,index)=>({...candidates[index],gain}))??null);
+                window.placementRescores++;
+            });
+            RoomEngine.prototype.treatments=async()=>({treatments:[],returns:[]});
+        });
+        const tabs=page.locator('#tabs'),inspector=page.locator('#inspector');
+        await page.locator('#layout').selectOption('plan');
+        await inspector.locator('.object-list button').first().click();
+        const y=inspector.getByRole('spinbutton',{name:'Y (cm)',exact:true});
+        const editedY=Number(await y.inputValue())+3;
+        await page.locator('#recommend').click();
+        await page.waitForFunction(()=>window.placementSearches===1);
+        await fillNumber(inspector,'Y (cm)',editedY);
+        const edited=await exportedProject(page);
+        assert.notDeepEqual(edited.plan,edited.current);
+        await page.evaluate(()=>window.finishPlacementSearch());
+        await page.waitForFunction(()=>window.placementRescores===1);
+        await page.evaluate(()=>window.finishPlacementRescore([.01,-.1]));
+        await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('No better placement was found.'));
+        assert.deepEqual((await exportedProject(page)).plan,edited.plan);
+        assert.equal(await tabs.locator('.active').innerText(),'Layout');
+        await click(tabs,'Optimize');
+        assert.equal(await inspector.getByRole('heading',{name:/^Candidate \d+$/}).count(),2);
+
+        await click(tabs,'Layout');
+        await page.locator('#recommend').click();
+        await page.waitForFunction(()=>window.placementSearches===2);
+        await fillNumber(inspector,'Y (cm)',editedY+1);
+        await page.evaluate(()=>window.finishPlacementSearch());
+        await page.waitForFunction(()=>window.placementRescores===2);
+        await fillNumber(inspector,'Y (cm)',editedY+2);
+        await page.waitForFunction(()=>window.placementRescores===3);
+        assert.match(await page.locator('#status').innerText(),/^Finding recommendations/);
+        await page.evaluate(()=>window.finishPlacementRescore([2,-.1]));
+        await page.waitForFunction(()=>document.querySelector('#tabs .active').textContent==='Plan');
+        const applied=await exportedProject(page);
+        for(const {id} of edited.objects.filter(o=>o.type==='speaker')){
+            assert.equal(applied.plan[id].y,edited.plan[id].y+.06);
+        }
+    }finally{await browser.close();}
+});
+
 test('Room Tuning can finish or skip coordinated moves and discard an invalid or unavailable Plan',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{

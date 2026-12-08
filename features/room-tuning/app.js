@@ -6,6 +6,7 @@ import { ProjectStore } from './storage.js';
 import { RoomView, hasWebGL } from './views.js';
 import { mapGradient } from './view-drawing.js';
 import { RoomEngine, optimizationKey } from './engine.js';
+import { MIN_PLACEMENT_GAIN } from './search.js';
 import { actions, button, byId, check, choices, dialog, element, label, lengthField, number, objectName, select, wizard } from './controls.js';
 import { layoutPanel, mobilityControls, roomPanel, updateUnitConstraint } from './inspectors.js';
 import { actionDetails, planPanel, sameLayouts, physicalSummary } from './plan-panel.js';
@@ -71,7 +72,7 @@ class RoomPage {
         this.engine.dispose();this.engine=new RoomEngine();
         this.views.forEach(view=>view.dispose());this.views=[];
         this.results={};this.steps=null;this.stepsEpoch=null;this.searchResult=null;this.searchKey=null;this.busy=false;
-        this.searchIds=[];this.compositeKey=null;this.refreshingCandidates=false;
+        this.searchIds=[];this.compositeKey=null;this.searchRefresh=null;this.refreshingCandidates=false;
         this.preview=null;this.previewPrediction=null;this.map=null;this.mapperKey=null;this.reported='';
         this.session=new RoomSession(p);this.predictionError=false;
         this.unsubscribe?.();this.unsubscribe=this.session.subscribe((s,reason)=>this.changed(reason));
@@ -381,12 +382,13 @@ class RoomPage {
     planKey(p){
         return JSON.stringify([p.plan,p.objects.filter(o=>!this.searchIds.includes(o.id))]);
     }
-    async refreshSearch(){
+    refreshSearch(){
         const result=this.searchResult,p=this.session.project,key=this.planKey(p);
-        if(!result || key===this.compositeKey)return;
+        if(!result)return;
+        if(key===this.compositeKey)return this.searchRefresh;
         this.compositeKey=key;result.treatments=[];result.returns=[];result.candidates=[];
         result.relaxations=key===this.relaxedPlanKey?this.originalRelaxations:[];
-        const current=()=>this.searchResult===result && this.compositeKey===key;
+        const current=()=>this.searchResult===result && this.searchRefresh===pending;
         this.refreshingCandidates=this.originalCandidates.length>0;
         const snapshot=clone(p),opts={mobile:mobile()};
         const refresh=async(promise,accept)=>{
@@ -394,12 +396,14 @@ class RoomPage {
             catch(error){if(current())this.report('calculationError',error);}
             finally{if(current())this.renderPanel();}
         };
-        await Promise.all([
+        const pending=Promise.all([
             refresh(this.engine.treatments(snapshot,opts),data=>Object.assign(result,data)),
             this.originalCandidates.length && refresh(this.engine.candidates(snapshot,this.originalCandidates,opts),data=>{
                 result.candidates=data;
             }).finally(()=>{if(current()){this.refreshingCandidates=false;this.renderPanel();}})
         ]);
+        this.searchRefresh=pending;
+        return pending;
     }
     relaxations(host){
         for(const r of this.searchResult?.relaxations || []){
@@ -448,13 +452,21 @@ class RoomPage {
                 if(epoch===this.optimizeEpoch){this.searchProgress=v;this.status();}
             }});
             if(epoch!==this.optimizeEpoch||!result)return;
-            this.searchResult=result;this.originalCandidates=result.candidates.slice();this.compositeKey=this.planKey(p);this.refreshingCandidates=false;
+            this.searchResult=result;this.originalCandidates=result.candidates.slice();this.compositeKey=this.planKey(p);
+            this.searchRefresh=null;this.refreshingCandidates=false;
             this.originalRelaxations=result.relaxations;
             this.relaxedPlanKey=this.planKey({...p,plan:{...p.plan,...result.candidates[0]?.placements}});
-            await this.refreshSearch();
+            let pending;
+            do{
+                pending=this.refreshSearch();
+                await pending;
+            }while(epoch===this.optimizeEpoch && pending!==this.searchRefresh);
             if(epoch!==this.optimizeEpoch)return;
-            if(apply && result.candidates.length)this.applyCandidate(result.candidates[0]);
-            else if(!result.candidates.length)this.report('noImprovement');
+            if(apply){
+                const candidate=result.candidates.find(c=>c.gain>MIN_PLACEMENT_GAIN);
+                if(candidate)this.applyCandidate(candidate);
+                else this.report('noImprovement');
+            }else if(!result.candidates.length)this.report('noImprovement');
         }catch(e){if(epoch===this.optimizeEpoch)this.report('calculationError',e);}
         finally{if(epoch===this.optimizeEpoch){this.busy=false;this.renderPanel();this.status();}}
     }

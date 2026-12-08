@@ -36,6 +36,9 @@ test('LRC readings attach to the preceding word without changing displayed text 
   ] });
   assert.deepEqual(lyrics.lines[1], { time: 5, text: '(Oh yeah) 漢字',
     ruby: [{ start: 10, end: 12, text: 'かんじ' }] });
+  assert.deepEqual(parseLrc('[00:01]漢字[かんじ]熟語[じゅくご]').lines[0], { time: 1, text: '漢字熟語', ruby: [
+    { start: 0, end: 2, text: 'かんじ' }, { start: 2, end: 4, text: 'じゅくご' }
+  ] });
 
   const enhanced = parseLrc('[00:01]<00:01>歌(うた)<00:02>を歌(うた)う');
   assert.deepEqual(enhanced.lines[0], { time: 1, text: '歌を歌う', words: [

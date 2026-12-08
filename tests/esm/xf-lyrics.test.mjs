@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSmf } from '../../js/midi/smf-parser.js';
+import { parseSmf, SMF_MAX_EVENTS } from '../../js/midi/smf-parser.js';
 import { getMidiLyricsData } from '../../js/midi/lyrics-timeline.js';
 import { createMidiTrackMetadata } from '../../js/library/metadata/midi-metadata.js';
 import { lyricsFrame } from '../../js/visualizer/visualizer-lyrics.js';
@@ -141,6 +141,105 @@ test('playback duration follows the MTrk tracks, not a trailing XF karaoke end m
     assert.equal(song.durationTicks, 960, 'a late XF end marker must not extend playback');
     assert.ok(Math.abs(song.duration - 1) < 0.01);
     assert.equal(song.lyrics?.source, 'xf', 'the XF lyric is still available');
+});
+
+test('an XF chunk over its event budget does not prevent playback of a later MTrk', () => {
+    const track = [...meta(0, 0x51, [7, 161, 32]), ...meta(960, 0x2f, [])];
+    const header = Buffer.from('4d546864000000060000000101e0', 'hex');
+    const extra = Buffer.alloc((SMF_MAX_EVENTS + 1) * 4, Buffer.from(meta(0, 1, [])));
+    const song = parseSmf(Buffer.concat([header, chunk('XFIH', extra), chunk('MTrk', track)]));
+    assert.equal(song.durationTicks, 960);
+    assert.equal(song.xf, undefined);
+});
+
+test('a length-delimited ancillary chunk before the XF lyrics does not hide them', () => {
+    const header = Buffer.from('4d546864000000060000000101e0', 'hex');
+    const track = meta(960, 0x2f, []);
+    const song = parseSmf(Buffer.concat([header, chunk('MTrk', track), chunk('JUNK', [0, 0]),
+        chunk('XFKM', [...lyric(0, 'Lyric'), ...meta(0, 0x2f, [])])]));
+    assert.equal(song.lyrics?.source, 'xf');
+    assert.equal(song.lyrics?.cues[0].text, 'Lyric');
+});
+
+test('inline XF controls, character encoding and offset are scoped to the XF lyric track', () => {
+    const header = Buffer.from('4d546864000000060001000201e0', 'hex');
+    const xfTrack = [...cue(0, '$Lyrc:1:480:JP'), ...cue(0, '&s'), ...lyric(0, '{@JP}'),
+        ...lyric(480, 'First/Second'), ...meta(480, 0x2f, [])];
+    const plainTrack = [...lyric(480, 'Café/Chorus'), ...meta(480, 0x2f, [])];
+    const song = parseSmf(Buffer.concat([header, chunk('MTrk', xfTrack), chunk('MTrk', plainTrack)]));
+    const visibleLines = part => getMidiLyricsData(song, { part }).lines.filter(line => line.text)
+        .map(({ text, time }) => ({ text, time }));
+    assert.deepEqual(visibleLines('0'), [{ text: 'First', time: 0 }, { text: 'Second', time: 0 }]);
+    assert.deepEqual(visibleLines('1'), [{ text: 'Café/Chorus', time: 0.5 }]);
+});
+
+test('inline XF information headers identify their own lyric track', () => {
+    const header = Buffer.from('4d546864000000060001000201e0', 'hex');
+    const plainTrack = [...lyric(480, 'Plain/Chorus'), ...meta(480, 0x2f, [])];
+    for (const information of [xfhd, xfln]) {
+        const xfTrack = [...text(0, information), ...lyric(480, 'First/Second'), ...meta(480, 0x2f, [])];
+        const song = parseSmf(Buffer.concat([header, chunk('MTrk', xfTrack), chunk('MTrk', plainTrack)]));
+        const visibleText = part => getMidiLyricsData(song, { part }).lines.filter(line => line.text).map(line => line.text);
+        assert.deepEqual(visibleText('0'), ['First', 'Second']);
+        assert.deepEqual(visibleText('1'), ['Plain/Chorus']);
+    }
+});
+
+test('inline XF lyric tracks use their own offsets, including zero', () => {
+    const header = Buffer.from('4d546864000000060001000401e0', 'hex');
+    const lyricTrack = (offset, line) => chunk('MTrk', [...cue(0, `$Lyrc:1:${offset}:L1`),
+        ...lyric(960, line), ...meta(480, 0x2f, [])]);
+    const noOffset = chunk('MTrk', [...text(0, xfhd), ...lyric(960, 'Fourth'), ...meta(480, 0x2f, [])]);
+    const song = parseSmf(Buffer.concat([header, lyricTrack(240, 'First'), lyricTrack(0, 'Second'),
+        lyricTrack(480, 'Third'), noOffset]));
+    const time = part => getMidiLyricsData(song, { part }).lines[0].time;
+    assert.deepEqual(['0', '1', '2', '3'].map(time), [0.75, 1, 0.5, 1]);
+});
+
+test('a file-level $Lyrc offset still applies to a single lyric stream', () => {
+    const header = Buffer.from('4d546864000000060001000201e0', 'hex');
+    const offsetHeader = [...cue(0, '$Lyrc:1:480:L1'), ...meta(0, 0x2f, [])];
+    const information = chunk('MTrk', offsetHeader);
+    const track = chunk('MTrk', [...lyric(960, 'Inline'), ...meta(480, 0x2f, [])]);
+    const karaoke = chunk('XFKM', [...lyric(960, 'Karaoke'), ...meta(0, 0x2f, [])]);
+    const inlineSong = parseSmf(Buffer.concat([header, information, track]));
+    const karaokeSong = parseSmf(Buffer.concat([header, information, track, karaoke]));
+    const inlineWithXfHeader = parseSmf(Buffer.concat([Buffer.from('4d546864000000060000000101e0', 'hex'),
+        track, chunk('XFKM', offsetHeader)]));
+    assert.equal(getMidiLyricsData(inlineSong).lines[0].time, 0.5);
+    assert.equal(getMidiLyricsData(karaokeSong).lines[0].time, 0.5);
+    assert.equal(getMidiLyricsData(inlineWithXfHeader).lines[0].time, 0.5);
+});
+
+test('a headerless XFKM uses the sole inline lyric offset when no conductor offset exists', () => {
+    const header = Buffer.from('4d546864000000060001000201e0', 'hex');
+    const conductor = chunk('MTrk', [...meta(0, 0x51, [7, 161, 32]), ...meta(0, 0x2f, [])]);
+    const track = chunk('MTrk', [...cue(0, '$Lyrc:1:480:L1'), ...lyric(960, 'Inline'), ...meta(480, 0x2f, [])]);
+    const karaoke = chunk('XFKM', [...lyric(960, 'Karaoke'), ...meta(0, 0x2f, [])]);
+    const song = parseSmf(Buffer.concat([header, conductor, track, karaoke]));
+    const line = getMidiLyricsData(song).lines[0];
+    assert.equal(line.text, 'Karaoke');
+    assert.equal(line.time, 0.5);
+
+    const formatZeroSong = parseSmf(Buffer.concat([Buffer.from('4d546864000000060000000101e0', 'hex'), track, karaoke]));
+    assert.equal(getMidiLyricsData(formatZeroSong).lines[0].time, 0.5);
+
+    const conductorWithOffset = chunk('MTrk', [...cue(0, '$Lyrc:1:240:L1'), ...meta(0, 0x2f, [])]);
+    const conductorSong = parseSmf(Buffer.concat([header, conductorWithOffset, track, karaoke]));
+    assert.equal(getMidiLyricsData(conductorSong).lines[0].time, 0.75);
+
+    const competingTrack = chunk('MTrk', [...cue(0, '$Lyrc:1:240:L1'), ...lyric(960, 'Other'), ...meta(480, 0x2f, [])]);
+    const competingSong = parseSmf(Buffer.concat([header, track, competingTrack, karaoke]));
+    assert.equal(getMidiLyricsData(competingSong).lines[0].time, 1);
+});
+
+test('XFKM lyric streams use their own offsets before a file-level offset', () => {
+    const header = Buffer.from('4d546864000000060000000101e0', 'hex');
+    const track = chunk('MTrk', [...cue(0, '$Lyrc:1:480:L1'), ...meta(1920, 0x2f, [])]);
+    const karaoke = (offset, tick, line) => chunk('XFKM', [...cue(0, `$Lyrc:1:${offset}:L1`),
+        ...lyric(tick, line), ...meta(0, 0x2f, [])]);
+    const song = parseSmf(Buffer.concat([header, track, karaoke(0, 480, 'First/'), karaoke(240, 960, 'Second')]));
+    assert.deepEqual(song.lyrics.cues.map(({ text, seconds }) => [text, seconds]), [['First/', 0.5], ['Second', 0.75]]);
 });
 
 test('inline XF lyric tags select the encoding, supply song information and stay out of the text', () => {

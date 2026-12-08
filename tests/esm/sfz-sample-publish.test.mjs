@@ -46,29 +46,42 @@ test('page ACKs overlap within four slots, retain same-key dedupe and accept out
   assert.deepEqual(h.acks.map(ack => ack.page.sample), [0, 1, 2, 3, 4, 5, 6, 7]);
 });
 
-test('stateless compressed reads start independent samples in parallel', async t => {
-  const gates = new Map();
-  let active = 0, maximum = 0;
-  const provider = new SfzSamplePageProvider({ assetId: 'a'.repeat(24), generation: 1, createReader() {},
-    worker: {
-      statelessPcmReads: true, statelessCompressedReads: true,
-      async readPage(sample, pageIndex) {
-        active++; maximum = Math.max(maximum, active);
-        await new Promise(resolve => gates.set(sample, resolve));
-        active--;
-        return { pageIndex, firstFrame: 0, frames: 4096, channels: 1, pcm: new Float32Array(4096) };
+for (const { source, rangeReadLimit, expected } of [
+  { source: 'protected range port', rangeReadLimit: 4, expected: 4 },
+  { source: 'File/Blob', expected: 8 }
+]) {
+  test(`stateless compressed reads decode up to ${expected} pages concurrently from a ${source}`, async t => {
+    const gates = new Map();
+    const published = [];
+    let active = 0, maximum = 0;
+    const provider = new SfzSamplePageProvider({ assetId: 'a'.repeat(24), generation: 1, createReader() {},
+      worker: {
+        statelessPcmReads: true, statelessCompressedReads: true, rangeReadLimit,
+        async readPage(sample, pageIndex) {
+          active++; maximum = Math.max(maximum, active);
+          await new Promise(resolve => gates.set(sample, resolve));
+          active--;
+          return { pageIndex, firstFrame: 0, frames: 4096, channels: 1, pcm: new Float32Array(4096) };
+        },
+        close() {}
       },
-      close() {}
-    },
-    publish() { return true; } });
-  provider.samples = Array.from({ length: 7 }, () => ({ frames: 4096, channels: 1, sampleRate: 48000, revision: 'test' }));
-  const task = provider.requestPages([0, 1, 2, 3, 4, 5, 6].map(sample => ({ generation: 1, sample, pageIndex: 0 })));
-  await until(() => gates.size === 7);
-  assert.equal(maximum, 7, 'a seven-note chord decodes its independent compressed zones concurrently');
-  for (const resolve of gates.values()) resolve();
-  await task;
-  provider.close();
-});
+      publish(page) { published.push(page.sample); return true; } });
+    const samples = Array.from({ length: 9 }, (_, sample) => sample);
+    provider.samples = samples.map(() => ({ frames: 4096, channels: 1, sampleRate: 48000, revision: 'test' }));
+    const task = provider.requestPages(samples.map(sample => ({ generation: 1, sample, pageIndex: 0 })));
+    task.catch(() => {});
+    t.after(() => { provider.close(); for (const resolve of gates.values()) resolve(); });
+    await until(() => gates.size >= expected);
+    assert.equal(maximum, expected);
+    for (const sample of samples) {
+      await until(() => gates.has(sample));
+      gates.get(sample)();
+    }
+    await task;
+    assert.equal(maximum, expected);
+    assert.deepEqual(published, samples);
+  });
+}
 
 test('a host publish window widens the acknowledgement overlap', async t => {
   const h = fixture(1, -1, 6); t.after(() => h.close());

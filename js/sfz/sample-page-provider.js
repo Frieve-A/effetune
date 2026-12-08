@@ -5,9 +5,7 @@ import { SFZ_MAX_SAMPLES } from './limits.js';
 
 const failure = code => Object.assign(new Error('The instrument samples could not be prepared. Reload the instrument.'), { code });
 const MAX_IN_FLIGHT = 4;
-// A Cmaj13 voicing can request seven independent zones at once. Keep PCM at
-// four readers, but allow one compressed page per chord tone so the whole
-// chord decodes in the same wave.
+// Keep independent compressed zones from a chord in the same wave of reads.
 const MAX_COMPRESSED_IN_FLIGHT = 8;
 // Slow or briefly busy storage can fail a single range read. Retry transient
 // I/O before treating the whole instrument stream as dead.
@@ -278,9 +276,12 @@ export class SfzSamplePageProvider {
         // The local Worker adapter identifies stateless source reads. A single
         // sample still serializes inside the worker to protect its seek index;
         // independent samples (for example a chord's zones) decode in parallel.
-        const capacity = job && this.worker.statelessPcmReads
-          ? this.samples[job.sample].rawPcm ? MAX_IN_FLIGHT
-            : this.worker.statelessCompressedReads ? MAX_COMPRESSED_IN_FLIGHT : 1
+        // Cap both types of reads when they share a protected range port.
+        const rawPcm = job && this.samples[job.sample].rawPcm;
+        const parallel = job && (rawPcm
+          ? this.worker.statelessPcmReads : this.worker.statelessCompressedReads);
+        const capacity = parallel
+          ? Math.min(this.worker.rangeReadLimit ?? Infinity, rawPcm ? MAX_IN_FLIGHT : MAX_COMPRESSED_IN_FLIGHT)
           : 1;
         if (!job || decoding.size >= capacity) {
           await Promise.race([...decoding, ...publications]); continue;
