@@ -91,6 +91,34 @@ test('CUE parser creates frame regions and stable logical identities for multi-F
   });
 });
 
+test('CUE parser accepts a track whose pregap is in the previous FILE (EAC gaps appended)', () => {
+  const parsed = parse(`
+    FILE "00 - pregap.wav" WAVE
+      TRACK 01 AUDIO
+        INDEX 00 00:00:00
+    FILE "01 - First.wav" WAVE
+        INDEX 01 00:00:00
+      TRACK 02 AUDIO
+        INDEX 00 03:00:00
+    FILE "02 - Second.wav" WAVE
+        INDEX 01 00:00:00
+  `);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.files.map(file => [file.reference, file.audioTrackCount]), [
+    ['00 - pregap.wav', 0], ['01 - First.wav', 1], ['02 - Second.wav', 1]
+  ]);
+  assert.deepEqual(parsed.tracks.map(track => [track.trackNo, track.fileReference, track.index00, track.startFrame]), [
+    [1, '01 - First.wav', null, 0], [2, '02 - Second.wav', null, 0]
+  ]);
+  const resolved = resolveCueSheet(parsed, ['Disc/00 - pregap.wav', 'Disc/01 - First.wav', 'Disc/02 - Second.wav']);
+  assert.equal(resolved.ok, true);
+  assert.deepEqual(resolved.tracks.map(track => [track.relativePath, track.startFrame, track.endFrame]), [
+    ['Disc/01 - First.wav', 0, null], ['Disc/02 - Second.wav', 0, null]
+  ]);
+  assert.equal(parse('FILE "a.wav" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE "b.wav" WAVE\nINDEX 02 00:00:00').code,
+    'cue-invalid-index');
+});
+
 test('track-scoped REM DATE and REM GENRE do not replace disc metadata', () => {
   const parsed = parse(`
     REM DATE 1999
