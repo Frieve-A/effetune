@@ -111,10 +111,13 @@ public:
                      ? std::unique_ptr<std::uint8_t[]>(new (std::nothrow) std::uint8_t[count])
                      : nullptr;
     auto pages = std::unique_ptr<Page[]>(new (std::nothrow) Page[slots]{});
+    // PCM is written only by publish() and read only for a page whose ready flag
+    // is set. Leaving it indeterminate avoids touching hundreds of megabytes while
+    // a large bank is still preparing; the OS commits pages as samples arrive.
     auto pcm = std::unique_ptr<float[]>(
-        new (std::nothrow) float[(slots - slots16) * kPageFrames * channels]{});
+        new (std::nothrow) float[(slots - slots16) * kPageFrames * channels]);
     auto pcm16 = std::unique_ptr<std::int16_t[]>(
-        new (std::nothrow) std::int16_t[slots16 * kPageFrames * channels]{});
+        new (std::nothrow) std::int16_t[slots16 * kPageFrames * channels]);
     auto table = std::unique_ptr<std::uint32_t[]>(new (std::nothrow) std::uint32_t[buckets]);
     auto plan = std::unique_ptr<ForecastPage[]>(new (std::nothrow) ForecastPage[slots]);
     auto sources =

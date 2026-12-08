@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { SfzLibraryService, enumerateSfzDirectory, listSfzFolderFiles } from '../../js/sfz/service.js';
 import { decodeSfzBank, encodeSfzBank } from '../../js/sfz/bank.js';
 import { SFZ_REGION_FIELDS, SFZ_TABLE_HEADER_WORDS } from '../../js/sfz/asset.js';
-import { SFZ_MAX_SUPPORTED_BYTES, getSfzMaxBytes, normalizeSfzSizeLimitMiB } from '../../js/sfz/limits.js';
+import { SFZ_DESKTOP_DEFAULT_MAX_MIB, SFZ_MAX_SUPPORTED_BYTES, getSfzMaxBytes,
+  normalizeSfzSizeLimitMiB } from '../../js/sfz/limits.js';
 import { maxIrLibraryBytesForName } from '../../js/ir-library/ir-library-limits.js';
 import { openIrLibraryBackend } from '../../js/ir-library/ir-library-factory.js';
 import { ElectronIrLibraryBackend } from '../../js/ir-library/electron-ir-library-backend.js';
@@ -269,7 +270,17 @@ test('SFZ size policy reads app settings and keeps IR namespace limits unchanged
   assert.equal(getSfzMaxBytes(undefined), 256 * 1024 * 1024);
   assert.equal(getSfzMaxBytes(256), 256 * 1024 * 1024);
   assert.equal(getSfzMaxBytes(1024), SFZ_MAX_SUPPORTED_BYTES);
+  // Desktop keeps a larger default; browsers and mobile retain the 256 MiB default.
+  assert.equal(SFZ_DESKTOP_DEFAULT_MAX_MIB, 512);
+  assert.equal(normalizeSfzSizeLimitMiB(undefined, SFZ_DESKTOP_DEFAULT_MAX_MIB), 512);
+  assert.equal(getSfzMaxBytes(undefined, SFZ_DESKTOP_DEFAULT_MAX_MIB), 512 * 1024 * 1024);
   for (const value of [0, -1, 65, Infinity, '256', null]) assert.equal(normalizeSfzSizeLimitMiB(value), 256);
+  await withGlobals({ window: { electronAPI: {} } }, async () => {
+    assert.equal(getSfzMaxBytes(undefined), 512 * 1024 * 1024, 'desktop defaults to 512 MiB');
+  });
+  await withGlobals({ window: {} }, async () => {
+    assert.equal(getSfzMaxBytes(undefined), 256 * 1024 * 1024, 'web keeps the 256 MiB default');
+  });
   await withGlobals({ window: { appConfig: { sfzMaxSizeMiB: 256 } } }, async () => {
     const service = new SfzLibraryService(new MemoryBackend());
     assert.equal(service.getMaxBytes(), 256 * 1024 * 1024);

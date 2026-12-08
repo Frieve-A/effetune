@@ -294,9 +294,79 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
     if (!entry) return { ok: false };
     const { port1, port2 } = new MessageChannelMain();
     let closed = false, active = 0;
+    // Sample streaming re-reads granted files at page frequency. Reopening and
+    // revalidating the file for every page costs ~1.2 ms on Windows; a cached
+    // handle with one post-read path stat costs ~0.2 ms. The post-read stat is
+    // taken on the path, not the handle, so it still detects a rename
+    // replacement or an in-place write before any bytes leave the process.
+    const streamHandles = new Map();
+    const STREAM_HANDLE_LIMIT = 8;
+    // A cached handle may still be serving reads when the LRU evicts it or the
+    // port closes; defer the close until those reads finish so a read never
+    // touches a handle that close() already released.
+    const closeStreamEntry = async cached => {
+      if (cached.closed || cached.active > 0) return;
+      cached.closed = true;
+      const stream = await cached.handle.catch(() => null);
+      if (stream) await stream.handle.close().catch(() => {});
+    };
+    const closeStreamHandle = key => {
+      const cached = streamHandles.get(key);
+      if (!cached) return;
+      streamHandles.delete(key);
+      cached.closing = true;
+      return closeStreamEntry(cached);
+    };
+    const closeStreamHandles = () => { for (const key of [...streamHandles.keys()]) void closeStreamHandle(key); };
+    const openStreamHandle = relativePath => {
+      let cached = streamHandles.get(relativePath);
+      if (!cached) {
+        cached = { active: 0, closing: false, closed: false, handle: (async () => {
+          const target = await resolve({ id: request.id, relativePath });
+          const handle = await fs.promises.open(target, 'r');
+          return { target, handle, identity: await fileIdentity(handle) };
+        })() };
+        streamHandles.set(relativePath, cached);
+        // A failed open must not pin a rejected promise for later pages.
+        cached.handle.catch(() => { if (streamHandles.get(relativePath) === cached) streamHandles.delete(relativePath); });
+        if (streamHandles.size > STREAM_HANDLE_LIMIT) {
+          const oldest = streamHandles.keys().next().value;
+          if (oldest !== relativePath) void closeStreamHandle(oldest);
+        }
+      }
+      return cached;
+    };
+    const readStreamRange = async data => {
+      const { offset, length, revision } = data || {};
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0 ||
+          length > RANGE_MAX_BYTES || !Number.isSafeInteger(offset + length) ||
+          typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
+          typeof data?.relativePath !== 'string' || !data.relativePath) throw new Error('Invalid SFZ range request');
+      const entry = openStreamHandle(data.relativePath);
+      entry.active++;
+      try {
+        const stream = await entry.handle;
+        if (stream.identity.revision !== revision) throw changedSource();
+        if (offset + length > stream.identity.size) throw new Error('SFZ range exceeds the file');
+        const bytes = Buffer.alloc(length);
+        let read = 0;
+        while (read < length) {
+          const result = await stream.handle.read(bytes, read, length - read, offset + read);
+          if (!result.bytesRead) throw changedSource();
+          read += result.bytesRead;
+        }
+        if (identityFromStats(await fs.promises.stat(stream.target, { bigint: true })).revision !== revision) throw changedSource();
+        return { bytes, revision };
+      } catch (error) { await closeStreamHandle(data.relativePath); throw error; }
+      finally {
+        entry.active--;
+        if (entry.closing && entry.active === 0) await closeStreamEntry(entry);
+      }
+    };
     const close = () => {
       if (closed) return;
       closed = true; rangePorts.delete(close); port1.close();
+      closeStreamHandles();
       owner.removeListener('destroyed', close);
       owner.removeListener('render-process-gone', close);
       owner.removeListener('did-start-navigation', navigate);
@@ -315,9 +385,9 @@ function registerSfzLibraryIpc({ ipcMain, getUserDataPath, showOpenDialog, Messa
       active++;
       try {
         if ((await load()).get(request.id) !== entry) throw changedSource();
-        // Reuse the complete protected range handler, including canonical path,
-        // grant, extent and before/after revision validation on every read.
-        const result = await handlers[CHANNELS.readRelativeRange]({ ...data, id: request.id });
+        // The port pins the grant; each read revalidates the file identity
+        // around the read itself while reusing the already-granted handle.
+        const result = await readStreamRange(data);
         if ((await load()).get(request.id) !== entry) throw changedSource();
         if (!closed) port1.postMessage({ requestId: data.requestId, ok: true, data: result });
       } catch (error) {
