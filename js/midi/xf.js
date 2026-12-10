@@ -37,7 +37,11 @@ export function decodeXfText(bytes, language) {
 export function xfPlainText(value) {
     let text = '', escaped = false, closing = '';
     for (const character of String(value ?? '')) {
-        if (escaped) { text += character; escaped = false; continue; }
+        if (escaped) {
+            if (!closing) text += character;
+            escaped = false;
+            continue;
+        }
         if (character === '\\') { escaped = true; continue; }
         if (closing) {
             if (character === closing) closing = '';
