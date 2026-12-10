@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSmf } from '../../js/midi/smf-parser.js';
 import { getMidiLyricsData } from '../../js/midi/lyrics-timeline.js';
+import { xfPlainText } from '../../js/midi/xf.js';
 import { createMidiTrackMetadata } from '../../js/library/metadata/midi-metadata.js';
 import { lyricsFrame } from '../../js/visualizer/visualizer-lyrics.js';
 import { createItem } from '../../js/visualizer/visualizer-model.js';
@@ -185,4 +186,25 @@ test('XF display controls are consumed and XFKM lyrics take priority over track 
     const frame = lyricsFrame(item, { data, time: 0, duration: song.duration, isStopped: false }, false);
     assert.equal(frame.rows[frame.current].text, '待てど');
     assert.equal(frame.rows[frame.current].ruby[0].text, 'ま');
+});
+
+test('escaped characters inside XF ruby spans stay in the reading and out of plain text', () => {
+    assert.equal(xfPlainText('A[x\\]y]B(p\\)q)'), 'AB');
+    assert.equal(xfPlainText('Title(a\\\\b)'), 'Title');
+
+    const messages = [
+        ...cue(0, '$Lyrc:1:0:JP'), ...cue(0, '&s'),
+        ...lyric(0, 'A[x\\]y]B(p\\\\q)'),
+        0, 255, 47, 0
+    ];
+    const track = [0, 255, 81, 3, 7, 161, 32, 0, 255, 47, 0];
+    const song = parseSmf(Buffer.concat([Buffer.from('4d546864000000060000000101e0', 'hex'),
+        chunk('MTrk', track), chunk('XFKM', messages)]), { fileName: 'ruby-esc.mid' });
+    const data = getMidiLyricsData(song);
+    const lines = data.lines.filter(line => line.text);
+    assert.deepEqual(lines.map(line => line.text), ['AB']);
+    assert.deepEqual(lines[0].ruby, [
+        { start: 0, end: 1, text: 'x]y' },
+        { start: 1, end: 2, text: 'p\\q' }
+    ]);
 });

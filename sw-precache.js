@@ -1,4 +1,4 @@
-self.EFFECTUNE_CACHE_VERSION = "effetune-v2.21.0-cddb950b52795017";
+self.EFFECTUNE_CACHE_VERSION = "effetune-v2.21.0-c6acdccfc17722f9";
 self.EFFECTUNE_PRECACHE_URLS = [
   "./LICENSE",
   "./css/asset-library.css",
@@ -1076,7 +1076,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/midi/event-list.js": "sha256-3NtCo/HiQM4AV6cUPOcg5fczB5nA+9N0zK346enxINs=",
   "./js/midi/live-input.js": "sha256-ZzmIc68jc/RTUSJYTtGogBfRFCilPEG+YmyWDjG6GAw=",
   "./js/midi/local-input-sources.js": "sha256-zJrbx2A3uz99vjXTRfUaDMWhzu3xeoVB9g5tMlpCU30=",
-  "./js/midi/lyrics-timeline.js": "sha256-QJJnKoe2eiVF3G6OP7RbROgOukYV+CYXCN9ofBJni8I=",
+  "./js/midi/lyrics-timeline.js": "sha256-OB8zymyRLmzu0MZFSEBc9dZNZQmNoRAu1i6kGDEDfC0=",
   "./js/midi/mcu-protocol.js": "sha256-KDjqpWkARyDbvcZR5juk112Ri/Y5ABuHpaKTDutbBQM=",
   "./js/midi/midi-controller-manager.js": "sha256-RhzMgWRT2uSGuZGChMn4VTxwlhJHySwSZ6517dq+Xlo=",
   "./js/midi/midi-file-output.js": "sha256-AeAmE+e3Ie2IjDJuzPVCa6WIDJeN7pvRGpgifYKj/z4=",
@@ -1093,7 +1093,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/midi/smf-worker.js": "sha256-NQiUy/j17QjoldI1yjEfU9h9R7V2/3sTBcrVUAgvkGU=",
   "./js/midi/system-reset.js": "sha256-BMX9gckY+gzdysANVOjPzYxHu+R50as5d0nti8N3lVw=",
   "./js/midi/wrd-parser.js": "sha256-dYPvUaf+NgXHnyieDJvHr+IyFbMiFF8tHvFwraiRE70=",
-  "./js/midi/xf.js": "sha256-c7SxyEHZtUh+r/DWNuOjNwKk0As2oeElzmjYqYUpKVE=",
+  "./js/midi/xf.js": "sha256-mdWKxnYP/UlCp02N8ueQ3F9sxhP91K5OgDND0qPPLBI=",
   "./js/native/app-audio-input.js": "sha256-iGhK1Jce2Ki9RonLuGbf6/Gqu6DKjBzN0Y+7DVYtxZk=",
   "./js/native/audio-manager.js": "sha256-Gt9POjoJiqdK45+PZ0dPTkTCzTNF5iKJSRbM8j7ceW4=",
   "./js/native/engine-connection.js": "sha256-Sy3qYAUnCfcQQPnvM0DzKxbAbDyF2+eWWY/t7GSwpPM=",
