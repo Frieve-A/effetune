@@ -1,4 +1,4 @@
-self.EFFECTUNE_CACHE_VERSION = "effetune-v2.22.0-0be73f8f29f291c6";
+self.EFFECTUNE_CACHE_VERSION = "effetune-v2.22.0-c7db014c51e47b1d";
 self.EFFECTUNE_PRECACHE_URLS = [
   "./LICENSE",
   "./css/asset-library.css",
@@ -1392,8 +1392,8 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/vendor/jszip-3.10.2.NOTICE.txt": "sha256-w4ZZm5gP4duuh0hNbI0jMx34PsZlk/o6UN2Rlqb6AgQ=",
   "./js/vendor/jszip-3.10.2.min.js": "sha256-f4ObLUaIuEXBBev10vmAMHX5HqD+cr2qwXbDoE3T0sE=",
   "./js/vendor/loudness-analysis-worker.mjs": "sha256-/FhHNBxjWTejLw0cjX6gbJq+xe1vcdvjwVe5u4bxy9c=",
-  "./js/vendor/music-metadata-browser.NOTICE.txt": "sha256-9sCoTLvR7Z0qYoqSMKpah6Ho0og+K1P8K6UoZyd6FWo=",
-  "./js/vendor/music-metadata-browser.mjs": "sha256-53Nrr23C4lDg0oV5JH0P4lDGw+0mOZAfSIfalAVVV0s=",
+  "./js/vendor/music-metadata-browser.NOTICE.txt": "sha256-8qy/xuGe777XMyAFlNs+9PIC++34ts+dbc+SHuJ1FvQ=",
+  "./js/vendor/music-metadata-browser.mjs": "sha256-jwhvks0IzEG28Ad6mHQJkPyp9bV/nEJfFSKErihzK10=",
   "./js/vendor/offline-audio-encoders.NOTICE.txt": "sha256-ADgwdl6BNw8KZCg2hjkLdc6ix2Sgm2CXeotduwI5Tlg=",
   "./js/vendor/offline-audio-encoders.mjs": "sha256-ZAhRwe60WuVodeisr6Gd18WRf0JEQznLFQwKzqnk33Y=",
   "./js/vendor/rolling-pcm-decoder-worker.NOTICE.txt": "sha256-SrM1hR44pMrf+oauXzpnihEiAJcb+W+e4LjA9BvHlio=",

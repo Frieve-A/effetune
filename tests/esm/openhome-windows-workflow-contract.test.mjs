@@ -116,7 +116,9 @@ test('every desktop release builds its matching AirPlay runtime before packaging
   assert.match(setup, /test "\$\(command -v meson\)" = "\$meson_env\/bin\/meson"/);
   assert.match(setup, /dpkg --compare-versions "\$meson_version" ge 1\.4\.0/);
   const macos = jobBlock(workflows.build, 'build-macos');
-  assert.match(macos, /brew install .*meson.*flex.*bison.*m4/);
+  assert.doesNotMatch(macos, /brew install[^\n]*\bmeson\b/, 'Homebrew Meson links a second Python over the runner Python');
+  assert.match(macos, /python -m pip install[^\n]*'meson>=1\.4\.0'/);
+  assert.match(macos, /brew install [^\n]*flex bison m4/);
   assert.match(macos, /brew --prefix "\$tool"\)\/bin" >> "\$GITHUB_PATH"/);
 });
 
