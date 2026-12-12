@@ -239,6 +239,7 @@ class SpeakerDistortionCorrectionPlugin extends PluginBase {
         this._graphChannel = null;
         this._view = 'asSet';
         this._showOdd = false;
+        this._showBelowNoiseFloor = false;
         this._selectedTab = 'measurement';
         this._ui = null;
         this._resizeObserver = null;
@@ -437,7 +438,8 @@ class SpeakerDistortionCorrectionPlugin extends PluginBase {
                 import('../../features/measurement/speaker-distortion-figures.js'),
                 import('../../features/measurement/speaker-distortion-chart.js'),
                 import('../../js/utils/measurement-dsp/speaker-distortion/constants.js'),
-                import('../../js/utils/measurement-dsp/speaker-distortion/check.js')
+                import('../../js/utils/measurement-dsp/speaker-distortion/check.js'),
+                import('../../js/utils/measurement-dsp/speaker-distortion/sweep.js')
             ]).then(modules => Object.assign({}, ...modules));
         }
         return this._runtimePromise;
@@ -1225,7 +1227,8 @@ class SpeakerDistortionCorrectionPlugin extends PluginBase {
 
         const viewRow = this.createRadioGroup('Graph', [
             { value: 'asSet', label: 'As set' },
-            { value: 'allLevels', label: 'All measured levels' }
+            { value: 'allLevels', label: 'All measured levels' },
+            { value: 'h2', label: 'Single-tone H2' }
         ], this._view, value => {
             this._view = value;
             this._renderBody();
@@ -1237,10 +1240,17 @@ class SpeakerDistortionCorrectionPlugin extends PluginBase {
             this._renderBody();
         });
         const channelSelect = channelRow.querySelector('select');
-        const oddRow = this.createCheckboxControl('Show Odd-order',this._showOdd, checked => {
+        const oddRow = this.createCheckboxControl('Show Odd-order', this._showOdd, checked => {
             this._showOdd = checked;
-            this._renderBody();
+            this._drawGraph();
         });
+        const belowNoiseRow = this.createCheckboxControl('Show below the noise floor', this._showBelowNoiseFloor, checked => {
+            this._showBelowNoiseFloor = checked;
+            this._drawGraph();
+        });
+        const parameters = document.createElement('div');
+        parameters.className = 'analyzer-parameters';
+        parameters.append(viewRow, channelRow, oddRow, belowNoiseRow);
 
         // A full-canvas graph like Tilt EQ's: the chart draws its tick values and axis titles over the plot.
         const graph = document.createElement('div');
@@ -1269,8 +1279,8 @@ class SpeakerDistortionCorrectionPlugin extends PluginBase {
         const table = document.createElement('table');
         table.className = 'figs';
 
-        body.append(viewRow, channelRow, oddRow, graph, table);
-        this._ui = { ...this._ui, body, channelSelect, graph, svg, table };
+        body.append(parameters, graph, table);
+        this._ui = { ...this._ui, body, channelSelect, oddRow, graph, svg, table };
         return body;
     }
 
@@ -1448,7 +1458,7 @@ class SpeakerDistortionCorrectionPlugin extends PluginBase {
 
     _renderBody() {
         if (!this._ui?.body || this._disposed) return;
-        const { body, channelSelect } = this._ui;
+        const { body, channelSelect, oddRow } = this._ui;
         const state = this._state();
         body.hidden = !this._model || (state !== 'ready' && state !== 'preparing');
         if (body.hidden) return;
@@ -1457,6 +1467,9 @@ class SpeakerDistortionCorrectionPlugin extends PluginBase {
         const graphInfo = this._graphInfo(infos);
         channelSelect.replaceChildren(...infos.map(info => optionElement(info.label, String(info.entry.index))));
         channelSelect.value = String(graphInfo?.entry.index ?? '');
+        const singleTone = this._view === 'h2';
+        oddRow.querySelector('input').disabled = singleTone;
+        oddRow.classList.toggle('parameter-disabled', singleTone);
         this._drawGraph();
         this._renderTable(this._displayInfos(infos));
     }
@@ -1490,7 +1503,12 @@ class SpeakerDistortionCorrectionPlugin extends PluginBase {
         const runtime = this._runtime;
         const set = this._recordSet();
         const modeScale = this.md === 'Add' ? runtime.SCALE_ADD : runtime.SCALE_REDUCE;
-        this._chart = runtime.drawDistortionChart(ui.svg, {
+        const size = {
+            // The largest graph's size stands in until the graph is laid out.
+            width: Math.round(ui.svg.clientWidth) || 1024,
+            height: Math.round(ui.svg.clientHeight) || 480
+        };
+        this._chart = this._view === 'h2' ? this._drawH2(ui.svg, info, size) : runtime.drawDistortionChart(ui.svg, {
             bands: this._model.bands,
             resolution: 'third',
             channel: info.entry,
@@ -1501,18 +1519,49 @@ class SpeakerDistortionCorrectionPlugin extends PluginBase {
             scale: info.corrected ? modeScale : null,
             wouldScale: info.fit && info.inOutput && !info.corrected ? modeScale : null,
             showOdd: this._showOdd,
+            unmasked: this._showBelowNoiseFloor,
             upperLimitHz: this._model.upperLimitHz,
             compare: null,
             inset: true,
-            // The largest graph's size stands in until the graph is laid out.
-            width: Math.round(ui.svg.clientWidth) || 1024,
-            height: Math.round(ui.svg.clientHeight) || 480,
+            ...size,
             texts: this._chartTexts()
         });
         // The redraw replaced the curves, so a hovered legend entry is emphasized again.
         this._restoreLegendHover = runtime.emphasizeChartLegend(ui.svg, this._chart, this._hoveredLegend);
         this._graphReadout?.setLegend(this._chart && runtime.chartReadoutLegend(this._chart));
         this._graphReadout?.refresh();
+    }
+
+    _drawH2(svg, info, size) {
+        const runtime = this._runtime;
+        const { sweep, sweepResponse } = info.entry;
+        const items = [];
+        let hasData = false;
+        if (sweep) {
+            const response = info.fit && info.inOutput ? sweepResponse?.[this._length()] : null;
+            const signedResponse = response && this.md === 'Add' ? response.map(value => -value) : response;
+            const view = runtime.sweepH2View(sweep, signedResponse);
+            const expected = response ? [{
+                values: view.expected,
+                text: info.corrected ? 'With correction (predicted)' : 'What the correction would do (not used)',
+                color: info.corrected ? '--sdc-l0' : '--sdc-would',
+                shadeReduction: info.corrected
+            }] : [];
+            hasData = view.measured.some(value => value !== null) || expected.some(line => line.values.some(value => value !== null));
+            items.push(...runtime.singleToneItems(view, '--sdc-l0', expected, {
+                measured: 'Without correction (measured)',
+                floor: 'Below the noise floor'
+            }, this._showBelowNoiseFloor));
+        }
+        if (!items.some(item => item.kind === 'curve' && item.points.some(Boolean))) {
+            items.push({ kind: 'note', text: hasData
+                ? 'All values are below the noise floor.'
+                : 'No single-tone H2 data for this channel.' });
+        }
+        return runtime.drawLogFrequencyChart(svg, {
+            ...runtime.DISTORTION_FRAME, ...size, inset: true, yMax: 0,
+            xTitle: 'Fundamental Frequency (Hz)', yTitle: 'Single-tone H2 at Signal Level (dBr)'
+        }, items);
     }
 
     /** Room EQ's legend hover: the hovered entry's curves are drawn thick and on top. */

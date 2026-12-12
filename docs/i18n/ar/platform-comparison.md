@@ -38,6 +38,7 @@ features:
   visualizer: العرض المرئي للصوت لحظيًا
   vst3: استخدام مؤثرات وآلات VST 3
   audio-unit: استخدام مؤثرات وآلات Audio Unit
+  resampling-quality: جودة إعادة أخذ العينات
   exclusive: إخراج WASAPI في الوضع الحصري
   acoustic: قياس استجابة السماعات بالميكروفون
   benchmark-native: قياس أداء معالجة DSP الأصلية في التطبيق

@@ -115,7 +115,7 @@ function nativeSection(native) {
         ...pick(native, 'variant confirmedActivity captureRatio'),
         session: pick(native.session, 'backend sampleRate deviceRate captureRate width inputChannels outputChannels inputFailed periodFrames outputBufferFrames inputLatencyFrames outputLatencyFrames'),
         latency: pick(native.latency, 'outputLatencyFrames inputLatencyFrames outputConverterDelayFrames captureTargetFrames captureConverterDelayFrames feedFrames'),
-        openSettings: pick(native.openSettings, 'sampleRate outputChannels wasapiExclusive wasapiBufferMs coreAudioBufferFrames pulseBufferMs alsaPeriodFrames alsaPeriods'),
+        openSettings: pick(native.openSettings, 'sampleRate outputChannels resamplingQuality wasapiExclusive wasapiBufferMs coreAudioBufferFrames pulseBufferMs alsaPeriodFrames alsaPeriods'),
         lastNotification: pick(native.lastNotification, 'state epochMs'),
         lastFailure: pick(native.lastFailure, 'reason epochMs'),
         counters: pick(native.counters, NATIVE_COUNTERS.join(' '))

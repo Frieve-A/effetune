@@ -233,7 +233,7 @@
             }
         })();
     </script>
-    <div class="title-container">
+    <div class="title-container" data-dpad-region>
         <h1>Frieve EffeTune<img src="images/icon_64x64.png" class="title-icon" alt="EffeTune Icon" draggable="false"><div class="message-display" id="errorDisplay">Loading...</div></h1>
         <div class="header-buttons">
             <button type="button" class="header-button network-output-button" id="networkOutputButton" title="Network Output" aria-label="Network Output" aria-haspopup="dialog" popovertarget="networkOutputPicker" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M2 12a9 9 0 0 1 9 9M2 16a5 5 0 0 1 5 5M2 21h.01"/></svg></button>
@@ -244,7 +244,7 @@
             <button class="header-button view-switch-button" id="visualizerButton" title="Visualizer" aria-label="Visualizer" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg><span class="header-caption" aria-hidden="true">Visualizer</span></button>
             <div class="settings-menu-container">
                 <button class="header-button settings-menu-button" id="settingsMenuButton" title="Settings" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.05.05a2 2 0 0 1-2.83 2.83l-.05-.05a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 0 1-4 0v-.07A1.7 1.7 0 0 0 8.97 19.4a1.7 1.7 0 0 0-1.88.34l-.05.05a2 2 0 1 1-2.83-2.83l.05-.05A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 0 1 0-4h.07A1.7 1.7 0 0 0 4.6 8.97a1.7 1.7 0 0 0-.34-1.88l-.05-.05a2 2 0 1 1 2.83-2.83l.05.05A1.7 1.7 0 0 0 8.97 4.6 1.7 1.7 0 0 0 10 3.07V3a2 2 0 0 1 4 0v.07a1.7 1.7 0 0 0 1.03 1.53 1.7 1.7 0 0 0 1.88-.34l.05-.05a2 2 0 1 1 2.83 2.83l-.05.05A1.7 1.7 0 0 0 19.4 8.97 1.7 1.7 0 0 0 20.93 10H21a2 2 0 0 1 0 4h-.07A1.7 1.7 0 0 0 19.4 15z"/></svg></button>
-                <div class="settings-menu" id="settingsMenu">
+                <div class="settings-menu" id="settingsMenu" data-dpad-trap>
                     <button type="button" class="settings-menu-item" data-power-resume-action hidden>Resume audio processing</button>
                     <button class="settings-menu-item" id="configSettingsButton">Config</button>
                     <button type="button" class="settings-menu-item" id="tourSettingsButton">Take the tour</button>
@@ -515,7 +515,9 @@
     <link rel="modulepreload" href="js/ui/audio-player/replay-gain.js">
     <link rel="modulepreload" href="js/ui/audio-player/state-manager.js">
     <link rel="modulepreload" href="js/ui/double-blind-test/pipeline-availability.js">
+    <link rel="modulepreload" href="js/ui/dpad-navigation.js">
     <link rel="modulepreload" href="js/ui/layout-mode-manager.js">
+    <link rel="modulepreload" href="js/ui/library/library-view-shared.js">
     <link rel="modulepreload" href="js/ui/mobile-menu.js">
     <link rel="modulepreload" href="js/ui/mobile-nav.js">
     <link rel="modulepreload" href="js/ui/mobile-number-keypad.js">

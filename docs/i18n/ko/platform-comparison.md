@@ -38,6 +38,7 @@ features:
   visualizer: 실시간 오디오 시각화(Visualizer)
   vst3: VST 3 이펙트 및 악기 불러오기
   audio-unit: Audio Unit 이펙트 및 악기 불러오기
+  resampling-quality: 리샘플링 품질
   exclusive: WASAPI 단독 모드 출력
   acoustic: 마이크로 스피커 측정
   benchmark-native: 앱에서 네이티브 DSP 성능 측정

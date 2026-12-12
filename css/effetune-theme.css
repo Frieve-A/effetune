@@ -238,6 +238,29 @@ html[data-theme="mint"] {
     --et-control-hover-shadow: 0 4px 12px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
+body {
+    user-select: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    -webkit-app-region: no-drag;
+}
+
+img {
+    -webkit-user-drag: none;
+    -khtml-user-drag: none;
+    -moz-user-drag: none;
+    -o-user-drag: none;
+    user-drag: none;
+}
+
+input, textarea, [contenteditable]:not([contenteditable="false"]) {
+    user-select: text;
+    -webkit-user-select: text;
+    -moz-user-select: text;
+    -ms-user-select: text;
+}
+
 body.layout-mobile {
     --et-form-control-height: var(--et-mobile-control-height);
 }

@@ -18,7 +18,7 @@ import {
 } from '../../tools/verify-dsp-library-goldens.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const GOLDEN_CASE_COUNT = 1060;
+const GOLDEN_CASE_COUNT = 1061;
 const EFFECT_COUNT = 114;
 const WORKLET_GOLDEN_CASE_COUNT = 116;
 const NON_IDENTITY_EFFECT_COUNT = 105;
@@ -465,8 +465,9 @@ test('frozen DSP library acceptance inventory stays complete', async () => {
   // Adaptive Prediction's expanded sample-rate cases add two event cases and two events.
   // Cassette Artifacts adds five Mode cases, including three event cases and nine events.
   // Fifteen Band PEQ Master Gain adds one event case and two events.
-  assert.equal(inventory.eventCases, 171);
-  assert.equal(inventory.eventCount, 582);
+  // Channel Divider adds one event case with two crossover changes.
+  assert.equal(inventory.eventCases, 172);
+  assert.equal(inventory.eventCount, 584);
   assert.deepEqual(inventory.sampleRates, [
     8000,
     32000,

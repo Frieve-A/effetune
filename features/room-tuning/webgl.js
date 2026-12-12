@@ -69,12 +69,8 @@ export class RoomGL {
             const { face, color } = entry;
             const rgb = colorChannels(color), shade = 0.75 + 0.24 * Math.abs(dot(face.normal, { x: 0.36, y: -0.48, z: 0.8 }));
             const col = rgb.map(x => x * shade);
-            const points = face.vertices.map(vertex => {
-                const p = projection.project(vertex), w = p.depth / projection.depth;
-                // Preserve perspective-correct interpolation and a monotonic hardware depth value.
-                return [(p.x * 2 / projection.width - 1) * w, (1 - p.y * 2 / projection.height) * w,
-                    w - 0.4, w, ...col, transparent ? 0.09 : 1];
-            });
+            // The GPU clips these linear homogeneous coordinates before dividing by w.
+            const points = face.vertices.map(vertex => [...projection.clipCoordinates(vertex),...col,transparent?0.09:1]);
             for (let i = 1; i < points.length - 1; i++) group.push(...points[0], ...points[i], ...points[i + 1]);
         }
         const draw = (data, depthWrite) => {

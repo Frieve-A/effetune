@@ -1,6 +1,7 @@
 import { getSettingsStorage } from '../../js/settings-storage.js';
-import { FORMAT, normalizeSpeakerPlacements, roomGeometry } from './model.js';
-import { validId as id, record, finite, unique, objectValid, placementValid, sourceFaceIds } from './validation.js';
+import { FORMAT, roomGeometry } from './model.js';
+import { METRICS, WEIGHT_PRESETS } from './prediction.js';
+import { validId as id, completionValid, record, finite, unique, objectValid, placementValid, sourceFaceIds } from './validation.js';
 import { newId } from './templates.js';
 
 const INDEX = 'effetune_room_tuning_projects';
@@ -20,15 +21,34 @@ export function validateProject(p) {
         !Array.isArray(p.room.openings) || !p.room.openings.every(o => finite(o, ['u', 'v', 'width', 'height']) &&
             id(o.id) && ids.has(o.faceId) && ['door', 'window', 'open'].includes(o.type) && o.width > 0 && o.height > 0)) return false;
     if (!Array.isArray(p.objects) || !p.objects.every(objectValid) || !unique(p.objects.map(o => o.id))) return false;
-    const objects = new Set(p.objects.map(o => o.id));
+    const objects = new Map(p.objects.map(o => [o.id,o]));
     if (![p.current, p.plan].every(layout => record(layout) && Object.entries(layout).every(([k, v]) =>
-        objects.has(k) && placementValid(v, geometry))) || !record(p.optimization) || typeof p.optimization.symmetry !== 'boolean' ||
+        objects.has(k) && placementValid(v, geometry, objects.get(k).height))) || !record(p.optimization) || typeof p.optimization.symmetry !== 'boolean' ||
+        (p.optimization.moveOnly!==undefined&&typeof p.optimization.moveOnly!=='boolean') ||
+        !finite(p.optimization.weights, METRICS) || !METRICS.every(key => p.optimization.weights[key] >= 0 && p.optimization.weights[key] <= 100) ||
         !finite(p.system, ['crossover']) || !Array.isArray(p.assignments) || !['cm', 'in'].includes(p.unit)) return false;
+    if(p.completedSteps!==undefined && (!Array.isArray(p.completedSteps) || !p.completedSteps.every(completionValid)))return false;
     if (!p.assignments.every(a=>record(a) && typeof a.measurementId==='string' && typeof a.seatId==='string' &&
         ['combined','L','R','Sub'].includes(a.source) && Array.isArray(a.positions))) return false;
     if (p.calibration!==null && (!finite(p.calibration,['damping']) || !Array.isArray(p.calibration.absorption) ||
         p.calibration.absorption.length!==6 || !p.calibration.absorption.every(Number.isFinite))) return false;
     return true;
+}
+
+function readProject(json) {
+    const project=JSON.parse(json);
+    const opt=project?.optimization;
+    // Earlier version-1 projects stored the preset name instead of individual weights.
+    if(record(opt) && !Object.hasOwn(opt,'weights') && typeof opt.preset==='string'){
+        const aliases={bassFirst:'bass',imagingFirst:'imaging',allSeats:'seats'};
+        const key=Object.hasOwn(aliases,opt.preset)?aliases[opt.preset]:opt.preset;
+        if(Object.hasOwn(WEIGHT_PRESETS,key)){
+            opt.weights={...WEIGHT_PRESETS[key]};
+            delete opt.preset;
+        }
+    }
+    if(!validateProject(project))throw new TypeError('Invalid room project');
+    return project;
 }
 
 export class ProjectStore {
@@ -39,11 +59,18 @@ export class ProjectStore {
             return Array.isArray(items) ? items.filter(o => o && id(o.id) && typeof o.name === 'string') : [];
         } catch { return []; }
     }
+    loadFirstAvailable() {
+        for (const { id } of this.list()) {
+            const project = this.load(id);
+            if (project) return project;
+        }
+        return null;
+    }
     load(projectId) {
         if (!id(projectId)) return null;
         const json = this.storage.getItem(KEY + projectId);
         if (!json) return null;
-        try { const p = JSON.parse(json); return validateProject(p) ? normalizeSpeakerPlacements(p) : null; }
+        try { return readProject(json); }
         catch { return null; }
     }
     save(project) {
@@ -57,14 +84,23 @@ export class ProjectStore {
         this.storage.setItem(INDEX, JSON.stringify(this.list().filter(entry => entry.id !== projectId)));
         this.storage.removeItem(KEY + projectId);
     }
-    duplicate(project, name = project.name + ' (2)') {
+    uniqueName(name, exceptId) {
+        const names=new Set(this.list().filter(p=>p.id!==exceptId).map(p=>p.name));
+        name=name.trim();
+        if(!names.has(name))return name;
+        const base=name.replace(/ \(\d+\)$/,'');
+        let suffix=2;
+        while(names.has(base+' ('+suffix+')'))suffix++;
+        return base+' ('+suffix+')';
+    }
+    duplicate(project, name = this.uniqueName(project.name)) {
         return this.save({ ...structuredClone(project), id: newId('project'), name });
     }
     import(text) {
-        const p = JSON.parse(text);
-        if (!validateProject(p)) throw new TypeError('Invalid room project');
+        const p = readProject(text);
         p.id = newId('project');
-        return this.save(normalizeSpeakerPlacements(p));
+        p.name = this.uniqueName(p.name);
+        return this.save(p);
     }
     export(project) { return JSON.stringify(project, null, 2); }
 }

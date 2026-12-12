@@ -71,7 +71,11 @@ export function createLibraryBreadcrumbs(crumbs, title, current, navigate) {
   return breadcrumbs;
 }
 
-export function createLibraryEntityGridGeometry(itemCount, containerWidth, mediaCards) {
+export function createLibraryEntityGridGeometry(itemCount, content, mediaCards) {
+  // The grid fills the content box. Desktop padding compensates for the previous view's scrollbar.
+  const style = content.ownerDocument?.defaultView?.getComputedStyle(content);
+  const containerWidth = (content.clientWidth || content.closest?.('.library-view')?.clientWidth) -
+    (Number.parseFloat(style?.paddingLeft) || 0) - (Number.parseFloat(style?.paddingRight) || 0);
   const minimumCardWidth = isMobileLayout() && mediaCards ? 136 : 176;
   const width = Math.max(minimumCardWidth, containerWidth || minimumCardWidth);
   const columns = Math.max(1, Math.min(12, Math.floor((width + 16) / (minimumCardWidth + 16))));

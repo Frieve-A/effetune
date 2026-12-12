@@ -110,7 +110,7 @@ test('Room Tuning opens from Settings and restores an unsaved pipeline edit in t
     const app = applications[0];
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('settings.roomTuning').click());
     await page.waitForURL('**/features/room-tuning/room-tuning.html');
-    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
     await page.locator('#back').click();
     await page.waitForURL('**/effetune.html*');
     await page.waitForFunction(() => window.app?.initialized);

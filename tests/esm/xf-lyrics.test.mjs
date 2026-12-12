@@ -196,6 +196,19 @@ test('inline XF lyric tracks use their own offsets, including zero', () => {
     assert.deepEqual(['0', '1', '2', '3'].map(time), [0.75, 1, 0.5, 1]);
 });
 
+test('an MTrk $Lyrc encoding applies before an inline language override', () => {
+    const header = chunk('MThd', [0, 0, 0, 1, 1, 224]);
+    const cyrillic = Buffer.of(0xf0, 0xd2, 0xc9, 0xd7, 0xc5, 0xd4);
+    const track = chunk('MTrk', [
+        ...lyric(0, cyrillic), ...cue(0, '$Lyrc:1:0:CY'),
+        ...lyric(480, Buffer.concat([Buffer.from('{@L1}'), Buffer.of(0xe9)])),
+        ...lyric(480, Buffer.of(0xe0)), ...meta(0, 0x2f, [])
+    ]);
+    const song = parseSmf(Buffer.concat([header, track]), { languageHints: 'en' });
+    assert.equal(song.lyrics.language, 'CY');
+    assert.deepEqual(song.lyrics.cues.map(cue => cue.text), ['Привет', 'é', 'à']);
+});
+
 test('a file-level $Lyrc offset still applies to a single lyric stream', () => {
     const header = Buffer.from('4d546864000000060001000201e0', 'hex');
     const offsetHeader = [...cue(0, '$Lyrc:1:480:L1'), ...meta(0, 0x2f, [])];
@@ -240,6 +253,24 @@ test('XFKM lyric streams use their own offsets before a file-level offset', () =
         ...lyric(tick, line), ...meta(0, 0x2f, [])]);
     const song = parseSmf(Buffer.concat([header, track, karaoke(0, 480, 'First/'), karaoke(240, 960, 'Second')]));
     assert.deepEqual(song.lyrics.cues.map(({ text, seconds }) => [text, seconds]), [['First/', 0.5], ['Second', 0.75]]);
+});
+
+test('XFKM encoding declarations and inline switches stay with their lyric stream', () => {
+    const header = Buffer.from('4d546864000000060000000101e0', 'hex');
+    const track = chunk('MTrk', [...cue(0, '$Lyrc:1:480:L1'), ...meta(1920, 0x2f, [])]);
+    const first = chunk('XFKM', [...cue(0, '$Lyrc:1:0:JP'),
+        ...lyric(480, shiftJis([0x91, 0xd2])),
+        ...lyric(240, Buffer.concat([Buffer.from('{@L1}'), Buffer.of(0xe9)])),
+        ...lyric(0, Buffer.of(0xe0)), ...meta(0, 0x2f, [])]);
+    const second = chunk('XFKM', [...cue(0, '$Lyrc:1:240:JP'),
+        ...lyric(960, shiftJis([0x82, 0xc4])), ...meta(0, 0x2f, [])]);
+    const undeclared = chunk('XFKM', [...lyric(1440, Buffer.of(0xe9)), ...meta(0, 0x2f, [])]);
+    const song = parseSmf(Buffer.concat([header, track, first, second, undeclared]));
+
+    assert.deepEqual(song.lyrics.cues.map(({ text, seconds }) => [text, seconds]),
+        [['待', 0.5], ['é', 0.75], ['à', 0.75], ['て', 0.75], ['é', 1]]);
+    assert.equal(song.lyrics.language, 'JP');
+    assert.equal(song.xf.language, 'JP');
 });
 
 test('inline XF lyric tags select the encoding, supply song information and stay out of the text', () => {

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { HistoryManager } from '../../js/ui/pipeline/history-manager.js';
+import { PipelineCore } from '../../js/ui/pipeline/pipeline-core.js';
 import { PipelineItemBuilder } from '../../js/ui/pipeline/pipeline-item-builder.js';
+import { PipelineSectionHandler } from '../../js/ui/pipeline/pipeline-section-handler.js';
 import { UIEventHandler } from '../../js/ui/pipeline/ui-event-handler.js';
 import { flushMicrotasks, withGlobals } from '../helpers/global-test-utils.mjs';
 
@@ -307,7 +309,11 @@ function createCore(options = {}) {
     expandedPlugins: options.expandedPlugins ?? new Set(),
     selectedPlugins: options.selectedPlugins ?? new Set(),
     pipelineManager,
+    updatePluginNameText: PipelineCore.prototype.updatePluginNameText,
+    updateSectionNames: PipelineCore.prototype.updateSectionNames,
     updatePluginNameDisplayState(plugin, element) {
+      const { sectionName } = this.sectionHandler.getPluginSectionState(plugin);
+      this.updatePluginNameText(plugin, element, sectionName);
       calls.push(['updatePluginNameDisplayState', plugin.name, element.className]);
     },
     handlePluginSelection(plugin, event, preserve) {
@@ -356,6 +362,8 @@ function createCore(options = {}) {
       calls.push(['deleteSelectedPlugins']);
     }
   };
+  core.sectionHandler = new PipelineSectionHandler(core);
+  if (pipelineManager) pipelineManager.core = core;
   return core;
 }
 
@@ -779,18 +787,31 @@ test('parameter update wrapping preserves the original worklet payload without a
       window.uiManager.updateURL();
     };
     const operationToken = {};
-    const core = createCore({ pipeline: [section], parameterOperationToken: operationToken });
+    const effect = new TestPlugin({ id: 41, name: 'Volume' });
+    const nextSection = new SectionPlugin({ id: 42, cm: 'Other' });
+    const otherEffect = new TestPlugin({ id: 43, name: 'Delay' });
+    const core = createCore({
+      pipeline: [section, effect, nextSection, otherEffect],
+      parameterOperationToken: operationToken
+    });
     const builder = new PipelineItemBuilder(core);
     const originalUpdateParameters = section.updateParameters;
     const item = builder.createPipelineItem(section);
     documentRef.body.appendChild(item);
+    const effectItem = builder.createPipelineItem(effect);
+    documentRef.body.appendChild(effectItem);
+    const otherItem = builder.createPipelineItem(otherEffect);
+    documentRef.body.appendChild(otherItem);
+    assert.equal(find(effectItem, '.plugin-name').textContent, 'Volume · Old');
 
-    section.cm = 'New';
+    section.cm = '低音';
     section.parameters = { gain: 2 };
     builder.setupParameterUpdateHandling(section);
     assert.equal(section._pipelineOriginalUpdateParameters, originalUpdateParameters);
     section.updateParameters('first');
-    assert.equal(find(item, '.plugin-name').textContent, 'New Section');
+    assert.equal(find(item, '.plugin-name').textContent, '低音 Section');
+    assert.equal(find(effectItem, '.plugin-name').textContent, 'Volume · 低音');
+    assert.equal(find(otherItem, '.plugin-name').textContent, 'Delay · Other');
     assert.equal(window.workletMessages.length, 1);
     assert.equal(window.workletMessages[0].plugin.parameters.gain, 2);
     assert.deepEqual(window.workletMessages[0].plugin.wasmParams, Float32Array.of(2));
@@ -800,6 +821,7 @@ test('parameter update wrapping preserves the original worklet payload without a
     section.cm = '';
     section.updateParameters('later');
     assert.equal(find(item, '.plugin-name').textContent, 'Section');
+    assert.equal(find(effectItem, '.plugin-name').textContent, 'Volume');
     const tokenSaves = core.calls.filter(call => call[0] === 'saveState');
     assert.equal(tokenSaves.length, 2);
     assert.ok(tokenSaves.every(call => call[1].operationToken === operationToken));

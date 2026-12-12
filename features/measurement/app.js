@@ -31,6 +31,7 @@ import { SUPPORTED_OUTPUT_CHANNEL_COUNTS } from './audio-utils/output-routing.js
 import { getNativeMeasurementDriver, nativeMeasurementDevice } from './audio-utils/native-measurement.js';
 import { essFrequencyLimit } from './measurement-model.js';
 import { takePipelineHandoffOnce } from '../../js/pipeline-analyzer/pipeline-handoff-store.js';
+import { returnToEffeTune, takeFeatureContext } from './return-to-effetune.js';
 import { cancelSpeakerDistortionAudio, openSpeakerDistortionSetup, refreshSpeakerDistortionChannels }
     from './ui/speaker-distortion-setup.js';
 
@@ -39,6 +40,13 @@ let audioInitializationPromise = null;
 let configSubmissionPromise = null;
 let backFromSweepTransitionPromise = null;
 const sweepBandChannelValues = new Map();
+const roomTuningContext=takeFeatureContext('measurement');
+let roomMeasurementId;
+
+export function returnFromMeasurement() {
+    const feature=roomTuningContext?{page:'room-tuning',projectId:roomTuningContext.projectId,measurementId:roomMeasurementId}:null;
+    return returnToEffeTune('../../effetune.html',{feature});
+}
 
 function getOutputChannelCount() {
     const count = Number(document.getElementById('outputChannelCount').value);
@@ -273,6 +281,7 @@ async function openSpeakerDistortionRequest(request) {
  */
 async function initializeApp() {
     try {
+        if(roomTuningContext)document.querySelector('#back-button [data-i18n]').dataset.i18n='button:returnToRoomTuning';
         // Initialize internationalization first
         await i18n.initI18n();
         
@@ -284,7 +293,9 @@ async function initializeApp() {
 
         // Take the effect pipeline handed over by the main app; a reload finds none.
         try {
-            measurementController.pipelineHandoff = await takePipelineHandoffOnce();
+            const handoff = await takePipelineHandoffOnce();
+            // Room Tuning can assign only measurements made without the effect pipeline.
+            measurementController.pipelineHandoff = roomTuningContext ? null : handoff;
         } catch (error) {
             console.warn('Effect pipeline hand-off could not be read:', error);
         }
@@ -322,8 +333,10 @@ async function initializeAudio() {
             try {
                 if (isAndroidHost()) {
                     const options = await getAndroidBridge().request('measurement.options');
-                    measurementController.pipelineHandoff = { ...measurementController.pipelineHandoff,
-                        snapshot: options.pipeline, pluginNames: options.pluginNames };
+                    if (!roomTuningContext) {
+                        measurementController.pipelineHandoff = { ...measurementController.pipelineHandoff,
+                            snapshot: options.pipeline, pluginNames: options.pluginNames };
+                    }
                     showAndroidMeasurementRates(options);
                 }
                 await measurementController.initialize();
@@ -546,7 +559,8 @@ function setupEventConnections() {
     // Save and continue button
     document.getElementById('saveAndContinueBtn').addEventListener('click', async () => {
         try {
-            await measurementController.saveAndContinueMeasurement();
+            const measurementId = await measurementController.saveAndContinueMeasurement();
+            if (roomTuningContext && measurementId) roomMeasurementId = measurementId;
         } catch (error) {
             console.error('Error saving measurement progress:', error);
         }
@@ -559,6 +573,10 @@ function setupEventConnections() {
             const measurementId = await measurementController.finishMeasurement();
             
             if (measurementId) {
+                if(roomTuningContext){
+                    roomMeasurementId=measurementId;
+                    document.getElementById('room-tuning-return').hidden=false;
+                }
                 // Navigate to results screen
                 uiManager.showScreen('resultsDisplayScreen');
                 // Select the newly saved measurement
@@ -701,17 +719,12 @@ async function populateAudioDevices(refresh = false) {
             option.text = device.label;
             outputSelect.appendChild(option);
         });
-        if (isAndroidHost() || isIOSHost()) {
-            for (const [select, previous] of [[inputSelect, previousInput], [outputSelect, previousOutput]])
-                if ([...select.options].some(option => option.value === previous)) select.value = previous;
-            syncNativeMeasurementChannels();
-        } else if (audioUtils.nativeMeasurement) {
+        if (isAndroidHost() || isIOSHost() || audioUtils.nativeMeasurement) {
             // Keep the previous selection when it still exists; otherwise start
             // from the system default device instead of the first enumerated one.
             for (const [select, list, previous] of [[inputSelect, devices.inputs, previousInput],
                 [outputSelect, devices.outputs, previousOutput]]) {
-                const known = list.some(device => device.id === previous);
-                select.value = nativeMeasurementDevice(list, known ? previous : '')?.id ?? '';
+                select.value = (nativeMeasurementDevice(list, previous) ?? nativeMeasurementDevice(list))?.id ?? '';
             }
             syncNativeMeasurementChannels();
         }

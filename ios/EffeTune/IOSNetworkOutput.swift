@@ -74,7 +74,11 @@ import Network
                         guard let port = stream.listener.port else { self.close(id); return }
                         stream.waiting?.resume(returning: "http://\(address):\(port.rawValue)" + stream.path)
                         stream.waiting = nil
-                    case .failed, .cancelled: self.close(id)
+                    case .failed, .cancelled:
+                        if stream.waiting == nil {
+                            self.emit("ios-stream-state", ["id": id, "generation": stream.generation, "state": "unreachable"])
+                        }
+                        self.close(id)
                     default: break
                     }
                 }

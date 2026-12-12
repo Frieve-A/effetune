@@ -9,7 +9,10 @@ import { IOSPluginHost } from '../../js/ios/plugin-host.js';
 import { IOSAudioEngine } from '../../js/ios/audio-engine.js';
 import { IOSAudioManager } from '../../js/ios/audio-manager.js';
 import { setWebPowerSettingsApplyHandler } from '../../js/electron/webSettingsStorage.js';
+import { openDsdRangeSource } from '../../js/ui/audio-player/dsd-source.js';
 import { AudioContextManager } from '../../js/ui/audio-player/audio-context-manager.js';
+import { exportAndroidFile } from '../../js/android/file-downloads.js';
+import { AndroidLibraryFilesystem } from '../../js/android/library-filesystem.js';
 import { AndroidDocumentFile, forwardAndroidDocumentRequest } from '../../js/android/library-io.js';
 import { requestAndroidMidiAccess } from '../../js/android/midi.js';
 import { registerServiceWorker } from '../../js/app-bootstrap.js';
@@ -29,6 +32,8 @@ import { BrowserMidiSource } from '../../js/browser/browser-midi-source.js';
 import { audioManagerLiveMidiMethods } from '../../js/audio/audio-manager-live-midi.js';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 import { createFakeDocument } from '../helpers/fake-dom.mjs';
+import { bindNumberInput } from '../../js/ui/range-fill.js';
+import { enableStandardSelect } from '../../js/ui/standard-select.js';
 
 const URI = 'content://effetune-ios/tree/08B7CE3A-C810-497D-B06B-E8E759653F3E/document/YQ==';
 const MUSIC = { uri: URI, size: 700 * 1024 * 1024, name: 'Music.m4a', mimeType: 'audio/mp4' };
@@ -43,6 +48,46 @@ function makeWindow(handler = () => ({})) {
 function sendEvent(windowRef, event, data) {
     windowRef.dispatchEvent(new CustomEvent('effetune-ios', { detail: { event, data } }));
 }
+
+test('mobile select taps focus only outside the iOS host and pans or cancellations leave focus alone', async () => {
+    for (const iosHost of [false, true]) {
+        const doc = createFakeDocument();
+        doc.defaultView = iosHost ? makeWindow() : new EventTarget();
+        doc.defaultView.MutationObserver = class {};
+        doc.body.classList.contains = name => name === 'layout-mobile';
+        doc.body.getBoundingClientRect = () => ({});
+        doc.activeElement = doc.body;
+        const select = doc.createElement('select');
+        select.dataset = {};
+        select.closest = name => name === 'select' ? select : null;
+        doc.body.appendChild(select);
+        enableStandardSelect(select);
+        const pointer = async (type, x = 0) => {
+            const event = {
+                target: select, button: 0, pointerType: 'touch', pointerId: 1, clientX: x, clientY: 0,
+                defaultPrevented: false,
+                preventDefault() { this.defaultPrevented = true; }
+            };
+            await doc.dispatchEvent(`pointer${type}`, event);
+            return event.defaultPrevented;
+        };
+
+        assert.equal(await pointer('down'), true);
+        assert.equal(await pointer('move', 20), false);
+        assert.equal(await pointer('up'), false);
+        assert.equal(doc.activeElement, doc.body);
+
+        assert.equal(await pointer('down'), true);
+        assert.equal(await pointer('cancel'), false);
+        assert.equal(await pointer('up'), false);
+        assert.equal(doc.activeElement, doc.body);
+
+        assert.equal(await pointer('down'), true);
+        assert.equal(doc.activeElement, doc.body);
+        assert.equal(await pointer('up'), true);
+        assert.equal(doc.activeElement, iosHost ? doc.body : select);
+    }
+});
 
 test('Core Audio opens the selected microphone and binds only the latest network port when DSP becomes ready', { timeout: 3000 }, async t => {
     const messages = [];
@@ -80,7 +125,8 @@ test('Core Audio opens the selected microphone and binds only the latest network
         port = { postMessage() {} };
         connect() {}
     }
-    await withGlobals({ window: win, AudioWorkletNode: FeedTap }, async () => {
+    const audioSession = { type: 'auto' };
+    await withGlobals({ window: win, navigator: { audioSession }, AudioWorkletNode: FeedTap }, async () => {
         const engine = new IOSAudioEngine(new IOSBridge(win));
         const manager = new IOSAudioManager(undefined, { engine });
         t.after(() => setWebPowerSettingsApplyHandler(null));
@@ -92,6 +138,7 @@ test('Core Audio opens the selected microphone and binds only the latest network
         const preferences = { inputDeviceId: 'usb-mic', iosAudioDriver: 'coreaudio' };
         assert.equal(manager.processingContextState, 'unavailable');
         assert.equal(await manager.initAudio(preferences), '');
+        assert.equal(audioSession.type, 'ambient');
         assert.equal(permissionRequests, 1);
         assert.equal(manager.preferences.iosAudioDriver, preferences.iosAudioDriver);
         assert.equal(messages.find(message => message.type === 'openSession').inputDeviceId, 'usb-mic');
@@ -155,6 +202,28 @@ test('leaving an iOS audio page while the host is starting retires the same engi
     await assert.rejects(ready, { name: 'AbortError' });
     assert.equal(await stopped, id);
     assert.deepEqual(events, [['engine.start', id], ['engine.stop', id]]);
+});
+
+test('iOS retries a denied local media range once after restoring the bundle session', async () => {
+    const commands = [];
+    const ranges = [];
+    const window = makeWindow(command => { commands.push(command); });
+    const fetch = async (_, { headers }) => {
+        ranges.push(headers.Range);
+        if (ranges.length !== 2) return new Response(null, { status: 403 });
+        assert.deepEqual(commands, ['bundle.restoreSession']);
+        return new Response(new Uint8Array(1), { status: 206, headers: { 'Content-Range': 'bytes 0-0/32' } });
+    };
+    await withGlobals({ window, fetch }, async () => {
+        const source = await openDsdRangeSource({ mediaSource: new AndroidDocumentFile(MUSIC).mediaSource });
+        try {
+            await assert.rejects(source.read(1, 2), { code: 'DSD_RANGE' });
+            assert.deepEqual(ranges, ['bytes=0-0', 'bytes=0-0', 'bytes=1-2', 'bytes=1-2']);
+            await assert.rejects(openDsdRangeSource({ path: 'https://example.test/music.dsf' }), { code: 'DSD_RANGE' });
+            assert.deepEqual(commands, ['bundle.restoreSession', 'bundle.restoreSession']);
+            assert.equal(ranges.length, 5);
+        } finally { await source.dispose(); }
+    });
 });
 
 test('Core Audio plays decoded iOS Files and paired media over the native file stream with gapless off', async () => {
@@ -498,6 +567,42 @@ test('Browser live MIDI reaches the current AU worklet generation and retired ar
     });
 });
 
+test('Files releases the active directory snapshot when a scan stops between pages', async () => {
+    const requests = [];
+    const win = makeWindow((command, payload) => {
+        assert.equal(command, 'documents.list');
+        requests.push(payload);
+        return { entries: [MUSIC], nextOffset: payload.offset + 1, listing: 'scan' };
+    });
+    await withGlobals({ window: win }, async () => {
+        const files = new AndroidLibraryFilesystem({ rootHandle: { androidUri: URI } });
+        const iterator = files.entries();
+        await iterator.next();
+        await iterator.next();
+        await iterator.return();
+    });
+    assert.deepEqual(requests.map(p => [p.offset, p.listing, p.cancel]), [
+        [0, undefined, undefined], [1, 'scan', false], [2, 'scan', true]
+    ]);
+});
+
+test('cancelling during the final iOS export write discards the temporary file before sharing', async () => {
+    const abort = new AbortController();
+    const requests = [];
+    const win = makeWindow((command, payload) => {
+        if (command.startsWith('documents.')) requests.push(command);
+        if (command === 'documents.pick') return { uri: URI, share: true };
+        if (command === 'documents.write') abort.abort();
+        if (command === 'documents.discardExport') assert.equal(payload.uri, URI);
+        return {};
+    });
+    await withGlobals({ window: win }, async () => {
+        await assert.rejects(exportAndroidFile(new Blob(['backup']), 'data.zip', key => key, { signal: abort.signal }),
+            { name: 'AbortError' });
+    });
+    assert.deepEqual(requests, ['documents.pick', 'documents.write', 'documents.discardExport']);
+});
+
 test('Core Audio exchanges AU presets through Files and ignores a selection completed after plugin removal', async () => {
     const plugin = { id: 7, displayName: 'Filter / EQ', _running: true };
     const bytes = Buffer.from('<plist version="1.0"><dict><key>name</key><string>Filtré</string></dict></plist>');
@@ -596,12 +701,20 @@ function makeParameterEditorDocument() {
             element.remove = () => element.parentNode.removeChild(element);
         } else if (tag === 'input') {
             Object.defineProperty(element, 'valueAsNumber', { get: () => Number(element.value) });
-            element.checkValidity = () => element.valueAsNumber >= Number(element.min) && element.valueAsNumber <= Number(element.max);
         }
         return element;
     };
     doc.body.append = child => doc.body.appendChild(child);
     return doc;
+}
+
+async function makeParameterEditorPlugin(document, properties) {
+    const window = {};
+    const source = await readFile(new URL('../../plugins/plugin-base.js', import.meta.url), 'utf8');
+    const PluginBase = vm.runInNewContext(`${source}\nPluginBase;`, {
+        window, document, bindEffeTuneNumberInput: bindNumberInput
+    });
+    return Object.assign(Object.create(PluginBase.prototype), properties);
 }
 
 test('the Web Audio AU parameter editor saves native state after the last pending edit', async () => {
@@ -622,8 +735,10 @@ test('the Web Audio AU parameter editor saves native state after the last pendin
     win.document = makeParameterEditorDocument();
     const node = win.workletNode = { port: { postMessage() {} } };
     const host = new IOSPluginHost(win);
-    const plugin = { id: 8, cid: '0123456789ABCDEF01234567', displayName: 'Filter', _stateRev: 2,
-        getParameters: () => ({ st: '' }), _handleMessage: ({ data }) => notices.push(data) };
+    const plugin = await makeParameterEditorPlugin(win.document, {
+        id: 8, cid: '0123456789ABCDEF01234567', displayName: 'Filter', _stateRev: 2,
+        getParameters: () => ({ st: '' }), _handleMessage: ({ data }) => notices.push(data)
+    });
     host.handleWorkletMessage(node, { type: 'iosAudioUnitPrepare', id: 8, generation: 1, cid: plugin.cid,
         channels: 2, frames: 128, bufferFrames: 384, sampleRate: 48000, stateRev: 2 }, () => plugin);
     await turn();
@@ -631,11 +746,12 @@ test('the Web Audio AU parameter editor saves native state after the last pendin
     await turn();
     const dialog = win.document.body.lastElementChild;
     assert.equal(dialog.open, true);
-    const input = win.document.allElements.find(element => element.tagName === 'INPUT');
-    assert.equal(input.value, '25');
+    const input = win.document.allElements.find(element => element.type === 'number');
+    assert.equal(Number(input.value), 25);
     input.value = '50';
+    await input.dispatchEvent('input');
     await input.dispatchEvent('change');
-    await dialog.lastElementChild.dispatchEvent('click');
+    await dialog.children[0].lastElementChild.dispatchEvent('click');
     assert.equal(win.document.body.lastElementChild, null);
     assert.equal(commands.some(([command]) => command === 'au.state'), false);
     edit.resolve();
@@ -654,17 +770,21 @@ test('the Core Audio AU editor omits invalid parameter ranges and sends edits in
     win.document = makeParameterEditorDocument();
     const host = new IOSPluginHost(win);
     const sent = [], closed = Promise.withResolvers();
-    const dialog = host.openCoreAudioParameterEditor({ id: 3, displayName: 'Balance' }, [
+    const plugin = await makeParameterEditorPlugin(win.document, { id: 3, displayName: 'Balance' });
+    const dialog = host.openCoreAudioParameterEditor(plugin, [
         { pid: 2, name: 'Pan', min: -100, max: 100, value: 0.5 },
         { pid: 3, name: 'Constant', min: 1, max: 1, value: 0 }
     ], message => sent.push(message), updates => closed.resolve(updates));
     const inputs = win.document.allElements.filter(element => element.tagName === 'INPUT');
-    assert.equal(inputs.length, 1);
-    const [input] = inputs;
-    assert.equal(input.value, '0');
+    assert.equal(inputs.length, 2);
+    const [slider, input] = inputs;
+    assert.equal(Number(input.value), 0);
     input.value = '120';
-    await input.dispatchEvent('change');
+    await input.dispatchEvent('input');
     input.value = '-50';
+    await input.dispatchEvent('input');
+    assert.equal(Number(slider.value), -50);
+    assert.deepEqual(sent, []);
     await input.dispatchEvent('change');
     await dialog.close();
     await closed.promise;

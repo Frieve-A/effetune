@@ -17,7 +17,7 @@ const publicOrigin = 'https://effetune.frieve.com';
 const read = file => readFile(new URL(file, import.meta.url), 'utf8');
 const documentHtml = await read('../../effetune.html');
 const csp = documentHtml.match(/<meta http-equiv="Content-Security-Policy"[^>]+>/)[0];
-const header = documentHtml.slice(documentHtml.indexOf('    <div class="title-container">'), documentHtml.indexOf('    <div class="main-container">'));
+const header = documentHtml.slice(documentHtml.indexOf('    <div class="title-container"'), documentHtml.indexOf('    <div class="main-container">'));
 const css = (await Promise.all(['effetune-theme.css', 'effetune.css', 'effetune-mobile.css', 'effetune-network-music.css'].map(file => read(`../../css/${file}`)))).join('\n').replace('@import url("effetune-theme.css");', '');
 let volumeCode;
 const volumeScope = { window: {}, PluginBase: class { registerProcessor(code) { volumeCode = code; } } };

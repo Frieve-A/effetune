@@ -2,6 +2,7 @@
 #include "frequency_preview.h"
 #include "output_stage.h"
 #include "power.h"
+#include "resampler.h"
 #include "spectrum.h"
 #include "stream_boundaries.h"
 #include "telemetry.h"
@@ -28,6 +29,7 @@ struct SessionFormat {
   std::uint32_t outputChannels = 2;
   std::uint32_t periodFrames = 128;
   std::uint32_t deviceRate = 0, captureRate = 0;
+  ResamplerQuality resamplerQuality = ResamplerQuality::Standard;
   std::uint32_t width() const noexcept;
   // Largest session-rate block one device period renders in a single pass.
   std::uint32_t blockFrames() const noexcept;

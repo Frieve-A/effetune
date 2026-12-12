@@ -16,9 +16,9 @@ const DEFAULT_SUMMARY = path.join(
   'dsp-library-goldens-summary.json'
 );
 const EXPECTED_BACKENDS = Object.freeze({
-  'python-native': 1060,
-  'javascript-baseline': 1060,
-  'javascript-simd': 1060
+  'python-native': 1061,
+  'javascript-baseline': 1061,
+  'javascript-simd': 1061
 });
 const SOUND_FONT_FIXTURE = path.join(
   REPOSITORY_ROOT,
@@ -1457,9 +1457,9 @@ export async function runAcceptance(options = {}) {
     status: 'failed'
   };
   if (inventorySummary.effects !== 114 ||
-      inventorySummary.total !== 1060 ||
+      inventorySummary.total !== 1061 ||
       inventorySummary.assetCases !== 35 ||
-      inventorySummary.eventCases !== 171) {
+      inventorySummary.eventCases !== 172) {
     throw new Error(
       `Frozen inventory mismatch: ${JSON.stringify(inventorySummary)}`
     );

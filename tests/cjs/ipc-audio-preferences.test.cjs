@@ -51,6 +51,7 @@ test('only fresh desktop profiles receive the native audio driver by default', a
   assert.equal((await loadFresh()).preferences.audioDriver, driver);
   assert.equal((await loadFresh()).preferences.inputDeviceId, noInput);
   assert.equal((await loadFresh()).preferences.outputDeviceId, 'default');
+  assert.equal((await loadFresh()).preferences.resamplingQuality, 'standard');
 
   const existing = path.join(root, 'existing');
   await fs.mkdir(existing);
@@ -202,6 +203,14 @@ test('Electron keeps the existing silent-input in-place policy', () => {
     { applyInPlace: 'silent-input' },
     noInput
   ), false);
+  for (const [resamplingQuality, expected] of [['standard', true], ['high', false]]) {
+    assert.equal(canPersistAudioPreferencesWithoutReload(
+      { ...previous, audioDriver: 'miniaudio' },
+      { inputDeviceId: noInput, resamplingQuality },
+      { applyInPlace: 'silent-input' },
+      noInput
+    ), expected);
+  }
 });
 
 function registerAudioPreferencesHandlers(userDataPath, mainWindow) {
@@ -413,7 +422,7 @@ test('registered Electron IPC keeps a drifted renderer mirror out of the stored 
     outputChannels: 2,
     latencyHint: 'interactive'
   };
-  const normalizedPreferences = { ...storedPreferences, audioDriver: 'standard',
+  const normalizedPreferences = { ...storedPreferences, audioDriver: 'standard', resamplingQuality: 'standard',
     replayGainTarget: 'manual', replayGainAutoCoverage: 95, replayGainPeakCeilingDb: 0,
     replayGainSource: 'library', replayGainAnalyzeBeforePlay: false, replayGainTagTargetLufs: -18 };
 

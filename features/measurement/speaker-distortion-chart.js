@@ -45,6 +45,57 @@ const DOTTED_EXTRA = 0.6;
 const FILL_OPACITY = 0.14;
 export const LIMIT_OPACITY = 0.15;
 
+/** Span of a sweep point, using geometric midpoints between the 1/24-octave samples. */
+export function sweepSpan(frequencies, k) {
+    const f = frequencies[k];
+    const halfStep = 2 ** (1 / 48);
+    return {
+        lo: k > 0 ? Math.sqrt(frequencies[k - 1] * f) : f / halfStep,
+        hi: k < frequencies.length - 1 ? Math.sqrt(f * frequencies[k + 1]) : f * halfStep
+    };
+}
+
+function reductionPoints(measured, predicted) {
+    const points = measured.map((point, k) => (point && predicted[k]
+        ? { x: point.x, top: point.y, bottom: predicted[k].y } : null));
+    return points.flatMap((point, k) => {
+        if (!point) return [null];
+        const difference = point.top - point.bottom;
+        const previous = points[k - 1];
+        if (!previous) return [difference > 0 ? point : null];
+        const previousDifference = previous.top - previous.bottom;
+        if ((difference > 0) === (previousDifference > 0)) return [difference > 0 ? point : null];
+
+        // The plotted segments are linear in dB and log frequency.
+        const fraction = previousDifference / (previousDifference - difference);
+        const x = previous.x * (point.x / previous.x) ** fraction;
+        const y = previous.top + fraction * (point.top - previous.top);
+        const crossing = { x, top: y, bottom: y };
+        return difference > 0 ? [crossing, point] : [crossing, null];
+    });
+}
+
+/** Chart items for a measured single-tone harmonic and any predicted residuals. */
+export function singleToneItems(view, color, expected, texts, unmasked = true) {
+    const at = (k, y) => ({ x: view.frequencies[k], ...sweepSpan(view.frequencies, k), y });
+    const series = values => values.map((y, k) =>
+        (y === null || (!unmasked && view.noise[k] !== null && y <= view.noise[k]) ? null : at(k, y)));
+    const floor = {
+        kind: 'area', color: '--sdc-lim', opacity: LIMIT_OPACITY,
+        points: view.noise.map((top, k) => (top === null ? null : { ...at(k, top), top, bottom: -Infinity }))
+    };
+    const lines = [{ points: series(view.measured), text: texts.measured, color, width: 2.4 },
+        ...expected.map(line => ({ points: series(line.values), text: line.text, color: line.color,
+            width: 2.2, dash: '2 3' }))];
+    const reductions = expected.flatMap((line, k) => (line.shadeReduction ? [{
+        kind: 'area', color: line.color, opacity: FILL_OPACITY, skipLone: true,
+        points: reductionPoints(lines[0].points, lines[k + 1].points)
+    }] : []));
+    return [floor, ...reductions, ...lines.map(line => ({ ...line, kind: 'curve' })),
+        ...lines.map(line => ({ ...line, kind: 'legend' })),
+        { ...floor, kind: 'legend', text: texts.floor, square: true }];
+}
+
 // Both host pages define every --sdc-* colour from the theme tokens.
 const color = token => `var(${token})`;
 const round = value => Math.round(value * 100) / 100;
@@ -132,7 +183,7 @@ function distortionItems(spec) {
     const perSet = spec.sets.map(set => {
         const sums = setSums(spec.channel, spec.length, set, display);
         const measured = measuredOf(sums);
-        const afterMeasured = (k, value) => (measured[k] === null ? null : value);
+        const afterMeasured = (k, value) => (!spec.unmasked && measured[k] === null ? null : value);
         const atScale = s => series(display, (group, k) =>
             afterMeasured(k, test(sums[k].power(s), sums[k].x, sums[k].limit)));
         let corrected = null;
@@ -206,7 +257,7 @@ function distortionItems(spec) {
         items.push({
             kind: 'area', set: entry.set, hoverOnly: entry !== emph, color: SET_TOKENS[entry.set],
             opacity: FILL_OPACITY,
-            points: entry.measured.map((point, k) => (entry.corrected[k] === null ? null : {
+            points: entry.measured.map((point, k) => (!point || entry.corrected[k] === null ? null : {
                 x: point.x, lo: point.lo, hi: point.hi, top: point.y, bottom: entry.corrected[k].y
             }))
         });
@@ -269,7 +320,7 @@ function distortionItems(spec) {
 
     let note = null;
     if (odd) note = texts.noteOdd;
-    else if (!perSet.some(entry => isDrawn(entry.measured))) note = texts.noteAllBelow;
+    else if (!withCorrected.length && !perSet.some(entry => isDrawn(entry.measured))) note = texts.noteAllBelow;
     else if (allBelowWith) note = texts.noteAllBelowWith;
     if (note) items.push({ kind: 'note', text: note });
     return items;
@@ -370,6 +421,21 @@ function wrapText(text, size, maxWidth, textWidth) {
  */
 function layoutLogFrequencyChart(frame, items, textWidth = estimateTextWidth) {
     const inset = Boolean(frame.inset);
+    if (inset) {
+        // Grow the full-canvas range in whole 10 dB steps to leave room at the edges.
+        let { yMin, yMax } = frame;
+        for (const item of items) {
+            if (item.kind !== 'curve') continue;
+            for (const point of item.points) {
+                if (!Number.isFinite(point?.y)) continue;
+                while (point.y < yMin + INSET_CURVE_CLEARANCE) yMin -= 10;
+                while (point.y > yMax - INSET_CURVE_CLEARANCE) yMax += 10;
+            }
+        }
+        const yTicks = [];
+        for (let v = Math.floor(yMax / 10) * 10; v >= yMin; v -= 10) yTicks.push(v);
+        frame = { ...frame, yMin, yMax, yTicks };
+    }
     const { width, height } = frame;
     const tickFont = TICK_FONT;
     const tickLabel = frame.yTickLabel ?? minusSign;
@@ -492,9 +558,9 @@ function layoutLogFrequencyChart(frame, items, textWidth = estimateTextWidth) {
                 }
             }
         } else if (item.kind === 'area') {
-            // The shaded change between two curves (an area of a level) has nothing to fill at a lone point.
+            // The shaded change between two curves has nothing to fill at a lone point.
             const polygons = runs(item.points, point => [xPixel(point.x), yPixel(point.top), yPixel(point.bottom)],
-                item.set === undefined ? 'band' : 'skip')
+                item.set === undefined && !item.skipLone ? 'band' : 'skip')
                 .map(run => ({
                     tag: 'polygon',
                     attrs: { points: pointList([...run.map(([x, y]) => [x, y]), ...run.reverse().map(([x, , y]) => [x, y])]) },
@@ -547,28 +613,10 @@ function layoutLogFrequencyChart(frame, items, textWidth = estimateTextWidth) {
 export function buildDistortionChart(spec, textWidth = estimateTextWidth) {
     const texts = spec.texts;
     const items = distortionItems(spec);
-    let { yMin, yMax } = DISTORTION_FRAME;
-    let yTicks = DISTORTION_Y_TICKS;
-    // The inset plot fills its box, so no curve may run along an edge: the range grows in whole 10 dB steps until
-    // every drawn curve is inside it (an area may still leave through an edge).
-    if (spec.inset) {
-        for (const item of items) {
-            if (item.kind !== 'curve') continue;
-            for (const point of item.points) {
-                if (!Number.isFinite(point?.y)) continue;
-                while (point.y < yMin + INSET_CURVE_CLEARANCE) yMin -= 10;
-                while (point.y > yMax - INSET_CURVE_CLEARANCE) yMax += 10;
-            }
-        }
-        yTicks = [];
-        for (let v = Math.floor(yMax / 10) * 10; v >= yMin; v -= 10) yTicks.push(v);
-    }
     return layoutLogFrequencyChart({
         width: spec.width ?? 640,
         ...DISTORTION_FRAME,
-        yMin,
-        yMax,
-        yTicks,
+        yTicks: DISTORTION_Y_TICKS,
         yTitle: texts.yTitle,
         xMax: spec.xMax ?? DISTORTION_FRAME.xMax,
         xTitle: texts.xTitle,

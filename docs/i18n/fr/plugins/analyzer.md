@@ -400,9 +400,7 @@ Un outil de visualisation fascinant qui vous permet de voir comment votre musiqu
   - Haut/Bas : son commun aux canaux gauche et droit, comme un contenu centré ou proche du mono
   - Gauche/Droite : différence entre les canaux ou contenu en opposition de phase
   - Les sons beaucoup plus forts d'un côté peuvent apparaître vers les coins étiquetés
-  - Les points verts dansent avec la musique actuelle
-  - La ligne blanche trace les pics musicaux
-  - La ligne blanche des crêtes décroît à chaque échantillon audio, de sorte que son mouvement reste identique quelle que soit la taille des blocs de traitement
+  - Le tracé est plus lumineux là où il se déplace lentement ou repasse plusieurs fois. Le contour des crêtes se resserre avec le temps.
 - **Barre de corrélation** (côté gauche)
   - Montre la corrélation entre les canaux gauche et droit
   - Haut (+1.0) : gauche et droite sont presque identiques, ce qui sonne souvent centré
@@ -426,7 +424,10 @@ Un outil de visualisation fascinant qui vous permet de voir comment votre musiqu
   - Valeurs basses : Voir les changements musicaux rapides
   - Valeurs hautes : Voir les motifs sonores globaux
   - Par défaut : 100 ms convient bien à la plupart des musiques
-- **Gain** (0 à 24 dB ; valeur par défaut : 0 dB) - Agrandit uniquement les points et la courbe des crêtes dans le losange. Augmentez la valeur pour mieux voir les motifs des passages à faible niveau. Le son et les indications de corrélation et d'équilibre restent inchangés.
+- **Decay** (1–1000 ms) - Durée nécessaire pour que la luminosité d’un point ou d’un segment tombe à 10 % (20 ms par défaut). Réduisez-la pour suivre les mouvements récents ou augmentez-la pour prolonger la trace dans la limite fixée par **Window**.
+- **Gain** (0 à 24 dB ; valeur par défaut : 0 dB) - Agrandit uniquement le tracé et la courbe des crêtes dans le losange. Augmentez la valeur pour mieux voir les motifs des passages à faible niveau. Le son et les indications de corrélation et d'équilibre restent inchangés.
+- **Display** - **Dots** (par défaut) affiche un point par échantillon. **Lissajous** relie les échantillons successifs par des segments de droite. Si les lignes se chevauchent trop, réduisez **Window**.
+- **Peak** - Affiche ou masque le contour des crêtes récentes dans chaque direction. Activé par défaut.
 
 ### Profiter de Votre Musique
 1. **Observez Différents Styles**

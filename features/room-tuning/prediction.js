@@ -1,8 +1,19 @@
-import { add,sub,dot,unit,distance,vec,containsAir } from './geometry.js';
-import { acousticGeometry,baseGeometry,surfaceRegions,acousticSolids,sceneObjects,reflectedPaths,decay } from './acoustics.js';
+import { add,sub,dot,norm,unit,distance,scale,vec,containsAir } from './geometry.js';
+import { acousticGeometry,baseGeometry,surfaceRegions,acousticSolids,sceneObjects,sourceDirectionality,reflectedPaths,decay } from './acoustics.js';
 import { interpolateBand,OCTAVES } from './materials.js';
 import { SOUND_SPEED,interpolation,modeSample,residualField } from './modal.js';
 
+export const METRIC_LABELS={
+    bass:'bassScore',seats:'seatScore',reflections:'reflectionScore',
+    symmetry:'symmetryScore',reverb:'reverbScore',sweetSpot:'sweetSpotScore'
+};
+export const METRICS=Object.keys(METRIC_LABELS);
+export const WEIGHT_PRESETS={
+    balanced:{bass:30,seats:20,reflections:20,symmetry:10,reverb:20,sweetSpot:10},
+    bass:{bass:60,seats:20,reflections:10,symmetry:10,reverb:10,sweetSpot:10},
+    imaging:{bass:10,seats:10,reflections:50,symmetry:40,reverb:10,sweetSpot:40},
+    seats:{bass:20,seats:60,reflections:10,symmetry:10,reverb:10,sweetSpot:20}
+};
 export const VARIANTS=[
     {position:0,scale:1,damping:1},
     {position:-0.05,scale:0.98,damping:0.7},{position:0.05,scale:1.02,damping:1.3},
@@ -14,6 +25,19 @@ const db=p=>10*Math.log10(Math.max(1e-16,p));
 const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:0;
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 const score=(v,good,bad)=>100*clamp((bad-v)/(bad-good),0,1);
+export function totalScore(metrics,weights) {
+    const available=METRICS.filter(key=>metrics[key]!=null);
+    const equal=available.every(key=>weights[key]===0);
+    const applied={};
+    let sum=0,total=0;
+    for(const key of available) {
+        const weight=equal?1:weights[key];
+        applied[key]=weight;
+        sum+=metrics[key]*weight;
+        total+=weight;
+    }
+    return {score:total?sum/total:null,weights:applied};
+}
 export function robustChange(nominal,changes) {
     return nominal>0 && changes.length>0 && changes.every(v=>v>=0.5*nominal);
 }
@@ -40,6 +64,16 @@ function preparePair(source,seat,table,variant,index,fixed,reciprocal) {
     const residual=residualField(table,fixed||anchor);
     return {moving:modeSample(table,moving),fixed:modeSample(table,anchor),anchor,
         residual:weights.indices.reduce((s,i,j)=>s+(residual[table.indices?table.indices[i]:i]||0)*weights.weights[j],0)};
+}
+function prepareRadiation(source,seat,table,variant,index,options) {
+    const reciprocal=options.reciprocal,fixed=options.fixedSeats?.[seat.id];
+    if(source.radiation!=='dipole')return preparePair(source,seat,table,variant,index,fixed,reciprocal);
+    // Keep the opposed sources inside the represented speaker along its acoustic axis.
+    const offset=scale(source.pose.axes[1],Math.min(0.30,source.depth)/2);
+    const anchor=reciprocal?null:fixed;
+    const positive=preparePair({...source,center:add(source.center,offset)},seat,table,variant,index,anchor,reciprocal);
+    positive.negative=preparePair({...source,center:sub(source.center,offset)},seat,table,variant,index,anchor,reciprocal);
+    return positive;
 }
 const receiverCache=new WeakMap();
 function receiverMatrix(table,loss,pair,variant,frequencies,transition) {
@@ -76,24 +110,33 @@ function crossoverGain(source,f,system,hasSub) {
     const ratio=(f/(system.crossover||80))**4;
     return (source.type==='subwoofer'?1:ratio)/(1+ratio);
 }
-function lowTransfer(f,pair,coefficients,source,system,hasSub,delay) {
-    const [real,imag]=modalGreen(pair,coefficients);
+const sourceGain=source=>source.type==='subwoofer'?10**((source.gainDb??0)/20):1;
+const sourcePower=(source,f,system,hasSub)=>(sourceGain(source)*crossoverGain(source,f,system,hasSub))**2;
+function lowTransfer(f,pair,coefficients,source,system,hasSub,offset,gainScale,negativeCoefficients) {
+    let [real,imag]=modalGreen(pair,coefficients);
+    if(pair.negative){
+        const [negativeReal,negativeImag]=modalGreen(pair.negative,negativeCoefficients);
+        real-=negativeReal;imag-=negativeImag;
+    }
     const isSub=source.type==='subwoofer';
     const extension=isSub?22:source.subtype==='floorstanding'?35:55;
     const rolloff=1/Math.sqrt(1+(extension/f)**4);
     const crossover=crossoverGain(source,f,system,hasSub);
-    const gain=4*Math.PI*rolloff*crossover;
-    const phase=2*Math.PI*f*delay/SOUND_SPEED,c=Math.cos(phase),s=Math.sin(phase);
+    const gain=4*Math.PI*rolloff*crossover*gainScale;
+    const phase=2*Math.PI*f*offset/SOUND_SPEED,c=Math.cos(phase),s=Math.sin(phase);
     return [(real*c-imag*s)*gain,(imag*c+real*s)*gain];
 }
 function evaluateVariant(scene,table,project,sources,seats,paths,transition,variant,options) {
     const responses=[];
     const refDistances=sources.map(source=>distance(source.center,options.alignmentSeat||seats[0].center));
     // The stereo mains share a clock and keep their original phase difference.
-    // Align each sub to the mean direct arrival of the mains at the primary seat.
+    // Automatic alignment matches the mean direct arrival of the mains at the primary seat.
     const mainDistances=refDistances.filter((_,i)=>sources[i].type==='speaker');
     const reference=avg(mainDistances.length?mainDistances:refDistances);
-    const subOffsets=sources.map((source,i)=>source.type==='subwoofer'?refDistances[i]-reference:0);
+    const subOffsets=sources.map((source,i)=>source.type!=='subwoofer'?0:
+        source.delayMs==null?refDistances[i]-reference:-source.delayMs*SOUND_SPEED/1000);
+    const gains=sources.map(sourceGain);
+    const signedGains=gains.map((gain,i)=>gain*(sources[i].polarity??1));
     const hasSub=sources.some(o=>o.type==='subwoofer');
     const frequencies=options.frequencies||FREQUENCIES;
     const specular=paths.map(row=>row.map(({directPower,paths:reflections})=>OCTAVES.map((_,i)=>
@@ -102,15 +145,20 @@ function evaluateVariant(scene,table,project,sources,seats,paths,transition,vari
     seats.forEach((seat,j)=>{
         const tracks=new Map();
         for(const key of [...new Set([...sources.map(s=>s.channel||'Sub'),'combined'])]) tracks.set(key,new Float32Array(frequencies.length));
-        const pairs=sources.map((source,i)=>preparePair(source,seat,table,variant,i,options.fixedSeats?.[seat.id],options.reciprocal));
-        const matrices=pairs.map(pair=>receiverMatrix(table,scene.decay.rates,pair,variant,frequencies,transition));
+        const pairs=sources.map((source,i)=>prepareRadiation(source,seat,table,variant,i,options));
+        const matrices=pairs.map(pair=>{
+            const matrix=receiverMatrix(table,scene.decay.rates,pair,variant,frequencies,transition);
+            if(pair.negative)pair.negativeMatrix=receiverMatrix(table,scene.decay.rates,pair.negative,variant,frequencies,transition);
+            return matrix;
+        });
         frequencies.forEach((f,k)=>{
             const t=clamp(Math.log2(f/transition)+0.5,0,1);
             const sum=new Map();
             sources.forEach((source,i)=>{
                 const key=source.channel||'Sub';
-                const [r,im]=t<1?lowTransfer(f,pairs[i],matrices[i][k],source,project.system,hasSub,subOffsets[i]):[0,0];
-                const high=crossoverGain(source,f,project.system,hasSub)**2*interpolateBand(specular[j][i],f);
+                const pair=pairs[i];
+                const [r,im]=t<1?lowTransfer(f,pair,matrices[i][k],source,project.system,hasSub,subOffsets[i],signedGains[i],pair.negativeMatrix?.[k]):[0,0];
+                const high=(gains[i]*crossoverGain(source,f,project.system,hasSub))**2*interpolateBand(specular[j][i],f);
                 for(const name of [key,'combined']) {
                     const acc=sum.get(name)||[0,0,0]; acc[0]+=r;acc[1]+=im;acc[2]+=high;sum.set(name,acc);
                 }
@@ -121,9 +169,52 @@ function evaluateVariant(scene,table,project,sources,seats,paths,transition,vari
     });
     return responses;
 }
+// Simonsen (1984), as plotted in Linkwitz, "Stereo recording angles":
+// either 1.1 ms or 15 dB shifts the image to one speaker. Approximate their trade-off linearly.
+const IMAGE_DELAY_SECONDS=0.0011,IMAGE_LEVEL_DB=15;
+const IMAGE_PATH=IMAGE_DELAY_SECONDS*SOUND_SPEED;
+const GOOD_CM=100*IMAGE_PATH; // Full width at half shift for distant speakers at ±30°.
+function sweetSpotWidth(main,left,right) {
+    const leftGain=sourceDirectionality(left),rightGain=sourceDirectionality(right);
+    function imageAt(cm) {
+        const point=add(main.center,scale(main.pose.axes[0],cm/100));
+        const l=sub(point,left.center),r=sub(point,right.center);
+        const dl=norm(l),dr=norm(r);
+        const levelL=db(leftGain(l,3)/Math.max(dl,0.05)**2);
+        const levelR=db(rightGain(r,3)/Math.max(dr,0.05)**2);
+        return (dr-dl)/IMAGE_PATH+(levelL-levelR)/IMAGE_LEVEL_DB;
+    }
+    const center=imageAt(0);
+    function extent(sign) {
+        let previous=0;
+        for(let cm=1;cm<=60;cm++) {
+            const shift=Math.abs(imageAt(sign*cm)-center);
+            if(shift>0.5) return cm-1+(0.5-previous)/(shift-previous);
+            previous=shift;
+        }
+        return 60;
+    }
+    return extent(-1)+extent(1);
+}
+function stereoGeometry(main,sources) {
+    const left=sources.find(o=>o.channel==='L'),right=sources.find(o=>o.channel==='R');
+    if(!left||!right) return {distanceCm:null,angleDegrees:null,sweetSpotCm:null,sweetSpot:null};
+    const dl=distance(main.center,left.center),dr=distance(main.center,right.center);
+    const base=unit(sub(right.center,left.center));
+    const opening=o=>Math.asin(clamp(Math.abs(dot(unit(sub(o.center,main.center)),base)),0,1));
+    const angleDegrees=Math.abs(opening(left)-opening(right))*180/Math.PI;
+    const sweetSpotCm=sweetSpotWidth(main,left,right);
+    // Narrower angles can widen the listening area, but should not earn an extra score.
+    const radius=(dl+dr)/2;
+    const front=add(main.center,scale(main.pose.axes[1],radius*Math.cos(Math.PI/6)));
+    const side=scale(main.pose.axes[0],radius/2);
+    const reference=sweetSpotWidth(main,{center:sub(front,side),radiation:'omni'},{center:add(front,side),radiation:'omni'});
+    return {distanceCm:Math.abs(dl-dr)*100,angleDegrees,sweetSpotCm,sweetSpot:score(Math.min(sweetSpotCm,reference),GOOD_CM,10)};
+}
+
 const smoothingCache=new WeakMap();
-function assess(frequencies,responses,scene,sources,seats,paths,preset,system) {
-    const main=seats[0],left=sources.find(o=>o.channel==='L'),right=sources.find(o=>o.channel==='R');
+function assess(frequencies,responses,scene,sources,seats,paths,stereo,system,weights) {
+    const main=seats[0];
     const track=(id,source)=>responses.find(r=>r.seatId===id&&r.source===source)?.levels;
     let bands=smoothingCache.get(frequencies);
     if(!bands) {
@@ -142,38 +233,32 @@ function assess(frequencies,responses,scene,sources,seats,paths,preset,system) {
         const a=seats.map(s=>track(s.id,'combined')[i]);
         return ((Math.max(...a)-Math.min(...a))/2)**2;
     })));
-    const powerGains=sources.map(o=>crossoverGain(o,1000,system,sources.some(s=>s.type==='subwoofer'))**2);
+    const hasSub=sources.some(s=>s.type==='subwoofer');
+    const powerGains=sources.map(o=>sourcePower(o,1000,system,hasSub));
     const first=paths[0].flatMap((s,i)=>s.paths.filter(p=>p.order===1 && p.delayMs<=20).map(p=>({p,power:p.power[3]*powerGains[i]})));
     const direct=paths[0].reduce((s,p,i)=>s+p.directPower[3]*powerGains[i],0);
     const refRatio=first.reduce((s,r)=>s+r.power,0)/Math.max(1e-10,direct);
     const strongest=first.reduce((a,r)=>!a||a.power<r.power?r:a,null)?.p;
     const channelRatios=paths[0].map(channel=>channel.paths.filter(p=>p.delayMs<=20).reduce((s,p)=>
-        s+p.power[3]*(preset==='imaging' && Math.abs(p.normal.z)<0.5?1.5:1),0)/Math.max(1e-10,channel.directPower[3]));
+        s+p.power[3],0)/Math.max(1e-10,channel.directPower[3]));
     const early=channelRatios.reduce((sum,v,i)=>sum+v*powerGains[i],0)/powerGains.reduce((sum,v)=>sum+v,0);
     const audibleRatios=channelRatios.filter((_,i)=>powerGains[i]>=0.0001);
     const imbalance=audibleRatios.length?Math.max(...audibleRatios)-Math.min(...audibleRatios):0;
-    let distanceCm=null,angleDegrees=null;
-    if(left&&right) {
-        distanceCm=Math.abs(distance(main.center,left.center)-distance(main.center,right.center))*100;
-        const base=unit(sub(right.center,left.center));
-        const opening=o=>Math.asin(clamp(Math.abs(dot(unit(sub(o.center,main.center)),base)),0,1));
-        angleDegrees=Math.abs(opening(left)-opening(right))*180/Math.PI;
-    }
-    const target=0.3*Math.cbrt(scene.geometry.volume/100);
-    const targetMin=Math.max(0.18,target*0.8),targetMax=Math.max(0.32,target*1.35);
+    const {distanceCm,angleDegrees,sweetSpotCm,sweetSpot}=stereo;
+    // IEC TR 60268-13 §2.1.2 for domestic rooms. ITU-R BS.1116-3 §8.2.3.1
+    // and EBU Tech 3276 §2.3 for a dedicated room's nominal midband target.
+    const target=clamp(0.25*Math.cbrt(scene.geometry.volume/100),0.20,0.40);
+    const targetMin=scene.room.type==='dedicated'?target-0.05:0.30;
+    const targetMax=scene.room.type==='dedicated'?target+0.05:0.60;
     const rt60=(scene.decay.bands[2]+scene.decay.bands[3])/2;
     const reverbPenalty=avg(scene.decay.bands.map(v=>Math.max(0,Math.log2(v/targetMax),Math.log2(targetMin/v))))+
         0.1*Math.abs(Math.log2(scene.decay.bands[1]/scene.decay.bands[4]));
     const metrics={bass:score(penalty,0,11),seats:spread===null?null:score(spread,0,8),
         reflections:score(db(early)+0.2*imbalance,-8,10),
         symmetry:distanceCm===null?null:score(Math.max(0,distanceCm-2)/60+Math.max(0,angleDegrees-1)/35,0,1),
-        reverb:score(reverbPenalty,0,2.6)};
-    const weights=({bass:[6,2,1,1,1],imaging:[1,1,5,4,1],seats:[2,6,1,1,1],
-        bassFirst:[6,2,1,1,1],imagingFirst:[1,1,5,4,1],allSeats:[2,6,1,1,1]})[preset]||[3,2,2,1,2];
-    let sum=0,total=0;
-    Object.values(metrics).forEach((v,i)=>{if(v!==null) {sum+=v*weights[i];total+=weights[i];}});
-    return {score:sum/total,metrics,bassDips:deviations,physical:{dipDb:deepest,dipHz,seatSpreadDb:spread,reflectionDb:db(refRatio),
-        strongestFace:strongest?.faceId??null,rt60,targetMin,targetMax,distanceCm,angleDegrees}};
+        reverb:score(reverbPenalty,0,2.6),sweetSpot};
+    return {...totalScore(metrics,weights),metrics,bassDips:deviations,physical:{dipDb:deepest,dipHz,seatSpreadDb:spread,reflectionDb:db(refRatio),
+        strongestFace:strongest?.faceId??null,rt60,targetMin,targetMax,distanceCm,angleDegrees,sweetSpotCm}};
 }
 
 export function predictRoom(project,layout,table,options={}) {
@@ -188,18 +273,20 @@ export function predictRoom(project,layout,table,options={}) {
     const mid=(scene.decay.bands[2]+scene.decay.bands[3])/2;
     const transition=Math.min(table.cutoff*0.64,2000*Math.sqrt(mid/scene.geometry.volume));
     const paths=seats.map(seat=>sources.map(source=>reflectedPaths(scene,source,seat)));
+    const hasSub=sources.some(o=>o.type==='subwoofer');
     const common={frequencies:options.frequencies||FREQUENCIES,transitionHz:transition,
         calibrationReference:{volume:scene.geometry.volume,area:scene.geometry.area,absorbers:scene.decay.absorbers,previous:project.calibration},
         reverb:OCTAVES.map((frequency,i)=>({frequency,seconds:scene.decay.bands[i]})),
         modes:table.frequencies.map((frequency,index)=>({index,frequency,seconds:scene.decay.seconds[index]})).filter(m=>m.frequency>1),
-        reflections:paths[0].flatMap((p,i)=>crossoverGain(sources[i],1000,project.system,sources.some(o=>o.type==='subwoofer'))**2<0.0001?[]:
+        reflections:paths[0].flatMap((p,i)=>sourcePower(sources[i],1000,project.system,hasSub)<0.0001?[]:
             p.paths.filter(path=>path.order===1)),limited:scene.decay.limited};
+    const stereo=stereoGeometry(seats[0],sources);
     const variants=options.dragging?VARIANTS.slice(0,1):VARIANTS;
     let nominal,nominalScores;
     const variantScores=[];
     for(const variant of variants) {
         const responses=evaluateVariant(scene,table,project,sources,seats,paths,transition,variant,options);
-        const scores=assess(common.frequencies,responses,scene,sources,seats,paths,project.optimization.preset,project.system);
+        const scores=assess(common.frequencies,responses,scene,sources,seats,paths,stereo,project.system,project.optimization.weights);
         variantScores.push(scores.score);
         if(!nominal) {
             nominal=responses.map(r=>({...r,low:r.levels.slice(),high:r.levels.slice()}));

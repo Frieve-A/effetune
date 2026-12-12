@@ -61,14 +61,18 @@ final class MidiHost {
             next[id] = endpoint
             let record = ["id": id, "key": id, "type": type, "name": string(kMIDIPropertyDisplayName) ?? "MIDI",
                           "manufacturer": string(kMIDIPropertyManufacturer) ?? ""]
-            if notify && listing[id] != endpoint { emit("midi-connected", record) }
             return record
         }
         let inputs = (0..<MIDIGetNumberOfSources()).compactMap { describe(MIDIGetSource($0), type: "input") }
         let outputs = (0..<MIDIGetNumberOfDestinations()).compactMap { describe(MIDIGetDestination($0), type: "output") }
         for (id, endpoint) in listing where next[id] != endpoint {
             if streams.removeValue(forKey: endpoint) != nil { MIDIPortDisconnectSource(input, endpoint) }
-            if notify && next[id] == nil { emit("midi-disconnected", ["id": id]) }
+            if notify { emit("midi-disconnected", ["id": id]) }
+        }
+        if notify {
+            for record in inputs + outputs {
+                if let id = record["id"], listing[id] != next[id] { emit("midi-connected", record) }
+            }
         }
         listing = next
         return ["inputs": inputs, "outputs": outputs]

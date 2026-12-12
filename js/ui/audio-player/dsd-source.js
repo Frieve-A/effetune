@@ -1,3 +1,4 @@
+import { getIOSBridge, IOS_ORIGIN, isIOSHost } from '../../ios/bridge.js';
 import { getFileExtension } from '../../library/constants.js';
 import { forwardAbort } from '../../utils/forward-abort.js';
 
@@ -54,9 +55,14 @@ export async function openDsdRangeSource(track, { signal } = {}) {
       let validator = null;
       read = async (offset, length) => {
         if (length === 0) return new Uint8Array(0);
-        const response = await fetch(location, { headers: {
-          Range: `bytes=${offset}-${offset + length - 1}`
-        }, signal: controller.signal });
+        const options = { headers: { Range: `bytes=${offset}-${offset + length - 1}` }, signal: controller.signal };
+        let response = await fetch(location, options);
+        if (response.status === 403 && !response.redirected && location.startsWith(IOS_ORIGIN + '/') && isIOSHost()) {
+          await response.body?.cancel();
+          await getIOSBridge().request('bundle.restoreSession');
+          controller.signal.throwIfAborted();
+          response = await fetch(location, options);
+        }
         const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
         const total = match ? Number(match[3]) : NaN;
         if (response.status !== 206 || !match || Number(match[1]) !== offset ||

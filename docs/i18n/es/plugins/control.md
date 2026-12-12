@@ -20,6 +20,8 @@ Envía el audio de esta posición a Network Output y lo deja pasar a los efectos
 
 El efecto Section agrupa varios efectos para que puedas omitir o restaurar esa parte completa de la cadena con un solo conmutador ON/OFF. Cada efecto conserva su propio estado ON/OFF.
 
+Si le das un nombre a una sección, ese nombre aparece junto al de cada efecto que contiene en la cadena.
+
 ### Resumen
 
 - **Nombre**: Section

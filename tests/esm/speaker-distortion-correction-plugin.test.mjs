@@ -9,6 +9,7 @@ import * as chart from '../../features/measurement/speaker-distortion-chart.js';
 import * as figures from '../../features/measurement/speaker-distortion-figures.js';
 import * as constants from '../../js/utils/measurement-dsp/speaker-distortion/constants.js';
 import { oddDecision, playedCheckFig } from '../../js/utils/measurement-dsp/speaker-distortion/check.js';
+import { sweepH2View } from '../../js/utils/measurement-dsp/speaker-distortion/sweep.js';
 import { createSpeakerModel } from '../helpers/speaker-model-fixture.mjs';
 import { instantiateDsp } from '../../js/audio/dsp-wasm-loader.js';
 import { DSP_PARAM_PACKERS } from '../../js/audio/dsp-params.generated.js';
@@ -252,10 +253,14 @@ class PluginBase {
         return row;
     }
 
-    createCheckboxControl() {
+    createCheckboxControl(label, checked, setter) {
         const row = this._document.createElement('div');
         row.className = 'parameter-row checkbox-row';
-        row.append(this._document.createElement('input'));
+        row.dataset.label = label;
+        const input = this._document.createElement('input');
+        input.checked = checked;
+        input.addEventListener('change', event => setter(event.target.checked));
+        row.append(input);
         return row;
     }
 
@@ -297,6 +302,7 @@ function loadPlugin({ sampleRate = 48000, channelCount = 2, records = [], realBa
         ...constants,
         oddDecision,
         playedCheckFig,
+        sweepH2View,
         openMeasurementStore: async () => store,
         drawDistortionChart: (svg, spec) => {
             chartCalls.push(spec);
@@ -1089,6 +1095,76 @@ test('a newer Check again result sets the volume once and without an undo step',
 });
 
 // ---- Figures and texts --------------------------------------------------------
+
+test('graph settings control the noise floor across views and H2 follows correction mode', async () => {
+    const model = createSpeakerModel();
+    const entry = model.channels[0];
+    const frequencies = constants.SWEEP_FREQUENCIES;
+    const k = frequencies.findIndex(frequency => frequency >= 80);
+    const points = () => new Float32Array(frequencies.length).fill(NaN);
+    entry.sweep = { teRe: points(), teIm: points(), noise: points(), gRatio: points() };
+    entry.sweep.teRe[k] = 0.02;
+    entry.sweep.teIm[k] = 0;
+    entry.sweep.noise[k] = 0.015;
+    entry.sweep.gRatio[k] = 1;
+    entry.sweep.teRe[k + 1] = 0.02;
+    entry.sweep.teIm[k + 1] = 0;
+    entry.sweep.noise[k + 1] = 0.015;
+    entry.sweep.gRatio[k + 1] = 1;
+    const response = new Float32Array(2 * frequencies.length);
+    response[2 * k] = 0.01;
+    response[2 * (k + 1)] = 0.05;
+    entry.sweepResponse = { short: response, long: response };
+    const { panel, plugin, runtime, chartCalls } = await readyPlugin(model);
+    let items;
+    runtime.drawLogFrequencyChart = (svg, frame, drawnItems) => {
+        items = drawnItems;
+        return { elements: [], legend: [] };
+    };
+    const graph = channelRow(panel, 'Graph');
+    const parameters = panel.querySelector('.analyzer-parameters');
+    const belowNoise = parameters.querySelector('[data-label="Show below the noise floor"]').querySelector('input');
+    assert.equal(parameters.children.length, 4);
+    assert.equal(chartCalls.at(-1).unmasked, false);
+    const oddRow = plugin._ui.oddRow;
+    const oddOption = oddRow.querySelector('input');
+    oddOption.checked = true;
+    oddOption.dispatch('change');
+    graph.option('h2').click();
+    assert.equal(oddRow.hidden, false);
+    assert.equal(oddOption.disabled, true);
+    assert.equal(items.filter(item => item.kind === 'curve')[1].points[k], null);
+    const noiseFloor = items[0].points[k].top;
+    const saved = plugin.getSerializableParameters();
+    belowNoise.checked = true;
+    belowNoise.dispatch('change');
+    assert.deepEqual(plugin.getSerializableParameters(), saved);
+    const [measured, corrected] = items.filter(item => item.kind === 'curve');
+    assert.equal(measured.points[k].x, frequencies[k]);
+    assert.equal(measured.points[k - 1], null);
+    assert.ok(Math.abs(corrected.points[k].y - (-40)) < 1e-5);
+    assert.ok(corrected.points[k].y < noiseFloor);
+    assert.equal(items[0].points[k].top, noiseFloor);
+    const [, reduction] = items.filter(item => item.kind === 'area');
+    const [reduced, crossing] = reduction.points.filter(Boolean);
+    assert.equal(reduced.x, frequencies[k]);
+    assert.ok(crossing.x > reduced.x && crossing.x < frequencies[k + 1]);
+    assert.equal(crossing.top, crossing.bottom);
+    assert.equal(reduction.points.filter(Boolean).length, 2);
+    plugin.setParameters({ md: 'Add' });
+    const added = items.filter(item => item.kind === 'curve')[1];
+    assert.ok(Math.abs(added.points[k].y - 20 * Math.log10(0.03)) < 1e-5);
+    assert.ok(items.filter(item => item.kind === 'area')[1].points.every(point => point === null));
+    graph.option('allLevels').click();
+    assert.equal(chartCalls.at(-1).unmasked, true);
+    assert.deepEqual(Array.from(chartCalls.at(-1).sets), [...constants.SETS]);
+    assert.equal(oddOption.disabled, false);
+    assert.equal(oddOption.checked, true);
+    assert.equal(plugin._showOdd, true);
+    belowNoise.checked = false;
+    belowNoise.dispatch('change');
+    assert.equal(chartCalls.at(-1).unmasked, false);
+});
 
 test('the record set follows the dv boundaries', async () => {
     const { plugin } = await readyPlugin();

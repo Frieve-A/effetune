@@ -230,6 +230,7 @@ export const PARAMETER_HINTS = Object.freeze({
     }),
     StereoMeterPlugin: Object.freeze({
         wt: { control: 'number', label: 'Window', min: 0.01, max: 1, step: 0.001, unit: 's', scale: 'log' },
+        dc: { control: 'number', label: 'Decay', min: 1, max: 1000, step: 1, unit: 'ms', scale: 'log' },
         gn: { control: 'number', label: 'Gain', min: 0, max: 24, step: 1, unit: 'dB', scale: 'linear' }
     })
 });

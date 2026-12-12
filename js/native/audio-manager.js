@@ -336,6 +336,7 @@ export class NativeAudioManager extends AudioManager {
       // Input frames consumed per pipeline frame; the input FIFO adjusts it to follow the output clock.
       captureRatio:c?.captureRatio ?? null,
       openSettings:settings && {sampleRate:settings.sampleRate,outputChannels:settings.outputChannels,
+        resamplingQuality:settings.resamplingQuality,
         wasapiExclusive:!!settings.wasapiExclusive,...desktopBufferSettings(settings)},
       counters:this.diagnosticCounters ?? {}
     };
@@ -516,6 +517,7 @@ export class NativeAudioManager extends AudioManager {
         catch (error) { console.warn('System Audio input preparation:',error); }
       }
       const settings = {type:'openSession',sampleRate:this.audioContext.sampleRate,
+        ...(this.isElectronNative && {resamplingQuality:this.preferences.resamplingQuality ?? 'standard'}),
         ...(capture && {loopbackEndpointId:capture.groupId}),
         outputChannels:this.preferences.outputChannels || 2,outputDeviceId:this.preferences.outputDeviceId || 'default',
         inputDeviceId:capture || (hardwareInput && permission) ? input : '',

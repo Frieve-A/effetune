@@ -8,7 +8,8 @@
 namespace effetune::audio {
 IoPipeline::IoPipeline(const SessionFormat &format, ClockedFifo *feedRing)
     : sender(format.sampleRate, format.blockFrames()), delay(format.sampleRate, format.width()),
-      feed_(feedRing), output_(format.outputChannels, format.sampleRate, format.deviceRate),
+      feed_(feedRing), output_(format.outputChannels, format.sampleRate, format.deviceRate, false,
+                               format.resamplerQuality),
       pipelineBuffer_(std::size_t(format.width()) * format.blockFrames()),
       inputBuffer_(pipelineBuffer_.size()), marker_(std::size_t{2} * format.blockFrames()) {
   if (!feed_)
@@ -16,7 +17,8 @@ IoPipeline::IoPipeline(const SessionFormat &format, ClockedFifo *feedRing)
   // Feed traverses renderer/main IPC. Capture needs headroom for two device
   // periods.
   feed_->open(format.width(), format.sampleRate, format.sampleRate,
-              std::max(format.sampleRate / 20, 2 * format.periodFrames));
+              std::max(format.sampleRate / 20, 2 * format.periodFrames), false,
+              format.resamplerQuality);
   replaceInput(format, format.inputChannels, format.captureRate);
 }
 
@@ -36,13 +38,15 @@ void IoPipeline::restartDeviceClock() noexcept {
 void IoPipeline::reconfigureDevice(const SessionFormat &format) {
   // A reopen resets device clocks and converter history. Network credit, local
   // delay/gain and user-selected input routes belong to the running pipeline.
-  output_ = Resampler(format.outputChannels, format.sampleRate, format.deviceRate);
+  output_ = Resampler(format.outputChannels, format.sampleRate, format.deviceRate, false,
+                      format.resamplerQuality);
   buffered_ = consumed_ = 0;
   pipelineBuffer_.resize(std::size_t(format.width()) * format.blockFrames());
   inputBuffer_.resize(pipelineBuffer_.size());
   if (feed_) {
     feed_->open(format.width(), format.sampleRate, format.sampleRate,
-                std::max(format.sampleRate / 20, 2 * format.periodFrames));
+                std::max(format.sampleRate / 20, 2 * format.periodFrames), false,
+                format.resamplerQuality);
     replaceInput(format, format.inputChannels, format.captureRate);
   }
 }
@@ -52,7 +56,8 @@ IoPipeline::Capture IoPipeline::prepareInput(const SessionFormat &format, unsign
   if (channels) {
     const auto target = std::ceil(2. * format.periodFrames * sampleRate / format.deviceRate);
     next->open(channels, sampleRate, format.sampleRate,
-               static_cast<std::size_t>(std::clamp(target, 32., 131071.)), true);
+               static_cast<std::size_t>(std::clamp(target, 32., 131071.)), true,
+               format.resamplerQuality);
   }
   return next;
 }

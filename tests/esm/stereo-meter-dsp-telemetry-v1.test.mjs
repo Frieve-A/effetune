@@ -51,6 +51,17 @@ function loadStereoMeter({ hub = null } = {}) {
   }
   vm.runInNewContext(source, {
     window: windowRef,
+    document: {
+      createElement(tag) {
+        assert.equal(tag, 'canvas');
+        const context = {
+          createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData() {},
+          fillRect() {}
+        };
+        return { getContext: () => context };
+      }
+    },
     PluginBase,
     console,
     Float32Array,
@@ -113,7 +124,6 @@ function subscribedPlugin(runtime, id = 37) {
 
 function installDrawingContext(plugin) {
   const fillRects = [];
-  const pointRects = [];
   const strokes = [];
   let path = [];
   plugin.canvas = { width: 480, height: 480 };
@@ -134,14 +144,14 @@ function installDrawingContext(plugin) {
     closePath() {},
     stroke() { strokes.push(path.slice()); },
     fill() {},
-    rect(...args) { pointRects.push(args); },
+    drawImage() {},
     fillText() {},
     save() {},
     translate() {},
     rotate() {},
     restore() {}
   };
-  return { fillRects, pointRects, strokes };
+  return { fillRects, strokes };
 }
 
 test('Stereo Meter synchronously copies v2 sample deltas into its one-second ring', () => {
@@ -222,7 +232,7 @@ test('Stereo Meter draws full-resolution age-graded samples and keeps payload st
   const hub = createHub();
   const runtime = loadStereoMeter({ hub });
   const plugin = subscribedPlugin(runtime);
-  const { fillRects, pointRects } = installDrawingContext(plugin);
+  const { fillRects } = installDrawingContext(plugin);
   plugin.windowTime = 0.01;
   hub.emit(makeStereoFieldFrame({
     sequence: 1,
@@ -234,16 +244,52 @@ test('Stereo Meter draws full-resolution age-graded samples and keeps payload st
 
   plugin.drawMeter();
 
-  assert.equal(pointRects.length, 10);
+  assert.ok(plugin.traceLayer.energy[104 * 480 + 77] > 0);
   assert.ok(plugin.smoothedPeaks[90] > 0);
   assert.ok(fillRects.some(call => call[0] === 0 && call[1] === 240 && call[2] === 16));
   assert.ok(fillRects.some(call => call[0] === 240 && call[1] === 464 && call[2] === 80));
 });
 
+test('Stereo Meter switches trace and peak independently on the same wrapped sample window', () => {
+  const { StereoMeterPlugin } = loadStereoMeter();
+  const plugin = new StereoMeterPlugin();
+  const { strokes } = installDrawingContext(plugin);
+  plugin.sampleRate = 30;
+  plugin.currentMeasurements = {
+    xBuffer: Float32Array.of(1, 0, -1, 0),
+    yBuffer: Float32Array.of(0, 0, 0, 1),
+    currentPosition: 1,
+    peakBuffer: new Float32Array(360)
+  };
+  const draw = () => {
+    strokes.length = 0;
+    plugin.drawMeter();
+    return strokes.some(path => path.length === 360);
+  };
+  const at = (x, y) => plugin.traceLayer.energy[y * 480 + x];
+  assert.equal(draw(), true);
+  assert.ok(at(132, 240) > 0 && at(240, 132) > 0 && at(348, 240) > 0);
+  assert.equal(at(186, 186), 0);
+  plugin.setParameters({ pk: false });
+  assert.equal(draw(), false);
+  assert.ok(at(348, 240) > 0);
+  plugin.setParameters({ dm: 'lissajous' });
+  assert.equal(draw(), false);
+  assert.ok(at(186, 186) > 0 && at(294, 186) > 0);
+  assert.equal(at(240, 240), 0, 'the trace does not close across the window boundary');
+  const restored = new StereoMeterPlugin();
+  restored.setParameters(plugin.getParameters());
+  assert.equal(restored.dm, 'lissajous');
+  assert.equal(restored.pk, false);
+  plugin.setParameters({ pk: true });
+  assert.equal(draw(), true);
+  assert.ok(at(186, 186) > 0);
+});
+
 test('Stereo Meter gain enlarges only the diamond signal and survives parameter updates', () => {
   const runtime = loadStereoMeter();
   const plugin = new runtime.StereoMeterPlugin();
-  const { fillRects, pointRects, strokes } = installDrawingContext(plugin);
+  const { fillRects, strokes } = installDrawingContext(plugin);
   const xBuffer = new Float32Array(16);
   const yBuffer = new Float32Array(16);
   const peakBuffer = new Float32Array(360);
@@ -257,11 +303,10 @@ test('Stereo Meter gain enlarges only the diamond signal and survives parameter 
 
   const draw = () => {
     fillRects.length = 0;
-    pointRects.length = 0;
     strokes.length = 0;
     plugin.drawMeter();
     return {
-      point: pointRects[0].slice(0, 2),
+      peakPixel: plugin.traceLayer.energy.indexOf(plugin.traceLayer.energy.reduce((a, b) => Math.max(a, b))),
       peak: strokes[3][0].slice(1),
       bars: fillRects.map(rect => rect.slice())
     };
@@ -273,8 +318,8 @@ test('Stereo Meter gain enlarges only the diamond signal and survives parameter 
   assert.equal(plugin.getParameters().gn, 12);
   const enlarged = draw();
   const scale = 10 ** (12 / 20);
-  assert.ok(Math.abs((enlarged.point[0] + 0.5 - 240) - (normal.point[0] + 0.5 - 240) * scale) < 1e-6);
-  assert.ok(Math.abs((enlarged.point[1] + 0.5 - 240) - (normal.point[1] + 0.5 - 240) * scale) < 1e-6);
+  assert.equal(normal.peakPixel, 185 * 480 + 266);
+  assert.equal(enlarged.peakPixel, Math.round(239.5 - 54 * scale) * 480 + Math.round(239.5 + 27 * scale));
   assert.ok(Math.abs((enlarged.peak[0] - 240) - (normal.peak[0] - 240) * scale) < 1e-6);
   assert.deepEqual(enlarged.bars, normal.bars);
   assert.equal(xBuffer[0], 0.25);
@@ -287,34 +332,62 @@ test('Stereo Meter gain enlarges only the diamond signal and survives parameter 
   assert.equal(plugin.getParameters().gn, 0);
 });
 
-test('Stereo Meter caches opaque trace colors fading into the current graph background', () => {
-  const runtime = loadStereoMeter();
-  const plugin = new runtime.StereoMeterPlugin();
+test('Stereo Meter decay is exponential in elapsed time, independent of Window', () => {
+  const { StereoMeterPlugin } = loadStereoMeter();
+  const plugin = new StereoMeterPlugin();
   installDrawingContext(plugin);
-  let background = 'rgba(240, 242, 244, 1)';
-  let trace = 'rgba(20, 100, 220, 1)';
-  runtime.windowRef.ThemePalette = { get: name => ({ 'graph-bg-deep': background, 'graph-trace': trace })[name] ?? '' };
-  plugin.sampleRate = 100;
+  plugin.sampleRate = 1000;
+  const xBuffer = new Float32Array(128).fill(-1);
+  xBuffer[99] = 1;
+  xBuffer[79] = 1;
   plugin.currentMeasurements = {
-    xBuffer: new Float32Array(16), yBuffer: new Float32Array(16),
-    currentPosition: 10, peakBuffer: new Float32Array(360),
-    correlation: 0, balance: 0, peakL: 0, peakR: 0
+    xBuffer, yBuffer: new Float32Array(128), currentPosition: 100, peakBuffer: new Float32Array(360)
   };
+  const light = () => {
+    plugin.drawMeter();
+    return plugin.traceLayer.energy[240 * 480 + 348];
+  };
+  assert.equal(plugin.getParameters().dc, 20);
+  const combined = light();
+  plugin.setParameters({ wt: 0.03 });
+  assert.equal(light(), combined);
+  plugin.setParameters({ wt: 0.01 });
+  const single = light();
+  assert.ok(Math.abs(combined / single - 1.1) < 1e-6);
+  plugin.setParameters({ wt: 0.1, dc: 40 });
+  assert.ok(Math.abs(light() / single - (1 + Math.sqrt(0.1))) < 1e-6);
+  const restored = new StereoMeterPlugin();
+  restored.setParameters(plugin.getParameters());
+  assert.equal(restored.decayMs, 40);
+});
+
+test('Stereo Meter dims faster sweeps in both modes and retints the same mask on theme changes', () => {
+  const { StereoMeterPlugin, windowRef } = loadStereoMeter();
+  const plugin = new StereoMeterPlugin();
+  installDrawingContext(plugin);
+  plugin.sampleRate = 200;
+  plugin.windowTime = 0.01;
+  let trace = 'rgb(20,100,220)';
+  windowRef.ThemePalette = { get: key => key === 'graph-trace' ? trace : '' };
+  const draw = x => {
+    plugin.currentMeasurements = {
+      xBuffer: Float32Array.of(x, 0), yBuffer: new Float32Array(2),
+      currentPosition: 0, peakBuffer: new Float32Array(360)
+    };
+    plugin.drawMeter();
+    return plugin.traceLayer.energy[240 * 480 + 240];
+  };
+  for (const dm of ['dots', 'lissajous']) {
+    plugin.setParameters({ dm });
+    assert.ok(draw(-0.25) > draw(-1));
+  }
+  const { layer, image } = plugin.traceLayer;
+  assert.ok(image.data[(240 * 480 + 240) * 4 + 3] > 0);
+  assert.equal(layer.fillStyle, trace);
+  trace = 'rgb(200,80,40)';
   plugin.drawMeter();
-  assert.equal(plugin._colorLookup[0], 'rgb(240,242,244)');
-  assert.equal(plugin._colorLookup[255], 'rgb(20,100,220)');
-  assert.equal(plugin._colorLookup[128], 'rgb(130,171,232)');
-  plugin._colorLookup[128] = 'cache sentinel';
-  plugin.drawMeter();
-  assert.equal(plugin._colorLookup[128], 'cache sentinel');
-  trace = 'rgba(200, 80, 40, 1)';
-  plugin.drawMeter();
-  assert.equal(plugin._colorLookup[255], 'rgb(200,80,40)');
-  assert.notEqual(plugin._colorLookup[128], 'cache sentinel');
-  background = 'rgba(0, 0, 0, 1)';
-  plugin.drawMeter();
-  assert.equal(plugin._colorLookup[0], 'rgb(0,0,0)');
-  assert.equal(plugin._colorLookup[255], 'rgb(200,80,40)');
+  assert.equal(layer.fillStyle, trace);
+  assert.equal(plugin.traceLayer.image, image);
 });
 
 test('Stereo Meter resets its sample ring after sequence or payload discontinuities', () => {
@@ -366,7 +439,6 @@ test('Stereo Meter retains raw-buffer bucketing and statistics as processBuffer 
   assert.match(plugin.processorString, /right = data\[i \+ blockSize\]/);
   assert.match(plugin.processorString, /Math\.exp\(-timeDelta \* LOG10\)/);
   assert.match(plugin.processorString, /measurementInterval = 1 \/ 60/);
-  assert.match(plugin.drawMeter.toString(), /if \(green !== currentGreen\)/);
 });
 
 test('Stereo Meter v2 keeps full-precision 96 kHz deltas below 0.9 MB/s', () => {

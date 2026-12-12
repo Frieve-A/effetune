@@ -43,6 +43,30 @@ class ChannelDividerPlugin extends PluginBase {
     
       const frequencies = [parameters.f1, parameters.f2, parameters.f3];
       const slopes = [parameters.s1, parameters.s2, parameters.s3];
+
+      function createBiquadState() {
+        const dcOffset = 1e-25;
+        return {
+          x1: new Float32Array([dcOffset, dcOffset]),
+          x2: new Float32Array([-dcOffset, -dcOffset]),
+          y1: new Float32Array([dcOffset, dcOffset]),
+          y2: new Float32Array([-dcOffset, -dcOffset])
+        };
+      }
+
+      function createTransitionStates(targetFrequencies) {
+        // Delay samples from a different filter can produce a large transient.
+        const copyUnchangedGroups = groups => groups.map((group, index) =>
+          targetFrequencies[index] === context.filterConfig.frequencies[index]
+            ? group.map(state => ({
+              x1: state.x1.slice(), x2: state.x2.slice(), y1: state.y1.slice(), y2: state.y2.slice()
+            }))
+            : group.map(createBiquadState));
+        return {
+          lp: copyUnchangedGroups(context.filterStates.lp),
+          hp: copyUnchangedGroups(context.filterStates.hp)
+        };
+      }
     
       // --- Filter Coefficient Calculation (must be done first to determine section counts) ---
       // Strict Linkwitz-Riley implementation: Butterworth_N cascaded twice
@@ -178,39 +202,11 @@ class ChannelDividerPlugin extends PluginBase {
         
         // Initialize filter states based on actual section counts
         if (topologyReset) {
-          const dcOffset = 1e-25;
-          
-          const createSingleBiquadStateAndInit = () => {
-            const state = { x1: new Float32Array(2), x2: new Float32Array(2), y1: new Float32Array(2), y2: new Float32Array(2) };
-            for (let ch = 0; ch < 2; ch++) {
-              state.x1[ch] = dcOffset; state.x2[ch] = -dcOffset;
-              state.y1[ch] = dcOffset; state.y2[ch] = -dcOffset;
-            }
-            return state;
-          };
-          
           context.cachedCoeffs = designedCoeffs;
-          context.filterStates = { lp: [], hp: [] };
-          for (let i = 0; i < 3; i++) {
-            if (i >= bandCount - 1) {
-              context.filterStates.lp.push([]);
-              context.filterStates.hp.push([]);
-              continue;
-            }
-            
-            const lpStates = [];
-            const hpStates = [];
-            if (context.cachedCoeffs[i]) {
-              for (let j = 0; j < context.cachedCoeffs[i].lp.length; j++) {
-                lpStates.push(createSingleBiquadStateAndInit());
-              }
-              for (let j = 0; j < context.cachedCoeffs[i].hp.length; j++) {
-                hpStates.push(createSingleBiquadStateAndInit());
-              }
-            }
-            context.filterStates.lp.push(lpStates);
-            context.filterStates.hp.push(hpStates);
-          }
+          context.filterStates = {
+            lp: designedCoeffs.map(group => group?.lp.map(createBiquadState) ?? []),
+            hp: designedCoeffs.map(group => group?.hp.map(createBiquadState) ?? [])
+          };
           
           context.filterConfig = {
             sampleRate, channelCount, bandCount,
@@ -229,18 +225,12 @@ class ChannelDividerPlugin extends PluginBase {
           // Allocate pingPongBuffer for multi-stage filtering
           // Stereo processing, so blockSize * 2
         } else if (frequencyChanged) {
-          const cloneStates = states => states.map(group => group.map(state => ({
-            x1: state.x1.slice(), x2: state.x2.slice(), y1: state.y1.slice(), y2: state.y2.slice()
-          })));
           if (queueFrequencyChange) {
             context.pendingFrequencies = frequencies.slice();
             context.pendingCoeffs = designedCoeffs;
           } else {
             context.transitionCoeffs = designedCoeffs;
-            context.transitionStates = {
-              lp: cloneStates(context.filterStates.lp),
-              hp: cloneStates(context.filterStates.hp)
-            };
+            context.transitionStates = createTransitionStates(frequencies);
             context.transitionRemaining = Math.max(1, Math.ceil(sampleRate * 0.005));
             context.transitionTotal = context.transitionRemaining;
             context.filterConfig.frequencies = frequencies.slice();
@@ -448,14 +438,7 @@ class ChannelDividerPlugin extends PluginBase {
             context.transitionStates = null;
             if (context.pendingCoeffs) {
               context.transitionCoeffs = context.pendingCoeffs;
-              context.transitionStates = {
-                lp: context.filterStates.lp.map(group => group.map(state => ({
-                  x1: state.x1.slice(), x2: state.x2.slice(), y1: state.y1.slice(), y2: state.y2.slice()
-                }))),
-                hp: context.filterStates.hp.map(group => group.map(state => ({
-                  x1: state.x1.slice(), x2: state.x2.slice(), y1: state.y1.slice(), y2: state.y2.slice()
-                })))
-              };
+              context.transitionStates = createTransitionStates(context.pendingFrequencies);
               context.transitionRemaining = context.transitionTotal;
               context.filterConfig.frequencies = context.pendingFrequencies;
               context.pendingFrequencies = null;

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { analyzeTemporalCapabilities } from '../../js/audio/power-topology.js';
+import { IOSPluginHost } from '../../js/ios/plugin-host.js';
 import { NativeAudioManager } from '../../js/native/audio-manager.js';
 import { EnginePort, ENGINE_PORT_ROUTES, packed, packRecords } from '../../js/native/engine-endpoint.js';
 import { HistoryManager } from '../../js/ui/pipeline/history-manager.js';
@@ -367,6 +368,46 @@ test('the node shows the editor, preset and program controls but no parameter li
     assert.equal(plugin.createUI().find(el => el.tagName === 'SELECT').value, '2', 'a rebuilt UI keeps the program');
     plugin.cleanup();
     assert.equal(posted.some(m => m.type === 'pluginHostWatch'), false);
+});
+
+test('retiring a Standard AU clears its controls and pending saves only for the current generation', async t => {
+    const { window } = nativeWindow({ addEventListener() {} });
+    load(window);
+    const entry = { ...ENTRY, format: 'au', cid: CID.slice(0, 24) };
+    window.HostedPlugin.catalog = { classes: [entry] };
+    const plugin = new window.AuPlugin();
+    plugin.id = 7;
+    t.after(() => plugin.cleanup());
+    plugin.applyCatalogEntry(entry);
+    window.audioManager = { pipeline: [plugin] };
+    const fetch = Promise.withResolvers();
+    const host = window.effetuneIOSPluginHost = new IOSPluginHost(window, {
+        on() {},
+        async request(command) {
+            if (command === 'au.open') return { latency: 0, programs: ['Factory'] };
+            if (command === 'au.state') return fetch.promise;
+        }
+    });
+    const ui = plugin.createUI();
+    const send = data => host.handleWorkletMessage(window.workletNode, { id: plugin.id, ...data });
+    send({ type: 'iosAudioUnitPrepare', generation: 2, cid: entry.cid, stateRev: 0, channels: 2,
+        frames: 128, sampleRate: 48000, bufferFrames: 384 });
+    await new Promise(resolve => setImmediate(resolve));
+    const saved = plugin.fetchStateBody();
+    await new Promise(resolve => setImmediate(resolve));
+    send({ type: 'iosAudioUnitRetire', generation: 1 });
+    assert.equal(button(ui, 'Editor').disabled, false);
+    assert.ok(ui.find(el => el.tagName === 'SELECT'));
+    assert.equal(plugin._pendingFetches.size, 1);
+    send({ type: 'iosAudioUnitRetire', generation: 2 });
+    assert.equal(button(ui, 'Editor').disabled, true);
+    assert.equal(ui.find(el => el.tagName === 'SELECT'), null);
+    assert.match(ui.find(el => el.className === 'room-eq-latency').textContent, /bypass/);
+    assert.equal(plugin._pendingFetches.size, 0);
+    await saved;
+    fetch.resolve({ state: 'AQ==' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(plugin.st, '');
 });
 
 test('a custom AU state can select the only factory program', () => {

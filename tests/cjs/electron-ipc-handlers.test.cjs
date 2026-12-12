@@ -721,6 +721,7 @@ test('registers core handlers and delegates file, config, update, path, and URL 
         inputDeviceLabel: '',
         outputDeviceLabel: '',
         sampleRate: 96000,
+        resamplingQuality: 'standard',
         useInputWithPlayer: false,
         useWasmDsp: true,
         gaplessPlayback: true,
@@ -1500,30 +1501,35 @@ test('A cancelled Measurement Back keeps the menu hidden and the pipeline ready 
     });
     const renderer = new EventTarget();
     const backButton = new EventTarget();
+    const savedReturnButton = new EventTarget();
+    const buttons = new Map([
+      ['back-button', backButton],
+      ['room-tuning-return', savedReturnButton]
+    ]);
     const confirmation = deferred();
     let confirmLeave = async () => false;
-    let cancelledBack;
+    let backNavigation;
     renderer.electronAPI = {
       hideApplicationMenu: async () => ipcMain.handlers.get('hide-application-menu')(),
       restoreDefaultMenu: async () => ipcMain.handlers.get('restore-default-menu')(),
       navigateToMain: () => {
-        cancelledBack = back();
-        return cancelledBack;
+        backNavigation = back();
+        return backNavigation;
       }
     };
     const html = fs.readFileSync(path.resolve(__dirname, '../../features/measurement/measurement.html'), 'utf8');
     const moduleStart = '<script type="module">';
     const navigationScript = html.slice(html.lastIndexOf(moduleStart) + moduleStart.length, html.lastIndexOf('</script>'));
     const confirmationImport = "import { confirmSpeakerDistortionLeave } from './ui/speaker-distortion-setup.js';";
-    const returnImport = "import { returnToEffeTune } from './return-to-effetune.js';";
+    const returnImport = "import { returnFromMeasurement } from './app.js';";
     const { returnToEffeTune } = await import('../../features/measurement/return-to-effetune.js');
     assert.ok(navigationScript.includes(confirmationImport));
     assert.ok(navigationScript.includes(returnImport));
     runInNewContext(navigationScript.replace(confirmationImport, '').replace(returnImport, ''), {
       window: renderer,
-      document: { getElementById: () => backButton },
+      document: { getElementById: id => buttons.get(id) },
       confirmSpeakerDistortionLeave: () => confirmLeave(),
-      returnToEffeTune: mainPath => withPatchedPropertyAsync(globalThis, 'window', renderer, () => returnToEffeTune(mainPath)),
+      returnFromMeasurement: () => withPatchedPropertyAsync(globalThis, 'window', renderer, returnToEffeTune),
       console
     });
     renderer.dispatchEvent(new Event('load'));
@@ -1537,17 +1543,21 @@ test('A cancelled Measurement Back keeps the menu hidden and the pipeline ready 
 
     backButton.dispatchEvent(new Event('click'));
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(cancelledBack, undefined, 'Stay does not start navigation');
+    assert.equal(backNavigation, undefined, 'Stay does not start navigation');
     assert.equal(backButton.disabled, false);
+    assert.equal(savedReturnButton.disabled, false);
 
     confirmLeave = () => confirmation.promise;
     backButton.dispatchEvent(new Event('click'));
-    assert.equal(cancelledBack, undefined, 'Back waits for the confirmation');
+    assert.equal(backNavigation, undefined, 'Back waits for the confirmation');
+    assert.equal(backButton.disabled, true);
+    assert.equal(savedReturnButton.disabled, true);
     confirmation.resolve(true);
     await new Promise(resolve => setImmediate(resolve));
-    assert.ok(cancelledBack);
+    assert.ok(backNavigation);
     assert.deepEqual(visibility(), [false]);
     cancelledLoad.reject(new Error('ERR_ABORTED'));
+    const cancelledBack = backNavigation;
     assert.deepEqual(await cancelledBack, {
       success: false,
       error: 'ERR_ABORTED'
@@ -1556,7 +1566,13 @@ test('A cancelled Measurement Back keeps the menu hidden and the pipeline ready 
     assert.deepEqual(visibility(), [false]);
     assert.equal(electron.Menu.getApplicationMenu(), menu);
 
-    assert.deepEqual(await back(), { success: true });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(backButton.disabled, false);
+    assert.equal(savedReturnButton.disabled, false);
+    savedReturnButton.dispatchEvent(new Event('click'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.notEqual(backNavigation, cancelledBack);
+    assert.deepEqual(await backNavigation, { success: true });
     assert.deepEqual(visibility(), [false, true]);
     assert.equal(electron.Menu.getApplicationMenu().getMenuItemById('file.openMusicFile').enabled, true);
     const mainLoads = calls.filter(call => call[0] === 'window.loadFile' && call[1] === 'effetune.html');
@@ -1743,6 +1759,7 @@ test('audio preference IPC skips reload only for a verified renderer-managed sil
       {
         ...silentPreferences,
         audioDriver: 'standard',
+        resamplingQuality: 'standard',
         midiInputDeviceKey: '',
         midiOutputDeviceKey: '',
         inputDeviceLabel: '',
@@ -1814,6 +1831,7 @@ test('audio preference IPC persists an explicitly selected default output and re
       {
         ...defaultOutputPreferences,
         audioDriver: 'standard',
+        resamplingQuality: 'standard',
         midiInputDeviceKey: '',
         midiOutputDeviceKey: '',
         inputDeviceLabel: '',

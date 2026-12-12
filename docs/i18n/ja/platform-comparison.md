@@ -38,6 +38,7 @@ features:
   visualizer: 再生音の可視化（Visualizer）
   vst3: VST 3 エフェクト・インストゥルメントの読み込み
   audio-unit: Audio Unit エフェクト・インストゥルメントの読み込み
+  resampling-quality: リサンプリング品質
   exclusive: WASAPI 排他モードでの出力
   acoustic: マイクを使ったスピーカーの測定
   benchmark-native: アプリでネイティブ DSP の処理性能を測定

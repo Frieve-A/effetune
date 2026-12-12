@@ -11,7 +11,7 @@ final class IOSMeasurementHost {
     private var route: Route?
     private var generation = 0
     private var openRequest: UUID?
-    private var configured = false
+    private var previousCategory: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
 
     private struct Route: Equatable {
         let inputs: [String], outputs: [String], rate: Double
@@ -37,7 +37,7 @@ final class IOSMeasurementHost {
                     guard let self else { return }
                     if name == AVAudioSession.routeChangeNotification {
                         guard let route = self.route, Route(self.session) != route else { return }
-                    } else if self.route == nil && !self.configured { return }
+                    } else if self.route == nil && self.previousCategory == nil { return }
                     self.reset()
                     self.emit("measurement-invalidated", ["reason": "devices-unavailable"])
                 }
@@ -57,14 +57,19 @@ final class IOSMeasurementHost {
     }
     func reset() {
         close()
-        if configured {
-            configured = false
-            // The next page can immediately activate its playback session.
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
-        }
+        restoreSession()
+    }
+
+    private func restoreSession() {
+        guard let (category, mode, options) = previousCategory else { return }
+        previousCategory = nil
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        do { try session.setCategory(category, mode: mode, options: options) }
+        catch { NSLog("Could not restore audio session after measurement: %@", String(describing: error)) }
     }
 
     private func prepare(_ rate: Double? = nil) throws {
+        if previousCategory == nil { previousCategory = (session.category, session.mode, session.categoryOptions) }
         try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
         if let rate {
             // The shared resampler handles a fixed-rate device.
@@ -72,18 +77,12 @@ final class IOSMeasurementHost {
             catch { NSLog("Measurement sample-rate preference was unavailable: %@", String(describing: error)) }
         }
         try session.setActive(true)
-        configured = true
     }
 
     private func devices() throws -> [String: Any] {
-        let listingOnly = !configured
+        let listingOnly = previousCategory == nil
+        defer { if listingOnly { restoreSession() } }
         if listingOnly { try prepare() }
-        defer {
-            if listingOnly {
-                configured = false
-                try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            }
-        }
         let active = session.currentRoute.inputs.first?.uid
         let inputs: [[String: Any]] = (session.availableInputs ?? []).map { port in
             let current = port.uid == active

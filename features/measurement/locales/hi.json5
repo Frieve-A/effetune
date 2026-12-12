@@ -683,6 +683,7 @@
 "title:main": "EffeTune ध्वनिक मापन", // Title for the main page
 "title:levelAdjustment": "स्तर समायोजन", // Title for level adjustment screen
 "button:back": "EffeTune पर वापस जाएँ", // Back button text
+  "button:returnToRoomTuning": "“कमरे की ध्वनि का समायोजन” पर लौटें",
 "button:backSimple": "वापस", // Simple back button text
 
 // Error messages

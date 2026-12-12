@@ -316,10 +316,12 @@ export class UIManager {
         
         this.currentScreen = screenId;
 
-        // Start every screen from its top. On the stacked mobile layout the active
-        // screen sits below the history pane, so bring that pane into view instead.
+        const mainContent = document.querySelector('.main-content');
+        // In the stacked mobile layout the active screen sits below the history.
         if (document.body.classList.contains('layout-mobile')) {
-            document.querySelector('.main-content')?.scrollIntoView({ behavior: 'smooth' });
+            mainContent?.scrollIntoView({ behavior: 'smooth' });
+        } else if (mainContent && getComputedStyle(mainContent).overflowY === 'auto') {
+            mainContent.scrollTop = 0;
         } else {
             window.scrollTo(0, 0);
         }

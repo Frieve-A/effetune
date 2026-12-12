@@ -4,14 +4,22 @@
 .rt-gl-message { position:absolute; left:10%; right:10%; top:44%; text-align:center; color:var(--et-text-muted); }
 .rt-room-hover { position:absolute; top:8px; left:8px; max-width:calc(100% - 16px); pointer-events:none;
     padding:3px 6px; border-radius:4px; background:var(--et-surface-14); color:var(--et-text-primary); font-size:12px; }
-.rt-viewport-tools { position:absolute; left:8px; bottom:8px; display:flex; gap:3px; align-items:center; padding:3px;
+.rt-viewport-tools { --rt-tools-inset:8px; position:absolute; inset-inline-start:var(--rt-tools-inset); bottom:var(--rt-tools-inset);
+    max-width:calc(100% - 2 * var(--rt-tools-inset)); display:flex; flex-wrap:wrap; gap:3px; align-items:center; padding:3px;
     background:var(--et-control-gradient); border:1px solid var(--et-border-solid); border-radius:6px;
     color:var(--et-text-primary); box-shadow:var(--et-control-shadow); }
-.rt-viewport-tools button, .rt-viewport-tools select { height:var(--et-control-height-compact); min-width:24px; padding:1px 5px; font-size:12px; }
+.rt-viewport-tools button, .rt-viewport-tools select { min-height:max(var(--et-control-height-compact),var(--rt-touch-target,0px));
+    min-width:max(24px,var(--rt-touch-target,0px)); padding:1px 5px; font-size:12px; }
 .rt-viewport-tools select { width:auto }
+.rt-grid-label ~ select { max-width:16em }
+.rt-grid-custom { font-size:12px; white-space:nowrap }
+.rt-map-mesh { display:inline-flex; align-items:center; gap:4px; white-space:nowrap;
+    border-inline-start:1px solid var(--et-border-strong); padding-inline-start:6px }
+.rt-grid-custom input { width:7em; min-height:max(24px,var(--rt-touch-target,0px)); background:var(--et-graph-base);
+    border:1px solid var(--et-border-strong); border-radius:4px; padding-inline:4px }
 .rt-viewport-tools [aria-pressed=true] { border-color:var(--et-accent); background:var(--et-accent-soft); }
 .rt-zoom { min-width:34px; text-align:center; font-size:11px; font-variant-numeric:tabular-nums; }
-.rt-context-menu { position:fixed; z-index:100; display:grid; min-width:150px; padding:4px; gap:1px;
+.rt-context-menu { position:fixed; z-index:100; display:grid; min-width:150px; max-height:calc(100dvh - 8px); overflow:auto; padding:4px; gap:1px;
     border:1px solid var(--et-border-strong); border-radius:6px; background:var(--et-surface-10); box-shadow:var(--et-panel-shadow); }
 .rt-context-menu button { text-align:start; background:none; border:0; color:var(--et-text-primary); box-shadow:none; }
 .rt-context-menu button:focus-visible, .rt-context-menu button:hover { background:var(--et-surface-22); }

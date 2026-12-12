@@ -45,6 +45,7 @@ export class VisualizerView {
         const main = document.querySelector('.main-container');
         main?.parentNode.insertBefore(this.root, main.nextSibling);
         this.stageHost = this.root.querySelector('.visualizer-stage-host');
+        this.stageHost.setAttribute('data-dpad-region', '');
         this.stage = this.root.querySelector('.visualizer-stage');
         this.canvas = this.stage.querySelector('canvas');
         this.status = this.root.querySelector('.visualizer-status');
@@ -98,6 +99,7 @@ export class VisualizerView {
         this.canvas.addEventListener('lostpointercapture', () => this.cancelSeekPointer());
         this.stage.addEventListener('pointerleave', event => this.leavePlaybackPointer(event));
         this.toolbar = this.root.querySelector('.visualizer-toolbar');
+        this.toolbar.setAttribute('data-dpad-region', '');
         this.qualityLabel = this.root.querySelector('.visualizer-quality-label');
         const quality = this.qualityLabel.querySelector('select');
         for (const value of ['auto', 'high', 'low']) {
@@ -344,11 +346,18 @@ export class VisualizerView {
     setExpanded(expanded, { fromHistory = false } = {}) {
         if (this.expanded === expanded) return;
         this.expanded = expanded;
+        this.stageHost.toggleAttribute('data-dpad-trap', expanded);
         document.body.classList.toggle('visualizer-expanded', expanded);
         this.updateExpandButtonLabel();
         if (expanded) {
             this.setEditing(false);
             if (this.uiManager.layoutMode?.isMobile && !fromHistory) { this.historyDepth++; history.pushState({ ...history.state, effetuneVisualizer: this.historyDepth }, ''); }
+            // On reload the view switch makes the stage visible after show() returns.
+            queueMicrotask(() => {
+                if (this.expanded && !this.stageHost.contains(document.activeElement)) {
+                    this.expandButton.focus({ preventScroll: true });
+                }
+            });
         } else if (this.historyDepth > 1 && !fromHistory) {
             this.historyDepth--; this.ignorePopState = true; history.back();
         }
@@ -586,6 +595,7 @@ export class VisualizerView {
     createPlaybackControls(host, owner = this) {
         const group = host.ownerDocument.createElement('div');
         group.className = 'visualizer-playback-accessibility';
+        group.setAttribute('data-dpad-composite', '');
         // Native buttons preserve Tab, Enter, and Space activation; focus is drawn on the canvas item.
         group.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)';
         host.appendChild(group);

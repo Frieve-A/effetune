@@ -496,6 +496,7 @@
                             <button id="saveChangesBtn" class="primary-btn" data-i18n="button:saveChanges">Save Changes</button>
                             <button id="discardChangesBtn" class="secondary-btn" data-i18n="button:discardChanges">Discard Changes</button>
                         </div>
+                        <button id="room-tuning-return" class="secondary-btn" type="button" data-i18n="button:returnToRoomTuning" hidden>Back to Room Tuning</button>
                     </div>
                     <div class="measurement-points">
                         <h3 data-i18n="title:measurementPoints">Measurement Points</h3>
@@ -698,21 +699,24 @@
     <script src="app.js" type="module"></script>
     <script type="module">
         import { confirmSpeakerDistortionLeave } from './ui/speaker-distortion-setup.js';
-        import { returnToEffeTune } from './return-to-effetune.js';
+        import { returnFromMeasurement } from './app.js';
 
         const backButton = document.getElementById('back-button');
-        backButton.addEventListener('click', async () => {
+        const savedReturnButton = document.getElementById('room-tuning-return');
+        const goBack = async () => {
             if (backButton.disabled) return;
-            backButton.disabled = true;
+            backButton.disabled = savedReturnButton.disabled = true;
             try {
                 if (!await confirmSpeakerDistortionLeave()) return;
-                await returnToEffeTune('../../effetune.html');
+                await returnFromMeasurement();
             } catch (error) {
                 console.error('Error navigating to main page:', error);
             } finally {
-                backButton.disabled = false;
+                backButton.disabled = savedReturnButton.disabled = false;
             }
-        });
+        };
+        backButton.addEventListener('click', goBack);
+        savedReturnButton.addEventListener('click', goBack);
 
         // Hide application menu when the page is loaded (Electron only)
         window.addEventListener('load', () => {

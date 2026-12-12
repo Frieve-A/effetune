@@ -86,6 +86,10 @@ export class FakeElement {
     return Object.prototype.hasOwnProperty.call(this.attributes, name);
   }
 
+  focus() {
+    this.ownerDocument.activeElement = this;
+  }
+
   appendChild(child) {
     child.parentNode = this;
     this.children.push(child);

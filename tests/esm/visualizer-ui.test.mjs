@@ -901,6 +901,11 @@ test('Fall time, smoothing, and the Peak toggle appear per type and hide Peak Ho
 
     const stereo = createItem('stereo', 'stereo');
     render(stereo);
+    assert.equal(fields.some(field => field.label === 'Decay'), false);
+    fields.find(field => field.label === 'Display').change('lissajous');
+    render(stereo);
+    fields.find(field => field.label === 'Decay').change(35);
+    assert.equal(stereo.params.dc, 35);
     assert.ok(fields.some(field => field.label === 'Peak'));
     assert.ok(fields.some(field => field.label === 'Peak Hold'));
     assert.ok(fields.some(field => field.label === 'Peak Fall Time'));
@@ -1761,6 +1766,7 @@ test('Visualizer Back exits the expanded stage then restores the previous mobile
     const calls = [], classList = classes('view-visualizer', 'visualizer-expanded');
     const view = Object.assign(Object.create(VisualizerView.prototype), {
         expanded: true, historyDepth: 2, previousMobileView: 'library',
+        stageHost: { toggleAttribute() {} },
         expandButton: { setAttribute() {} }, showControls() {},
         uiManager: {
             t: key => key,
@@ -1784,23 +1790,29 @@ test('Mobile Visualizer reload reuses normal and expanded history entries for Ba
             state: { effetuneVisualizer: depth, effetuneReflectedPipeline: 'local' },
             pushState(...args) { calls.push(['push', ...args]); }
         };
-        await withGlobals({ document: { body: { classList } }, history }, () => {
+        const document = { body: { classList } };
+        await withGlobals({ document, history }, async () => {
             let view;
             // Each reload creates a fresh view while the browser retains the same history entry.
             for (let reload = 0; reload < 2; reload++) {
                 view = Object.assign(Object.create(VisualizerView.prototype), {
                     expanded: false, historyDepth: 0,
-                    expandButton: { setAttribute() {} }, showControls() {}, updateVisibility() {}, setEditing() {},
+                    stageHost: { toggleAttribute() {}, contains: element => element === view.expandButton },
+                    expandButton: { setAttribute() {}, focus() { document.activeElement = this; } },
+                    showControls() {}, updateVisibility() {}, setEditing() {},
                     uiManager: {
                         layoutMode: { isMobile: true }, t: key => key,
                         hideVisualizerView(options) { calls.push(['hide', options]); classList.remove('view-visualizer'); },
                         mobileNav: { getCurrentView: () => 'visualizer', setView: value => calls.push(['view', value]) }
                     }
                 });
+                document.activeElement = document.body;
                 view.show();
+                await Promise.resolve();
                 assert.equal(view.historyDepth, depth);
                 assert.equal(view.expanded, depth === 2);
                 assert.equal(classList.contains('visualizer-expanded'), depth === 2);
+                assert.equal(document.activeElement, depth === 2 ? view.expandButton : document.body);
                 assert.deepEqual(calls, []);
             }
             if (depth === 2) {

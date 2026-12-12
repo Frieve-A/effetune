@@ -82,7 +82,7 @@ bool Session::open(SessionFormat format) {
   maxBlock_ = block;
   position_ = 0;
   if (file_)
-    file_->configure(format.sampleRate, format.periodFrames);
+    file_->configure(format.sampleRate, format.periodFrames, format.resamplerQuality);
   return true;
 }
 
@@ -100,7 +100,7 @@ bool Session::reconfigureDevice(SessionFormat format) {
   if (parallelOwner_)
     parallelOwner_->b->spectrum_->reconfigure(format.deviceRate, format.periodFrames);
   if (file_)
-    file_->configure(format.sampleRate, format.periodFrames);
+    file_->configure(format.sampleRate, format.periodFrames, format.resamplerQuality);
   return true;
 }
 
@@ -129,6 +129,7 @@ bool Session::startParallel(bool selectB) {
   path->b = std::unique_ptr<Session>(new Session(true));
   path->b->external_ = parallelExternal_;
   auto branchFormat = format_;
+  branchFormat.resamplerQuality = ResamplerQuality::Standard;
   // The branch period is already in session frames, so its block must not be rate-converted again.
   branchFormat.periodFrames = maxBlock_;
   branchFormat.deviceRate = std::max(format_.deviceRate, format_.sampleRate);

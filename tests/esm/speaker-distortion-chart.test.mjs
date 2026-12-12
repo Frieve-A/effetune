@@ -348,6 +348,19 @@ function checkSums() {
     return check;
 }
 
+test('unmasked multitone curves show a valid corrected band even when the original sum is negative', () => {
+    const band = 5;
+    const channel = makeChannel({ power: (scale, i) => (scale === 0 && i === band ? -1e-4 : 1e-2) });
+    const frequency = chartBands(BAND_EDGES, 'sixth').fc[band];
+    for (const check of [null, checkSums()]) {
+        const chart = buildDistortionChart(spec({ channel, scale: SCALE_REDUCE, check, unmasked: true }));
+        const dash = check ? '7 4' : '2 3';
+        const [corrected] = curves(chart, '--sdc-l0', dash);
+        assert.ok(points(corrected).some(([x]) => x === xPixel(frequency)));
+        assert.ok(!curves(chart, '--sdc-l0', undefined).flatMap(points).some(([x]) => x === xPixel(frequency)));
+    }
+});
+
 test('check replaces the dotted curve of the emphasized set with the check curve', () => {
     const check = checkSums();
     const channel = makeChannel({ power: (s) => (s === 0 ? 1e-2 : 5e-3) });

@@ -683,6 +683,7 @@
 "title:main": "EffeTune 声学特性测量", // Title for the main page
 "title:levelAdjustment": "电平调整", // Title for level adjustment screen
 "button:back": "返回 EffeTune", // Back button text
+  "button:returnToRoomTuning": "返回房间声学调校",
 "button:backSimple": "返回", // Simple back button text
 
 // Error messages

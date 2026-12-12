@@ -101,6 +101,16 @@ Selecciona una pista, álbum, artista, género, subcarpeta, carpeta, resultado d
 
 En PC, haz doble clic en la fila de una pista para reproducir desde esa pista, o haz clic derecho / abre **Más** para ver las acciones de la pista. En móvil, toca una pista para reproducirla o mantenla pulsada para seleccionar varias pistas.
 
+## Navegar con el teclado o la cruceta (D-pad)
+
+Usa las flechas y la tecla Intro para explorar la Biblioteca musical y controlar la reproducción. La cruceta de un mando que tu dispositivo reconoce como teclado funciona de la misma manera.
+
+| Tecla | Acción |
+| --- | --- |
+| Flechas | Muévete entre elementos y controles. En la fila de una pista, pulsa la flecha derecha para acceder a sus botones. Pulsa Intro en **Más** para abrir el menú de la pista. |
+| Intro (Enter) | Reproduce una pista, abre un elemento o activa un control. Pulsa Intro en el nombre de la pista en el reproductor para abrir su menú. Para cambiar la posición de reproducción o el volumen, pulsa Intro en el control deslizante y ajústalo con las flechas izquierda y derecha. |
+| Esc, Atrás (Back) o Retroceso (Backspace) | Cierra un menú o vuelve a la pantalla anterior. Desde una vista de detalles, puedes volver con Atrás o Retroceso sin tener que deshacer antes la selección. |
+
 ## Actualizar y reconectar carpetas
 
 Usa **Volver a escanear** después de añadir, eliminar, cambiar de nombre o volver a etiquetar archivos en tus carpetas de música. Al volver a escanear se actualizan las pistas modificadas, se eliminan del catálogo los archivos borrados y se vuelven a enlazar las entradas de listas de reproducción cuando se encuentran archivos coincidentes.

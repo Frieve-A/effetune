@@ -30,6 +30,8 @@ effects:
   audio-unit:
     'yes': [mac-native]
     limited: [ios]
+  resampling-quality:
+    'yes': [desktop-native]
   exclusive:
     'yes': [win-native]
 tools:

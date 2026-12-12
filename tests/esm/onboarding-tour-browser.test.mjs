@@ -232,6 +232,16 @@ test('tour keyboard focus, language, zoom, and layout changes work in the real a
         assert.equal(await page.evaluate(() => document.activeElement.className), 'onboarding-tour-skip');
         await page.keyboard.press('Shift+Tab');
         assert.equal(await page.evaluate(() => document.activeElement.className), 'onboarding-tour-next');
+        const assertArrowFocus = async (key, action) => {
+            await page.keyboard.press(key);
+            assert.equal(await page.evaluate(() => document.activeElement.className), `onboarding-tour-${action}`);
+        };
+        await assertArrowFocus('ArrowRight', 'skip');
+        await assertArrowFocus('ArrowLeft', 'next');
+        await page.locator('.onboarding-tour-card').evaluate(card => { card.dir = 'rtl'; });
+        await assertArrowFocus('ArrowLeft', 'skip');
+        await assertArrowFocus('ArrowRight', 'next');
+        await page.locator('.onboarding-tour-card').evaluate(card => card.removeAttribute('dir'));
         const before = await page.evaluate(() => window.audioManager.currentPipeline);
         await page.keyboard.press('t');
         assert.equal(await page.evaluate(() => window.audioManager.currentPipeline), before);

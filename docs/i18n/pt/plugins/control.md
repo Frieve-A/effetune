@@ -20,6 +20,8 @@ Envia o áudio desta posição ao Network Output e o mantém nos efeitos locais 
 
 O efeito Section agrupa vários efeitos para que você possa colocar toda aquela parte da cadeia em bypass ou restaurá-la com um único botão ON/OFF. Cada efeito mantém seu próprio estado ON/OFF.
 
+Se você der um nome a uma seção, ele será exibido ao lado do nome de cada efeito da seção na cadeia.
+
 ### Visão Geral
 
 - **Nome**: Section

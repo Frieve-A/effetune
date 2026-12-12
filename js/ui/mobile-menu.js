@@ -1,4 +1,5 @@
 import { pluginHostFormatsLabel } from '../native/plugin-host-formats.js';
+import { isDpadControlVisible } from './dpad-navigation.js';
 
 const MENU_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" draggable="false"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 const PROCESS_AUDIO_LABEL = 'Process Audio Files with Effects...';
@@ -33,7 +34,7 @@ export class MobileMenu {
             this.button.title = menuLabel;
             this.button.setAttribute('aria-label', menuLabel);
             this.button.innerHTML = MENU_ICON;
-            this.button.addEventListener('click', () => this.toggle());
+            this.button.addEventListener('click', event => this.toggle(event.detail === 0));
             const titleContainer = document.querySelector('.title-container');
             titleContainer?.appendChild(this.button);
         }
@@ -50,6 +51,11 @@ export class MobileMenu {
             this.panel.className = 'mobile-overflow-menu';
             this.panel.setAttribute('role', 'menu');
             this.panel.inert = true;
+            this.panel.addEventListener('keydown', event => {
+                if (event.key !== 'Escape' || event.defaultPrevented) return;
+                event.preventDefault();
+                this.close();
+            });
             // PowerStateView owns this label because it changes between the
             // processing and input-only recovery actions.
             const resumeAudio = this.createAction(
@@ -166,15 +172,15 @@ export class MobileMenu {
         this.uiManager.pipelineManager.core.itemBuilder.setAllPluginsExpanded(expand);
     }
 
-    toggle() {
+    toggle(focusFirst = false) {
         if (this.panel?.classList.contains('mobile-open')) {
             this.close();
         } else {
-            this.open();
+            this.open(focusFirst);
         }
     }
 
-    open() {
+    open(focusFirst = false) {
         this.ensureElements();
         const showEffectsActions = this.uiManager.mobileNav?.getCurrentView() === 'effects' &&
             this.uiManager.pipelineManager?.audioManager?.pipeline.length > 0;
@@ -184,6 +190,10 @@ export class MobileMenu {
         this.panel.inert = false;
         this.panel.classList.add('mobile-open');
         this.backdrop.classList.add('mobile-open');
+        if (focusFirst) {
+            Array.from(this.panel.querySelectorAll('button'))
+                .find(item => !item.disabled && isDpadControlVisible(item))?.focus();
+        }
     }
 
     close() {

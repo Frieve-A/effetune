@@ -30,7 +30,7 @@ public:
   // A live FIFO carries device input: it follows packet arrival times and drops
   // input that is already stale when playback of it starts.
   void open(unsigned channels, unsigned inputRate, unsigned outputRate, std::size_t targetFrames,
-            bool live = false);
+            bool live = false, ResamplerQuality quality = ResamplerQuality::Standard);
   // Both producer and consumer must be stopped when restarting the capture clock.
   void restartCapture() noexcept;
   void read(float *planar, std::size_t stride, std::size_t frames,

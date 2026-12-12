@@ -683,6 +683,7 @@
   "title:main": "Medição acústica do EffeTune",
   "title:levelAdjustment": "Ajuste de Nível",
   "button:back": "Voltar ao EffeTune",
+  "button:returnToRoomTuning": "Voltar ao Ajuste acústico da sala",
   "button:backSimple": "Voltar",
 
   // Error messages

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MessageChannel } from 'node:worker_threads';
-import { getNativeMeasurementDriver, NativeMeasurement, nativeMeasurementInputIndices } from
+import { getNativeMeasurementDriver, NativeMeasurement, nativeMeasurementDevice, nativeMeasurementInputIndices } from
     '../../features/measurement/audio-utils/native-measurement.js';
 import audioUtils from '../../features/measurement/audio-utils/index.js';
 import AudioProcessing, { SweepCancelledError } from '../../features/measurement/measurement-controller/audio-processing.js';
@@ -20,6 +20,13 @@ test('only native desktop drivers use the native measurement devices and input c
     assert.deepEqual(nativeMeasurementInputIndices('4', 5), [4]);
     assert.throws(() => nativeMeasurementInputIndices('right', 1));
     assert.throws(() => nativeMeasurementInputIndices('4', 4));
+});
+
+test('measurement device lookup matches Android numeric IDs to select values', () => {
+    const devices = [{ id: 11 }, { id: 3, isDefault: true }];
+    assert.equal(nativeMeasurementDevice(devices, '11'), devices[0]);
+    assert.equal(nativeMeasurementDevice(devices, '12'), undefined);
+    assert.equal(nativeMeasurementDevice(devices), devices[1]);
 });
 
 test('native capture applies playback gain, interleaves selected channels, and reads timing and overload', async () => {
@@ -57,7 +64,7 @@ test('native capture applies playback gain, interleaves selected channels, and r
     const { signal } = new AbortController();
     try {
         await withGlobals({ window: { electronAPI: { loadAudioPreferences: async () =>
-            ({ success: true, preferences: { wasapiBufferMs: 20, wasapiExclusive: true } }) } } }, () =>
+            ({ success: true, preferences: { wasapiBufferMs: 20, wasapiExclusive: true, resamplingQuality: 'maximum' } }) } } }, () =>
             native.open({ sampleRate: 48000, inputDeviceId: 'microphone', inputChannelIndices: [4],
                 outputDeviceId: 'speakers', outputChannels: 3 }, signal));
         const channels = [[1, 2], [0, 0], [3, 4]];
@@ -75,6 +82,7 @@ test('native capture applies playback gain, interleaves selected channels, and r
         assert.deepEqual(open.inputChannelIndices, [4]);
         assert.equal(open.wasapiBufferMs, 20);
         assert.equal(Object.hasOwn(open, 'wasapiExclusive'), false);
+        assert.equal(Object.hasOwn(open, 'resamplingQuality'), false);
         assert.equal(begin.overloadTailFrames, 4800);
         assert.equal(begin.overloadPeak, .999);
         assert.deepEqual([...new Float32Array(chunk.attachment)], [.25, 0, .75, .5, 0, 1]);

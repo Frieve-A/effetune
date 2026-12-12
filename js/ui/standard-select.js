@@ -44,7 +44,7 @@ class StandardSelectManager {
       if (touch.moved || event.target !== touch.select ||
           Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > TAP_MOVE_TOLERANCE) return;
       event.preventDefault();
-      touch.select.focus({ preventScroll: true });
+      this.focusSelect(touch.select);
       // A completed touch toggles the list in handleClick, after hit testing.
       this.pointerSelect = null;
     }, true);
@@ -67,6 +67,13 @@ class StandardSelectManager {
     return select;
   }
 
+  focusSelect(select) {
+    // Focusing during a tap can open WKWebView's native picker over our list.
+    if (typeof this.window.webkit?.messageHandlers?.effetuneIOS?.postMessage !== 'function') {
+      select.focus({ preventScroll: true });
+    }
+  }
+
   handlePointerDown(event) {
     this.pendingTouch = null;
     this.pointerSelect = null;
@@ -78,7 +85,7 @@ class StandardSelectManager {
         this.pendingTouch = { select, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
         return;
       }
-      select.focus({ preventScroll: true });
+      this.focusSelect(select);
       if (this.activeSelect === select) this.close();
       else this.open(select);
       return;
@@ -95,7 +102,7 @@ class StandardSelectManager {
       return;
     }
     if (this.activeSelect === select) this.close();
-    else this.open(select);
+    else this.open(select, event.detail === 0);
   }
 
   handleKeyDown(event) {
@@ -104,20 +111,20 @@ class StandardSelectManager {
 
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      if (this.activeSelect !== select) this.open(select);
+      if (this.activeSelect !== select) this.open(select, true);
       else this.moveActive(event.key === 'ArrowDown' ? 1 : -1);
       return;
     }
     if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
-      if (this.activeSelect !== select) this.open(select);
+      if (this.activeSelect !== select) this.open(select, true);
       this.activateBoundary(event.key === 'Home' ? 1 : -1);
       return;
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       if (this.activeSelect === select) this.commitActive();
-      else this.open(select);
+      else this.open(select, true);
       return;
     }
     if (event.key === 'Escape') {
@@ -139,7 +146,7 @@ class StandardSelectManager {
   }
 
   handleTypeAhead(select, character) {
-    if (this.activeSelect !== select) this.open(select);
+    if (this.activeSelect !== select) this.open(select, true);
     clearTimeout(this.typeAheadTimer);
     this.typeAhead += character.toLocaleLowerCase();
     this.typeAheadTimer = this.window.setTimeout(() => {
@@ -157,7 +164,7 @@ class StandardSelectManager {
     }
   }
 
-  open(select) {
+  open(select, keyboard = false) {
     this.close();
     if (!select.isConnected || select.disabled || select.options.length === 0) return;
     this.activeSelect = select;
@@ -165,6 +172,7 @@ class StandardSelectManager {
     (dialogLayer || this.document.body).appendChild(this.list);
     const listId = `standard-select-list-${this.nextListId++}`;
     this.list.id = listId;
+    this.list.toggleAttribute('data-keyboard-active', keyboard);
     select.setAttribute('aria-controls', listId);
     select.setAttribute('aria-expanded', 'true');
     this.list.style.font = this.window.getComputedStyle(select).font;
@@ -209,6 +217,7 @@ class StandardSelectManager {
     this.activeIndex = -1;
     this.activeValue = null;
     this.list.hidden = true;
+    this.list.removeAttribute('data-keyboard-active');
     this.list.replaceChildren();
   }
 
@@ -232,7 +241,7 @@ class StandardSelectManager {
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(index === select.selectedIndex));
       row.addEventListener('pointermove', () => {
-        if (!row.disabled) this.setActive(index);
+        if (!row.disabled) this.setActive(index, false);
       });
       row.addEventListener('pointerdown', event => event.preventDefault());
       row.addEventListener('click', () => this.commit(option));
@@ -268,7 +277,8 @@ class StandardSelectManager {
     }
   }
 
-  setActive(index) {
+  setActive(index, keyboard = true) {
+    this.list.toggleAttribute('data-keyboard-active', keyboard);
     this.activeIndex = index;
     this.activeValue = this.activeSelect?.options[index]?.value ?? null;
     this.updateActive();
@@ -296,7 +306,7 @@ class StandardSelectManager {
     const changed = select.selectedIndex !== index;
     select.selectedIndex = index;
     this.close();
-    select.focus({ preventScroll: true });
+    this.focusSelect(select);
     if (changed) {
       dispatchSelectEvent(select, 'input');
       dispatchSelectEvent(select, 'change');

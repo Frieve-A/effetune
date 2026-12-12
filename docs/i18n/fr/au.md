@@ -10,7 +10,7 @@ Ajoutez un effet Audio Unit pour modifier le son à la lecture, ou jouez d’un 
 
 **iPhone et iPad (version de développement).** Installez l’application iOS qui fournit l’effet ou l’instrument AUv3, puis ajoutez-le depuis la liste des Audio Units d’EffeTune. Chaque instance traite un ou deux canaux. Core Audio est le pilote par défaut sur iOS. Les instructions ci-dessous sur le traitement des fichiers selon le pilote concernent macOS.
 
-Sur iPhone et iPad, **Editor** ouvre l’interface du plug-in lorsqu’il en possède une. Avec Core Audio, touchez **Paramètres** pour modifier directement les réglages. Si le plug-in n’a pas d’interface propre, **Editor** affiche ses réglages.
+Sur iPhone et iPad, **Editor** ouvre l’interface du plug-in lorsqu’il en possède une. Avec Core Audio, touchez **Parameters** pour modifier directement les réglages. Si le plug-in n’a pas d’interface propre, **Editor** affiche ses réglages.
 
 ## macOS · Prérequis
 

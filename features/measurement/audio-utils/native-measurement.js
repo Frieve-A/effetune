@@ -12,7 +12,7 @@ export function getNativeMeasurementDriver(bridge = globalThis.window?.electronA
 }
 
 export function nativeMeasurementDevice(devices, id) {
-    return id && id !== 'default' ? devices.find(device => device.id === id)
+    return id && id !== 'default' ? devices.find(device => String(device.id) === String(id))
         : devices.find(device => device.isDefault) ?? devices[0];
 }
 

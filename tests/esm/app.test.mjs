@@ -13,6 +13,7 @@ import { createUpdateNotification } from '../../js/update-notification.js';
 import { expandArchivePlaybackSelection } from '../../js/ui/audio-player/archive-playback-selection.js';
 import { encodePipelineState } from '../../js/utils/pipeline-state-codec.js';
 import { UIManager } from '../../js/ui-manager.js';
+import { takeFeatureContext } from '../../features/measurement/return-to-effetune.js';
 
 let appModulePromise = null;
 
@@ -1514,6 +1515,67 @@ test('feature return consumes the restore marker when the host already has the p
     assert.equal(window.sessionStorage.getItem('effetune_transient_pipeline_state'), null);
     assert.deepEqual(calls.find(entry => entry[0] === 'history.replaceState'),
       ['history.replaceState', {}, '', '/effetune.html?mode=compact']);
+  });
+});
+
+test('Startup consumes a Room Tuning measurement request and forwards its IDs to the named page', async () => {
+  for (const [request, path] of [
+    [{ page: 'measurement', projectId: 'room-a' }, 'features/measurement/measurement.html'],
+    [{ page: 'room-tuning', projectId: 'room-a', measurementId: 'saved-a' }, 'features/room-tuning/room-tuning.html']
+  ]) {
+    await withAppModule({
+      sessionStorage: {
+        effetune_feature_request_on_return: JSON.stringify(request),
+        effetune_feature_entry_context: JSON.stringify({ page: 'room-tuning', projectId: 'old-room' })
+      }
+    }, async ({ calls, mod, timers, window }) => {
+      window.electronIntegration = { isElectron: false };
+      const app = new mod.App(createDependencies(calls));
+      const initialized = app.initialize();
+      await flushAndRunTimers(timers);
+      await initialized;
+      assert.equal(window.location.href, path);
+      assert.equal(window.sessionStorage.getItem('effetune_feature_request_on_return'), null);
+      assert.deepEqual(takeFeatureContext(request.page), request);
+      assert.equal(takeFeatureContext(request.page), null);
+    });
+  }
+});
+
+test('Normal startup, a cached browser return, and a failed Electron open clear feature entry data', async () => {
+  const request = { page: 'measurement', projectId: 'room-a' };
+  let contextAtOpen;
+  await withAppModule({
+    sessionStorage: {
+      effetune_feature_return_tab: 'effects',
+      effetune_feature_entry_context: JSON.stringify(request)
+    },
+    electronAPI: {
+      async openFrequencyResponseMeasurement() {
+        contextAtOpen = JSON.parse(window.sessionStorage.getItem('effetune_feature_entry_context'));
+        return { success: false, error: 'test navigation failure' };
+      }
+    }
+  }, async ({ calls, mod, window }) => {
+    window.electronIntegration = { isElectron: true };
+    const app = new mod.App(createDependencies(calls));
+    await app.applyStartupViewPreference();
+    assert.equal(window.sessionStorage.getItem('effetune_feature_return_tab'), null);
+    assert.equal(takeFeatureContext(request.page), null);
+
+    await app.openFeaturePage('features/measurement/measurement.html', { featureContext: request });
+    assert.deepEqual(contextAtOpen, request);
+    assert.equal(takeFeatureContext(request.page), null);
+    assert.equal(window.sessionStorage.getItem('effetune_feature_return_tab'), null);
+
+    app.setupEventListeners();
+    window.sessionStorage.setItem('effetune_feature_return_tab', 'effects');
+    window.sessionStorage.setItem('effetune_feature_entry_context', JSON.stringify(request));
+    window.sessionStorage.setItem('effetune_feature_request_on_return', JSON.stringify(request));
+    window.dispatch('pageshow', { persisted: true });
+    assert.equal(window.sessionStorage.getItem('effetune_feature_return_tab'), null);
+    assert.equal(window.sessionStorage.getItem('effetune_feature_request_on_return'), null);
+    assert.equal(takeFeatureContext(request.page), null);
   });
 });
 

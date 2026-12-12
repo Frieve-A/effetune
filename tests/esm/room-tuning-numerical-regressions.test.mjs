@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createProject,addObject } from '../../features/room-tuning/model.js';
-import { vec,sub,dot,resolveGeometry } from '../../features/room-tuning/geometry.js';
+import { createProject,addObject,moveObjects,setActive,setObjectPlacement } from '../../features/room-tuning/model.js';
+import { vec,add,sub,dot,resolveGeometry,scale } from '../../features/room-tuning/geometry.js';
 import { boxSolid,makeRoom } from '../../features/room-tuning/templates.js';
 import { solveModes,makeGrid,modeSample,SOUND_SPEED } from '../../features/room-tuning/modal.js';
 import { modeKey,sceneObjects,acousticSolids,surfaceRegions,eyring,AIR_LOSS } from '../../features/room-tuning/acoustics.js';
-import { attachmentTargets,attachPlacement } from '../../features/room-tuning/placement.js';
+import { attachmentTargets,attachPlacement,supportFrame } from '../../features/room-tuning/placement.js';
 import { calibrateImpulse } from '../../features/room-tuning/calibration.js';
 import { predictRoom,BASS_FREQUENCIES } from '../../features/room-tuning/prediction.js';
 import { placementMap,optimizeRoom,rankActions,rescoreCandidates,treatmentSearch } from '../../features/room-tuning/search.js';
 import { optimizationKey } from '../../features/room-tuning/engine.js';
 import { optimizerTable } from '../../features/room-tuning/optimizer-table.js';
 import { installWorker } from '../../features/room-tuning/calculation-worker.js';
+import { displayDelta,displayText } from '../../features/room-tuning/display-values.js';
 
 const starter=createProject(),options={mobile:true},table=solveModes(starter.room.solids,options);
 const tables=p=>new Map([[modeKey(p,'plan',true),table]]);
@@ -37,6 +38,71 @@ test('default map density follows the physical plane and each new sample evaluat
     assert.ok(pressure.columns>=80 && pressure.rows>=50);
     near(pressure.values[pressure.columns*10+12],Math.abs(modeSample(table,vec(
         12*section.width/(pressure.columns-1),2.5,10*section.height/(pressure.rows-1)))[4]),1e-6);
+});
+
+test('The placement map and optimizer use the active Plan position when Current is off',async()=>{
+    const project=createProject({type:'dedicated',width:6,depth:5});
+    const [id]=addObject(project,'current','subwoofer','subwoofer');
+    setObjectPlacement(project,'current',id,{...project.current[id],x:1,y:3.2});
+    setActive(project,'current',id,false);
+    setObjectPlacement(project,'plan',id,{...project.plan[id],x:3});
+    setActive(project,'plan',id,true);
+    for(const object of project.objects) object.mobility=object.id===id?'limited':'fixed';
+    const modes=solveModes(project.room.solids,options);
+    const installed=new Map([[modeKey(project,'plan',true),modes]]);
+    const mapOptions={...options,kind:'placement',id,origin:vec(2.7,2.9,project.plan[id].z),
+        u:vec(1),v:vec(0,1),width:.65,height:.3,columns:3,rows:2};
+    const map=await placementMap(project,'plan',modes,mapOptions);
+    const outside=(map,index)=>Boolean(map.outside[index>>3] & (1<<(index&7)));
+    assert.equal(map.movementOrigin.x,3);
+    assert.ok(Number.isFinite(map.values[0]) && !outside(map,0));
+    assert.ok(Number.isFinite(map.values[2]) && outside(map,2));
+    assert.ok(map.best.x>=2.7 && map.best.x<=3.3);
+    const result=await optimizeRoom(project,installed,options);
+    assert.ok(result.candidates.length);
+    for(const candidate of result.candidates){
+        const placement=candidate.placements[id],start=project.plan[id];
+        assert.ok(Math.abs(placement.x-start.x)<=.30001 && Math.abs(placement.y-start.y)<=.30001);
+    }
+    setActive(project,'current',id,true);
+    const reactivated=await placementMap(project,'plan',modes,mapOptions);
+    assert.equal(reactivated.movementOrigin.x,1);
+    assert.ok(Number.isFinite(reactivated.values[0]) && outside(reactivated,0));
+});
+
+test('Speaker maps score mirrored placements and exclude out-of-range cells from the best position',async()=>{
+    const project=createProject(),left=project.objects.find(o=>o.channel==='L'),right=project.objects.find(o=>o.channel==='R');
+    const start=project.current[left.id];
+    const options={origin:start,u:vec(-1),v:vec(0,-1),width:.4,height:.44,columns:3,rows:3,
+        kind:'placement',id:left.id,mobile:true};
+    const map=await placementMap(project,'current',table,options);
+    const outside=index=>Boolean(map.outside[index>>3] & (1<<(index&7)));
+    assert.equal(map.symmetric,true);
+    assert.ok(Number.isFinite(map.values[6]) && outside(6));
+    assert.ok(Number.isFinite(map.values[3]) && !outside(3));
+    assert.ok(map.values[6]>map.values[3]);
+    near(map.best.x,start.x,1e-6);
+    near(map.best.y,start.y-.22,1e-6);
+
+    const predictionOptions={dragging:true,frequencies:BASS_FREQUENCIES};
+    const score=p=>predictRoom(p,'plan',table,predictionOptions).score;
+    const mirrored=structuredClone(project);
+    moveObjects(mirrored,'plan',[left.id],vec(-.2));
+    moveObjects(mirrored,'plan',[right.id],vec(.2));
+    near(mirrored.plan[right.id].x,project.plan[right.id].x+.2,1e-6);
+    near(map.values[1],score(mirrored)-score(project),1e-6);
+    project.optimization.symmetry=false;
+    const independent=await placementMap(project,'current',table,options);
+    assert.equal(independent.symmetric,false);
+    const moved=structuredClone(project);
+    moveObjects(moved,'plan',[left.id],vec(-.2));
+    near(moved.plan[right.id].x,project.plan[right.id].x,1e-6);
+    near(independent.values[1],score(moved)-score(project),1e-6);
+
+    const grid={...options,columns:undefined,rows:undefined};
+    const fine=await placementMap(project,'current',table,{...grid,fine:true});
+    const standard=await placementMap(project,'current',table,grid);
+    assert.ok(fine.columns>standard.columns && fine.rows>standard.rows);
 });
 
 test('a small solid or enclosed air box preserves the cut-cell air volume under a pitched roof',()=>{
@@ -127,7 +193,7 @@ test('mixed 50/53/56 Hz resonances with unequal decays identify a shared multipl
         const cal=calibrateImpulse(ir,fs,prediction);
         assert.deepEqual(cal.absorption,previous.absorption);near(cal.damping,ratio*previous.damping,0.06);
         const unsupported={...prediction,modes:[{frequency:140,seconds:0.5}]};
-        assert.deepEqual(calibrateImpulse(ir,fs,unsupported),previous);
+        assert.equal(calibrateImpulse(ir,fs,unsupported),null);
     }
 });
 
@@ -172,6 +238,18 @@ test('search respects Current-relative limits when the manual Plan and a linked 
     assert.ok(fixed.candidates.every(c=>!c.placements[right.id]));
 });
 
+test('Optimizer proposals move the sofa with its active seat and leave an inactive seat alone',async()=>{
+    const project=createProject({type:'dedicated'});
+    const sofa=project.objects.find(object=>object.subtype==='sofa');
+    const main=project.objects.find(object=>object.type==='seat');
+    const [inactive]=addObject(project,'current','seat','seat');
+    setActive(project,'current',inactive,false);
+    for(const object of project.objects) object.mobility=object.type==='speaker'?'fixed':'limited';
+    const {candidates}=await optimizeRoom(project,tables(project),options);
+    assert.ok(candidates.some(candidate=>candidate.placements[sofa.id] && candidate.placements[main.id]));
+    assert.ok(candidates.every(candidate=>!Object.hasOwn(candidate.placements,inactive)));
+});
+
 test('the placement plane evaluates the full footprint and yields for cancellation',async()=>{
     const p=createProject(),left=p.objects.find(o=>o.channel==='L');
     const [zone]=addObject(p,'plan','exclusion','exclusion'),g=resolveGeometry(p.room.solids);
@@ -213,30 +291,93 @@ test('height and corner placement search match exhaustive feasible centimetres a
     }
 });
 
+test('An edge trap fits on its mounting fragment after placement, dragging, and search',async()=>{
+    const project=createProject(),geometry=resolveGeometry(project.room.solids);
+    const [id]=addObject(project,'current','trap','triangular');
+    const trap=project.objects.find(o=>o.id===id);
+    Object.assign(trap,{height:1.95,width:.6,depth:.45,mobility:'free'});
+    for(const object of project.objects) if(object!==trap) object.mobility='fixed';
+    const target=attachmentTargets(geometry,'edge').find(t=>t.faces.every(id=>id.includes('wall')));
+    const frame=supportFrame(geometry,'edge',target.faces);
+    const {min,max}=frame.ranges[0];
+    const end=add(frame.origin,scale(frame.v,max));
+    const mounted=attachPlacement(geometry,'edge',target.faces,end,{},trap.height);
+    near(mounted.u,max-trap.height,1e-6);
+    assert.equal(attachPlacement(geometry,'edge',target.faces,end,{},max-min+.01),null);
+    setObjectPlacement(project,'current',id,{...mounted,u:max});
+    near(project.current[id].u,mounted.u,1e-6);
+    moveObjects(project,'current',[id],scale(frame.v,-.2));
+    near(project.current[id].u,mounted.u-.2,1e-6);
+    moveObjects(project,'current',[id],scale(frame.v,2));
+    near(project.current[id].u,mounted.u,1e-6);
+    setObjectPlacement(project,'current',id,{...mounted,u:min+.1});
+    const map=await placementMap(project,'current',table,{...plane,kind:'placement',id});
+    const starts=map.strip.map(({point})=>dot(sub(point,frame.origin),frame.v));
+    assert.equal(starts.length,21);
+    for(const [index,u] of starts.entries())near(u,min+(max-trap.height-min)*index/20,1e-6);
+    for(const {point,faces} of map.markers){
+        const span=supportFrame(geometry,'edge',faces);
+        const u=dot(sub(point,span.origin),span.v);
+        assert.ok(span.ranges.some(range=>u>=range.min-1e-6 && u+trap.height<=range.max+1e-6));
+    }
+    const result=await optimizeRoom(project,tables(project),options);
+    const proposals=result.candidates.map(c=>c.placements[id]).filter(Boolean);
+    assert.ok(proposals.length);
+    const fits=(placement,height)=>{
+        const span=supportFrame(geometry,'edge',placement.faces);
+        return span.ranges.some(range=>placement.u>=range.min-1e-6 && placement.u+height<=range.max+1e-6);
+    };
+    assert.ok(proposals.every(placement=>fits(placement,trap.height)));
+    const empty=createProject(),treatment=await treatmentSearch(empty,tables(empty),options);
+    const edgeTraps=treatment.treatments.filter(item=>item.placement.kind==='edge');
+    assert.ok(edgeTraps.length && edgeTraps.every(({object,placement})=>fits(placement,object.height)));
+});
+
 test('actions rank sequential gain per effort and flag negligible gains',()=>{
     const p=createProject(),speakers=p.objects.filter(o=>o.type==='speaker'),sofa=p.objects.find(o=>o.subtype==='sofa');
-    const seat=p.objects.find(o=>o.type==='seat'),base=predictRoom(p,'plan',table).score;
-    for(const o of speakers) p.plan[o.id].y+=0.2;
-    const first=predictRoom(p,'plan',table);
+    const seat=p.objects.find(o=>o.type==='seat'),current=predictRoom(p,'current',table),base=current.score;
+    // The default layout was reflected across the room; inward movements now decrease Y.
     for(const o of speakers) p.plan[o.id].y-=0.2;
-    for(const o of [sofa,seat]) p.plan[o.id].y+=0.1;
+    const first=predictRoom(p,'plan',table);
+    for(const o of speakers) p.plan[o.id].y+=0.2;
+    for(const o of [sofa,seat]) p.plan[o.id].y-=0.1;
     const heavy=predictRoom(p,'plan',table).score;
     assert.ok(heavy>first.score && (heavy-base)/3<first.score-base);
-    for(const o of speakers) p.plan[o.id].y+=0.2;
+    for(const o of speakers) p.plan[o.id].y-=0.2;
     const steps=rankActions(p,tables(p),options);
     assert.deepEqual(steps.map(s=>s.effort),['move','heavy']);
     near(steps[0].score,first.score,1e-6);
     const last=predictRoom(p,'plan',table);
     near(steps[1].score,last.score,1e-6);
+    assert.ok(steps.some(step=>step.effect.metric==='dipDb'));
+    assert.equal(steps[0].worse,undefined);
+    assert.equal(steps[1].worse,'reflectionDb');
+    assert.ok(steps[1].physical.reflectionDb>steps[1].beforePhysical.reflectionDb);
     for(const [i,step] of steps.entries()) {
         assert.equal(step.optional,false);
-        const pred=[first,last][i],effect=step.effect;
-        const expected=effect.metric==='dipDb'?pred.bassDips[pred.frequencies.indexOf(effect.frequency)]:pred.physical[effect.metric];
-        near(expected,effect.after,1e-6);
+        const pred=[first,last][i],previous=[current,first][i],effect=step.effect;
+        near(previous.physical[effect.metric],effect.before,1e-6);
+        near(pred.physical[effect.metric],effect.after,1e-6);
     }
     p.plan=structuredClone(p.current);
-    for(const o of speakers) p.plan[o.id].y+=0.01;
+    for(const o of speakers) p.plan[o.id].y-=0.01;
     assert.equal(rankActions(p,tables(p),options)[0].optional,true);
+});
+
+test('a wider sweet spot with a lower capped score appears only as a loss',()=>{
+    const p=createProject(),seat=p.current[p.objects.find(o=>o.type==='seat').id];
+    for(const speaker of p.objects.filter(o=>o.type==='speaker')){
+        const side=speaker.channel==='L'?-1:1;
+        for(const [layout,radius,angle] of [['current',3,60],['plan',1,35]]){
+            const half=angle*Math.PI/360;
+            Object.assign(p[layout][speaker.id],{x:seat.x+side*radius*Math.sin(half),
+                y:seat.y+radius*Math.cos(half),z:seat.z-speaker.height/2});
+        }
+    }
+    const [step]=rankActions(p,tables(p),options);
+    assert.ok(step.gain>0 && step.physical.sweetSpotCm>step.beforePhysical.sweetSpotCm);
+    assert.equal(step.worse,'sweetSpot');
+    assert.notEqual(step.effect?.metric,'sweetSpotCm');
 });
 
 test('placements cannot surround a column even with all corners in air',async()=>{
@@ -322,7 +463,8 @@ test('calibrated material coefficients saturate consistently for rays and reverb
 test('Plan-only additions keep the search identity and exact reevaluation rejects obstructed saved candidates',()=>{
     const p=createProject(),l=p.objects.find(o=>o.channel==='L'),ids=p.objects.map(o=>o.id);
     p.optimization.symmetry=false;
-    const original=optimizationKey(p,ids),placements={[l.id]:{...p.plan[l.id],x:p.plan[l.id].x+.18}};
+    const original=optimizationKey(p,ids),placements={[l.id]:{...p.plan[l.id]}};
+    p.plan[l.id].x+=.18;
     const [rug]=addObject(p,'plan','rug');
     assert.equal(optimizationKey(p,ids),original);
     const pool=tables(p),[res]=rescoreCandidates(p,[{placements}],pool,options);
@@ -334,4 +476,69 @@ test('Plan-only additions keep the search identity and exact reevaluation reject
     Object.assign(p.plan[column],{x:placements[l.id].x+.1,y:placements[l.id].y});
     assert.deepEqual(rescoreCandidates(p,[{placements}],pool,options),[]);
     l.width+=.05;assert.notEqual(optimizationKey(p,ids),original);
+});
+
+test('rescored candidates list only the moves still needed from the current Plan',()=>{
+    const p=createProject(),l=p.objects.find(o=>o.channel==='L'),r=p.objects.find(o=>o.channel==='R');
+    p.optimization.symmetry=false;
+    const placements=Object.freeze({[l.id]:{...p.plan[l.id]},[r.id]:{...p.plan[r.id]}});
+    const pool=tables(p);
+    p.plan[l.id].x+=.18;
+    const [leftMove]=rescoreCandidates(p,[{placements}],pool,options);
+    assert.deepEqual(leftMove?.placements,{[l.id]:placements[l.id]});
+
+    p.plan[l.id]={...placements[l.id]};
+    assert.deepEqual(rescoreCandidates(p,[{placements}],pool,options),[]);
+    p.plan[r.id].x+=.18;
+    const [rightMove]=rescoreCandidates(p,[{placements}],pool,options);
+    assert.deepEqual(rightMove?.placements,{[r.id]:placements[r.id]});
+});
+
+test('Suggestions trim insignificant position and angle changes without modifying manual Plan edits',()=>{
+    const project=createProject({type:'dedicated'}),speakers=project.objects.filter(o=>o.type==='speaker');
+    const [left]=speakers;
+    project.plan[left.id].x+=.004;
+    const manualPosition=project.plan[left.id].x;
+    const candidate=distance=>({placements:Object.fromEntries(speakers.map((speaker,index)=>{
+        const original=project.plan[speaker.id],sign=index?-1:1;
+        return [speaker.id,{...original,x:original.x+.004*sign,y:original.y-distance,yaw:original.yaw+sign}];
+    }))});
+    assert.deepEqual(rescoreCandidates(project,[candidate(.005)],tables(project),options),[]);
+    const [kept]=rescoreCandidates(project,[candidate(.2)],tables(project),options);
+    assert.ok(kept);
+    for(const {id} of speakers){
+        assert.equal(kept.placements[id].x,project.plan[id].x);
+        assert.equal(kept.placements[id].yaw,project.plan[id].yaw);
+        near(kept.placements[id].y,project.plan[id].y-.2,1e-6);
+    }
+    assert.notEqual(manualPosition,project.current[left.id].x);
+    assert.equal(project.plan[left.id].x,manualPosition);
+});
+
+test('placement maps enforce the same stereo geometry for seat-only and independent speaker moves',async()=>{
+    const p=createProject(),seat=p.objects.find(o=>o.type==='seat');
+    const left=p.objects.find(o=>o.channel==='L'),right=p.objects.find(o=>o.channel==='R');
+    const s=p.plan[seat.id],l=p.plan[left.id],r=p.plan[right.id];
+    const sample=async(id,placement,direction,width)=>{
+        const result=await placementMap(p,'plan',table,{kind:'placement',id,origin:placement,u:direction,v:vec(0,0,1),
+            width,height:0.01,columns:2,rows:2,mobile:true});
+        return result.values;
+    };
+    const crossedSeat=await sample(seat.id,s,vec(1),r.x-s.x+.05);
+    assert.ok(Number.isFinite(crossedSeat[0]));assert.ok(Number.isFinite(crossedSeat[1]),'An offset seat can face both speakers on the same side of the room');
+    const narrowedSeat=await sample(seat.id,s,vec(0,-1),1.05);
+    assert.ok(Number.isFinite(narrowedSeat[0]));assert.ok(Number.isNaN(narrowedSeat[1]));
+    p.optimization.symmetry=false;
+    const crossedLeft=await sample(left.id,l,vec(1),s.x-l.x+.05);
+    assert.ok(Number.isFinite(crossedLeft[0]));assert.ok(Number.isNaN(crossedLeft[1]));
+    l.x=s.x-.55;r.x=s.x+.55;
+    const initiallyNarrow=await sample(left.id,{...l,x:l.x-.1},vec(1),.2);
+    assert.ok(Number.isFinite(initiallyNarrow[0]));assert.ok(Number.isNaN(initiallyNarrow[1]));
+});
+
+test('display deltas follow the displayed endpoints',()=>{
+    assert.equal(displayText('score',62.4),'62');
+    assert.equal(displayText('score',64.6),'65');
+    assert.equal(displayDelta('score',62.4,64.6),3);
+    assert.equal(displayDelta('dipDb',-5.83,-5.77),0);
 });

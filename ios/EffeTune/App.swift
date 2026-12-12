@@ -21,6 +21,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         controller.services.openFiles(connectionOptions.urlContexts.map(\.url))
     }
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        guard let controller = window?.rootViewController as? WebHostController,
+              controller.isViewLoaded else { return }
+        Task { try? await controller.restoreBundleSession() }
+    }
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
         guard let controller = window?.rootViewController as? WebHostController else { return }
         controller.services.openFiles(contexts.map(\.url))

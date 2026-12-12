@@ -229,18 +229,20 @@ export class PipelineSectionHandler {
         }
         
         // Look for section plugins before this plugin
-        let currentSectionEnabled = true;
-        let insideSection = false;
+        let section = null;
         
         for (let i = 0; i <= pluginIndex; i++) {
             const p = pipeline[i];
             if (p.constructor.name === 'SectionPlugin') {
-                insideSection = true;
-                currentSectionEnabled = p.enabled;
+                section = p;
             }
         }
         
-        return { insideSection, sectionEnabled: currentSectionEnabled };
+        return {
+            insideSection: section !== null,
+            sectionEnabled: section?.enabled ?? true,
+            ...(section?.cm ? { sectionName: section.cm } : {})
+        };
     }
 
     /**

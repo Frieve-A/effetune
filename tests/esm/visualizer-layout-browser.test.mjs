@@ -1054,9 +1054,16 @@ test('Mobile Visualizer expansion hides the bottom tabs and leaves its restore b
             const button = root.querySelector('.visualizer-expand');
             const view = Object.assign(Object.create(window.VisualizerView.prototype), {
                 expanded: false, historyDepth: 1, expandButton: button,
+                stageHost: root.querySelector('.visualizer-stage-host'),
                 uiManager: { t: key => key }, setEditing() {}, showControls() {}
             });
             button.addEventListener('click', () => view.setExpanded(!view.expanded, { fromHistory: true }));
+            window.restoreExpandedStage = () => {
+                document.querySelector('.mobile-plugin-fab').focus();
+                document.body.classList.remove('view-visualizer');
+                view.setExpanded(true, { fromHistory: true });
+                document.body.classList.add('view-visualizer');
+            };
         });
         const expand = page.locator('.visualizer-expand');
         const tabs = page.locator('.mobile-bottom-nav');
@@ -1066,13 +1073,18 @@ test('Mobile Visualizer expansion hides the bottom tabs and leaves its restore b
             assert.ok(bounds.y + bounds.height <= (await tabs.boundingBox()).y);
             await expand.click({ timeout: 2000 });
             assert.equal(await expand.getAttribute('aria-pressed'), 'true');
+            assert.equal(await page.locator('.visualizer-stage-host').getAttribute('data-dpad-trap'), '');
             for (const selector of ['.mobile-bottom-nav', '.mobile-player-view', '.mobile-plugin-fab', '.visualizer-toolbar']) {
                 assert.equal(await page.locator(selector).isVisible(), false, selector);
             }
             await expand.click({ timeout: 2000 });
             assert.equal(await expand.getAttribute('aria-pressed'), 'false');
+            assert.equal(await page.locator('.visualizer-stage-host').getAttribute('data-dpad-trap'), null);
             assert.equal(await tabs.isVisible(), true);
         }
+        await page.evaluate(() => window.restoreExpandedStage());
+        assert.equal(await expand.evaluate(button => button === document.activeElement), true);
+        assert.equal(await page.locator('.visualizer-stage-host').getAttribute('data-dpad-trap'), '');
     } finally {
         await browser.close();
     }

@@ -312,6 +312,7 @@ export class PipelineCore {
         
         // Consider section effect ON/OFF state
         const sectionState = this.getPluginSectionState(plugin);
+        this.updatePluginNameText(plugin, nameElement, sectionState.sectionName);
         plugin._setSectionEnabled?.(!sectionState.insideSection || sectionState.sectionEnabled);
         plugin.onPipelinePositionChanged?.({ followedByAudioEffect: this.isFollowedByAudioEffect(plugin) });
         if (sectionState.insideSection && !sectionState.sectionEnabled) {
@@ -323,6 +324,28 @@ export class PipelineCore {
         
         // Update class
         nameElement.classList.toggle('plugin-disabled', !finalEnabled);
+    }
+
+    updatePluginNameText(plugin, nameElement, sectionName) {
+        const name = plugin.displayName ?? plugin.name;
+        const label = plugin.name === 'Section'
+            ? (plugin.cm ? `${plugin.cm} Section` : name)
+            : (sectionName ? `${name} · ${sectionName}` : name);
+        if (nameElement.textContent !== label) {
+            nameElement.textContent = label;
+        }
+    }
+
+    updateSectionNames(section) {
+        const { startIndex, endIndex } = this.sectionHandler.findSectionRange(section);
+        if (startIndex < 0) return;
+        for (const plugin of this.audioManager.pipeline.slice(startIndex, endIndex)) {
+            const item = document.querySelector(`.pipeline-item[data-plugin-id="${plugin.id}"]`);
+            const nameElement = item?.querySelector('.plugin-name');
+            if (nameElement) {
+                this.updatePluginNameText(plugin, nameElement, section.cm);
+            }
+        }
     }
 
     /**

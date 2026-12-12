@@ -7,7 +7,8 @@ namespace effetune::audio {
 
 FileFifo::FileFifo() : pcm_(capacity) {}
 
-void FileFifo::configure(unsigned rate, unsigned period) noexcept {
+void FileFifo::configure(unsigned rate, unsigned period, ResamplerQuality quality) noexcept {
+  quality_.store(quality, std::memory_order_relaxed);
   rate_.store(rate, std::memory_order_release);
   period_.store(period, std::memory_order_relaxed);
   formatRevision_.fetch_add(1, std::memory_order_release);
@@ -29,9 +30,11 @@ bool FileFifo::start(TrackInfo info, bool next) {
   }
   command->type = next ? Command::Type::Next : Command::Type::Start;
   command->info = info;
-  command->converter = info.rate == outputRate
-                           ? nullptr
-                           : std::make_unique<Resampler>(info.channels, info.rate, outputRate);
+  command->converter =
+      info.rate == outputRate
+          ? nullptr
+          : std::make_unique<Resampler>(info.channels, info.rate, outputRate, false,
+                                        quality_.load(std::memory_order_relaxed));
   if (!next) {
     accepting_ = true;
     writeGeneration_ = info.generation;
@@ -291,7 +294,8 @@ bool FileFifo::sample(Frame &value) noexcept {
   bool produced = !converter && raw(current_, value);
   while (converter && !produced) {
     Frame input{};
-    if (converter->inputNeeded(1) && !raw(current_, input)) {
+    const auto needed = converter->inputNeeded(1) ? 1u : 0u;
+    if (needed && !raw(current_, input)) {
       if (!current_.ended || current_.position != current_.totalFrames)
         return false;
       if (continuesWithNext()) {
@@ -304,12 +308,12 @@ bool FileFifo::sample(Frame &value) noexcept {
         current_.draining = true;
       }
     }
-    const auto result =
-        converter->process(input.data(), 1, converter->inputNeeded(1) ? 1 : 0, value.data(), 1, 1);
-    if (result.produced && discard_)
-      --discard_;
-    else
-      produced = result.produced;
+    if (discard_) {
+      const auto skipped = converter->skipOutput(input.data(), 1, needed, discard_);
+      discard_ -= static_cast<unsigned>(skipped.produced);
+    } else {
+      produced = converter->process(input.data(), 1, needed, value.data(), 1, 1).produced;
+    }
   }
   // Mono feeds both front channels, as the stereo bus did before.
   if (produced && current_.info.channels == 1)

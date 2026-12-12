@@ -26,9 +26,10 @@ import { normalizeMusicLibraryStartupView } from './library/constants.js';
 import { MIC_DENIED_PREFIX } from './audio/audio-io-manager.js';
 import { findPreferredOutputDevice } from './audio/output-device-selection.js';
 import { installSpaceKeyGuard } from './utils/space-key-guard.js';
+import { installDpadNavigation } from './ui/dpad-navigation.js';
 import { loadStylesheet, waitForStylesheets } from './utils/classic-script-loader.js';
 import { shouldAutoStart } from './ui/onboarding-tour.js';
-import { featureReturnTab, saveFeatureReturnTab, TRANSIENT_PIPELINE_STATE_STORAGE_KEY } from '../features/measurement/return-to-effetune.js';
+import { featureReturnTab, saveFeatureContext, saveFeatureReturnTab, takeFeatureRequest, TRANSIENT_PIPELINE_STATE_STORAGE_KEY } from '../features/measurement/return-to-effetune.js';
 
 const TRANSIENT_PIPELINE_RESTORE_PARAM = 'restorePipeline';
 const TRANSIENT_PIPELINE_RESTORE_VALUE = 'transient';
@@ -41,6 +42,7 @@ function isSuccessfulAudioGraphBuild(result) {
 // Free the Space key from the browser's page-scroll default as early as
 // possible, so it stays available for host applications embedding this UI.
 installSpaceKeyGuard();
+installDpadNavigation(document);
 
 // Make electronIntegration globally accessible first
 window.electronIntegration = electronIntegration;
@@ -470,16 +472,22 @@ class App {
         ]);
     }
 
-    async openFeaturePage(path, { speakerDistortion } = {}) {
+    async openFeaturePage(path, { speakerDistortion, featureContext } = {}) {
         const tab = this.uiManager.layoutMode?.isMobile && this.uiManager.mobileNav?.getCurrentView();
         const rememberTab = () => {
             if (tab) saveFeatureReturnTab(tab === 'visualizer' ? 'effects' : tab);
+            saveFeatureContext(featureContext);
         };
         const navigate = async () => {
-            rememberTab();
             // WebKit can freeze the old page before its pagehide cleanup releases the OPFS catalog.
             if (isIOSHost()) await this.uiManager.disposeLibraryManager();
-            window.location.href = path;
+            rememberTab();
+            try { window.location.href = path; }
+            catch(error) {
+                saveFeatureReturnTab(null);
+                saveFeatureContext(null);
+                throw error;
+            }
         };
         const isMeasurementPage = /(?:^|\/)measurement\/measurement\.html$/.test(path);
         const isRoomTuningPage = path === 'features/room-tuning/room-tuning.html';
@@ -516,6 +524,7 @@ class App {
             }
             if (!opened) {
                 saveFeatureReturnTab(null);
+                saveFeatureContext(null);
                 this.audioManager.fadeInOutputForToken?.(fadeToken);
             }
             return;
@@ -782,7 +791,12 @@ class App {
 
         // Device permission prompts and bulk storage migration start after presentation.
         this.scheduleDeferredStartupTasks();
-        await this.maybeStartOnboardingTour();
+        const featureContext=takeFeatureRequest();
+        if (featureContext) {
+            const path=featureContext.page==='measurement'?'features/measurement/measurement.html':'features/room-tuning/room-tuning.html';
+            await this.openFeaturePage(path,{featureContext});
+        }
+        else await this.maybeStartOnboardingTour();
     }
 
     async hasSavedPipelineState() {
@@ -961,10 +975,10 @@ class App {
     }
 
     async openConfiguredStartupView() {
-        if (featureReturnTab()) {
-            saveFeatureReturnTab(null);
-            if (this.uiManager.layoutMode?.isMobile) return;
-        }
+        const returnTab=featureReturnTab();
+        saveFeatureReturnTab(null);
+        saveFeatureContext(null);
+        if (returnTab && this.uiManager.layoutMode?.isMobile) return;
         const startupParams = new URLSearchParams(captureInitialStartupSearch(window));
         // Reload restores pipeline data without requesting the effect view; feature returns request it.
         if (this.restoringTransientPipeline &&
@@ -1555,6 +1569,8 @@ class App {
         const handleWindowLifecycle = (event, eventType = event?.type) => {
             if (eventType === 'pageshow' && event.persisted) {
                 saveFeatureReturnTab(null);
+                saveFeatureContext(null);
+                takeFeatureRequest();
                 if (consumeTransientPipelineRestoreRequest()) takeTransientPipelineState(false);
             }
             if (eventType === 'pagehide') {

@@ -1056,7 +1056,7 @@ test('keyboard focus crosses a byte-limited previous archive page at the default
   assert.ok(start > 200 && start <= 210);
   const view = { pagedController: controller, pagedState: { totalCount: 400 }, pagedFocusedOrdinal: start,
     isNavigationIntentCurrent: () => true, getPagedQuery: () => query, getPagedTrackIdentity: row => row.trackUid,
-    renderPagedCommitted() {} };
+    capturePagedAnchor: () => null, renderPagedCommitted() {} };
   assert.deepEqual(await keyboardMethods.movePagedFocus.call(view, -1), {
     accepted: true, ordinal: start - 1, entityId: ids[start - 1]
   });

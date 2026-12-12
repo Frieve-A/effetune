@@ -683,6 +683,7 @@
   "title:main": "القياس الصوتي في EffeTune",
   "title:levelAdjustment": "ضبط المستوى",
   "button:back": "العودة إلى EffeTune",
+  "button:returnToRoomTuning": "العودة إلى ضبط صوتيات الغرفة",
   "button:backSimple": "عودة",
   
   // Error messages

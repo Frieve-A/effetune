@@ -1,3 +1,4 @@
+import { isDpadBackEvent, isDpadControlVisible } from '../dpad-navigation.js';
 import {
   cssEscape,
   getActiveLibraryDialogBackdrop,
@@ -7,15 +8,45 @@ import {
   isTextEditingTarget
 } from './library-view-shared.js';
 
+function horizontalStep(event, content) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return 0;
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return 0;
+  const rtl = content?.ownerDocument?.defaultView?.getComputedStyle(content).direction === 'rtl';
+  return (event.key === 'ArrowRight') !== rtl ? 1 : -1;
+}
+
+function moveWithinRow(row, target, step) {
+  if (target === row && step < 0) return false;
+  const controls = [...row.querySelectorAll('button, input, a[href]')].filter(control =>
+    !control.disabled && control.tabIndex >= 0 && isDpadControlVisible(control)
+  );
+  const index = controls.indexOf(target);
+  if (target !== row && index < 0) return false;
+  const next = index + step;
+  const destination = next < 0 ? row : controls[next];
+  destination?.focus({ preventScroll: true });
+  destination?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  return true;
+}
+
+function verticalFolderTarget(row, main, target, key) {
+  if (key !== 'ArrowDown' && key !== 'ArrowUp') return null;
+  const actions = [...row.querySelectorAll('.library-paged-folder-actions button:enabled')]
+    .filter(isDpadControlVisible);
+  if (target === main) {
+    if (key === 'ArrowUp') return null;
+    return actions.find(button => button.matches('.library-paged-folder-rescan')) ?? actions[0];
+  }
+  // A flex line shares one top offset. Exhaust wrapped lines before changing cards.
+  if (key === 'ArrowUp') return actions.findLast(button => button.offsetTop < target.offsetTop) ?? main;
+  return actions.find(button => button.offsetTop > target.offsetTop);
+}
+
 export const keyboardMethods = {
   handleContentKeyDown(event) {
+    if (event.defaultPrevented || event.isComposing) return;
     if (event.key === 'Escape' && this.handleLibraryEscape(event)) {
       event.stopPropagation?.();
-      return;
-    }
-    if (event.key === 'Backspace' && this.detail?.type === 'folderNode' && !isTextEditingTarget(event.target)) {
-      event.preventDefault();
-      this.navigateBack();
       return;
     }
     if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'f') {
@@ -39,11 +70,43 @@ export const keyboardMethods = {
       return;
     }
     const entityOpenTarget = event.target?.closest?.('.library-paged-entity-open');
-    const entityRovingKey = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(event.key) ||
-      (event.key?.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey);
+    const step = horizontalStep(event, this.content);
+    const rowNavigationKey = step || ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(event.key);
+    const prefixKey = event.key?.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey;
     if (interactiveTarget && interactiveTarget !== pagedRowTarget &&
-        !(entityOpenTarget && pagedRowTarget && entityRovingKey)) return;
+        !(rowNavigationKey && pagedRowTarget && !isTextEditingTarget(interactiveTarget)) &&
+        !(entityOpenTarget && prefixKey)) return;
     if (this.pagedState?.phase === 'committed') {
+      const columns = this.pagedGridColumns || 1;
+      const ordinal = Number(pagedRowTarget?.dataset?.ordinal ?? this.pagedFocusedOrdinal);
+      const total = this.pagedState.totalCount;
+      const hasTotal = Number.isSafeInteger(total);
+      if (interactiveTarget && pagedRowTarget?.matches?.('.library-paged-folder-row')) {
+        const folderMain = pagedRowTarget.querySelector('.library-paged-folder-main');
+        // Let spatial navigation follow the visible buttons across adjacent cards.
+        if (step && interactiveTarget !== folderMain) return;
+        const destination = verticalFolderTarget(pagedRowTarget, folderMain, interactiveTarget, event.key);
+        if (destination && !event.shiftKey) {
+          event.preventDefault();
+          destination.focus({ preventScroll: true });
+          pagedRowTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          return;
+        }
+      }
+      if (step && pagedRowTarget?.dataset?.dpadComposite !== undefined &&
+          moveWithinRow(pagedRowTarget, interactiveTarget || pagedRowTarget, step)) {
+        event.preventDefault();
+        return;
+      }
+      if (step && pagedRowTarget && columns > 1) {
+        const column = ordinal % columns;
+        if (step > 0 && (column === columns - 1 || hasTotal && ordinal === total - 1)) return;
+        if (step > 0 || column > 0) {
+          event.preventDefault();
+          this.runPagedKeyboardCommand(event, () => this.movePagedFocus(step, {}, ordinal));
+          return;
+        }
+      }
       if (event.key === 'Home' || event.key === 'End') {
         event.preventDefault();
         this.runPagedKeyboardCommand(event, () => (
@@ -52,12 +115,16 @@ export const keyboardMethods = {
         return;
       }
       if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(event.key)) {
+        const up = event.key === 'ArrowUp';
+        const down = event.key === 'ArrowDown';
+        if (!event.shiftKey && ((up && ordinal < columns) ||
+            (down && hasTotal && Math.floor(ordinal / columns) >= Math.floor((total - 1) / columns)))) return;
         event.preventDefault();
-        const pageRows = Math.max(1, Math.floor((this.content?.clientHeight || 480) / this.getTrackRowHeight()));
-        const delta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 :
-          event.key === 'PageDown' ? pageRows : -pageRows;
+        const distance = down || up ? columns :
+          Math.max(1, Math.floor((this.content?.clientHeight || 480) / this.getTrackRowHeight()));
+        const delta = down || event.key === 'PageDown' ? distance : -distance;
         this.runPagedKeyboardCommand(event, () => (
-          this.movePagedFocus(delta, { extend: event.shiftKey === true })
+          this.movePagedFocus(delta, { extend: event.shiftKey === true }, ordinal)
         ));
         return;
       }
@@ -72,8 +139,7 @@ export const keyboardMethods = {
         return;
       }
     }
-    if (event.key === 'ArrowLeft' && this.detail &&
-        !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (step < 0 && this.detail) {
       event.preventDefault();
       this.navigateBack();
       return;
@@ -111,10 +177,15 @@ export const keyboardMethods = {
   },
 
   handleGlobalLibraryKeyDown(event) {
-    if (!document.body?.classList.contains('view-library')) return;
+    if (event.defaultPrevented || event.isComposing || !document.body?.classList.contains('view-library')) return;
     if (this.uiManager?.networkMusic && this.uiManager.networkMusic.selectedLibraryId !== 'local') return;
-    if (event.key === 'Escape' && this.handleLibraryEscape(event)) {
-      event.stopImmediatePropagation?.();
+    if (event.key === 'Escape') {
+      const trapSelector = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-dpad-trap]';
+      const trap = event.composedPath?.().find(element => element.matches?.(trapSelector)) ??
+        document.activeElement?.closest?.(trapSelector);
+      if (trap && trap !== this.contextMenu && trap !== this.playlistMenu &&
+          !getActiveLibraryDialogBackdrop()?.contains?.(trap)) return;
+      if (this.handleLibraryEscape(event)) event.stopImmediatePropagation?.();
       return;
     }
     if (isEditableTarget(event.target)) return;
@@ -126,6 +197,7 @@ export const keyboardMethods = {
   },
 
   handleLibraryEscape(event) {
+    if (event.defaultPrevented || event.isComposing) return false;
     const dialog = getActiveLibraryDialogBackdrop();
     if (dialog) {
       const close = dialog.querySelector?.('.library-dialog-close, .library-prompt-cancel');
@@ -144,12 +216,18 @@ export const keyboardMethods = {
       this.closePlaylistMenu();
       return true;
     }
+    const back = isDpadBackEvent(event);
+    if (back && this.detail) {
+      event.preventDefault?.();
+      this.navigateBack();
+      return true;
+    }
     if (this.searchQuery || this.searchInput?.value) {
       event.preventDefault?.();
       this.clearSearch();
       return true;
     }
-    if (this.getPagedSelectionProjection().hasAny || this.pagedMobileSelectionActive) {
+    if (!back && (this.getPagedSelectionProjection().hasAny || this.pagedMobileSelectionActive)) {
       event.preventDefault?.();
       this.clearSelection({ keepMobileSelectionMode: false });
       if (this.pagedState?.phase === 'committed') {
@@ -161,6 +239,15 @@ export const keyboardMethods = {
       event.preventDefault?.();
       this.navigateBack();
       return true;
+    }
+    const focused = document.activeElement;
+    if (!isMobileLayout() && this.root?.contains?.(focused) && !focused.closest?.('.library-nav')) {
+      const navItem = this.nav?.querySelector?.(`.library-nav-item[data-view="${cssEscape(this.currentView)}"]`);
+      if (navItem) {
+        event.preventDefault?.();
+        navItem.focus();
+        return true;
+      }
     }
     return false;
   },
@@ -214,15 +301,31 @@ export const keyboardMethods = {
     return result;
   },
 
-  async movePagedFocus(delta, { extend = false } = {}) {
+  async movePagedFocus(delta, { extend = false } = {}, fromOrdinal = this.pagedFocusedOrdinal) {
     const intentId = this.navigationIntentId;
     const controller = this.pagedController;
     const total = this.pagedState?.totalCount;
     const maximum = Number.isSafeInteger(total) && total > 0 ? total - 1 : Number.MAX_SAFE_INTEGER;
-    const ordinal = Math.max(0, Math.min(maximum, this.pagedFocusedOrdinal + delta));
-    const result = await controller.ensureOrdinal(ordinal);
-    if (!this.isNavigationIntentCurrent(intentId) || controller !== this.pagedController) {
-      return { accepted: false, reason: 'stale-page' };
+    const ordinal = Math.max(0, Math.min(maximum, fromOrdinal + delta));
+    const pending = this.pendingPagedFocusMove;
+    const contextToken = controller.contextToken;
+    if (pending && pending.controller === controller && pending.contextToken === contextToken &&
+        pending.intentId === intentId && pending.ordinal === ordinal && pending.extend === extend) {
+      return { accepted: false, reason: 'page-pending' };
+    }
+    // Loading the destination can republish the page before focus moves.
+    const revealFrom = this.capturePagedAnchor() ?? { ordinal: fromOrdinal, viewportOffsetPx: 0 };
+    const move = { controller, contextToken, intentId, ordinal, extend };
+    this.pendingPagedFocusMove = move;
+    let result;
+    try {
+      result = await controller.ensureOrdinal(ordinal);
+      if (this.pendingPagedFocusMove !== move || !this.isNavigationIntentCurrent(intentId) ||
+          controller !== this.pagedController || controller.contextToken !== contextToken) {
+        return { accepted: false, reason: 'stale-page' };
+      }
+    } finally {
+      if (this.pendingPagedFocusMove === move) this.pendingPagedFocusMove = null;
     }
     if (!result?.accepted) return result;
     const item = this.pagedController.getCachedRows(ordinal, ordinal + 1)[0]?.row;
@@ -231,13 +334,11 @@ export const keyboardMethods = {
     const entityId = isTrack ? this.getPagedTrackIdentity(item) : this.getPagedEntityId(item);
     this.pagedFocusedOrdinal = ordinal;
     this.pagedFocusedEntityId = entityId;
-    this.pagedViewportOrdinal = ordinal;
     this.pagedPendingFocusKey = entityId;
     if (extend && isTrack) {
       this.pagedController.toggleSelection(entityId, true, { ordinal, extend: true });
     }
-    this.pagedScrollToAnchorOnCommit = true;
-    this.renderPagedCommitted(this.pagedController.createViewState());
+    this.renderPagedCommitted(this.pagedController.createViewState(), { revealFrom });
     return { accepted: true, ordinal, entityId };
   },
 

@@ -18,13 +18,18 @@ test('iOS Core Audio sends the effect graph, AU edits, and decoded audio to the 
     page.on('console', message => { if (['warning', 'error'].includes(message.type())) warnings.push(message.text()); });
     await context.route(`${origin}/**`, async route => {
         const pathname = new URL(route.request().url()).pathname;
-        if (pathname === '/effetune.html') return route.fulfill({ contentType: 'text/html', body: '<!doctype html>' });
+        if (pathname === '/effetune.html') return route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><html lang="ja"><link rel="stylesheet" href="/css/effetune.css">' +
+                '<link rel="stylesheet" href="/css/effetune-mobile.css">'
+        });
         const file = path.resolve(root, `.${pathname}`);
         const relative = path.relative(root, file);
-        if (relative.startsWith('..') || path.isAbsolute(relative) || !['.js', '.mjs'].includes(path.extname(file))) {
+        const extension = path.extname(file);
+        if (relative.startsWith('..') || path.isAbsolute(relative) || !['.css', '.js', '.mjs'].includes(extension)) {
             return route.fulfill({ status: 404 });
         }
-        return route.fulfill({ contentType: 'text/javascript', body: await readFile(file) });
+        return route.fulfill({ contentType: extension === '.css' ? 'text/css' : 'text/javascript', body: await readFile(file) });
     });
     await page.addInitScript(({ volumeHash, feedSource }) => {
         // Chromium's AudioWorklet loader bypasses Playwright routing.
@@ -61,7 +66,10 @@ test('iOS Core Audio sends the effect graph, AU edits, and decoded audio to the 
             } else if (message.type === 'pluginHostGetParams' && message.id === 2) {
                 emit(id, { type: 'pluginHostState', id: 2, state: 'ready' });
                 emit(id, { type: 'pluginHostParams', id: 2, editor: true, customEditor: window.testCustomEditor,
-                    params: [{ pid: 0, name: 'Cutoff', min: 0, max: 20000, value: 0.4, unitName: 'Hz' }] });
+                    params: Array.from({ length: 14 }, (_, pid) => ({
+                        pid, name: pid === 0 ? 'Cutoff' : `Filter ${pid} frequency`,
+                        min: 0, max: 20000, value: 0.4, unitName: 'Hz'
+                    })) });
             } else if (message.type === 'pluginHostEditor' && message.id === 2) {
                 emit(id, { type: 'pluginHostEditorClosed', id: 2 });
             } else if (message.type === 'setNetworkOutputPort' && message.attached) {
@@ -87,6 +95,10 @@ test('iOS Core Audio sends the effect graph, AU edits, and decoded audio to the 
         const { getIOSBridge } = await import('/js/ios/bridge.js');
         const { getIOSPluginHost } = await import('/js/ios/plugin-host.js');
         const { AudioEncoder } = await import('/js/audio/audio-encoder.js');
+        const { MobileNumberKeypad } = await import('/js/ui/mobile-number-keypad.js');
+        const { installRangeFillStyling } = await import('/js/ui/range-fill.js');
+        new MobileNumberKeypad();
+        installRangeFillStyling();
         const manager = new IOSAudioManager();
         window.audioManager = manager;
         const status = await manager.initAudio();
@@ -102,6 +114,13 @@ test('iOS Core Audio sends the effect graph, AU edits, and decoded audio to the 
         manager.pipelineA.push(au);
         await manager.applyBranchPipeline(manager.workletNode);
         await manager.waitForDspActivationBeforeOutput();
+        window.uiManager = {
+            updateURL() {},
+            t: key => ({
+                'pluginHost.editor.parameters': 'パラメータ',
+                'backupRestore.action.close': '閉じる'
+            })[key] ?? key
+        };
         document.body.append(au.createUI());
         const output = new IOSNetworkOutput(getIOSBridge(), window);
         output.sessions.set('speaker', { state: 'playing', wantsPcm: true, generation: 1,
@@ -143,9 +162,11 @@ test('iOS Core Audio sends the effect graph, AU edits, and decoded audio to the 
     await page.getByRole('button', { name: 'Parameters', exact: true }).click();
     const editor = page.locator('dialog.ios-au-parameters[open]');
     const cutoff = editor.getByRole('spinbutton', { name: 'Cutoff (Hz)' });
+    const slider = editor.getByRole('slider', { name: 'Cutoff (Hz)' });
     assert.equal(await cutoff.inputValue(), '8000');
     await cutoff.fill('75');
     await cutoff.press('Tab');
+    assert.equal(await slider.inputValue(), '75');
     await page.waitForFunction(() => window.engineFrames.some(({ payload }) => {
         const message = payload?.message;
         return message?.type === 'pluginHostSetParam' && message.id === 2 && message.pid === 0 &&
@@ -155,6 +176,39 @@ test('iOS Core Audio sends the effect graph, AU edits, and decoded audio to the 
         command === 'au.open' || command === 'au.setParameter')), []);
     await page.keyboard.press('Escape');
     await editor.waitFor({ state: 'detached' });
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.evaluate(() => document.body.classList.add('layout-mobile'));
+    await page.getByRole('button', { name: 'Parameters', exact: true }).click();
+    const mobileLayout = await cutoff.evaluate(input => {
+        const row = input.parentElement;
+        const list = row.parentElement;
+        const [label, slider] = row.children;
+        const field = input.getBoundingClientRect();
+        const range = slider.getBoundingClientRect();
+        return {
+            themed: getComputedStyle(input).backgroundImage !== 'none',
+            labelAbove: label.getBoundingClientRect().bottom <= range.top,
+            sameLine: range.top < field.bottom && field.top < range.bottom,
+            touchHeight: field.height >= parseFloat(getComputedStyle(input).getPropertyValue('--et-mobile-control-height')),
+            scrolls: list.scrollHeight > list.clientHeight && list.scrollWidth === list.clientWidth
+        };
+    });
+    assert.deepEqual(mobileLayout, { themed: true, labelAbove: true, sameLine: true, touchHeight: true, scrolls: true });
+    await slider.press('Home');
+    assert.equal(await cutoff.inputValue(), '0');
+    await cutoff.click();
+    const keypad = editor.locator('.mobile-number-keypad');
+    await keypad.getByRole('button', { name: '1', exact: true }).click();
+    await keypad.getByRole('button', { name: '2', exact: true }).click();
+    await keypad.getByRole('button', { name: '5', exact: true }).click();
+    await keypad.getByRole('button', { name: 'OK' }).click();
+    assert.equal(await slider.inputValue(), '125');
+    await page.waitForFunction(() => window.engineFrames.some(({ payload }) =>
+        payload?.message?.type === 'pluginHostSetParam' && payload.message.value === 125 / 20000));
+    await editor.getByRole('button', { name: 'Close', exact: true }).click();
+    await editor.waitFor({ state: 'detached' });
+
     await page.evaluate(() => { window.testCustomEditor = false; });
     await page.getByRole('button', { name: 'Editor', exact: true }).click();
     await editor.waitFor({ state: 'visible' });

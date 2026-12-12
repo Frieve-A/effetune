@@ -33,7 +33,8 @@ public:
   using Boundary = void (*)(void *, std::uint64_t) noexcept;
 
   FileFifo();
-  void configure(unsigned rate, unsigned period) noexcept;
+  void configure(unsigned rate, unsigned period,
+                 ResamplerQuality quality = ResamplerQuality::Standard) noexcept;
   bool start(TrackInfo info, bool next);
   bool write(TrackInfo info, const float *planar, unsigned frames) noexcept;
   bool end(std::uint64_t generation, std::uint64_t track, std::uint64_t totalFrames) noexcept;
@@ -116,6 +117,7 @@ private:
   Slots<std::unique_ptr<Resampler>, slotCount * 2> retired_;
   std::atomic<std::uint64_t> released_{0}, writtenFrames_{0}, writtenGeneration_{0}, overflows_{0};
   std::atomic<unsigned> rate_{0}, period_{0}, formatRevision_{0};
+  std::atomic<ResamplerQuality> quality_{ResamplerQuality::Standard};
   // Wire reader only.
   std::uint64_t writeOffset_ = 0, writeGeneration_ = 0;
   bool accepting_ = false;

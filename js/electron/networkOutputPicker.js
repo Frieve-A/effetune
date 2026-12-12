@@ -36,6 +36,7 @@ export function initNetworkOutputPicker(uiManager) {
   let busy = false;
   let failure = '';
   let visibilityRevision = 0;
+  let restoreFocus = false;
 
   function createRow(id) {
     const row = document.createElement('div');
@@ -112,12 +113,23 @@ export function initNetworkOutputPicker(uiManager) {
   }
 
   local.addEventListener('change', () => change(() => bridge.setConfiguration({ localEnabled: local.checked })));
+  picker.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    picker.hidePopover();
+  });
+  picker.addEventListener('beforetoggle', event => {
+    restoreFocus = event.newState === 'closed' && picker.contains(document.activeElement);
+  });
   picker.addEventListener('toggle', async event => {
     const open = event.newState === 'open';
     const revision = ++visibilityRevision;
     if (open) {
       failure = '';
       render();
+      close.focus();
+    } else if (restoreFocus && document.activeElement === document.body) {
+      button.focus();
     }
     try {
       const next = await bridge.setPickerOpen(open);

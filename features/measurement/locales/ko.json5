@@ -683,6 +683,7 @@
   "title:main": "EffeTune 음향 특성 측정",
   "title:levelAdjustment": "레벨 조정",
   "button:back": "EffeTune로 돌아가기",
+  "button:returnToRoomTuning": "룸 튜닝으로 돌아가기",
   "button:backSimple": "뒤로",
 
   // Error messages

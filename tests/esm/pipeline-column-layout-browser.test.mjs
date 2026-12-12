@@ -93,6 +93,59 @@ async function mountPipeline(page, columns, hiddenClass = '') {
   }, columns);
 }
 
+test('long Section names are truncated without shifting effect header controls', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<!doctype html><body><div class="pipeline-item" style="width: 320px">
+      <div class="pipeline-item-header">
+        <div class="handle">⋮</div>
+        <button class="toggle-button">ON</button>
+        <div class="plugin-name"></div>
+        <div class="plugin-header-actions">
+          <button class="routing-button">⇄</button>
+          <button class="help-button">?</button>
+        </div>
+        <button class="lock-button">🔒</button>
+        <button class="delete-button">×</button>
+      </div>
+    </div></body>`);
+    await page.addStyleTag({ content: css + read('../../css/effetune-mobile.css') });
+
+    for (const layout of ['layout-desktop', 'layout-mobile']) {
+      const result = await page.evaluate(mode => {
+        document.body.className = mode;
+        const header = document.querySelector('.pipeline-item-header');
+        const name = header.querySelector('.plugin-name');
+        const layoutMetrics = () => [
+          header.offsetHeight,
+          ...Array.from(header.querySelectorAll('button'), button => {
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return [x, y, width, height];
+          })
+        ];
+        name.textContent = 'Volume · 低音';
+        const short = layoutMetrics();
+        const fullName = `Volume · ${'低音フィルターの設定 '.repeat(20)}`;
+        name.textContent = fullName;
+        return {
+          short,
+          long: layoutMetrics(),
+          trimmed: name.scrollWidth > name.clientWidth,
+          preservesText: name.textContent === fullName,
+          textOverflow: getComputedStyle(name).textOverflow
+        };
+      }, layout);
+      assert.deepEqual(result.long, result.short, layout);
+      assert.equal(result.trimmed, true, layout);
+      assert.equal(result.preservesText, true, layout);
+      assert.equal(result.textOverflow, 'ellipsis', layout);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test('a pipeline built in a hidden view balances its existing items when first shown', async () => {
   const browser = await chromium.launch({ headless: true });
   try {

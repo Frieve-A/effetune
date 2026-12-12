@@ -63,6 +63,18 @@
       "events": [
         { "frame": 1024, "params": { "f1": 7000, "s1": -48 } }
       ]
+    },
+    {
+      "id": "queued-frequency-transitions",
+      "stimulus": "sin1k",
+      "sampleRate": 96000,
+      "frames": 16384,
+      "channels": 8,
+      "params": { "bc": 4, "f1": 1000, "f2": 4000, "f3": 12000 },
+      "events": [
+        { "frame": 8192, "params": { "f1": 50 } },
+        { "frame": 8320, "params": { "f1": 200 } }
+      ]
     }
   ]
 }

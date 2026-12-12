@@ -30,7 +30,7 @@ test('measurement analysis tabs preserve selection, calculation and exports in t
             }
             const filename = path.resolve(root, '.' + decodeURIComponent(url.pathname));
             if (!filename.startsWith(root)) return route.abort();
-            if (url.pathname === '/features/measurement/app.js') return route.fulfill({ body: '', contentType: 'text/javascript' });
+            if (url.pathname === '/features/measurement/app.js') return route.fulfill({ body: 'export function returnFromMeasurement() {}', contentType: 'text/javascript' });
             try { await route.fulfill({ body: await fs.readFile(filename), contentType: mime[path.extname(filename)] || 'application/octet-stream' }); }
             catch { await route.fulfill({ status: 404, body: '' }); }
         });

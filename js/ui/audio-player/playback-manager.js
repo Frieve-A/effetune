@@ -2838,6 +2838,7 @@ export class PlaybackManager {
     if (!isValidPlaybackSpeed(speed)) {
       throw new RangeError('Unsupported playback speed');
     }
+    if (speed !== 1 && this.audioPlayer.contextManager?.requiresNormalSpeed) return false;
     if (this.audioPlayer.stateManager?.getStateSnapshot()?.playbackSpeed === speed) return false;
     this.audioPlayer.applyPlaybackSpeed(speed);
     this.audioPlayer.ui?.updatePlayerUIState();

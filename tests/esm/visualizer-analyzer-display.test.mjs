@@ -2652,15 +2652,23 @@ test('Stereo hides only its peak contour when Peak is off', async () => {
             target.context.calls.length = 0;
             display.draw(item, 1, 800);
             const calls = target.context.calls;
-            return { hidden: calls.filter(call => call[0] === 'lineTo' && Number.isNaN(call[1])).length,
+            return { contours: calls.filter(call => call[0] === 'closePath').length,
                 samples: calls.filter(call => call[0] === 'rect').length };
         };
         const shown = draw();
-        assert.equal(shown.hidden, 0);
+        assert.equal(shown.contours, 2);
         item.params.pk = false;
         const hidden = draw();
-        assert.equal(hidden.hidden, 359);
+        assert.equal(hidden.contours, 1);
         assert.equal(hidden.samples, shown.samples);
+        assert.equal(shown.samples, 10);
+        Object.assign(item.params, { dm: 'lissajous', dc: 45 });
+        assert.equal(draw().samples, 0);
+        assert.equal(display.plugin.decayMs, 45);
+        assert.equal(display.plugin.dm, 'lissajous');
+        assert.ok(target.context.calls.some(call => call[0] === 'drawImage'));
+        item.params.dm = 'classic';
+        assert.equal(draw().samples, shown.samples);
         assert.equal(display.plugin.currentMeasurements, measurements);
         display.dispose();
     });

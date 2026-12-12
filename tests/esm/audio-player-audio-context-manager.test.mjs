@@ -1643,6 +1643,7 @@ test('iOS remote PCM keeps its required native transport and displays its suppor
     const track = { name: 'Remote song', mediaSource: 'http://127.0.0.1:18765/upnp-media?id=track' };
     const harness = createHarness({
       calls, playlist: [track], noUi: true, isPlaying: true, playbackMode: 'rollingPcm',
+      state: { playbackSpeed: 1 },
       audioManager: { isIOSCoreAudio: true, filePlayback: { available: true } }
     });
     const { manager, audioPlayer, state } = harness;
@@ -1652,7 +1653,7 @@ test('iOS remote PCM keeps its required native transport and displays its suppor
       manager.createPlaybackSourceDescriptor(state.currentTrack));
     assert.equal(manager.currentPlaybackDecision.iosRemoteFile, true);
     manager.rebindCurrentPlayback = () => assert.fail('remote PCM must keep its native transport');
-    playbackManager.setPlaybackSpeed(1.5);
+    assert.equal(playbackManager.setPlaybackSpeed(1.5), false);
     assert.equal(state.playbackSpeed, 1);
     assert.equal(state.playbackMode, 'rollingPcm');
     assert.equal(state.isPlaying, true);

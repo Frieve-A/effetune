@@ -182,11 +182,13 @@ export class OnboardingTour {
         if (event.key === 'Escape') {
             event.preventDefault();
             this.end();
-        } else if (event.key === 'Tab') {
+        } else if (['Tab', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
             event.preventDefault();
             const buttons = [this.skipButton, this.backButton, this.nextButton].filter(button => !button.hidden);
             const index = buttons.indexOf(document.activeElement);
-            buttons[(index + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus();
+            const backward = event.key === 'Tab' ? event.shiftKey
+                : (event.key === 'ArrowLeft') !== (getComputedStyle(this.card).direction === 'rtl');
+            buttons[(index + (backward ? -1 : 1) + buttons.length) % buttons.length].focus();
         } else if (event.key !== 'Enter' || !this.card.contains(document.activeElement)) {
             event.preventDefault();
         }

@@ -164,7 +164,7 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
             try {
                 if (xfEventCount < SMF_MAX_EVENTS) events = readXfEvents(end);
             } catch (error) { /* Ignore the unreadable chunk and keep parsing. */ }
-            const stream = { header: null };
+            const stream = { header: null, language: null };
             for (const event of events) {
                 if (!event.data.length) continue;
                 if (chunk === 'XFIH') {
@@ -186,7 +186,6 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
         }
         if (tracksRead >= trackCount) break;
         const track = tracksRead++;
-        let xfTrackLanguage = '';
         let tick = 0, runningStatus = 0, order = 0, ended = false;
         while (position < end) {
             tick += vlq(end);
@@ -233,18 +232,7 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
                     names.push({ track, bytes: bytes.subarray(position, position + length) });
                 } else if (meta === 5 && length) {
                     inlineLyricTracks.add(track);
-                    const raw = bytes.subarray(position, position + length);
-                    const tag = parseXfLyricTag(raw, xfTrackLanguage);
-                    xfTrackLanguage = tag.language;
-                    if (xfTrackLanguage) xfInlineLanguage = xfTrackLanguage;
-                    const parsed = parseXfSongTags(decodeXfLyric(raw.subarray(tag.offset), xfTrackLanguage, lyricHints));
-                    const hasInfo = Object.keys(parsed.info).length > 0;
-                    if (tag.tagged || hasInfo) xfTracks.add(track);
-                    if (hasInfo) {
-                        Object.assign(xfTagInfo, parsed.info);
-                    }
-                    allEvents.push({ ...base, type: 'lyric', text: parsed.text, part: String(track), verse: '1',
-                        ...(tag.tagged || hasInfo || xfTrackLanguage ? { xfTagged: true } : {}) });
+                    allEvents.push({ ...base, type: 'lyric', part: String(track), verse: '1' });
                 } else if (meta === 7 && length) {
                     const text = decodeXfText(bytes.subarray(position, position + length), 'L1').trim();
                     const header = parseXfLyricsHeader(text);
@@ -332,17 +320,41 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
         languages: xfHeaders.filter(header => header.id === 'XFln')
     } : null;
     const xfLanguage = xfLyricsHeader?.language || xf?.languages[0]?.language || '';
+    // Collect track declarations first so a $Lyrc cue applies to the entire stream.
+    for (const [track, fragments] of lyricByteGroups) {
+        const header = xfTrackHeaders.get(track) ?? (track === singleInlineLyricTrack ? globalXfLyricsHeader : null);
+        let language = header?.language || '';
+        for (const { event, bytes: raw } of fragments) {
+            if (event.type !== 'lyric') continue;
+            const tag = parseXfLyricTag(raw, language);
+            language = tag.language;
+            if (language) xfInlineLanguage = language;
+            const parsed = parseXfSongTags(decodeXfLyric(raw.subarray(tag.offset), language, lyricHints));
+            const hasInfo = Object.keys(parsed.info).length > 0;
+            if (tag.tagged || hasInfo) xfTracks.add(track);
+            if (hasInfo) Object.assign(xfTagInfo, parsed.info);
+            event.text = parsed.text;
+            if (tag.tagged || hasInfo || language) event.xfTagged = true;
+        }
+    }
     const isXf = !!xf || !!xfLyricsHeader || xfLyricEvents.length > 0 || xfTracks.size > 0;
-    let xfChunkLanguage = xfLanguage || xfInlineLanguage;
+    const xfChunkFallbackLanguage = xfLanguage || xfInlineLanguage;
+    let xfChunkDisplayLanguage = '';
     const xfChunkOffsets = new Map();
     for (const event of xfLyricEvents) {
-        const tag = parseXfLyricTag(event.data, xfChunkLanguage);
-        if (tag.language) xfChunkLanguage = tag.language;
-        const parsed = parseXfSongTags(decodeXfLyric(event.data.subarray(tag.offset), xfChunkLanguage, lyricHints));
+        const { stream } = event;
+        const defaultLanguage = stream.header?.language || xfChunkFallbackLanguage;
+        const language = stream.language ?? defaultLanguage;
+        const tag = parseXfLyricTag(event.data, language);
+        stream.language = tag.language || language;
+        const parsed = parseXfSongTags(decodeXfLyric(event.data.subarray(tag.offset), stream.language, lyricHints));
+        if (!xfChunkDisplayLanguage && /\S/.test(parsed.text)) {
+            xfChunkDisplayLanguage = defaultLanguage || stream.language;
+        }
         Object.assign(xfTagInfo, parsed.info);
         const lyric = { tick: event.tick, track: trackCount, order: event.order, type: 'lyric', xfChunk: true,
             text: parsed.text, part: 'xf', verse: '1' };
-        if (event.stream.header) xfChunkOffsets.set(lyric, event.stream.header.offset);
+        if (stream.header) xfChunkOffsets.set(lyric, stream.header.offset);
         allEvents.push(lyric);
     }
     for (const event of xfCueEvents) {
@@ -368,7 +380,7 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
     }
     for (const name of names) name.title = decodeMetadata(name.bytes, lyricHints, metadataEncoding);
     for (const fragments of lyricByteGroups.values()) {
-        // XF lyric events carry their own {@language} tags; re-decoding them
+        // XF lyric events use their declared encoding; re-decoding them
         // from a detected stream would strip that encoding again.
         const decodable = fragments.filter(fragment => !fragment.event.xfTagged);
         // A single syllable is often too short to identify a legacy character set.
@@ -463,8 +475,8 @@ export function parseSmf(input, { fileName = '', fallbackTitle, languageHints = 
         }
         if (offsetsInSeconds.size) cues.sort((a, b) => a.seconds - b.seconds);
     }
-    const xfLanguageHeader = xf?.languages.find(header => header.language === xfLanguage) ?? xf?.languages[0] ?? null;
-    const xfDisplayLanguage = xfLanguage || xfLanguageHeader?.language || xfChunkLanguage || xfInlineLanguage || '';
+    const xfDisplayLanguage = (useXfChunk && xfChunkDisplayLanguage) || xfLanguage || xfInlineLanguage;
+    const xfLanguageHeader = xf?.languages.find(header => header.language === xfDisplayLanguage) ?? xf?.languages[0] ?? null;
     const xfTagTitle = xfPlainText(xfTagInfo.title);
     const xfTagArtist = xfPlainText(xfTagInfo.artist);
     const xfTitle = xfLanguageHeader?.songName?.replaceAll('/', ' ').trim() || xfTagTitle || null;

@@ -38,6 +38,7 @@ features:
   visualizer: 实时音频可视化（Visualizer）
   vst3: 加载 VST 3 效果器和乐器
   audio-unit: 加载 Audio Unit 效果器和乐器
+  resampling-quality: 重采样质量
   exclusive: WASAPI 独占模式输出
   acoustic: 使用麦克风测量扬声器
   benchmark-native: 在应用中测试原生 DSP 的性能

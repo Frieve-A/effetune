@@ -38,6 +38,10 @@ function parseVirtualChannelId(id) {
     return { measurementId: id.slice(0, separatorIndex), channel };
 }
 
+export function measurementRecordId(id) {
+    return parseVirtualChannelId(id)?.measurementId ?? id;
+}
+
 function channelEntry(point, channel) {
     return Array.isArray(point?.channels)
         ? point.channels.find(entry => entry?.channel === channel) || null
@@ -88,8 +92,9 @@ export class MeasurementStore {
         return this.listMeasurements();
     }
 
-    listMeasurements() {
+    listMeasurements({includeSpeakerDistortion=true}={}) {
         return this.measurements.flatMap(measurement => {
+            if(!includeSpeakerDistortion && measurement.speakerModel!==undefined)return [];
             const points = Array.isArray(measurement.points) ? measurement.points : [];
             if (isMultiChannelMeasurement(measurement)) {
                 return measurement.outputChannels.map(channel => {

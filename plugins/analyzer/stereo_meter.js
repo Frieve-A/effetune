@@ -16,6 +16,11 @@ const STEREO_METER_PEAK_WEIGHTS = Float64Array.from({ length: 2 * STEREO_METER_P
 });
 const STEREO_METER_PEAK_WEIGHT_SUM = STEREO_METER_PEAK_WEIGHTS.reduce((sum, weight) => sum + weight, 0);
 
+const STEREO_METER_ALPHA = Uint8ClampedArray.from({ length: 4097 }, (_, i) => {
+  const light = i / 4096;
+  return 255 * (light <= 0.0031308 ? 12.92 * light : 1.055 * light ** (1 / 2.4) - 0.055);
+});
+
 class StereoMeterPlugin extends PluginBase {
   constructor() {
     super('Stereo Meter', 'Stereo balance and phase visualization');
@@ -172,6 +177,9 @@ class StereoMeterPlugin extends PluginBase {
     // Display parameters
     this.windowTime = 0.1; // 0.1 sec = 100 ms
     this.gainDb = 0;
+    this.decayMs = 20;
+    this.dm = 'dots';
+    this.pk = true;
 
     // Canvas and drawing setup
     this.canvas = null;
@@ -189,10 +197,7 @@ class StereoMeterPlugin extends PluginBase {
     // Internal event listener bookkeeping
     this.boundEventListeners = new Map();
 
-    // Cache opaque sample colors, rebuilding only when the theme colors change.
-    this._colorLookup = new Array(256);
-    this._colorLookupBackground = null;
-    this._colorLookupTrace = null;
+    this.traceLayer = null;
     this.observer = null;
 
     // Persistent buffers for drawing
@@ -233,10 +238,22 @@ class StereoMeterPlugin extends PluginBase {
       'windowTime', (value) => value * 1000, true // Widget is shown in ms, the model stores seconds
     ));
     parameters.appendChild(this.createParameterControl(
+      'Decay', 1, 1000, 1, this.decayMs,
+      value => this.setParameters({ dc: Number(value) }),
+      'ms', 'decayMs', null, true
+    ));
+    parameters.appendChild(this.createParameterControl(
       'Gain', 0, 24, 1,
       this.gainDb,
       (value) => this.setGain(value),
       'dB', 'gainDb'
+    ));
+    parameters.appendChild(this.createRadioGroup('Display', [
+      { value: 'dots', label: 'Dots' },
+      { value: 'lissajous', label: 'Lissajous' }
+    ], this.dm, dm => this.setParameters({ dm }), 'dm'));
+    parameters.appendChild(this.createCheckboxControl(
+      'Peak', this.pk, pk => this.setParameters({ pk }), 'pk'
     ));
     container.appendChild(parameters);
 
@@ -291,13 +308,22 @@ class StereoMeterPlugin extends PluginBase {
       type: this.constructor.name,
       enabled: this.enabled,
       wt: this.windowTime,
-      gn: this.gainDb
+      dc: this.decayMs,
+      gn: this.gainDb,
+      dm: this.dm,
+      pk: this.pk
     };
   }
 
   setParameters(params) {
     if (params.wt !== undefined) this.setWindowTime(params.wt);
+    if (Number.isFinite(params.dc)) {
+      this.decayMs = params.dc < 1 ? 1 : (params.dc > 1000 ? 1000 : params.dc);
+    }
     if (params.gn !== undefined) this.setGain(params.gn);
+    if (params.dm === 'dots' || params.dm === 'lissajous' ||
+        (params.dm === 'classic' && this.displayOptions)) this.dm = params.dm;
+    if (typeof params.pk === 'boolean') this.pk = params.pk;
     this.updateParameters();
   }
 
@@ -545,6 +571,107 @@ class StereoMeterPlugin extends PluginBase {
     }
   }
 
+  drawPhosphor(ctx, start, count, scale, trace) {
+    // Use the same beam width and speed reference at every display pixel ratio.
+    const { width, height } = this.canvas;
+    const ratio = 480 / Math.max(width, height);
+    const w = Math.max(1, Math.round(width * ratio));
+    const h = Math.max(1, Math.round(height * ratio));
+    if (this.traceLayer?.canvas.width !== w || this.traceLayer.canvas.height !== h) {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const layer = canvas.getContext('2d');
+      this.traceLayer = {
+        canvas, layer, image: layer.createImageData(w, h),
+        energy: new Float32Array(w * h)
+      };
+    }
+    const { canvas, layer, image, energy } = this.traceLayer;
+    energy.fill(0);
+    const { xBuffer, yBuffer } = this.currentMeasurements;
+    const connected = this.dm === 'lissajous';
+    const radius = Math.min(w, h) * scale * 0.5;
+    const centerX = (w - 1) / 2;
+    const centerY = (h - 1) / 2;
+    const decay = 10 ** (-1000 / (this.sampleRate * this.decayMs));
+    const rate = this.sampleRate / 48000;
+    // Stop once even the sum of all older excitations falls below mask resolution.
+    const threshold = (1 - decay) / 65536;
+    let brightness = 1;
+    // Walk backwards so the newest sample always starts at full excitation.
+    let pos = (start + count - 1) % xBuffer.length;
+    let x = centerX + xBuffer[pos] * radius;
+    let y = centerY - yBuffer[pos] * radius;
+    let speedFactor = 1;
+    for (let i = 0; i < count && brightness >= threshold; i++) {
+      if (i === count - 1) {
+        this.addBeam(energy, w, h, x, y, brightness * speedFactor);
+        break;
+      }
+      pos = pos === 0 ? xBuffer.length - 1 : pos - 1;
+      const nextX = centerX + xBuffer[pos] * radius;
+      const nextY = centerY - yBuffer[pos] * radius;
+      const dx = nextX - x;
+      const dy = nextY - y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      // Reduce excitation on fast sweeps, with a finite limit at rest.
+      speedFactor = 1 / Math.sqrt(1 + distance * rate);
+      const light = brightness * speedFactor;
+      if (connected && distance > 1) {
+        // Clip the parameter interval, never the signal coordinates.
+        let from = 0, to = 1;
+        if (dx !== 0) {
+          from = Math.max(from, ((dx > 0 ? -1 : w) - x) / dx);
+          to = Math.min(to, ((dx > 0 ? w : -1) - x) / dx);
+        }
+        if (dy !== 0) {
+          from = Math.max(from, ((dy > 0 ? -1 : h) - y) / dy);
+          to = Math.min(to, ((dy > 0 ? h : -1) - y) / dy);
+        }
+        const steps = Math.ceil((to - from) * distance);
+        for (let j = 0; j < steps; j++) {
+          const t = from + (to - from) * (j / steps);
+          this.addBeam(energy, w, h, x + dx * t, y + dy * t, light);
+        }
+      } else {
+        this.addBeam(energy, w, h, x, y, light);
+      }
+      x = nextX;
+      y = nextY;
+      brightness *= decay;
+    }
+
+    // Convert accumulated linear light to an sRGB mask, then tint it with the theme.
+    const pixels = image.data;
+    for (let i = 0; i < energy.length; i++) {
+      const value = energy[i];
+      pixels[4 * i + 3] = value >= 1 ? 255 : STEREO_METER_ALPHA[Math.round(value * 4096)];
+    }
+    layer.putImageData(image, 0, 0);
+    layer.globalCompositeOperation = 'source-in';
+    layer.fillStyle = this.displayOptions?.sampleStyle?.(layer, w / 2, h / 2, 255) ?? trace;
+    layer.fillRect(0, 0, w, h);
+    ctx.drawImage(canvas, 0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  addBeam(energy, w, h, x, y, light) {
+    if (x <= -1 || x >= w || y <= -1 || y >= h) return;
+    const left = Math.floor(x);
+    const top = Math.floor(y);
+    const offset = top * w + left;
+    const fx = x - left;
+    const fy = y - top;
+    if (top >= 0) {
+      if (left >= 0) energy[offset] += light * (1 - fx) * (1 - fy);
+      if (left + 1 < w) energy[offset + 1] += light * fx * (1 - fy);
+    }
+    if (top + 1 < h) {
+      if (left >= 0) energy[offset + w] += light * (1 - fx) * fy;
+      if (left + 1 < w) energy[offset + w + 1] += light * fx * fy;
+    }
+  }
+
   drawMeter() {
     if (!this.currentMeasurements) return;
 
@@ -569,24 +696,12 @@ class StereoMeterPlugin extends PluginBase {
       const palette = window.ThemePalette;
       const drawState = [
         this.currentMeasurements, this.dspStereoFieldSnapshot, ctx, width, height, dpr, isNarrow,
-        this.gainDb, this.windowTime, this.sampleRate, background, trace, tickColor, tickLabelColor,
+        this.gainDb, this.windowTime, this.decayMs, this.dm, this.pk, this.sampleRate, background, trace, tickColor, tickLabelColor,
         palette?.get('graph-grid-subtle'), palette?.get('graph-label'),
         palette?.get('text-primary'), palette?.get('graph-trace-fill')
       ];
       if (this._drawnState?.every((value, index) => value === drawState[index])) return;
       this._drawnState = drawState;
-    }
-    if (this._colorLookupBackground !== background || this._colorLookupTrace !== trace) {
-      // ThemePalette returns normalized rgba colors. Blend once, not during canvas drawing.
-      const [r, g, b] = background.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0];
-      const [tr, tg, tb] = trace.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0];
-      for (let i = 0; i < 256; i++) {
-        const intensity = i / 255;
-        const remaining = 1 - intensity;
-        this._colorLookup[i] = `rgb(${Math.round(r * remaining + tr * intensity)},${Math.round(g * remaining + tg * intensity)},${Math.round(b * remaining + tb * intensity)})`; // theme-allow: RGB channels blend the current theme background and trace colors.
-      }
-      this._colorLookupBackground = background;
-      this._colorLookupTrace = trace;
     }
 
     // Clear the canvas.
@@ -637,35 +752,31 @@ class StereoMeterPlugin extends PluginBase {
     if (this.displayOptions?.showAxisNumbers !== false) (this.displayOptions?.textContext ?? ctx).fillText('L-', centerX + radius - labelOffset, centerY + radius - labelOffset);
 
     const drawField = ctx => {
-      // Draw every sample in the selected window with the original age grading.
-      const samplesNeeded = Math.ceil(this.windowTime * this.sampleRate);
-      const { xBuffer, yBuffer } = this.currentMeasurements;
-      const bufferLength = xBuffer.length;
-      const endPos = this.currentMeasurements.currentPosition;
-      const startIndex = (endPos - samplesNeeded + bufferLength) % bufferLength;
-
-      const pointSize = (isNarrow ? 2 : 1) * dpr;
-      const pointOffset = pointSize * 0.5;
-      // The age grade never decreases with i, so each grade is one contiguous run filled as one path.
-      let currentGreen = -1;
-      for (let i = 0; i < samplesNeeded; i++) {
-        const pos = (startIndex + i) % bufferLength;
-        const sampleX = xBuffer[pos];
-        const sampleY = yBuffer[pos];
-        const screenX = centerX + (sampleX * 0.5) * signalRadius;
-        const screenY = centerY - (sampleY * 0.5) * signalRadius;
-        const intensity = samplesNeeded > 1 ? (i / (samplesNeeded - 1)) : 0;
-        const green = Math.floor(255 * intensity);
-        if (green !== currentGreen) {
-          if (currentGreen >= 0) ctx.fill();
-          currentGreen = green;
-          ctx.fillStyle = this.displayOptions?.sampleStyle?.(ctx, centerX, centerY, green) ?? this._colorLookup[green];
-          ctx.beginPath();
+      const count = Math.ceil(this.windowTime * this.sampleRate);
+      const { xBuffer, yBuffer, currentPosition } = this.currentMeasurements;
+      const start = (currentPosition - count + xBuffer.length) % xBuffer.length;
+      if (this.dm === 'classic') {
+        // Visualizer supplies its own age-graded palette and dot size.
+        const pointSize = (isNarrow ? 2 : 1) * dpr;
+        let currentGreen = -1;
+        for (let i = 0; i < count; i++) {
+          const green = count > 1 ? Math.floor(255 * (i / (count - 1))) : 0;
+          if (green !== currentGreen) {
+            if (currentGreen >= 0) ctx.fill();
+            currentGreen = green;
+            ctx.fillStyle = this.displayOptions.sampleStyle(ctx, centerX, centerY, green);
+            ctx.beginPath();
+          }
+          const pos = (start + i) % xBuffer.length;
+          ctx.rect(centerX + xBuffer[pos] * 0.5 * signalRadius - pointSize / 2,
+            centerY - yBuffer[pos] * 0.5 * signalRadius - pointSize / 2, pointSize, pointSize);
         }
-        ctx.rect(screenX - pointOffset, screenY - pointOffset, pointSize, pointSize);
+        ctx.fill();
+      } else {
+        this.drawPhosphor(ctx, start, count, signalRadius / size, trace);
       }
-      if (currentGreen >= 0) ctx.fill();
 
+      if (!this.pk) return;
       // Smooth the 360° peak buffer using a Gaussian (sigma = 5°).
       const smoothedPeaks = this.smoothedPeaks;
       const { peakBuffer } = this.currentMeasurements;
@@ -856,6 +967,7 @@ class StereoMeterPlugin extends PluginBase {
     this.boundEventListeners.clear();
     this.canvas = null;
     this.ctx = null;
+    this.traceLayer = null;
     this.dspXBuffer = null;
     this.dspYBuffer = null;
     this.dspBufferPosition = 0;

@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <script src="../../js/theme-boot.js"></script>
-    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
     <title>Room Tuning · EffeTune</title>
     <link rel="icon" href="../../images/favicon.ico">
     <link rel="stylesheet" href="styles.css">
@@ -20,24 +20,45 @@
         <button id="back" data-i18n="back">Back to EffeTune</button>
         <h1 data-i18n="title">Room Tuning</h1>
         <select id="projects" aria-label="Project"></select>
+        <button id="project-actions" popovertarget="project-menu" data-i18n="projectActions">Project actions</button>
+        <div id="project-menu" popover></div>
         <input type="file" accept=".json,application/json" id="import-file" hidden>
-        <div class="status"><span role="status" id="status"></span><progress max="1" id="progress" hidden></progress><button id="cancel-work" data-i18n="cancel" hidden>Cancel</button></div>
+        <div class="status"><span role="status" id="status"></span><button id="next-step" hidden></button><progress max="1" id="progress" hidden></progress><button id="cancel-work" data-i18n="cancel" hidden>Cancel</button></div>
     </header>
-    <main>
+    <section id="empty-room" hidden>
+        <button class="primary" id="create-room" data-i18n="newRoom"></button>
+        <button id="import-room" data-i18n="import"></button>
+    </section>
+    <main hidden>
         <aside id="controls" class="pane"><nav id="tabs"></nav><div class="pane-body plugin-parameter-ui" id="inspector"></div></aside>
         <section id="editor">
             <div id="toolbar" class="toolbar">
-                <button id="recommend" class="primary" data-i18n="find">Find recommendations</button>
-                <select id="layout"></select><select id="overlay"></select>
-                <button id="undo" data-i18n-title="undo" aria-label="Undo">↶</button><button id="redo" data-i18n-title="redo" aria-label="Redo">↷</button>
+                <button id="recommend" class="primary" data-i18n="find">Create recommended plan</button>
+                <div id="layout" role="group"></div><select id="overlay"></select>
+                <div class="pipeline-toolbar-group">
+                    <button type="button" id="undo" data-command="undo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2"/></svg></button>
+                    <button type="button" id="redo" data-command="redo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="m15 5 6 6-6 6m6-6H10a6 6 0 0 0-6 6v2"/></svg></button>
+                </div>
+                <div class="pipeline-toolbar-group object-commands">
+                    <button type="button" id="cut" data-command="cut"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.7 20 19.5"/><path d="M20 4.5 8.2 16.3"/><path d="M11.5 12 13 13.2"/></svg></button>
+                    <button type="button" id="copy" data-command="copy"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><rect x="8.5" y="8.5" width="12" height="12" rx="2.2"/><path d="M4.5 15.5A2 2 0 0 1 3 13.5v-9a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1.9"/></svg></button>
+                    <button type="button" id="paste" data-command="paste"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><rect x="8" y="2.5" width="8" height="4" rx="1.2"/><path d="M16 4.5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2h2"/></svg></button>
+                </div>
+                <div class="pipeline-toolbar-group object-commands">
+                    <button type="button" id="duplicate" data-command="duplicate"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2m-5 9.5h7m-3.5-3.5v7"/></svg></button>
+                    <button type="button" id="delete" data-command="delete"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7"/></svg></button>
+                    <button type="button" id="all" data-command="all"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="M3 7V3h4m10 0h4v4m0 10v4h-4M7 21H3v-4m0-6v2m18-2v2M11 3h2m-2 18h2"/><rect x="8" y="8" width="8" height="8"/></svg></button>
+                </div>
+                <button id="edit-menu" type="button" data-i18n-title="view.editMenu" aria-label="Edit menu" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+                <button id="multi-select" type="button" data-i18n="view.multiSelect" aria-pressed="false">Multi-select</button>
                 <button id="two-views" data-i18n="twoViews">Second view</button><button id="swap" data-i18n-title="swap" aria-label="Swap views">⇅</button>
             </div>
             <div id="views">
-                <div class="view-frame" id="primary-frame"><select class="view-select" id="primary-kind"></select><span class="plan-band" data-i18n="plan">Plan</span><div class="view-host" id="primary-view"></div></div>
+                <div class="view-frame" id="primary-frame"><select class="view-select" id="primary-kind"></select><span class="plan-band" data-i18n="plan">Plan</span><div class="view-host" id="primary-view"></div><div id="map-legend-slot"><div id="map-legend" hidden></div></div></div>
                 <div id="split" role="separator" aria-orientation="horizontal" aria-label="Resize views" tabindex="0"></div>
                 <div class="view-frame" id="secondary-frame"><select class="view-select" id="secondary-kind"></select><span class="plan-band" data-i18n="plan">Plan</span><div class="view-host" id="secondary-view"></div></div>
             </div>
-            <div id="map-legend" hidden></div><div id="mobile-summary"></div>
+            <div id="mobile-summary"></div>
         </section>
         <aside id="results" class="pane">
             <section id="metrics"></section>

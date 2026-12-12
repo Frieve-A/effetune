@@ -1,10 +1,10 @@
 import FFT from '../../js/utils/measurement-dsp/fft.js';
 import { OCTAVES } from './materials.js';
-import { AIR_LOSS,effectiveArea } from './acoustics.js';
+import { AIR_LOSS,effectiveArea,equivalentAbsorption } from './acoustics.js';
 
 // Bandpass, Schroeder reverse energy integral, then a least-squares T20 fit.
 // Reject windows dominated by the noise floor and extrapolate the fitted slope to 60 dB.
-export function estimateDecay(impulse,sampleRate,frequency,q=Math.SQRT2) {
+export function estimateDecay(impulse,sampleRate,frequency,q=Math.SQRT2,minimumSpan=0) {
     if(!impulse?.length || !(sampleRate>2*frequency) || !(frequency>0)) return null;
     const w=2*Math.PI*frequency/sampleRate,alpha=Math.sin(w)/(2*q);
     const b=alpha/(1+alpha),a1=-2*Math.cos(w)/(1+alpha),a2=(1-alpha)/(1+alpha);
@@ -19,26 +19,27 @@ export function estimateDecay(impulse,sampleRate,frequency,q=Math.SQRT2) {
     if(!(total>0)) return null;
     const tail=energy.subarray(Math.floor(energy.length*0.9));
     const noise=tail.reduce((s,x)=>s+x,0)/tail.length;
-    let reverse=0,n=0,sx=0,sy=0,sxx=0,sxy=0,syy=0;
+    let reverse=0,n=0,sx=0,sy=0,sxx=0,sxy=0,syy=0,lowest=Infinity,highest=-Infinity;
     for(let i=energy.length-1;i>=0;i--) {
         reverse+=energy[i]-noise;
         if(reverse<=0) continue;
         const level=10*Math.log10(reverse/total);
         if(level< -25 || level> -5 || reverse<noise*(energy.length-i)*2) continue;
+        lowest=Math.min(lowest,level);highest=Math.max(highest,level);
         const t=i*stride/sampleRate;
         n++;sx+=t;sy+=level;sxx+=t*t;sxy+=t*level;syy+=level*level;
     }
     const slope=(n*sxy-sx*sy)/(n*sxx-sx*sx);
     const r2=(n*sxy-sx*sy)**2/((n*sxx-sx*sx)*(n*syy-sy*sy));
-    return n>sampleRate/stride*0.01 && slope<0 && r2>0.75 ? -60/slope:null;
+    return highest-lowest>=minimumSpan && n>sampleRate/stride*0.01 && slope<0 && r2>0.75 ? -60/slope:null;
 }
 
 // Measure excitation independently of the decay filter. A leaking stopband can
 // have an excellent T20 fit to a strong tone that lies in another octave.
-function excitation(signal,fs,modes) {
+function excitation(signal,fs,modes,centers=OCTAVES,bandsPerOctave=1) {
     const n=2**Math.ceil(Math.log2(Math.max(32,Math.min(signal.length,fs/4))));
     const fft=new FFT(n),x=new Float64Array(n),re=x.slice(),im=x.slice();
-    const energies=OCTAVES.map(()=>0),modalEnergy=modes.map(()=>0);
+    const energies=centers.map(()=>0),modalEnergy=modes.map(()=>0);
     let total=0;
     for(let start=0;start<Math.min(fs,signal.length);start+=n/2) {
         for(let k=0;k<n;k++) x[k]=(signal[start+k]||0)*(1-Math.cos(2*Math.PI*k/(n-1)))/2;
@@ -49,11 +50,30 @@ function excitation(signal,fs,modes) {
             if(f<=210) modes.forEach((m,i)=>{
                 if(Math.abs(f-m.frequency)<=Math.max(fs/n*1.5,3/m.seconds)) modalEnergy[i]+=power;
             });
-            const index=Math.round(Math.log2(f/OCTAVES[0]));
+            const index=Math.round(bandsPerOctave*Math.log2(f/centers[0]));
             if(index>=0 && index<energies.length) energies[index]+=power;
         }
     }
     return {octaves:energies.map(v=>v>total*0.0001),modes:modes.filter((_,i)=>modalEnergy[i]>total*0.0001)};
+}
+
+export function measuredDecay(signal,sampleRate,lowBass) {
+    if(!signal.length || !(sampleRate>0))return [];
+    const centers=lowBass?Array.from({length:13},(_,i)=>20*2**(i/3)):OCTAVES;
+    const excited=excitation(signal,sampleRate,[],centers,lowBass?3:1).octaves;
+    const q=lowBass?1/(2**(1/6)-2**(-1/6)):Math.SQRT2;
+    return centers.map((frequency,i)=>{
+        if(!excited[i])return [frequency,null];
+        const seconds=estimateDecay(signal,sampleRate,frequency,q,18);
+        if(seconds===null)return [frequency,null];
+        if(lowBass){
+            // Skip estimates close to the decay of the analysis filter itself.
+            const alpha=Math.sin(2*Math.PI*frequency/sampleRate)/(2*q);
+            const poleDecay=-0.5*sampleRate*Math.log((1-alpha)/(1+alpha));
+            if(seconds*poleDecay<1.2*Math.log(1000))return [frequency,null];
+        }
+        return [frequency,seconds];
+    });
 }
 
 // Fit the single shared modal damping parameter while allowing an independent
@@ -127,16 +147,16 @@ export function calibrateImpulse(impulse,sampleRate,prediction) {
     const excited=excitation(signal,sampleRate,modes);
     const measured=OCTAVES.map((f,i)=>excited.octaves[i]?estimateDecay(signal,sampleRate,f):null);
     const scale=modalScale(signal,sampleRate,excited.modes);
-    if(measured.every(v=>!v) && !scale) return prediction.calibrationReference?.previous??null;
+    if(measured.every(v=>!v) && !scale) return null;
     const reference=prediction.calibrationReference;
     function multiplier(time,i) {
         const original=reference?.previous?.absorption?.[i]??1;
         if(!time) return original;
         const predicted=prediction.reverb[i].seconds;
         if(!reference) return bounded(predicted/time);
-        const effective=t=>-Math.expm1(-(0.161*reference.volume/t-4*reference.volume*AIR_LOSS[i])/reference.area);
+        const effective=t=>equivalentAbsorption(reference.volume,reference.area,t,AIR_LOSS[i]);
         if(reference.absorbers?.[i]) {
-            const parts=reference.absorbers[i],target=reference.area*effective(time);
+            const parts=reference.absorbers[i],target=effective(time);
             if(Math.abs(effectiveArea(parts,original)-target)<1e-6) return original;
             let lo=0.2,hi=5;
             for(let k=0;k<22;k++) {
@@ -145,9 +165,9 @@ export function calibrateImpulse(impulse,sampleRate,prediction) {
             }
             return (lo+hi)/2;
         }
-        return bounded(original*effective(time)/Math.max(0.001,effective(predicted)));
+        return bounded(original*effective(time)/Math.max(0.001*reference.area,effective(predicted)));
     }
     const previous=reference?.previous?.damping??1;
-    return {absorption:measured.map(multiplier),
-        damping:scale?bounded(previous*scale):previous};
+    return {absorption:measured.map(multiplier),damping:scale?bounded(previous*scale):previous,
+        measured,before:prediction.reverb.map(band=>band.seconds)};
 }

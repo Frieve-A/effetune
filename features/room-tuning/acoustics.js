@@ -1,11 +1,11 @@
 import { vec,add,sub,scale,dot,norm,unit,distance,cross,clip,measure,surfaceFrame,containsPointOnFace,resolveGeometry } from './geometry.js';
-import { worldPose, boxCorners, objectFaces } from './placement.js';
+import { activeObjects, worldPose, boxCorners, objectFaces } from './placement.js';
 import { boxSolid } from './templates.js';
 import { OCTAVES,MATERIALS,displacesAir,materialBands,faceMaterial,interpolateBand } from './materials.js';
 import { modeSample,SOUND_SPEED } from './modal.js';
 
 export function modeKey(project,layout,mobile=false) {
-    return JSON.stringify([project.room.solids,project.objects.filter(o=>displacesAir(o)&&project[layout][o.id])
+    return JSON.stringify([project.room.solids,activeObjects(project,layout).filter(displacesAir)
         .map(o=>[o.id,o.width,o.depth,o.height,project[layout][o.id]]),mobile]);
 }
 const baseGeometryCache=new WeakMap();
@@ -15,10 +15,11 @@ export function baseGeometry(project) {
     return baseGeometryCache.get(project.room).geometry;
 }
 export function acousticSolids(project,layout) {
-    if(!project.objects.some(o=>displacesAir(o) && project[layout][o.id])) return project.room.solids;
+    const objects=activeObjects(project,layout).filter(displacesAir);
+    if(!objects.length) return project.room.solids;
     const geometry=baseGeometry(project);
     const solids=project.room.solids.slice();
-    for(const o of project.objects.filter(displacesAir)) {
+    for(const o of objects) {
         const pose=worldPose(project,o,project[layout][o.id],geometry,layout);
         if(!pose) continue;
         const solid=boxSolid(o.id,'solid',o.width,o.depth,o.height,boxCorners(pose,o)[0]);
@@ -32,7 +33,7 @@ export function acousticSolids(project,layout) {
 }
 export function sceneObjects(project,layout) {
     const geometry=baseGeometry(project);
-    return project.objects.flatMap(o=>{
+    return activeObjects(project,layout).flatMap(o=>{
         const placement=project[layout][o.id],pose=worldPose(project,o,placement,geometry,layout);
         if(!pose) return [];
         const center=add(pose,scale(pose.axes[2],o.type==='seat'?0:o.height/2));
@@ -128,13 +129,18 @@ function hit(image,target,face) {
     const p=add(target,scale(dir,t));
     return containsPointOnFace(face,p)?p:null;
 }
-export function reflectedPaths(scene,source,seat,order=2) {
-    const paths=[],faces=scene.geometry.faces,from=source.center,to=seat.center,direct=Math.max(0.05,distance(from,to));
-    const directionality=(dir,i)=>{
+export function sourceDirectionality(source) {
+    if(source.radiation==='omni') return ()=>1;
+    if(source.radiation==='dipole') return dir=>dot(unit(dir),source.pose.axes[1])**2;
+    return (dir,i)=>{
         const cos=dot(unit(dir),source.pose.axes[1]);
-        const strength=Math.min(0.82,(i+1)*0.14)*(source.subtype==='omni'?0:1);
+        const strength=Math.min(0.82,(i+1)*0.14);
         return (1-strength*(1-cos)*0.5)**2;
     };
+}
+export function reflectedPaths(scene,source,seat,order=2) {
+    const paths=[],faces=scene.geometry.faces,from=source.center,to=seat.center,direct=Math.max(0.05,distance(from,to));
+    const directionality=sourceDirectionality(source);
     const directPower=OCTAVES.map((_,i)=>directionality(sub(to,from),i)/(direct*direct));
     function append(points,surfaces) {
         const vertices=[from,...points,to];
@@ -149,7 +155,7 @@ export function reflectedPaths(scene,source,seat,order=2) {
         const face=surfaces.at(-1);
         paths.push({order:points.length,from,to,source:source.channel||'Sub',point:points[0],points,
             faceId:face.id,normal:face.normal,length,delayMs:(length-direct)*1000/SOUND_SPEED,
-            arrival:unit(sub(points.at(-1),to)),power,levelDb:10*Math.log10(Math.max(1e-12,power[3]/directPower[3])),
+            arrival:unit(sub(points.at(-1),to)),power,levelDb:10*Math.log10(Math.max(1e-12,power[3]/Math.max(1e-12,directPower[3]))),
             treated:patches.some(p=>p.treated)});
     }
     for(const f of faces) {
@@ -196,7 +202,26 @@ export function boundaryEnergies(table,geometry) {
 export function eyring(volume,area,absorption,airLoss=0) {
     return 0.161*volume/(-area*Math.log1p(-Math.min(0.985,Math.max(0.001,absorption/area)))+4*volume*airLoss);
 }
+export function equivalentAbsorption(volume,area,seconds,airLoss=0) {
+    return -area*Math.expm1(-(0.161*volume/seconds-4*volume*airLoss)/area);
+}
 export const AIR_LOSS=[0,0.0001,0.0003,0.0006,0.0015,0.004];
+export function absorptionShortfall(prediction) {
+    const {physical,calibrationReference}=prediction;
+    if(!(physical.rt60>physical.targetMax)) return 0;
+    const {volume,area,absorbers,previous}=calibrationReference;
+    const bands=[2,3].map(i=>({
+        absorption:effectiveArea(absorbers[i],previous?.absorption?.[i]),loss:AIR_LOSS[i]
+    }));
+    // Find the added area that brings the mean of the 500 Hz and 1 kHz times to the target.
+    let lo=0,hi=Math.max(...bands.map(({absorption,loss})=>equivalentAbsorption(volume,area,physical.targetMax,loss)-absorption));
+    for(let i=0;i<24;i++) {
+        const mid=(lo+hi)/2;
+        const total=bands.reduce((sum,{absorption,loss})=>sum+eyring(volume,area,absorption+mid,loss),0);
+        if(total/2>physical.targetMax) lo=mid; else hi=mid;
+    }
+    return hi;
+}
 export function decay(scene,table,calibration) {
     const {geometry,objects,room}=scene,{area,volume}=geometry;
     const integral=boundaryEnergies(table,geometry);

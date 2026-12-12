@@ -1,17 +1,28 @@
-body.layout-mobile { height:auto; min-height:100dvh }
+body.layout-mobile { --rt-touch-target:44px; height:auto; min-height:100dvh }
+:root:has(body.layout-mobile) { scroll-padding-block-start:calc(var(--rt-mobile-view-height, 42dvh) + 10px) }
 .layout-mobile .page-header { gap:5px; padding:5px }
 .layout-mobile h1 { font-size:15px; margin:0 }
 .layout-mobile .status { flex-basis:100%; font-size:12px }
 .layout-mobile main { display:flex; flex-direction:column; padding:4px; gap:4px }
-.layout-mobile #editor { order:0 }
-.layout-mobile #controls { order:1 }
-.layout-mobile #results { order:2 }
+.layout-mobile #editor { display:contents }
+.layout-mobile #toolbar { order:0 }
+.layout-mobile #views { order:1 }
+.layout-mobile #mobile-summary { order:2 }
+.layout-mobile #controls { order:3 }
+.layout-mobile #results { order:4 }
 .layout-mobile #two-views,.layout-mobile #swap,.layout-mobile #split,.layout-mobile #secondary-frame { display:none }
-.layout-mobile #views { height:clamp(240px,42dvh,540px); flex:auto }
+.layout-mobile #views { height:var(--rt-mobile-view-height, clamp(150px,42dvh,540px)); flex:none; position:sticky; top:0; z-index:3 }
 .layout-mobile #views.secondary #primary-frame { flex:1 }
 .layout-mobile .toolbar { padding:4px; gap:3px }
 .layout-mobile .toolbar button,.layout-mobile .toolbar select { font-size:12px }
 .layout-mobile #mobile-summary { display:block; text-align:center; font-variant-numeric:tabular-nums }
 .layout-mobile .pane-body { overflow:visible }
 .layout-mobile #graph-host { height:260px }
-.layout-mobile button { min-height:30px }
+.layout-mobile .rt-viewport-tools { --rt-tools-inset:4px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin }
+.layout-mobile .rt-viewport-tools > * { flex:none }
+.layout-mobile .rt-viewport canvas { top:min(52px,20%); height:max(60%,calc(100% - 112px)) }
+.layout-mobile #mobile-summary > button { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 10px; width:100% }
+.layout-mobile #graph-tabs { flex-wrap:nowrap; overflow-x:auto }
+.layout-mobile #graph-tabs > button { flex:0 0 auto; white-space:nowrap }
+.layout-mobile .object-dimensions { margin-block:6px }
+.layout-mobile .object-dimensions > summary { min-height:var(--rt-touch-target); align-content:center }

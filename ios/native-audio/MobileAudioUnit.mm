@@ -458,16 +458,17 @@ bool PluginHostProcess::send(const Json &json, const std::vector<uint8_t> &bytes
       Json::Array values, names;
       Json programs = nullptr;
       const auto presets = m.unit.factoryPresets;
-      for (AUAudioUnitPreset *preset in presets)
+      const auto current = m.unit.currentPreset;
+      Json programValue = nullptr;
+      for (AUAudioUnitPreset *preset in presets) {
+        if (current && current.number == preset.number)
+          programValue = presets.count > 1 ? double(names.size()) / (presets.count - 1) : 0.;
         names.emplace_back(std::string(preset.name.UTF8String ?: ""));
+      }
       if (!names.empty()) {
         programs = Object{{"pid", double(UINT32_MAX)}, {"names", std::move(names)}};
-        NSInteger index = [presets indexOfObject:m.unit.currentPreset];
         values.emplace_back(
-            Object{{"pid", double(UINT32_MAX)},
-                   {"value", index >= 0 && index < NSInteger(presets.count) && presets.count > 1
-                                 ? double(index) / (presets.count - 1)
-                                 : 0.}});
+            Object{{"pid", double(UINT32_MAX)}, {"value", std::move(programValue)}});
       }
       for (NSUInteger i = 0; i < m.parameters.count; ++i) {
         AUParameter *p = m.parameters[i];

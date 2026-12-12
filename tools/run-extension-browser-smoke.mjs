@@ -429,9 +429,11 @@ async function grantTabCapture(cdp, browserCdp, extensionId, page) {
 function collectPageErrors(context, externalRequests) {
   const errors = [];
   const attach = page => {
-    page.on('pageerror', error => errors.push(`${page.url()}: ${error.message}`));
+    page.on('pageerror', error => errors.push({ page: page.url(), text: error.message }));
     page.on('console', message => {
-      if (message.type() === 'error') errors.push(`${page.url()}: ${message.text()}`);
+      if (message.type() === 'error') {
+        errors.push({ page: page.url(), worker: message.worker()?.url(), text: message.text() });
+      }
     });
   };
   context.on('request', request => {
@@ -656,11 +658,12 @@ async function runBrowserScenario({ chromium, baseURL, profilePath, onContext })
           return failures;
         })()`), 1);
       }
-      await waitAndConsumeExpectedRuntimeConsoleError(
-        workerRuntime,
-        exactConsoleDiagnostic('Tab audio action failed: NotAllowedError: Injected capture refusal'),
-        'capture refusal'
-      );
+      const isRefusal = exactConsoleDiagnostic('Tab audio action failed: NotAllowedError: Injected capture refusal');
+      await waitAndConsumeExpectedRuntimeConsoleError(workerRuntime, isRefusal, 'capture refusal');
+      // Playwright also forwards service worker console messages to pages in the worker's scope.
+      const forwarded = errors.findIndex(error => error.page === controlPage.url() &&
+        error.worker === workerRuntime.target.url && isRefusal(error.text));
+      if (forwarded !== -1) errors.splice(forwarded, 1);
     });
 
     await runNamedPhase('injected WASM startup failure cleanup', 60_000, async () => {

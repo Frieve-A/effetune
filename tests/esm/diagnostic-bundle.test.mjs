@@ -291,7 +291,8 @@ test('history aligns capture decisions, visibility, worklet gaps, recovery attem
 test('the readable summary reports the native driver, sample rate conversion and buffer latency', async () => {
     const win = createWindow();
     // The input converter currently consumes 10 ppm more input per output frame than nominal.
-    const native = { openSettings: { wasapiBufferMs: 8, wasapiExclusive: true }, captureRatio: 44100 / 96000 * 1.00001,
+    const native = { openSettings: { wasapiBufferMs: 8, wasapiExclusive: true, resamplingQuality: 'maximum' },
+        captureRatio: 44100 / 96000 * 1.00001,
         session: { sampleRate: 96000, deviceRate: 48000, captureRate: 44100, outputBufferFrames: 480, inputChannels: 2 },
         latency: { outputLatencyFrames: 960, inputLatencyFrames: 441, outputConverterDelayFrames: 192,
             captureTargetFrames: 882, captureConverterDelayFrames: 441, feedFrames: 1024 } };
@@ -307,6 +308,7 @@ test('the readable summary reports the native driver, sample rate conversion and
     const file = JSON.parse((await collectDiagnosticFile(win)).text);
     assert.equal(file.audio.input.browserSampleRate, 48000);
     assert.equal(file.nativeEngine.openSettings.wasapiExclusive, true);
+    assert.equal(file.nativeEngine.openSettings.resamplingQuality, 'maximum');
     assert.equal(running[running.indexOf('Driver: WASAPI') + 1], 'Output mode: Exclusive');
     for (const line of ['App: EffeTune 2.20.0', 'OS: Windows 10.0.26300 (x64)', 'Driver: WASAPI',
         'Output device: System default (2 ch)', 'Input device: System default (2 ch)', 'Output sample rate conversion: 96000 Hz → 48000 Hz',

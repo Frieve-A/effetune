@@ -191,7 +191,8 @@ export class RoomEngine {
                 const table=await this.interactive.send('copy',{key,project:snapshot,layout,options:{compact:type==='optimize'}});
                 await worker.send('install',{key,table},buffers(table));
             }
-            const promise=worker.send(type,{project:snapshot,candidates:options.candidates,options:{mobile:!!options.mobile}},[],options.onProgress,
+            const configuration={mobile:!!options.mobile,recommendation:options.recommendation,reverbOnly:options.reverbOnly};
+            const promise=worker.send(type,{project:snapshot,candidates:options.candidates,options:configuration},[],options.onProgress,
                 p=>this.interactive.send('predict',{project:p,layout:'plan',key:modeKey(p,'plan',!!options.mobile)}));
             state.id=promise.requestId;
             if(state.cancelled) worker.cancel(state.id);

@@ -230,7 +230,7 @@ test('iOS audio settings enumerate inputs on demand and save requested buffer in
   let preferredBufferMs = 10;
   const inputs = [{ id: 'usb', label: 'USB audio' }];
   const playbackRoute = () => ({ inputs: [], outputs: [{ id: 'speaker', label: 'Speaker' }], inputCapable: false,
-    sampleRate: 48000, preferredBufferMs, bufferDuration: 0.005 });
+    sampleRate: 48000, outputChannels: 2, maximumOutputChannels: 2, preferredBufferMs, bufferDuration: 0.005 });
   const harness = createAudioHarness({ uiManager: { t: (key, args) => args ? JSON.stringify(args) : key }, window: {
     location: { origin: 'http://127.0.0.1:18765', pathname: '/effetune.html' },
     webkit: { messageHandlers: { effetuneIOS: { async postMessage({ command, payload }) {
@@ -247,6 +247,9 @@ test('iOS audio settings enumerate inputs on demand and save requested buffer in
     await showAudioConfigDialog(false, prefs);
     assert.deepEqual(requests, ['audio.routes']);
     assert.equal(el('native-buffer-size').value, '10');
+    assert.deepEqual(JSON.parse(el('ios-channel-status').textContent), { current: 2, max: 2 });
+    assert.match(el('output-channels').children[1].textContent, /> 2 ch/);
+    assert.equal(el('sample-rate').children.find(option => option.value === '48000').textContent, '{"rate":"48"}');
     assert.deepEqual(JSON.parse(el('native-buffer-active').textContent), { frames: 240, ms: '5.00' });
     await el('ios-list-inputs').dispatchEvent('click');
     assert.equal(el('input-device').value, NO_AUDIO_INPUT_DEVICE_ID);
@@ -545,16 +548,16 @@ test('Linux Standard settings stay usable while the native backend name is detec
   }
 });
 
-test('WASAPI settings preserve explicit output when the device query fails and restore it when switching drivers', async () => {
+test('WASAPI settings preserve explicit output when unavailable and restore it when switching drivers', async () => {
   const document = createFakeDocument();
   const harness = createAudioHarness({saveResult:{success:false}});
   const mediaDevices = createWindowEventTarget();
   const preferences = {audioDriver:'wasapi',inputDeviceId:NO_AUDIO_INPUT_DEVICE_ID,
     outputDeviceId:'native-out',outputDeviceLabel:'Out One'};
-  let available = false;
+  let outputs;
   Object.assign(harness.window.electronAPI,{platform:'win32',audioEngine:{
     async list() {
-      return available ? {ok:true,backend:'wasapi',inputs:[],outputs:[{id:'native-out',name:'Out One'}]} :
+      return outputs ? {ok:true,backend:'wasapi',inputs:[],outputs} :
         {ok:false,inputs:[],outputs:[]};
     }
   }});
@@ -590,17 +593,24 @@ test('WASAPI settings preserve explicit output when the device query fails and r
       assert.equal(output.value,'out1');
       assert.equal(exclusiveSection.hidden,true);
 
-      available = true;
+      outputs = [{id:'native-out',name:'Out One'}];
       driver.value = 'wasapi';
       await driver.dispatchEvent('change');
       assert.equal(output.value,'native-out');
       assert.equal(exclusiveSection.hidden,false);
       assert.equal(exclusiveCheckbox.checked,true);
 
-      available = false;
-      await mediaDevices.dispatchEvent('devicechange');
-      assert.equal(output.value,'native-out');
+      outputs = [];
+      for (let refresh = 0; refresh < 2; refresh++) {
+        await mediaDevices.dispatchEvent('devicechange');
+        assert.equal(output.value,'native-out');
+        assert.equal(output.children.find(option => option.value === 'native-out').textContent,'Out One');
+      }
       assert.equal(apply.disabled,false);
+      await apply.dispatchEvent('click');
+      const [,savedAfterRefresh] = harness.calls.filter(call => call[0] === 'saveAudioPreferences').at(-1);
+      assert.equal(savedAfterRefresh.outputDeviceId,'native-out');
+      assert.equal(savedAfterRefresh.outputDeviceLabel,'Out One');
       await document.getElementById('cancel-button').dispatchEvent('click');
     }));
   });
@@ -628,6 +638,44 @@ test('Changing the driver keeps same-name devices, resets the others and saves w
       assert.deepEqual([saved.audioDriver,saved.inputDeviceId,saved.outputDeviceId],['wasapi','native-mic','default']);
     }));
   });
+});
+
+test('Core Audio shows and persists resampling quality through the audio reload path', async () => {
+  for (const changeMidi of [false, true]) {
+    const document = createFakeDocument();
+    const harness = createAudioHarness();
+    Object.assign(harness.window.electronAPI, { platform: 'darwin', audioEngine: {
+      list: async () => ({ ok: true, backend: 'Core Audio', inputs: [], outputs: [] })
+    } });
+    await withGlobals({ window: harness.window, document, navigator: {} }, async () => {
+      await withMutedConsole('log', () => showAudioConfigDialog(true, {
+        audioDriver: 'miniaudio', inputDeviceId: NO_AUDIO_INPUT_DEVICE_ID, resamplingQuality: 'high'
+      }));
+      const driver = document.getElementById('audio-driver');
+      const section = document.getElementById('resampling-quality-section');
+      const select = document.getElementById('resampling-quality');
+      assert.equal(document.getElementById('wasapi-exclusive-section'), null);
+      assert.equal(section.hidden, false);
+      assert.equal(select.value, 'high');
+      assert.deepEqual(select.children.map(option => option.value), ['standard', 'high', 'veryHigh', 'maximum']);
+
+      driver.value = 'standard';
+      await driver.dispatchEvent('change');
+      assert.equal(section.hidden, true);
+      driver.value = 'miniaudio';
+      await driver.dispatchEvent('change');
+      assert.equal(section.hidden, false);
+
+      select.value = 'maximum';
+      if (changeMidi) document.getElementById('midi-input-device').value = 'Keyboard';
+      await document.getElementById('apply-button').dispatchEvent('click');
+      const saves = harness.calls.filter(([name]) => name === 'saveAudioPreferences');
+      assert.equal(saves.length, 1);
+      assert.equal(saves[0][1].resamplingQuality, 'maximum');
+      assert.equal(saves[0][1].midiInputDeviceKey, changeMidi ? 'Keyboard' : '');
+      assert.deepEqual(saves[0][2], {});
+    });
+  }
 });
 
 test('Core Audio settings apply a fresh app selection in place, but an output change requires reselection',async () => {
@@ -1071,9 +1119,16 @@ test('showAudioConfigDialog can be cancelled and closed with Escape', async () =
   const escapeHarness = createAudioHarness();
   const escapeDocument = createFakeDocument();
   await withGlobals({ window: escapeHarness.window, document: escapeDocument }, async () => {
+    const settingsButton = escapeDocument.createElement('button');
+    settingsButton.id = 'settingsMenuButton';
+    escapeDocument.elementsById.set(settingsButton.id, settingsButton);
     await withMutedConsole('log', async () => {
       await showAudioConfigDialog(true, { sampleRate: 48000, outputChannels: 4, latencyHint: 'balanced' });
     });
+    const dialog = escapeDocument.body.children[0];
+    assert.equal(dialog.getAttribute('role'), 'dialog');
+    assert.equal(dialog.getAttribute('aria-modal'), 'true');
+    assert.equal(escapeDocument.activeElement, escapeDocument.getElementById('input-device'));
     let prevented = false;
     await escapeDocument.dispatchEvent('keydown', {
       key: 'Escape',
@@ -1083,6 +1138,7 @@ test('showAudioConfigDialog can be cancelled and closed with Escape', async () =
     });
     assert.equal(prevented, true);
     assert.equal(escapeDocument.body.children.length, 0);
+    assert.equal(escapeDocument.activeElement, settingsButton);
   });
 });
 

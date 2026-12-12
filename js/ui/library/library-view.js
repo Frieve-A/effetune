@@ -69,6 +69,9 @@ const PAGED_CARD_SCOPE_KEYS = Object.freeze({
   playlist: 'playlistId'
 });
 const PAGED_ARTWORK_DETAIL_TYPES = Object.freeze(['album', 'artist', 'genre', 'subfolder']);
+const FOLDER_ACTION_SELECTORS = [
+  '.library-paged-folder-reconnect', '.library-paged-folder-rescan', '.library-paged-folder-remove'
+];
 const PAGED_ENTITY_TYPE_BY_VIEW = Object.freeze(Object.fromEntries(
   Object.entries(DETAIL_VIEW_BY_TYPE).map(([entityType, view]) => [view, entityType])
 ));
@@ -241,6 +244,7 @@ export class LibraryView {
     this.root = document.createElement('section');
     this.root.id = 'libraryView';
     this.root.className = 'library-view';
+    this.root.dataset.dpadRegion = '';
     this.root.setAttribute('aria-label', this.t('library.title'));
     this.root.innerHTML = `
       <aside class="library-nav" aria-label="${escapeHtml(this.t('library.title'))}"><div class="library-local-nav"></div></aside>
@@ -1665,9 +1669,19 @@ export class LibraryView {
     return true;
   }
 
-  renderPagedCommitted(state) {
+  renderPagedCommitted(state, { revealFrom = null } = {}) {
     if (!this.isCurrentPagedAttempt(state)) return;
     if (this.reusePagedCommittedSearchDom(state)) return;
+    const previousGrid = this.content.querySelector?.('.library-paged-grid');
+    const previousFocusRow = globalThis.document?.activeElement?.closest?.('.library-paged-row');
+    const ownedRowFocus = previousFocusRow && previousGrid?.contains?.(previousFocusRow);
+    if (ownedRowFocus && !this.pagedPendingFocusKey) {
+      this.pagedPendingFocusKey = previousFocusRow.dataset.entityId;
+    }
+    const previousSegmentStart = Number(previousGrid?.dataset?.segmentStartOrdinal);
+    const previousGridTop = previousGrid?.offsetTop || 0;
+    const previousColumns = Number(previousGrid?.dataset?.columns);
+    const previousRowHeight = Number(previousGrid?.dataset?.rowHeight);
     this.refreshPagedMobileSelectionMode();
     this.trackScrollCleanup?.();
     this.trackScrollCleanup = null;
@@ -1735,19 +1749,33 @@ export class LibraryView {
     const listGeometry = isTrackQuery
       ? new SegmentedVirtualListGeometry({ rowCount: logicalCount, rowHeight })
       : null;
-    const gridGeometry = isTrackQuery || logicalCount === 0
-      ? null
-      : createLibraryEntityGridGeometry(logicalCount,
-          this.content.clientWidth || this.root?.clientWidth,
-          Boolean(PAGED_CARD_SCOPE_KEYS[pagedQuery.entityType]));
+    const gridGeometry = !isTrackQuery && logicalCount > 0
+      ? createLibraryEntityGridGeometry(logicalCount, this.content, Boolean(PAGED_CARD_SCOPE_KEYS[pagedQuery.entityType]))
+      : null;
+    this.pagedGridColumns = gridGeometry?.columns ?? 1;
     const scrollGeometry = listGeometry ?? gridGeometry?.list ?? new SegmentedVirtualListGeometry({
       rowCount: 0,
       rowHeight
     });
+    grid.dataset.columns = String(this.pagedGridColumns);
+    grid.dataset.rowHeight = String(scrollGeometry.rowHeight);
+    const geometryChanged = Number.isFinite(previousRowHeight) &&
+      (previousColumns !== this.pagedGridColumns || previousRowHeight !== scrollGeometry.rowHeight);
+    if (revealFrom) {
+      const columns = this.pagedGridColumns;
+      const rowDelta = Math.floor(this.pagedFocusedOrdinal / columns) - Math.floor(revealFrom.ordinal / columns);
+      const top = revealFrom.viewportOffsetPx + rowDelta * scrollGeometry.rowHeight;
+      const bottomAlignedTop = this.content.clientHeight - scrollGeometry.rowHeight;
+      const minTop = Math.min(0, bottomAlignedTop);
+      const maxTop = Math.max(0, bottomAlignedTop);
+      this.pagedViewportOffsetPx = Math.max(minTop, Math.min(top, maxTop));
+      this.pagedViewportOrdinal = this.pagedFocusedOrdinal;
+    }
     let segmentWindow = isTrackQuery
       ? listGeometry.createWindow(this.pagedViewportOrdinal)
       : gridGeometry?.createWindow(this.pagedViewportOrdinal) ?? scrollGeometry.createWindow(0);
     grid.style.height = `${segmentWindow?.heightPx ?? 0}px`;
+    grid.dataset.segmentStartOrdinal = String(segmentWindow.startOrdinal);
     const markers = document.createElement('div');
     markers.className = 'library-segment-markers';
     markers.setAttribute('aria-hidden', 'true');
@@ -1806,15 +1834,17 @@ export class LibraryView {
       if (rebased.changed) {
         segmentWindow = rebased.window;
         grid.style.height = `${segmentWindow.heightPx}px`;
+        grid.dataset.segmentStartOrdinal = String(segmentWindow.startOrdinal);
         physicalScrollTop = rebased.scrollTop;
         if (!preparing) this.content.scrollTop = (grid.offsetTop || 0) + physicalScrollTop;
       }
-      const rawRange = isTrackQuery
+      const range = isTrackQuery
         ? listGeometry.getRenderRange({
             window: segmentWindow,
             scrollTop: physicalScrollTop,
             viewportHeight: this.content.clientHeight || rowHeight * 12,
-            bufferRows: 10
+            bufferRows: 10,
+            maxRenderedRows: PAGED_RENDERED_ROW_LIMIT
           })
         : gridGeometry.getRenderRange({
             window: segmentWindow,
@@ -1822,21 +1852,16 @@ export class LibraryView {
             viewportHeight: this.content.clientHeight || gridGeometry.rowHeight * 3,
             bufferRows: 2
           });
-      const range = isTrackQuery
-        ? { ...rawRange, endOrdinal: Math.min(rawRange.endOrdinal, rawRange.startOrdinal + PAGED_RENDERED_ROW_LIMIT) }
-        : rawRange;
       if (range.firstVisibleOrdinal !== previousFirstVisibleOrdinal) {
         scrollDirection = range.firstVisibleOrdinal < previousFirstVisibleOrdinal ? -1 : 1;
         previousFirstVisibleOrdinal = range.firstVisibleOrdinal;
       }
       this.pagedViewportOrdinal = range.firstVisibleOrdinal;
-      if (!preparing) {
-        const activeRow = globalThis.document?.activeElement?.closest?.('.library-paged-row');
-        if (activeRow && rowLayer.contains?.(activeRow) &&
-            activeRow.dataset.queryGeneration === String(state.queryGeneration) &&
-            activeRow.dataset.pageAttemptId === String(state.pageAttemptId)) {
-          this.pagedPendingFocusKey = activeRow.dataset.entityId || null;
-        }
+      const activeElement = globalThis.document?.activeElement;
+      const activeRow = activeElement?.closest?.('.library-paged-row');
+      const hadRowFocus = !preparing && activeRow && rowLayer.contains?.(activeRow);
+      if (hadRowFocus) {
+        this.pagedPendingFocusKey = activeRow.dataset.entityId || null;
       }
       const cachedRows = this.pagedController.getCachedRows(range.startOrdinal, range.endOrdinal);
       const cachedOrdinals = new Set(cachedRows.map(({ ordinal }) => ordinal));
@@ -1847,15 +1872,24 @@ export class LibraryView {
           break;
         }
       }
-      const focusedEntityIsRendered = cachedRows.some(({ row }) => (
-        (isTrackQuery ? this.getPagedTrackIdentity(row) : this.getPagedEntityId(row)) === this.pagedFocusedEntityId
+      const focusKey = this.pagedPendingFocusKey || this.pagedFocusedEntityId;
+      const focused = cachedRows.find(({ row }) => (
+        (isTrackQuery ? this.getPagedTrackIdentity(row) : this.getPagedEntityId(row)) === focusKey
       ));
-      const needsRenderedRovingTarget = !this.pagedPendingFocusKey && !focusedEntityIsRendered;
-      if (cachedRows.length && (!this.pagedFocusedEntityId || needsRenderedRovingTarget)) {
-        this.pagedFocusedOrdinal = cachedRows[0].ordinal;
-        this.pagedFocusedEntityId = isTrackQuery
-          ? this.getPagedTrackIdentity(cachedRows[0].row)
-          : this.getPagedEntityId(cachedRows[0].row);
+      if (focused) {
+        this.pagedFocusedOrdinal = focused.ordinal;
+        this.pagedFocusedEntityId = focusKey;
+      } else {
+        const firstVisible = cachedRows.find(({ ordinal }) => ordinal >= range.firstVisibleOrdinal);
+        const recoverLostFocus = !preparing && this.pagedPendingFocusKey &&
+          (hadRowFocus || activeElement === globalThis.document?.body || activeElement === this.content);
+        if (firstVisible && (!this.pagedPendingFocusKey || recoverLostFocus)) {
+          this.pagedFocusedOrdinal = firstVisible.ordinal;
+          this.pagedFocusedEntityId = isTrackQuery
+            ? this.getPagedTrackIdentity(firstVisible.row)
+            : this.getPagedEntityId(firstVisible.row);
+          if (recoverLostFocus) this.pagedPendingFocusKey = this.pagedFocusedEntityId;
+        }
       }
       this.renderedPageTrackIds = isTrackQuery
         ? cachedRows.map(({ row }) => this.getPagedTrackIdentity(row)).filter(Boolean)
@@ -1896,7 +1930,7 @@ export class LibraryView {
           element.style.position = 'absolute';
           const layout = gridGeometry.getItemLayout(ordinal, segmentWindow);
           element.style.top = `${layout.topPx}px`;
-          element.style.left = layout.leftOffsetPx === 0
+          element.style.insetInlineStart = layout.leftOffsetPx === 0
             ? `${layout.leftPercent}%`
             : `calc(${layout.leftPercent}% + ${layout.leftOffsetPx}px)`;
           element.style.width = layout.widthReductionPx === 0
@@ -1913,10 +1947,14 @@ export class LibraryView {
         ));
         if (focusRow) {
           this.pagedPendingFocusKey = null;
-          const focusTarget = isTrackQuery
-            ? focusRow
-            : focusRow.querySelector?.('.library-paged-entity-open, .library-paged-folder-main');
-          focusTarget?.focus?.({ preventScroll: true });
+          if (!focusRow.contains?.(globalThis.document?.activeElement)) {
+            const action = pagedQuery.entityType === 'folder' && hadRowFocus &&
+              activeRow.dataset.entityId === focusRow.dataset.entityId &&
+              FOLDER_ACTION_SELECTORS.find(selector => activeElement.matches?.(selector));
+            const focusTarget = hadRowFocus && focusRow.contains?.(activeElement) ? activeElement :
+              isTrackQuery ? focusRow : focusRow.querySelector?.(action || '.library-paged-entity-open, .library-paged-folder-main');
+            focusTarget?.focus?.({ preventScroll: true });
+          }
         }
       }
       if (!preparing) {
@@ -1982,11 +2020,8 @@ export class LibraryView {
       ? this.pagedViewportOrdinal
       : Math.floor(this.pagedViewportOrdinal / (gridGeometry?.columns ?? 1));
     const initialRowHeight = isTrackQuery ? rowHeight : gridGeometry?.rowHeight ?? rowHeight;
-    const initialPhysicalScrollTop = Math.max(
-      0,
-      ((initialRowOrdinal - segmentWindow.startOrdinal) * initialRowHeight) -
-        this.pagedViewportOffsetPx
-    );
+    const initialPhysicalScrollTop = (initialRowOrdinal - segmentWindow.startOrdinal) * initialRowHeight -
+      this.pagedViewportOffsetPx;
     const preparationPhysicalScrollTop = this.pagedResetScrollOnCommit
       ? 0
       : initialPhysicalScrollTop;
@@ -2000,7 +2035,8 @@ export class LibraryView {
     this.pagedPublishedState = state;
     this.pagedPublishedResultSignature = this.createPagedCommittedSearchSignature(state);
     this.pagedPublishedSearchQuery = this.searchQuery.trim();
-    const initialScrollTop = Math.max(0, (grid.offsetTop || 0) + initialPhysicalScrollTop);
+    const gridTop = grid.offsetTop || 0;
+    const initialScrollTop = Math.max(0, gridTop + initialPhysicalScrollTop);
     const navigationRestorePosition =
       this.pagedNavigationRestorePosition?.queryFingerprint === this.pagedQueryKey
         ? this.pagedNavigationRestorePosition
@@ -2012,12 +2048,20 @@ export class LibraryView {
     let targetScrollTop = this.pagedContentScrollTop;
     if (hasNavigationScrollTop) targetScrollTop = Math.max(0, navigationScrollTop);
     else if (this.pagedResetScrollOnCommit) targetScrollTop = 0;
-    else if (this.pagedScrollToAnchorOnCommit) targetScrollTop = initialScrollTop;
+    else if (this.pagedScrollToAnchorOnCommit || revealFrom || geometryChanged) targetScrollTop = initialScrollTop;
+    else if (Number.isSafeInteger(previousSegmentStart) && previousSegmentStart !== segmentWindow.startOrdinal) {
+      // Page publication can replace the virtual window with one at a different origin.
+      targetScrollTop += gridTop - previousGridTop + (previousSegmentStart - segmentWindow.startOrdinal) * initialRowHeight;
+    }
     this.content.scrollTop = targetScrollTop;
     this.pagedContentScrollTop = Number(this.content.scrollTop) || 0;
     this.pagedResetScrollOnCommit = false;
     this.pagedScrollToAnchorOnCommit = false;
     renderWindow();
+    if (ownedRowFocus && globalThis.document.activeElement === globalThis.document.body) {
+      this.pagedFocusParked = true;
+      this.focusWithoutContentScroll(this.content);
+    }
     if (navigationRestorePosition) {
       const maximumScrollTop = Math.max(
         0,
@@ -2140,9 +2184,7 @@ export class LibraryView {
       ordinal: Number.isSafeInteger(ordinal) ? ordinal : this.pagedViewportOrdinal,
       entityId: isTrackQuery ? this.getPagedTrackIdentity(item) : this.getPagedEntityId(item),
       viewportOffsetPx,
-      focusKey: first?.contains?.(activeElement)
-        ? (isTrackQuery ? this.getPagedTrackIdentity(item) : this.getPagedEntityId(item))
-        : null
+      focusKey: visibleRows.find(row => row.contains?.(activeElement))?.dataset.entityId ?? null
     });
     if (Number.isSafeInteger(ordinal)) this.pagedViewportOrdinal = ordinal;
     this.pagedViewportOffsetPx = Number.isFinite(viewportOffsetPx) ? viewportOffsetPx : 0;
@@ -2640,13 +2682,12 @@ export class LibraryView {
     if (unresolvedStatusId) row.setAttribute('aria-describedby', unresolvedStatusId);
     if (nowPlaying) row.setAttribute('aria-current', 'true');
     if (isTrackQuery) {
+      row.dataset.dpadComposite = '';
       row.tabIndex = entityId === this.pagedFocusedEntityId ? 0 : -1;
       row.addEventListener('focus', () => {
         this.pagedFocusedOrdinal = ordinal;
         this.pagedFocusedEntityId = entityId;
       });
-    }
-    if (isTrackQuery) {
       const selected = this.pagedController.isSelected(entityId, ordinal);
       const artistDetail = this.getTrackArtistDetail(item);
       setClass(row, 'selected', selected);
@@ -2743,7 +2784,7 @@ export class LibraryView {
           this.createEntityDetail(entityType, entityId, item)
         ));
       });
-      row.querySelector('.library-paged-folder-main')?.addEventListener('focus', () => {
+      row.addEventListener('focusin', () => {
         this.pagedFocusedOrdinal = ordinal;
         this.pagedFocusedEntityId = entityId;
       });
@@ -2803,7 +2844,9 @@ export class LibraryView {
       openButton?.addEventListener('click', open);
       if (isMediaCard) {
         const playButton = row.querySelector('.library-card-play');
-        playButton?.addEventListener('keydown', event => event.stopPropagation());
+        playButton?.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+        });
         playButton?.addEventListener('click', event => {
           event.stopPropagation();
           this.dispatchPagedRowAction(row, () => {
@@ -2856,11 +2899,7 @@ export class LibraryView {
       badge.textContent = status.text ?? this.t(`library.state.${status.key}`);
     }
     row?.setAttribute?.('aria-busy', status.busy ? 'true' : 'false');
-    for (const selector of [
-      '.library-paged-folder-rescan',
-      '.library-paged-folder-reconnect',
-      '.library-paged-folder-remove'
-    ]) {
+    for (const selector of FOLDER_ACTION_SELECTORS) {
       const button = row?.querySelector?.(selector);
       if (button) button.disabled = status.busy;
     }

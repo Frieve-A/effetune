@@ -73,7 +73,7 @@ function createIOSNativeFileRangeReader(sourceUrl, knownFormat) {
   return signal => {
     const url = new URL(source.href);
     stage ??= crypto.randomUUID();
-    url.searchParams.set('stage', stage);
+    url.search += `&stage=${stage}`;
     readers++;
     let released = false;
     return openIOSRemoteFileRange(url, signal, () => {
@@ -81,7 +81,7 @@ function createIOSNativeFileRangeReader(sourceUrl, knownFormat) {
       released = true;
       if (--readers !== 0) return;
       stage = null;
-      url.searchParams.set('release', '1');
+      url.search += '&release=1';
       void fetch(url.href, { cache: 'no-store', keepalive: true }).then(response => response.body?.cancel()).catch(() => {});
     });
   };
@@ -101,7 +101,7 @@ async function openIOSRemoteFileRange(source, signal, release) {
       const flac = header === 'fLaC' || (header.startsWith('ID3') && /^audio\/(?:x-)?flac$/i.test(reader.contentType));
       if (flac) {
         await reader.dispose();
-        source.searchParams.set('pcm', '1');
+        source.search += '&pcm=1';
         reader = await open();
       }
     }
@@ -2174,6 +2174,11 @@ export class AudioContextManager {
     this.convergePlaybackSpeedBackend();
   }
 
+  get requiresNormalSpeed() {
+    return this.getCurrentState()?.playbackMode === 'rollingPcm' && this.currentPlaybackDecision?.iosRemoteFile === true &&
+      !this.currentPlaybackDecision.sourceSnapshot?.dsd;
+  }
+
   convergePlaybackSpeedBackend() {
     const state = this.getCurrentState();
     const dsdMetadata = this.currentPlaybackDecision?.sourceSnapshot?.dsd ? this.rollingTransport?.metadata : null;
@@ -2185,8 +2190,7 @@ export class AudioContextManager {
         !['bufferSource', 'rollingPcm'].includes(state?.playbackMode) ||
         !state.currentTrack || state.isTransitioning ||
         this.activeGraphRebuildRequest || this.rollingSeekInFlight) return;
-    if (state.playbackMode === 'rollingPcm' && this.currentPlaybackDecision?.iosRemoteFile &&
-        !this.currentPlaybackDecision.sourceSnapshot?.dsd) {
+    if (this.requiresNormalSpeed) {
       // The remote gateway requires native file playback, which runs PCM at its original speed.
       this.audioPlayer.playbackManager.setPlaybackSpeed(1);
       return;

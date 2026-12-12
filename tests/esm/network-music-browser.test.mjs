@@ -7,13 +7,14 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { NetworkMusicHost } from '../../electron/network-music-host.cjs';
 import { didl, didlItem, xml } from '../../electron/network-music-upnp.cjs';
+import { MAX_VIRTUAL_SEGMENT_PX } from '../../js/ui/library/segmented-virtual-list.js';
 import { parseCommentedJSON } from '../../js/utils/parse-commented-json.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const html = read('../../effetune.html');
 const csp = html.match(/<meta http-equiv="Content-Security-Policy"[^>]+>/)[0];
 const artwork = 'http://192.168.1.20/cover.png';
-const header = html.slice(html.indexOf('    <div class="title-container">'), html.indexOf('    <div class="main-container">'));
+const header = html.slice(html.indexOf('    <div class="title-container"'), html.indexOf('    <div class="main-container">'));
 const css = read('../../css/effetune-theme.css') +
   read('../../css/effetune.css').replace('@import url("effetune-theme.css");', '') +
   read('../../css/effetune-mobile.css');
@@ -243,16 +244,36 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
   const bundle = await build({
     stdin: { resolveDir: fileURLToPath(new URL('../../', import.meta.url)), contents: `
       import { LibraryView } from './js/ui/library/library-view.js';
+      import { installDpadNavigation } from './js/ui/dpad-navigation.js';
+      import { openDiagnosticDialog } from './js/diagnostics/diagnostic-dialog.js';
       import { AudioPlayerUI } from './js/ui/audio-player/audio-player-ui.js';
       import { NetworkMusicView } from './js/network-music/view.js';
       import { NetworkMusicController } from './js/network-music/controller.js';
+      installDpadNavigation(document);
       const tracks = ${JSON.stringify(tracks)};
+      const albums = ['First', 'Second', 'Third'].map(name => ({ albumKey: name, name }));
+      function catalogPage({ ordinal = 0, limit }, rowAt, totalCount = 3_000) {
+        const start = Math.floor(ordinal / limit) * limit;
+        const rows = Array.from({ length: Math.min(limit, totalCount - start) }, (_, i) => rowAt(start + i));
+        return { rows, pageStartOrdinal: start, totalCount, nextCursor: start + rows.length < totalCount ? 'next-' + (start + rows.length) : null };
+      }
       const commands = [], requests = [], notifications = [];
       const uiManager = window.uiManager = { t: key => key, setError: (...args) => notifications.push(args) };
       const manager = {
         createContext: async () => 'context', releaseContext: async () => {},
         queryTracks: async () => ({ rows: tracks, totalCount: tracks.length, nextCursor: null }),
-        queryEntities: async () => ({ rows: [], totalCount: 0, nextCursor: null }),
+        readContextPageAtOrdinal(request) {
+          const query = library.getPagedQuery();
+          return query.endpoint === 'tracks' ? this.queryTracks(request) : this.queryEntities({ ...request, type: query.entityType });
+        },
+        queryEntities: async request => {
+          if (request.type !== 'folder') return catalogPage(request, i => albums[i] ?? { albumKey: 'album-' + i, name: 'Album ' + i });
+          const rows = albums.map(({ name }) => ({ id: name, name, status: 'missing' }));
+          return { rows, totalCount: rows.length, nextCursor: null };
+        },
+        resolveEntityAnchor: async ({ anchor }) => ({ ordinal: anchor.ordinal, rows: albums, totalCount: albums.length }),
+        playlists: { openListContext: async () => ({ contextToken: 'picker' }),
+          releaseListContext: async () => {}, readListContext: async () => ({ rows: [] }) },
         getCounts: async () => ({ tracks: tracks.length, folders: 1 }), getTrack: async id => tracks.find(track => track.id === id),
         browseFolderChildren: async () => ({ children: [{ name: 'Albums', recursiveTrackCount: 3 }], hasMore: false, nodeExists: true }),
         performSelectionAction: async (...args) => commands.push(args)
@@ -263,7 +284,8 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       library.mount();
       const api = { networkMusicBrowse: async request => {
         requests.push(request);
-        return { items: [{ id: 'albums', title: 'Albums', isContainer: true }, ...tracks], total: 4 };
+        const folder = request.objectId === 'albums' ? { id: 'live', title: 'Live' } : { id: 'albums', title: 'Albums' };
+        return { items: [{ ...folder, isContainer: true }, ...tracks], total: 4 };
       } };
       const controller = uiManager.networkMusic = new NetworkMusicController({ api, uiManager });
       controller.state.libraries = [{ id: 'studio', name: 'Studio', searchSupported: true }, { id: 'no-search', name: 'Archive', searchSupported: false }];
@@ -271,17 +293,17 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       const view = uiManager.networkMusicView = new NetworkMusicView({ controller, uiManager });
       view.mount();
       view.attachLibrary(library);
-      window.fixture = { library, view, controller, api, manager, tracks, commands, requests, notifications, AudioPlayerUI, NetworkMusicController };
+      window.fixture = { library, view, controller, api, manager, tracks, commands, requests, notifications, catalogPage, AudioPlayerUI, NetworkMusicController, openDiagnosticDialog };
     ` }, bundle: true, write: false, format: 'iife', platform: 'browser'
   });
   const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   try {
-    for (const width of [1280, 390]) {
-      const mobile = width === 390;
-      const page = await browser.newPage({ viewport: { width, height: 900 } });
+    for (const [width, height] of [[1280, 900], [390, 900], [740, 320]]) {
+      const mobile = width < 1280;
+      const page = await browser.newPage({ viewport: { width, height } });
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.setContent(`<!doctype html><html class="layout-${mobile ? 'mobile' : 'desktop'}"><body class="view-library layout-${mobile ? 'mobile' : 'desktop'}">${html.slice(html.indexOf('    <div class="title-container">'), html.indexOf('    <script type="module" src="js/startup.js"'))}</body></html>`);
+      await page.setContent(`<!doctype html><html class="layout-${mobile ? 'mobile' : 'desktop'}"><body class="view-library layout-${mobile ? 'mobile' : 'desktop'}">${html.slice(html.indexOf('    <div class="title-container"'), html.indexOf('    <script type="module" src="js/startup.js"'))}</body></html>`);
       await page.addStyleTag({ content: css + read('../../css/effetune-library.css') });
       // Supply the host width normally established by the live pipeline layout.
       if (!mobile) await page.locator('body').evaluate(element => { element.style.width = '100%'; element.style.boxSizing = 'border-box'; });
@@ -289,15 +311,80 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       await page.locator('.title-icon').evaluate((element, data) => { element.src = data; }, `data:image/png;base64,${readFileSync(new URL('../../images/icon_64x64.png', import.meta.url)).toString('base64')}`);
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
       await page.waitForFunction(() => fixture.library.pagedState?.phase === 'committed' && document.querySelector('.library-folder-directory-row'));
+      if (height === 320) {
+        await page.evaluate(() => fixture.library.navigateToView('albums'));
+        const firstAlbum = page.locator('.library-main:not(.network-library-main) [data-ordinal="0"] .library-paged-entity-open');
+        await firstAlbum.waitFor();
+        const tallCard = await firstAlbum.evaluate(button => {
+          const { content, pagedGridColumns } = fixture.library;
+          const row = button.closest('.library-paged-row');
+          const top = content.getBoundingClientRect().top + content.clientTop;
+          content.scrollTop += row.getBoundingClientRect().top - top + 12;
+          const rect = row.getBoundingClientRect();
+          button.focus({ preventScroll: true });
+          return { spans: pagedGridColumns > 1 && rect.top < top && rect.bottom > top + content.clientHeight, scroll: content.scrollTop };
+        });
+        assert.equal(tallCard.spans, true);
+        await page.keyboard.press('ArrowRight');
+        await page.waitForFunction(() => document.activeElement.closest('.library-paged-row')?.dataset.ordinal === '1');
+        assert.equal(await page.evaluate(() => fixture.library.content.scrollTop), tallCard.scroll);
+        assert.deepEqual(errors, []);
+        await page.close();
+        continue;
+      }
       await page.evaluate(() => { fixture.library.clearSelection(); fixture.library.refreshPagedSelectionState(); });
-      const metrics = selector => page.locator(selector).first().evaluate(element => {
-        const style = getComputedStyle(element);
-        return { height: element.getBoundingClientRect().height, font: style.font, padding: style.padding, grid: style.gridTemplateColumns, background: style.background, border: style.border };
-      });
+      async function metrics(selector, { visible = false } = {}) {
+        const snapshot = await page.waitForFunction(({ selector, visible }) => {
+          const element = document.querySelector(selector);
+          if (!element) return null;
+          const height = element.getBoundingClientRect().height;
+          const style = getComputedStyle(element);
+          if (visible && (height <= 0 || style.visibility !== 'visible')) return null;
+          return { height, font: style.font, padding: style.padding, grid: style.gridTemplateColumns, background: style.background, border: style.border };
+        }, { selector, visible });
+        return snapshot.jsonValue();
+      }
       await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)));
       const original = {};
       for (const selector of ['.library-header', '.library-search', '.library-paged-row', '.library-folder-directory-row']) original[selector] = await metrics(`.library-main:not(.network-library-main) ${selector}`);
       const localMain = page.locator('.library-main:not(.network-library-main)');
+      async function checkCatalogPageJump(ordinal, columns) {
+        const visible = await page.evaluate(async ({ ordinal, columns }) => {
+          const { library } = fixture;
+          const grid = library.content.querySelector('.library-paged-grid');
+          const height = parseFloat(grid.querySelector('.library-paged-row').style.height);
+          const targetTop = grid.offsetTop + ordinal / columns * height;
+          library.content.scrollTop = targetTop;
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          await library.pagedController.viewportRequestPromise;
+          const row = library.content.querySelector('[data-ordinal="' + ordinal + '"]');
+          return [library.content.scrollTop - targetTop, library.pagedViewportOrdinal, row?.dataset.ordinal];
+        }, { ordinal, columns });
+        assert.deepEqual(visible, [0, ordinal, String(ordinal)]);
+        const row = localMain.locator(`[data-ordinal="${ordinal}"]`);
+        await (columns > 1 ? row.locator('.library-paged-entity-open') : row).press('ArrowDown');
+        await page.waitForFunction(expected => document.activeElement.closest('.library-paged-row')?.dataset.ordinal === String(expected), ordinal + columns);
+      }
+      async function checkKeyboardScroll(content, targetSelector, sourceSelector) {
+        for (const [key, placement] of [['ArrowDown', 'visible'], ['ArrowDown', 'below'], ['ArrowUp', 'above']]) {
+          const expected = await content.evaluate(async (viewport, { targetSelector, placement }) => {
+            const target = viewport.querySelector(targetSelector).closest('.library-paged-row');
+            const rect = target.getBoundingClientRect();
+            const top = viewport.getBoundingClientRect().top + viewport.clientTop;
+            const overshoot = placement === 'below' ? Math.ceil(rect.height) : placement === 'above' ? -12 : 0;
+            const desiredTop = placement === 'above' ? -12 :
+              viewport.clientHeight - rect.height + (placement === 'below' ? overshoot : -12);
+            viewport.scrollTop += rect.top - top - desiredTop;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return viewport.scrollTop + overshoot;
+          }, { targetSelector, placement });
+          await content.locator(sourceSelector(key)).evaluate(el => el.focus({ preventScroll: true }));
+          await page.keyboard.press(key);
+          await page.waitForFunction(selector => document.activeElement.matches(selector), targetSelector);
+          const after = await content.evaluate(viewport => viewport.scrollTop);
+          assert.ok(Math.abs(after - expected) <= 1, `${targetSelector} ${placement}: expected ${expected}, got ${after}`);
+        }
+      }
       const originalContent = await localMain.locator('.library-content').boundingBox();
       const originalStatus = await localMain.locator('.library-status').boundingBox();
       await page.evaluate(() => { fixture.view.localPlaybackNotice.hidden = false; });
@@ -346,6 +433,169 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
         });
         await screenshot('library-local-selected');
         await page.evaluate(() => { fixture.library.clearSelection(); fixture.library.refreshPagedSelectionState(); });
+      }
+      if (!mobile) {
+        const folder = localMain.locator('.library-folder-directory-row').first();
+        await folder.press('Enter');
+        await page.waitForFunction(() => fixture.library.detail?.path === 'Albums' && fixture.library.pagedState?.phase === 'committed');
+        await localMain.locator('.library-content').press('Backspace');
+        await page.waitForFunction(() => fixture.library.detail?.path === '' && fixture.library.pagedState?.phase === 'committed');
+        await page.locator('.library-local-nav [data-view="folders"]').click();
+        // Missing folders have three actions. Keep their lines consistent across font metrics.
+        await page.addStyleTag({ content: '.library-main:not(.network-library-main) .library-paged-folder-actions button { flex-basis: 100% }' });
+        const folderPart = (id, part) => `[data-entity-id="${id}"] .library-paged-folder-${part}`;
+        await localMain.locator(folderPart('First', 'main')).focus();
+        assert.ok(await page.evaluate(() => fixture.library.pagedGridColumns > 1));
+        for (const [key, id, part] of [
+          ['ArrowRight', 'Second', 'main'],
+          ['ArrowLeft', 'First', 'main'],
+          ['ArrowDown', 'First', 'rescan'],
+          ['ArrowRight', 'Second', 'rescan'],
+          ['ArrowLeft', 'First', 'rescan'],
+          ['ArrowUp', 'First', 'reconnect'],
+          ['ArrowUp', 'First', 'main']
+        ]) {
+          await page.keyboard.press(key);
+          await page.waitForFunction(selector => document.activeElement.matches(selector), folderPart(id, part));
+        }
+        await page.locator('.library-local-nav [data-view="albums"]').click();
+        const secondAlbum = localMain.locator('[data-entity-id="Second"] .library-paged-entity-open');
+        const firstAlbum = localMain.locator('[data-entity-id="First"] .library-paged-entity-open');
+        await firstAlbum.waitFor();
+        const columns = await page.evaluate(() => fixture.library.pagedGridColumns);
+        const albumButton = ordinal => `[data-ordinal="${ordinal}"] .library-paged-entity-open`;
+        await checkKeyboardScroll(localMain.locator('.library-content'), albumButton(3 * columns),
+          key => albumButton(key === 'ArrowUp' ? 4 * columns : 2 * columns));
+        await checkCatalogPageJump(200 * columns, columns);
+        const rowHeight = await localMain.locator('.library-paged-row').first().evaluate(row => parseFloat(row.style.height));
+        const rowsPerSegment = Math.floor(MAX_VIRTUAL_SEGMENT_PX / rowHeight);
+        await page.evaluate(() => {
+          const { library, manager, catalogPage } = fixture;
+          const queryEntities = manager.queryEntities;
+          fixture.openWheelAlbumCatalog = async count => {
+            manager.queryEntities = async request => request.type === 'album'
+              ? { ...catalogPage(request, ordinal => ({ albumKey: 'large-' + ordinal, name: 'Large album ' + ordinal }), count),
+                  totalCount: request.ordinal === undefined ? { pending: true } : count }
+              : queryEntities(request);
+            manager.getContextCount = async () => count;
+            library.navigateToView('tracks');
+            await library.pagedRenderReady;
+            library.navigateToView('albums');
+            await library.pagedRenderReady;
+          };
+          fixture.restoreAlbumQueries = () => {
+            manager.queryEntities = queryEntities;
+            delete manager.getContextCount;
+          };
+        });
+        const content = localMain.locator('.library-content');
+        async function checkAlbumWheel(count, beforeRow, steps) {
+          await page.evaluate(count => fixture.openWheelAlbumCatalog(count), count);
+          await page.waitForFunction(count => fixture.library.pagedState?.totalCount === count, count);
+          await content.evaluate((viewport, { beforeRow, rowHeight }) => {
+            viewport.scrollTop = viewport.querySelector('.library-paged-grid').offsetTop + beforeRow * rowHeight + Math.floor(rowHeight / 2);
+          }, { beforeRow, rowHeight });
+          await page.waitForFunction(ordinal => fixture.library.pagedViewportOrdinal === ordinal &&
+            fixture.library.content.querySelector(`[data-ordinal="${ordinal}"]`), beforeRow * columns);
+          const visibleOffset = await content.evaluate((viewport, ordinal) =>
+            viewport.querySelector(`[data-ordinal="${ordinal}"]`).getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+          beforeRow * columns);
+          const bounds = await content.boundingBox();
+          await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+          let gridRow = beforeRow;
+          for (const rows of steps) {
+            const previous = await content.evaluate(viewport => viewport.scrollTop);
+            await page.mouse.wheel(0, rows * rowHeight);
+            await page.waitForFunction(previous => fixture.library.content.scrollTop !== previous, previous);
+            const [ordinal, offset] = await content.evaluate(async viewport => {
+              await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              await fixture.library.pagedController.viewportRequestPromise;
+              const ordinal = fixture.library.pagedViewportOrdinal;
+              const row = viewport.querySelector(`[data-ordinal="${ordinal}"]`);
+              return [ordinal, row?.getBoundingClientRect().top - viewport.getBoundingClientRect().top];
+            });
+            gridRow += rows;
+            assert.equal(ordinal, gridRow * columns, `Album paging must retain logical position across a ${rows}-row wheel step`);
+            assert.ok(Math.abs(offset - visibleOffset) <= 1, `Album paging shifted the first visible card from ${visibleOffset}px to ${offset}px`);
+          }
+        }
+        await checkAlbumWheel(3_000, Math.floor(200 / columns) - 8, [4, 8, -5, -7]);
+        await checkAlbumWheel((2 * rowsPerSegment + 240) * columns, 2 * rowsPerSegment - 6, [8, 2, 20, 20, -3, -20, -20, -8]);
+        const beforeResize = await page.evaluate(() => fixture.library.pagedViewportOrdinal);
+        await page.setViewportSize({ width: 1040, height });
+        await page.waitForFunction(columns => fixture.library.pagedGridColumns !== columns, columns);
+        const resized = await content.evaluate(async (viewport, ordinal) => {
+          await fixture.library.pagedController.viewportRequestPromise;
+          const card = viewport.querySelector(`[data-ordinal="${ordinal}"]`)?.getBoundingClientRect();
+          const bounds = viewport.getBoundingClientRect();
+          return { first: fixture.library.pagedViewportOrdinal, columns: fixture.library.pagedGridColumns,
+            visible: Boolean(card && card.top < bounds.bottom && card.bottom > bounds.top) };
+        }, beforeResize);
+        assert.equal(resized.first, beforeResize - beforeResize % resized.columns, 'Resizing must keep the visible album in its new row');
+        assert.equal(resized.visible, true);
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(columns => fixture.library.pagedGridColumns === columns, columns);
+        await page.evaluate(async () => {
+          fixture.restoreAlbumQueries();
+          fixture.library.navigateToView('tracks');
+          await fixture.library.pagedRenderReady;
+          fixture.library.navigateToView('albums');
+          await fixture.library.pagedRenderReady;
+        });
+        await firstAlbum.waitFor();
+        await localMain.locator('.library-content').evaluate(content => { content.scrollTop = 0; });
+        await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
+        assert.ok((await firstAlbum.boundingBox()).x > (await secondAlbum.boundingBox()).x);
+        await firstAlbum.press('ArrowLeft');
+        await page.waitForFunction(() => document.activeElement.closest('.library-paged-row')?.dataset.entityId === 'Second');
+        await page.evaluate(() => { document.documentElement.dir = 'ltr'; });
+        await secondAlbum.press('Enter');
+        const detailRow = localMain.locator('.library-paged-row[data-track-id]').first();
+        await detailRow.waitFor();
+        await localMain.locator('.library-paged-add-playlist').click();
+        await page.locator('.library-playlist-picker-search').press('Escape');
+        assert.equal(await page.evaluate(() => fixture.library.detail.key), 'Second');
+        assert.equal(await page.locator('.library-playlist-menu').count(), 0);
+        await localMain.locator('.library-search').fill('Morning');
+        await page.waitForFunction(() => fixture.library.searchQuery === 'Morning' && fixture.library.pagedState?.phase === 'committed');
+        await page.locator('#settingsMenuButton').focus();
+        await page.evaluate(() => fixture.openDiagnosticDialog({ collect: async () => ({ summary: 'Ready', text: '' }) }));
+        await page.keyboard.press('Backspace');
+        assert.equal(await page.locator('.diagnostic-dialog').count(), 0);
+        assert.deepEqual(await page.evaluate(() => [
+          fixture.library.detail?.key, fixture.library.searchQuery, document.activeElement.id
+        ]), ['Second', 'Morning', 'settingsMenuButton']);
+        await detailRow.press('Backspace');
+        await page.waitForFunction(() => !fixture.library.detail && fixture.library.pagedState?.phase === 'committed');
+        assert.equal(await localMain.locator('.library-search').inputValue(), 'Morning');
+        await localMain.locator('.library-search').press('Escape');
+        await secondAlbum.press('Enter');
+        await detailRow.waitFor();
+        await detailRow.press('Backspace');
+        await page.waitForFunction(() => document.activeElement.closest('.library-paged-row')?.dataset.entityId === 'Second');
+        await page.evaluate(() => {
+          fixture.manager.queryTracks = async request => fixture.catalogPage(request, i => ({ trackUid: String(i), title: 'Track ' + i }));
+          fixture.library.navigateToView('tracks');
+        });
+        await localMain.locator('[data-track-id="0"]').focus();
+        await page.evaluate(() => {
+          const { library } = fixture;
+          library.content.scrollTop = library.content.querySelector('.library-paged-grid').offsetTop + 40 * library.getTrackRowHeight();
+        });
+        await page.waitForFunction(() => document.activeElement.dataset.trackId === '40' && document.activeElement.tabIndex === 0);
+        const controlEdge = await page.evaluate(() => {
+          const { content } = fixture.library;
+          const row = document.activeElement;
+          const top = content.getBoundingClientRect().top + content.clientTop;
+          content.scrollTop += row.getBoundingClientRect().bottom - top - 2;
+          const checkbox = row.querySelector('.library-paged-select').getBoundingClientRect();
+          return { clipped: checkbox.bottom <= top, scroll: content.scrollTop + checkbox.top - top };
+        });
+        assert.equal(controlEdge.clipped, true);
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await localMain.locator('[data-track-id="40"] .library-paged-select:focus').count(), 1);
+        assert.ok(Math.abs(await localMain.locator('.library-content').evaluate(el => el.scrollTop) - controlEdge.scroll) <= 1);
+        await checkCatalogPageJump(2_000, 1);
       }
       await page.selectOption('.library-source select', 'studio');
       await page.waitForFunction(() => fixture.view.libraryRows?.length === 3);
@@ -443,10 +693,73 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
         await page.evaluate(() => fixture.tracks.forEach(track => { delete track.playable; }));
       }
       await page.evaluate(() => { fixture.controller.selectedPlayerId = 'local'; fixture.view.updateLibraryTrackActions(); });
+      await page.evaluate(mobile => {
+        fixture.library.root.classList.toggle('mobile-selection-mode', mobile);
+        fixture.view.selectLibraryTrack(1, true, { exclusive: true });
+      }, mobile);
       await page.locator('.network-library-main .library-folder-directory-row').click();
       await page.waitForFunction(() => document.querySelector('.network-library-main h2')?.textContent === 'Albums');
-      await page.locator('.network-library-main .library-back').click();
+      await page.evaluate(() => fixture.view.selectLibraryTrack(0, true, { exclusive: true }));
+      await page.locator('.network-library-main .library-folder-directory-row').press('Enter');
+      await page.waitForFunction(() => document.querySelector('.network-library-main h2')?.textContent === 'Live');
+      const focusedTrack = () => page.evaluate(() => document.activeElement === fixture.view.libraryRows[0].row);
+      const selectedTracks = () => page.evaluate(() => fixture.view.libraryRows.map((_, i) => fixture.view.isLibraryTrackSelected(i)));
+      assert.equal(await focusedTrack(), true);
+      await page.keyboard.press('Backspace');
+      await page.waitForFunction(() => document.querySelector('.network-library-main h2')?.textContent === 'Albums');
+      assert.equal(await focusedTrack(), true);
+      assert.deepEqual(await selectedTracks(), [true, false, false]);
+      await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'BrowserBack', bubbles: true, cancelable: true
+      })));
       await page.waitForFunction(() => document.querySelector('.network-library-main h2')?.textContent === 'Studio PC');
+      assert.equal(await focusedTrack(), true);
+      assert.deepEqual(await selectedTracks(), [false, true, false]);
+      assert.equal(await page.evaluate(() => fixture.library.root.classList.contains('mobile-selection-mode')), mobile);
+      if (!mobile) {
+        const savedScroll = await page.evaluate(async () => {
+          const { view, api } = fixture;
+          fixture.previousBrowse = api.networkMusicBrowse;
+          const items = Array.from({ length: 75 }, (_, index) => ({ ...fixture.tracks[0], id: 'track-' + index }));
+          api.networkMusicBrowse = async request => request.objectId === '0'
+            ? { items, total: items.length } : fixture.previousBrowse(request);
+          await view.renderLibrary();
+          view.selectLibraryTrack(40, true, { exclusive: true });
+          const { row } = view.libraryRows[40];
+          row.focus();
+          row.scrollIntoView({ block: 'center' });
+          const top = view.libraryContent.scrollTop;
+          await view.openLibraryContainer({ id: 'albums', title: 'Albums', isContainer: true });
+          items.reverse();
+          return top;
+        });
+        assert.ok(savedScroll > 0);
+        await page.keyboard.press('Backspace');
+        await page.waitForFunction(() => fixture.view.libraryRows.length === 75);
+        assert.deepEqual(await page.evaluate(() => {
+          const { view } = fixture;
+          const rect = document.activeElement.getBoundingClientRect();
+          const viewport = view.libraryContent.getBoundingClientRect();
+          return [view.libraryContent.scrollTop, document.activeElement.classList.contains('library-paged-row'),
+            document.activeElement.tabIndex, rect.bottom > viewport.top && rect.top < viewport.bottom, view.librarySelection.size];
+        }), [savedScroll, true, 0, true, 0]);
+        await checkKeyboardScroll(page.locator('.network-library-main .library-content'), '[data-track-id="track-40"]',
+          key => `[data-track-id="track-${key === 'ArrowUp' ? 39 : 41}"]`);
+        await page.evaluate(() => {
+          fixture.api.networkMusicBrowse = fixture.previousBrowse;
+          return fixture.view.renderLibrary();
+        });
+      }
+      for (const [index, key] of [[0, 'ArrowUp'], [2, 'ArrowDown']]) {
+        assert.equal(await page.evaluate(([index, key]) => {
+          const row = fixture.view.libraryRows[index].row;
+          row.focus();
+          let ownerPrevented;
+          document.addEventListener('keydown', event => { ownerPrevented = event.defaultPrevented; }, { once: true });
+          row.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          return ownerPrevented;
+        }, [index, key]), false);
+      }
       await page.locator('.network-library-main .library-content').focus();
       await page.keyboard.press('/');
       assert.equal(await page.locator('.network-library-main .library-search').evaluate(element => element === document.activeElement), true);
@@ -488,6 +801,33 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       assert.equal(await page.evaluate(() => fixture.controller.libraryLocations.get('studio').query), '朝');
       await page.selectOption('.library-source select', 'studio');
       await page.waitForFunction(() => fixture.view.libraryRows?.length === 3);
+      const pendingFocus = await page.evaluate(async () => {
+        const { view, api } = fixture;
+        const browse = api.networkMusicBrowse;
+        const pending = [];
+        api.networkMusicBrowse = () => new Promise((resolve, reject) => pending.push({ resolve, reject }));
+        view.libraryRows[0].row.focus();
+        const first = view.renderLibrary();
+        const parked = document.activeElement === view.libraryContent;
+        const second = view.run(() => view.renderLibrary());
+        pending[0].resolve({ items: [], total: 0 });
+        await first;
+        const stillParked = document.activeElement === view.libraryContent;
+        pending[1].reject(new Error('offline'));
+        await second;
+        api.networkMusicBrowse = browse;
+        return [parked, stillParked, document.activeElement.matches('.library-paged-retry')];
+      });
+      assert.deepEqual(pendingFocus, [true, true, true]);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.activeElement === fixture.view.libraryRows[0]?.row);
+      assert.equal(await page.evaluate(async () => {
+        const { view } = fixture;
+        const request = view.renderLibrary();
+        view.librarySearch.focus();
+        await request;
+        return document.activeElement === view.librarySearch;
+      }), true);
       await search.fill('Morning');
       await page.waitForFunction(() => fixture.requests.at(-1).query === 'Morning');
       // A late response from a different source cannot replace the current Library.
@@ -511,14 +851,31 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       await page.evaluate(() => {
         Object.assign(fixture.controller.libraryLocations.get('studio'), { query: '', start: 0, pageStarts: [] });
         fixture.requests.length = 0;
+        let updateId = 41;
         fixture.api.networkMusicBrowse = async request => {
           fixture.requests.push(request);
-          return { total: 0, items: request.start < 6 ? fixture.tracks : [] };
+          if (request.start >= 3) updateId = 42;
+          const tracks = updateId === 41 ? fixture.tracks : [...fixture.tracks].reverse();
+          return { updateId, total: 0, items: request.start < 6 ? tracks : [] };
         };
         return fixture.view.renderLibrary();
       });
+      assert.deepEqual(await page.evaluate(() => {
+        const { view } = fixture;
+        view.libraryActionBar.querySelector('.library-paged-select-all').click();
+        view.selectLibraryTrack(0, false);
+        return [view.librarySelectionAll, [...view.librarySelection]];
+      }), [true, [0]]);
       await page.locator('.network-library-main .library-pagination button').last().click();
-      await page.waitForFunction(() => fixture.requests.at(-1).start === 3);
+      await page.waitForFunction(() => fixture.view.libraryUpdateId === 42 && fixture.view.libraryRows.length === 3);
+      await page.evaluate(async () => {
+        const { view } = fixture;
+        view.libraryRows[0].row.focus();
+        await view.openLibraryContainer({ id: 'albums', title: 'Albums', isContainer: true });
+      });
+      await page.keyboard.press('Backspace');
+      await page.waitForFunction(() => fixture.controller.libraryLocations.get('studio').start === 3 && fixture.view.libraryRows.length === 3);
+      assert.deepEqual(await page.evaluate(() => [fixture.view.librarySelectionAll, [...fixture.view.librarySelection]]), [false, []]);
       await page.locator('.network-library-main .library-pagination button').last().click();
       await page.waitForFunction(() => fixture.requests.at(-1).start === 6);
       assert.equal(await page.locator('.network-library-main .library-pagination button').last().isDisabled(), true);
@@ -721,12 +1078,11 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
         fixture.manager.queryEntities = async () => ({ rows: [{ albumKey: 'album', name: 'Open Skies', artist: 'The Quartet', trackCount: 3 }], totalCount: 1, nextCursor: null });
         fixture.library.navigateToView('albums');
       });
-      await page.waitForFunction(() => document.querySelector('.library-main:not(.network-library-main) .library-paged-media-card'));
-      const localCard = await metrics('.library-main:not(.network-library-main) .library-paged-media-card');
+      const localCard = await metrics('.library-main:not(.network-library-main) .library-paged-media-card', { visible: true });
       await screenshot('library-local-albums');
       await page.selectOption('.library-source select', 'rich');
-      await page.waitForFunction(() => document.querySelector('.network-library-main .library-paged-media-card'));
-      assert.deepEqual(await metrics('.network-library-main .library-paged-media-card'), localCard, 'both sources must use the same card geometry and typography');
+      const networkCard = await metrics('.network-library-main .library-paged-media-card', { visible: true });
+      assert.deepEqual(networkCard, localCard, 'both sources must use the same card geometry and typography');
       if (process.env.NETWORK_MUSIC_SCREENSHOT_DIR) {
         await page.selectOption('.library-source select', 'local');
         await page.evaluate(() => {

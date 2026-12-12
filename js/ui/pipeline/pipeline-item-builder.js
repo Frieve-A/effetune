@@ -303,11 +303,6 @@ export class PipelineItemBuilder {
     createPluginName(plugin) {
         const name = document.createElement('div');
         name.className = 'plugin-name';
-        if (plugin.name === 'Section' && plugin.cm && plugin.cm !== '') {
-            name.textContent = `${plugin.cm} Section`;
-        } else {
-            name.textContent = plugin.displayName ?? plugin.name;
-        }
         
         // Update the plugin name display state based on section status
         this.pipelineCore.updatePluginNameDisplayState(plugin, name);
@@ -811,22 +806,10 @@ export class PipelineItemBuilder {
             plugin.updateParameters = function(...args) {
                 originalUpdateParameters.apply(this, args);
                 
-                // Update Section name display if this is a Section plugin and cm parameter changed
-                if (this.name === 'Section') {
-                    const pipelineItem = document.querySelector(`[data-plugin-id="${this.id}"]`);
-                    if (pipelineItem) {
-                        const nameElement = pipelineItem.querySelector('.plugin-name');
-                        if (nameElement) {
-                            if (this.cm && this.cm !== '') {
-                                nameElement.textContent = `${this.cm} Section`;
-                            } else {
-                                nameElement.textContent = this.name;
-                            }
-                        }
-                    }
-                }
-                
                 const pipelineManager = this.audioManager?.pipelineManager;
+                if (this.name === 'Section') {
+                    pipelineManager?.core.updateSectionNames(this);
+                }
                 const historyManager = pipelineManager?.historyManager;
                 if (!historyManager || historyManager.isHistorySuppressed) return;
 

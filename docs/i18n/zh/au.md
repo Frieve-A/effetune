@@ -10,7 +10,7 @@ lang: zh
 
 **iPhone 和 iPad（开发版）**：先安装提供 AUv3 效果器或乐器的 iOS 应用，再从 EffeTune 的 Audio Unit 列表中添加。每个实例支持一个或两个声道。iOS 默认使用 Core Audio 驱动。下方按驱动说明的文件处理步骤适用于 macOS。
 
-在 iPhone 和 iPad 上，如果插件带有自己的界面，可点按 **Editor** 打开。使用 Core Audio 时，点按 **参数** 可直接调整设置。如果插件没有自己的界面，点按 **Editor** 即可打开设置。
+在 iPhone 和 iPad 上，如果插件带有自己的界面，可点按 **Editor** 打开。使用 Core Audio 时，点按 **Parameters** 可直接调整设置。如果插件没有自己的界面，点按 **Editor** 即可打开设置。
 
 ## macOS · 使用条件
 

@@ -24,6 +24,8 @@ Without an enabled marker, Network Output sends the final pipeline output. With 
 
 The Section effect groups multiple effects so you can bypass or restore that whole part of the chain with one ON/OFF toggle. Each effect keeps its own ON/OFF setting.
 
+If you name a Section, each effect in it shows the Section name next to its own name in the pipeline.
+
 ### Overview
 
 - **Name**: Section

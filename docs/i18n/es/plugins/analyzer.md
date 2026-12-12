@@ -400,9 +400,7 @@ Una fascinante herramienta de visualización que te permite ver cómo tu música
   - Arriba/Abajo: Sonido compartido por los canales izquierdo y derecho, como contenido centrado o cercano a mono
   - Izquierda/Derecha: Contenido de diferencia o fuera de fase entre canales
   - Los sonidos mucho más fuertes en un lado pueden aparecer hacia las esquinas etiquetadas
-  - Los puntos verdes bailan con la música actual
-  - La línea blanca traza los picos musicales
-  - La línea blanca de picos decae con cada muestra de audio, por lo que su movimiento se mantiene igual independientemente del tamaño del bloque de procesamiento
+  - El trazo brilla más donde se mueve despacio o pasa varias veces. El contorno de los picos se contrae con el tiempo.
 - **Correlation Bar** (lado izquierdo)
   - Muestra la correlación entre los canales izquierdo y derecho
   - Arriba (+1.0): Izquierda y derecha son casi iguales, a menudo con sonido centrado
@@ -426,7 +424,10 @@ Una fascinante herramienta de visualización que te permite ver cómo tu música
   - Valores más bajos: Ver cambios musicales rápidos
   - Valores más altos: Ver patrones de sonido generales
   - Por defecto: 100 ms funciona bien para la mayoría de la música
-- **Gain** (0-24 dB; valor predeterminado: 0 dB) - Amplía solo los puntos y la línea de picos del rombo. Súbelo para ver mejor los patrones de los pasajes más suaves. No cambia el audio ni las lecturas de correlación y balance.
+- **Decay** (1–1000 ms) - Tiempo que tarda un punto o segmento en bajar al 10 % del brillo inicial (20 ms de forma predeterminada). Redúcelo para seguir los cambios recientes o auméntalo para prolongar la estela. **Window** limita su duración.
+- **Gain** (0-24 dB; valor predeterminado: 0 dB) - Amplía solo el trazado y la línea de picos del rombo. Súbelo para ver mejor los patrones de los pasajes más suaves. No cambia el audio ni las lecturas de correlación y balance.
+- **Display** - **Dots** (opción predeterminada) dibuja un punto por muestra. **Lissajous** une las muestras consecutivas con segmentos rectos. Si las líneas se superponen demasiado, reduce **Window**.
+- **Peak** - Muestra u oculta el contorno de los picos recientes en cada dirección. Está activado de forma predeterminada.
 
 ### Disfrutando Tu Música
 1. **Observa Diferentes Estilos**

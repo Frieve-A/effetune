@@ -499,61 +499,42 @@ export class PagedLibraryViewController {
       return Promise.resolve({ accepted: false, reason: 'page-pending' });
     }
     const requestId = ++this.viewportRequestId;
-    const request = this.loadLatestViewportOrdinal(requestId);
-    this.viewportRequestPromise = request;
-    return request.finally(() => {
-      if (this.viewportRequestPromise === request) {
-        this.viewportRequestPromise = null;
-        this.viewportRequestedOrdinal = null;
-      }
-    });
+    this.viewportRequestPromise = this.loadLatestViewportOrdinal(requestId);
+    return this.viewportRequestPromise;
   }
 
   async loadLatestViewportOrdinal(requestId) {
-    while (this.viewportRequestedOrdinal !== null) {
-      const ordinal = this.viewportRequestedOrdinal;
-      this.viewportRequestedOrdinal = null;
-      const loaded = await this.loadViewportOrdinal(ordinal, requestId);
-      if (!loaded.accepted) {
-        if (loaded.reason === 'superseded' && this.viewportRequestedOrdinal !== null) continue;
-        return loaded;
-      }
-      if (requestId !== this.viewportRequestId ||
-          loaded.navigationRequestId !== this.navigationRequestId) {
-        return { accepted: false, reason: 'stale-page' };
-      }
-      const loadedPageIndex = loaded.cachedPageIndex ?? this.cacheViewportPage(loaded.page);
-      const latestOrdinal = this.viewportRequestedOrdinal;
-      if (latestOrdinal !== null) {
-        const latestPageIndex = this.findCachedPageIndex(latestOrdinal);
-        if (latestPageIndex !== null) {
-          this.viewportRequestedOrdinal = null;
-          return {
-            ...this.activateCachedPage(latestPageIndex, {
-              navigationRequestId: loaded.navigationRequestId
-            }),
-            ordinal: latestOrdinal
-          };
+    try {
+      while (requestId === this.viewportRequestId && this.viewportRequestedOrdinal !== null) {
+        const ordinal = this.viewportRequestedOrdinal;
+        this.viewportRequestedOrdinal = null;
+        const loaded = await this.loadViewportOrdinal(ordinal, requestId);
+        if (!loaded.accepted) {
+          if (loaded.reason === 'superseded' && this.viewportRequestedOrdinal !== null) continue;
+          return loaded;
         }
-        if (loaded.cachedPageIndex === null) {
-          this.onCacheChange({
-            pageIndex: loadedPageIndex,
-            page: loaded.page,
-            requestId
-          });
+        if (requestId !== this.viewportRequestId || loaded.navigationRequestId !== this.navigationRequestId) {
+          return { accepted: false, reason: 'stale-page' };
         }
-        continue;
+        const loadedPageIndex = loaded.cachedPageIndex ?? this.cacheViewportPage(loaded.page);
+        const latestOrdinal = this.viewportRequestedOrdinal ?? ordinal;
+        const latestPageIndex = latestOrdinal === ordinal ? loadedPageIndex : this.findCachedPageIndex(latestOrdinal);
+        if (latestPageIndex === null) {
+          if (loaded.cachedPageIndex === null) this.onCacheChange({ pageIndex: loadedPageIndex, page: loaded.page, requestId });
+          continue;
+        }
+        this.viewportRequestedOrdinal = null;
+        const result = this.activateCachedPage(latestPageIndex, { navigationRequestId: loaded.navigationRequestId });
+        // Publishing one page can request a second page for the same viewport.
+        if (!result.accepted || this.viewportRequestedOrdinal === null) return { ...result, ordinal: latestOrdinal };
       }
-      if (loadedPageIndex !== null) {
-        return {
-          ...this.activateCachedPage(loadedPageIndex, {
-            navigationRequestId: loaded.navigationRequestId
-          }),
-          ordinal
-        };
+      return { accepted: false, reason: 'stale-page' };
+    } finally {
+      if (requestId === this.viewportRequestId) {
+        this.viewportRequestPromise = null;
+        this.viewportRequestedOrdinal = null;
       }
     }
-    return { accepted: false, reason: 'stale-page' };
   }
 
   cacheViewportPage(page) {

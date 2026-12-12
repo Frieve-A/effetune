@@ -38,6 +38,7 @@ features:
   visualizer: रीयल-टाइम Visualizer
   vst3: VST 3 इफ़ेक्ट और इंस्ट्रूमेंट इस्तेमाल करना
   audio-unit: Audio Unit इफ़ेक्ट और इंस्ट्रूमेंट इस्तेमाल करना
+  resampling-quality: रीसम्पलिंग की गुणवत्ता
   exclusive: एक्सक्लूसिव WASAPI आउटपुट
   acoustic: माइक्रोफ़ोन से स्पीकर का मापन करना
   benchmark-native: ऐप में नेटिव DSP का प्रदर्शन मापें

@@ -220,8 +220,11 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
 DeviceError DeviceHost::start() {
   if (!session.isOpen())
     return DeviceError::Unavailable;
-  if (running_)
-    return DeviceError::None;
+  if (running_) {
+    if (!device_ || !device_->outputStopped())
+      return DeviceError::None;
+    stop();
+  }
   if (device_)
     session.io()->restartDeviceClock();
   owner_.store(session.output().topologyReady() ? Owner::Audio : Owner::Returned,
@@ -533,7 +536,8 @@ void DeviceHost::renderOutput(std::span<float> out, std::span<const float> in, u
   timeNs_.store(clock.timeNs);
   position_.store(session.position());
   converterDelay_.store(session.io()->outputDelayFrames());
-  feedDelay_.store(session.feed().queued());
+  feedDelay_.store(session.feed().queued() +
+                   static_cast<std::uint64_t>(session.feed().delayInputFrames()));
   feedTarget_.store(static_cast<unsigned>(session.feed().target()));
   captureTarget_.store(static_cast<unsigned>(session.capture().target()));
   feedUnderruns_.store(session.feed().underruns());

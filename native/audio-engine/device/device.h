@@ -147,6 +147,7 @@ public:
   // Capture lifetime follows selection independently of the output stream.
   virtual DeviceError replaceInput(const DeviceRequest *request, DeviceStreamFormat &result) = 0;
   virtual DeviceError start() = 0;
+  virtual bool outputStopped() const noexcept { return false; }
   virtual void stop() noexcept = 0;
   virtual void close() noexcept = 0;
   virtual void poll() noexcept = 0;

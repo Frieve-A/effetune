@@ -2,12 +2,31 @@
 <html lang="en"><meta charset="utf-8"><title>Browser output observer</title>
 <script>
 'use strict';
-window.startObserver = async () => {
-  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: {
-    channelCount: 2, echoCancellation: false, noiseSuppression: false, autoGainControl: false
+const audio = { channelCount: 2, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+
+async function openNamedInput(label) {
+  const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(({ kind, deviceId, label: name }) =>
+    kind === 'audioinput' && deviceId && deviceId !== 'default' && deviceId !== 'communications' && name === label);
+  if (inputs.length !== 1) throw new Error(`Expected one input named ${JSON.stringify(label)}, found ${inputs.length}.`);
+  const { deviceId } = inputs[0];
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    ...audio, deviceId: { exact: deviceId }, channelCount: { exact: 2 }
   } });
+  const [track] = stream.getAudioTracks();
+  const settings = track?.getSettings();
+  if (track?.readyState !== 'live' || settings.deviceId !== deviceId || settings.channelCount !== 2 ||
+      settings.echoCancellation !== false || settings.noiseSuppression !== false || settings.autoGainControl !== false) {
+    for (const track of stream.getTracks()) track.stop();
+    throw new Error(`Virtual input must supply the selected stereo device with audio processing off: ${JSON.stringify(settings)}`);
+  }
+  return stream;
+}
+
+window.startObserver = async inputLabel => {
+  const stream = inputLabel ? await openNamedInput(inputLabel) :
+    await navigator.mediaDevices.getDisplayMedia({ video: true, audio });
   for (const track of stream.getVideoTracks()) track.stop();
-  const context = new AudioContext();
+  const context = inputLabel ? new AudioContext({ sinkId: { type: 'none' } }) : new AudioContext();
   const source = context.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
   const splitter = context.createChannelSplitter(2);
   source.connect(splitter);

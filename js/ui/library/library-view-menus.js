@@ -132,6 +132,7 @@ export const menusMethods = {
     menu.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         this.closePlaylistMenu();
       }
     });

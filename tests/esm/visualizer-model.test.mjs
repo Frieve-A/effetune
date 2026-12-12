@@ -135,9 +135,9 @@ test('original analyzer parameters and optional note octave mapping normalize in
     assert.deepEqual(normalizeParams('spectrogram', { dr: -200, pt: 15, sc: 'log-hq', kb: true, kl: 250, gainDb: 30, showAxes: false, showAxisNumbers: true }),
         { dr: -144, pt: 14, sc: 'log-hq', kb: true, kl: 200, mf: 40000, gainDb: 24, showAxes: false, showAxisNumbers: true });
     assert.deepEqual(normalizeParams('stereo'),
-        { wt: 0.1, gainDb: 0, pk: true, ph: 0, pf: 1, showCorrelation: true, showBalance: true, showAxes: false, showAxisNumbers: false });
+        { wt: 0.1, dm: 'classic', dc: 20, gainDb: 0, pk: true, ph: 0, pf: 1, showCorrelation: true, showBalance: true, showAxes: false, showAxisNumbers: false });
     assert.deepEqual(normalizeParams('stereo', { showCorrelation: false, showBalance: false, pf: 0.1 }),
-        { wt: 0.1, gainDb: 0, pk: true, ph: 0, pf: 1, showCorrelation: false, showBalance: false, showAxes: false, showAxisNumbers: false });
+        { wt: 0.1, dm: 'classic', dc: 20, gainDb: 0, pk: true, ph: 0, pf: 1, showCorrelation: false, showBalance: false, showAxes: false, showAxisNumbers: false });
     const stereo = createItem('stereo', 'stereo');
     stereo.params.showCorrelation = false;
     stereo.params.showBalance = false;
@@ -494,7 +494,7 @@ test('saved layouts accept only missing newly defaulted fields and retain strict
     assert.equal(Object.hasOwn(original, 'graphScale'), false, 'Validation does not rewrite the input');
     for (const [type, keys] of Object.entries({
         spectrum: ['kl', 'cf', 'pk', 'ph', 'pf', 'sm', 'mf'], spectrogram: ['kl', 'mf'], notes: ['kl'],
-        stereo: ['pk', 'ph', 'pf'], 'level-meter': ['cf', 'pk', 'ph', 'pf'], chroma: ['cf']
+        stereo: ['pk', 'ph', 'pf', 'dm', 'dc'], 'level-meter': ['cf', 'pk', 'ph', 'pf'], chroma: ['cf']
     })) {
         const layout = { ...createDefaultLayout(), items: [createItem(type, type)] };
         const saved = structuredClone(layout);
@@ -503,7 +503,7 @@ test('saved layouts accept only missing newly defaulted fields and retain strict
         assert.equal(validateLayout(saved), true, type);
         assert.deepEqual(normalizeLayout(saved), layout);
         for (const key of keys) {
-            for (const invalid of [null, undefined, 'invalid', key === 'pk' ? 0 : 999]) {
+            for (const invalid of [null, undefined, 'invalid', key === 'pk' ? 0 : 1001]) {
                 const supplied = structuredClone(saved);
                 supplied.items[0].params[key] = invalid;
                 assert.equal(validateLayout(supplied), false, `${type}.${key}=${invalid}`);

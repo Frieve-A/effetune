@@ -62,6 +62,56 @@ test('mobile dropdowns open on touch release and allow scrolling from the contro
   }
 });
 
+test('iOS dropdown taps and commits avoid focusing the native select in both layouts', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1024, height: 768 }, hasTouch: true });
+    await page.setContent('<!doctype html><select><option>One</option><option>Two</option></select>');
+    await page.addStyleTag({ content: css });
+    await page.evaluate(async url => {
+      window.webkit = { messageHandlers: { effetuneIOS: { postMessage() {} } } };
+      window.selectFocusCalls = 0;
+      window.selectValueEvents = [];
+      const select = document.querySelector('select');
+      select.focus = options => {
+        window.selectFocusCalls++;
+        HTMLElement.prototype.focus.call(select, options);
+      };
+      for (const type of ['input', 'change']) {
+        select.addEventListener(type, () => window.selectValueEvents.push([type, select.value]));
+      }
+      (await import(url)).enableStandardSelects(document);
+    }, selectUrl);
+    const select = page.locator('select');
+    const list = page.getByRole('listbox');
+    for (const mobile of [true, false]) {
+      await select.evaluate((field, mobile) => {
+        document.body.classList.toggle('layout-mobile', mobile);
+        field.selectedIndex = 0;
+      }, mobile);
+      await select.tap();
+      assert.equal(await list.isVisible(), true);
+      assert.equal(await page.evaluate(() => window.selectFocusCalls), 0);
+      await list.getByRole('option', { name: 'Two' }).tap();
+      assert.equal(await select.inputValue(), 'Two');
+      assert.equal(await list.isVisible(), false);
+      assert.equal(await page.evaluate(() => window.selectFocusCalls), 0);
+    }
+    assert.deepEqual(await page.evaluate(() => window.selectValueEvents), [
+      ['input', 'Two'], ['change', 'Two'], ['input', 'Two'], ['change', 'Two']
+    ]);
+    await select.evaluate(field => HTMLElement.prototype.focus.call(field));
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    assert.equal(await select.inputValue(), 'One');
+    assert.equal(await select.evaluate(field => document.activeElement === field), true);
+    assert.equal(await page.evaluate(() => window.selectFocusCalls), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('mobile slope field and popup size to their labels within the available width', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -288,13 +338,26 @@ test('rebuilding options while open keeps the keyboard-highlighted candidate', a
       document.querySelector('#live').addEventListener('change', event => window.changes.push(event.target.value));
     }, selectUrl);
     const select = page.locator('#live');
+    const active = page.locator('.standard-select-option.active');
+    const committed = page.locator('.standard-select-option[aria-selected="true"]');
+    const ring = option => option.evaluate(element => {
+      const style = getComputedStyle(element);
+      return style.outlineStyle === 'solid' ? style.outlineWidth : '0px';
+    });
     await select.click();
+    assert.equal(await ring(active), '0px');
     await select.press('ArrowDown');
+    assert.equal(await ring(active), '3px');
+    assert.equal(await ring(committed), '0px');
     await select.evaluate(field => { field.innerHTML = '<option>None</option><option>A</option><option>B</option>'; });
     await page.waitForFunction(() => document.querySelector('.standard-select-option.active')?.textContent === 'A');
+    assert.equal(await ring(active), '3px');
     await select.press('Enter');
     assert.equal(await select.inputValue(), 'A');
     assert.deepEqual(await page.evaluate(() => window.changes), ['A']);
+    await select.press('Enter');
+    assert.equal(await active.textContent(), 'A');
+    assert.equal(await ring(active), '3px');
   } finally {
     await browser.close();
   }

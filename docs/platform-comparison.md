@@ -38,6 +38,7 @@ features:
   visualizer: Live Visualizer
   vst3: Host VST 3 effects and instruments
   audio-unit: Host Audio Unit effects and instruments
+  resampling-quality: Resampling quality
   exclusive: Exclusive WASAPI output
   acoustic: Measure speakers with a microphone
   benchmark-native: Benchmark native DSP in the app

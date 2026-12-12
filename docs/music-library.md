@@ -101,6 +101,16 @@ Select a track, album, artist, genre, subfolder, folder, search result, or playl
 
 On PC, double-click a track row to play from that track, or right-click / open **More** for track actions. On mobile, tap a track to play it or long-press to select multiple tracks.
 
+## Keyboard and D-pad Navigation
+
+Use the arrow keys and Enter to browse Music Library and control playback. A directional pad (D-pad) on a remote that your device recognizes as a keyboard works the same way.
+
+| Key | Action |
+| --- | --- |
+| Arrow keys | Move between items and controls. On a track row, press Right to reach its buttons, then press Enter on **More** to open the track menu. |
+| Enter | Play a track, open an item, or activate a control. Press Enter on the track name in the player to open its menu. To seek or change the volume, press Enter on the slider, then press Left or Right to adjust it. |
+| Escape, Back, or Backspace | Close a menu or go back. From a detail view, use Back or Backspace to return without first clearing the selection. |
+
 ## Folder Maintenance
 
 Use **Rescan** after adding, removing, renaming, or retagging files in your music folders. Rescanning updates modified tracks, removes deleted files from the catalog, and relinks playlist entries when matching files are found.

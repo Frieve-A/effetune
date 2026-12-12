@@ -4,6 +4,7 @@ import { PwaDeviceRegistration } from './pwa-registration.js';
 import { NetworkMusicSettings } from './settings-view.js';
 import { isPwaNetworkArtworkUrl } from './pwa-connection.js';
 import { escapeHtml } from '../utils/escape-html.js';
+import { isDpadBackEvent } from '../ui/dpad-navigation.js';
 import { ICONS, LIBRARY_SEARCH_DEBOUNCE_MS, PAGED_DEFAULT_SELECT_ALL_LIMIT, getLibraryEnterOperation, isMobileLayout } from '../ui/library/library-view-shared.js';
 import { LIBRARY_NAV_VIEWS, VIEW_LABELS, FILE_SORT_COLUMNS, libraryNavItem, libraryEntityCard, libraryFolderMain, libraryDetailHeading, libraryCount, createLibraryBreadcrumbs, createLibraryEntityGridGeometry, createLibrarySortControl, librarySortHeader, TRACK_COLUMNS, libraryButton, libraryMain, librarySectionHeading, libraryTrackHeader, libraryTrackCells, libraryFolderCells, createLibraryMessage, bindLibraryTrackPointer, bindLibrarySearchInput } from '../ui/library/library-view-components.js';
 
@@ -44,6 +45,11 @@ const ENTITY_CLASSES = { album: 'object.container.album.musicAlbum', artist: 'ob
 
 function containerType(item) {
   return Object.keys(ENTITY_CLASSES).find(type => item?.upnpClass === ENTITY_CLASSES[type] || item?.upnpClass?.startsWith(`${ENTITY_CLASSES[type]}.`));
+}
+
+function focusLibraryItem(element) {
+  element.focus({ preventScroll: true });
+  (element.closest('.library-paged-row') ?? element).scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 export class NetworkMusicView {
@@ -337,9 +343,27 @@ export class NetworkMusicView {
 
   openLibraryContainer(item) {
     const location = this.controller.libraryLocations.get(this.controller.selectedLibraryId);
-    location.trail.push(this.locationSnapshot(location));
+    location.trail.push({
+      ...this.locationSnapshot(location),
+      selection: {
+        all: this.librarySelectionAll,
+        ordinals: new Set(this.librarySelection),
+        updateId: this.libraryUpdateId,
+        trackIds: new Map((this.libraryRows ?? [])
+          .filter(({ sourceOrdinal }) => this.librarySelection.has(sourceOrdinal))
+          .map(({ sourceOrdinal, item }) => [sourceOrdinal, item.id])),
+        mobileMode: this.libraryView?.root.classList.contains('mobile-selection-mode')
+      }
+    });
     Object.assign(location, { objectId: item.id, title: item.title, container: item, start: 0, pageStarts: [], query: '', sort: undefined, direction: undefined, scrollTop: 0 });
     return this.renderLibrary();
+  }
+
+  returnToLibraryLocation(location, index, restoreSelection = false) {
+    const { selection, ...parent } = location.trail[index];
+    location.trail.splice(index);
+    Object.assign(location, parent);
+    return this.renderLibrary(restoreSelection ? selection : null);
   }
 
   renderLibraryNav(server, location) {
@@ -444,7 +468,7 @@ export class NetworkMusicView {
       grid.append(row);
     }
     const layout = () => {
-      const geometry = createLibraryEntityGridGeometry(items.length, this.libraryContent.clientWidth, mediaCards);
+      const geometry = createLibraryEntityGridGeometry(items.length, this.libraryContent, mediaCards);
       grid.style.position = 'relative';
       grid.style.height = `${geometry.rowCount * geometry.rowHeight}px`;
       [...grid.children].forEach((row, index) => {
@@ -526,6 +550,9 @@ export class NetworkMusicView {
       const targetGeneration = this.controller.playerGeneration;
       // Cancel on navigation, not on redraws of the same library selection.
       const selectionKey = this.librarySelectionKey;
+      const fromDisplayedLocation = location === this.controller.libraryLocations.get(serverId);
+      const displayedUpdateId = this.libraryUpdateId ?? null;
+      let updateId = fromDisplayedLocation ? displayedUpdateId : undefined;
       const request = this.libraryBrowseRequest(serverId, location, 0);
       const maximum = this.controller.queueTracksMax;
       const items = [];
@@ -538,6 +565,17 @@ export class NetworkMusicView {
         if (!preparation.isCurrent()) return { accepted: false };
         const page = await this.controller.api.networkMusicBrowse({ ...request, start, count: Math.min(100, maximum - items.length + (sourceOrdinal === null ? 1 : 0)) });
         if (!preparation.isCurrent() || sourceGeneration !== this.controller.libraryGeneration || targetGeneration !== this.controller.playerGeneration || selectionKey !== this.librarySelectionKey) return { accepted: false };
+        const pageUpdateId = page.updateId ?? null;
+        if (updateId === undefined) updateId = pageUpdateId;
+        if (pageUpdateId !== updateId || (fromDisplayedLocation && (this.libraryUpdateId ?? null) !== displayedUpdateId)) {
+          // Ordinals cannot identify the same tracks across browse revisions.
+          if (fromDisplayedLocation) {
+            this.librarySelection.clear();
+            this.librarySelectionAll = false;
+          }
+          await this.run(() => this.renderLibrary());
+          return { accepted: false };
+        }
         for (const [ordinal, track] of page.items.entries()) {
           if (track.isContainer || !includes(start + ordinal)) continue;
           if (!this.controller.canPlayItem(track)) {
@@ -559,7 +597,7 @@ export class NetworkMusicView {
     });
   }
 
-  async renderLibrary() {
+  async renderLibrary(restoredSelection = null) {
     clearTimeout(this.librarySearchTimer);
     this.libraryGridObserver?.disconnect();
     const serverId = this.controller.selectedLibraryId;
@@ -578,7 +616,7 @@ export class NetworkMusicView {
     this.libraryRows = [];
     const selectionKey = JSON.stringify([serverId, location.objectId, location.query, location.sort, location.direction]);
     const newSelection = selectionKey !== this.librarySelectionKey;
-    if (newSelection) {
+    if (newSelection || restoredSelection) {
       this.librarySelectionKey = selectionKey;
       this.librarySelection = new Set();
       this.librarySelectionAll = false;
@@ -591,6 +629,7 @@ export class NetworkMusicView {
     this.librarySearch.setAttribute('aria-label', this.librarySearch.placeholder);
     this.librarySearch.parentElement.hidden = !server?.searchSupported;
     this.libraryContent.setAttribute('aria-busy', 'true');
+    if (this.libraryContent.contains(document.activeElement)) this.libraryContent.focus({ preventScroll: true });
     this.libraryContent.replaceChildren(createLibraryMessage(this.label('library.paged.loading')));
     this.libraryStatus.replaceChildren();
     let page;
@@ -603,12 +642,24 @@ export class NetworkMusicView {
         ? this.label('networkMusic.pwa.notShared') : this.label('library.paged.loadFailed'), {
         error: true, retryLabel: this.label('library.paged.retry'), retry: () => this.run(() => this.renderLibrary())
       }));
+      if (document.activeElement === this.libraryContent) {
+        this.libraryContent.querySelector('.library-paged-retry').focus({ preventScroll: true });
+      }
       throw error;
     }
     if (generation !== this.libraryRenderToken || serverId !== this.controller.selectedLibraryId) return;
     this.libraryContent.setAttribute('aria-busy', 'false');
     const total = Number.isSafeInteger(page.total) && (page.total > 0 || page.items.length === 0) ? page.total : null;
-    if (newSelection && total !== null && total <= PAGED_DEFAULT_SELECT_ALL_LIMIT && (location.container || location.query)) {
+    const updateId = page.updateId ?? null;
+    if (!newSelection && updateId !== this.libraryUpdateId) {
+      // Stored ordinals belong to the previous ordering, including exclusions from Select All.
+      this.librarySelection.clear();
+      this.librarySelectionAll = false;
+    }
+    this.libraryUpdateId = updateId;
+    if (restoredSelection) {
+      this.restoreLibrarySelection(restoredSelection, page.items, location.start);
+    } else if (newSelection && total !== null && total <= PAGED_DEFAULT_SELECT_ALL_LIMIT && (location.container || location.query)) {
       this.librarySelectionAll = true;
     }
     const range = `${location.start + (page.items.length ? 1 : 0)}–${location.start + page.items.length}`;
@@ -619,10 +670,8 @@ export class NetworkMusicView {
     header.innerHTML = hasDetailArtwork ? libraryDetailHeading(heading, libraryCount(this.label.bind(this), 'library.count.tracks', total), this.label('networkMusic.back'))
       : librarySectionHeading(heading, total === null ? range : `${range} / ${total}`, location.trail.length ? this.label('networkMusic.back') : '');
     this.setLibraryArtwork(header.querySelector('.library-paged-detail-artwork'), location.container?.artwork || page.items.find(item => item.artwork)?.artwork);
-    header.querySelector('.library-back')?.addEventListener('click', () => this.run(() => {
-      Object.assign(location, location.trail.pop());
-      return this.renderLibrary();
-    }));
+    header.querySelector('.library-back')?.addEventListener('click', () => this.run(() =>
+      this.returnToLibraryLocation(location, location.trail.length - 1)));
     const shell = this.element('section', 'library-paged-attempt');
     shell.append(header);
     const sortFields = this.librarySortFields(server, location);
@@ -644,11 +693,8 @@ export class NetworkMusicView {
       header.classList.add('library-folder-detail-head');
       const controls = this.element('div', 'library-folder-browse-controls');
       const crumbs = [...location.trail, this.locationSnapshot(location)].map((entry, index) => ({ label: entry.container?.title || (entry.viewId ? this.label(VIEW_LABELS[entry.viewId]) : entry.title) || server?.name || this.label('networkMusic.library'), path: index }));
-      controls.append(createLibraryBreadcrumbs(crumbs, heading, location.trail.length, index => this.run(() => {
-        Object.assign(location, location.trail[index]);
-        location.trail.splice(index);
-        return this.renderLibrary();
-      })));
+      controls.append(createLibraryBreadcrumbs(crumbs, heading, location.trail.length, index =>
+        this.run(() => this.returnToLibraryLocation(location, index))));
       if (location.container?.treeObjectId && location.container?.flatObjectId) {
         const flat = location.objectId === location.container.flatObjectId;
         const toggle = this.button(flat ? 'library.browse.viewTree' : 'library.browse.viewFlat', () => {
@@ -770,6 +816,42 @@ export class NetworkMusicView {
     this.libraryContent.scrollTop = location.scrollTop || 0;
     this.libraryStatus.textContent = total === null ? range : `${range} / ${total}`;
     this.updateLibraryTrackActions();
+    if (document.activeElement === this.libraryContent) this.focusVisibleLibraryItem();
+  }
+
+  restoreLibrarySelection(saved, items, start) {
+    const sameRevision = this.libraryUpdateId !== null && this.libraryUpdateId === saved.updateId;
+    const ordinals = new Set();
+    for (const ordinal of saved.ordinals) {
+      if (saved.trackIds.has(ordinal)) {
+        const item = items[ordinal - start];
+        if (item && !item.isContainer && item.id === saved.trackIds.get(ordinal)) ordinals.add(ordinal);
+      } else if (sameRevision) {
+        ordinals.add(ordinal);
+      }
+    }
+    // Losing an exclusion would turn an all-except selection into a broader action.
+    if (saved.all && ordinals.size !== saved.ordinals.size) return;
+    this.librarySelection = ordinals;
+    this.librarySelectionAll = saved.all;
+    this.libraryView.root.classList.toggle('mobile-selection-mode', Boolean(saved.mobileMode));
+  }
+
+  focusVisibleLibraryItem() {
+    const viewport = this.libraryContent.getBoundingClientRect();
+    const visible = element => {
+      const rect = element.getBoundingClientRect();
+      return rect.height > 0 && rect.bottom > viewport.top && rect.top < viewport.bottom;
+    };
+    const track = this.libraryRows.find(({ row }) => visible(row))?.row;
+    if (track) {
+      this.libraryRows[0].row.tabIndex = -1;
+      track.tabIndex = 0;
+    }
+    const target = track ?? [...this.libraryContent.querySelectorAll(
+      '.library-paged-entity-open, .library-paged-folder-main, .library-folder-directory-row'
+    )].find(visible);
+    (target ?? this.libraryContent).focus({ preventScroll: true });
   }
 
   isLibraryTrackSelected(ordinal) {
@@ -910,7 +992,7 @@ export class NetworkMusicView {
   }
 
   handleLibraryKeyDown(event) {
-    if (event.defaultPrevented || this.controller.selectedLibraryId === 'local' || !document.body.classList.contains('view-library')) return;
+    if (event.defaultPrevented || event.isComposing || this.controller.selectedLibraryId === 'local' || !document.body.classList.contains('view-library')) return;
     const editable = event.target?.closest?.('input, textarea, select, [contenteditable="true"]');
     if (!editable && (event.key === '/' || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f')) {
       if (this.librarySearch.parentElement.hidden) return;
@@ -919,12 +1001,12 @@ export class NetworkMusicView {
       this.librarySearch.select();
       return;
     }
-    if (editable || !this.libraryContent.contains(event.target)) return;
+    const back = isDpadBackEvent(event);
+    if ((editable && !back) || !this.libraryContent.contains(event.target)) return;
     const location = this.controller.libraryLocations.get(this.controller.selectedLibraryId);
-    if ((event.key === 'Backspace' || event.key === 'ArrowLeft') && location?.trail.length && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if ((back || event.key === 'ArrowLeft') && location?.trail.length && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
-      Object.assign(location, location.trail.pop());
-      void this.run(() => this.renderLibrary());
+      void this.run(() => this.returnToLibraryLocation(location, location.trail.length - 1, back));
       return;
     }
     const entityTarget = event.target?.closest?.('.library-paged-entity-open, .library-paged-folder-main');
@@ -934,11 +1016,12 @@ export class NetworkMusicView {
       const delta = ['PageDown', 'PageUp'].includes(event.key) ? Math.max(1, Math.floor(this.libraryContent.clientHeight / 224)) : 1;
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
         : Math.max(0, Math.min(buttons.length - 1, index + (['ArrowDown', 'PageDown'].includes(event.key) ? delta : -delta)));
-      buttons[next]?.focus();
+      if (next === index && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) return;
+      focusLibraryItem(buttons[next]);
       event.preventDefault();
       return;
     }
-    if (event.target?.closest?.('button, a, [role="menuitem"]')) return;
+    if (!back && event.target?.closest?.('button, a, [role="menuitem"]')) return;
     const index = this.libraryRows.findIndex(({ row }) => row === event.target.closest('.library-paged-row'));
     if (event.key === 'Escape') {
       this.librarySelectionAll = false;
@@ -949,8 +1032,9 @@ export class NetworkMusicView {
       this.libraryActionBar?.querySelector('.library-paged-select-all').click();
     } else if (index >= 0 && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? this.libraryRows.length - 1 : Math.max(0, Math.min(this.libraryRows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+      if (!event.shiftKey && next === index && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) return;
       this.libraryRows.forEach(({ row }, ordinal) => { row.tabIndex = ordinal === next ? 0 : -1; });
-      this.libraryRows[next].row.focus();
+      focusLibraryItem(this.libraryRows[next].row);
       if (event.shiftKey) this.selectLibraryTrack(next, true, { extend: true });
     } else if (index >= 0 && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) {
       const { row } = this.libraryRows[index];

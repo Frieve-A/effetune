@@ -1,18 +1,25 @@
 import { initI18n, t } from '../measurement/i18n.js';
-import { returnToEffeTune } from '../measurement/return-to-effetune.js';
+import { returnToEffeTune, takeFeatureContext } from '../measurement/return-to-effetune.js';
 import { installAndroidFileDownloads } from '../../js/android/file-downloads.js';
+import { measurementRecordId } from '../../js/measurement-store/client.js';
 import { createProject, RoomSession, setPlacement, seatsOnSofa } from './model.js';
 import { ProjectStore } from './storage.js';
-import { RoomView, hasWebGL } from './views.js';
-import { mapGradient } from './view-drawing.js';
+import { RoomView, disabledCommands, hasWebGL } from './views.js';
+import { mapGradient, palette, renderPlanImage } from './view-drawing.js';
 import { RoomEngine, optimizationKey } from './engine.js';
-import { MIN_PLACEMENT_GAIN } from './search.js';
-import { actions, button, byId, check, choices, dialog, element, label, lengthField, number, objectName, select, wizard } from './controls.js';
+import { actions, button, byId, check, choices, dialog, element, infoTip, label, lengthField, number, objectName, select, wizard } from './controls.js';
 import { layoutPanel, mobilityControls, roomPanel, updateUnitConstraint } from './inspectors.js';
-import { actionDetails, planPanel, sameLayouts, physicalSummary } from './plan-panel.js';
+import { absorptionShortfallText, actionDetails, candidateMoves, completionHistory, measure, physicalSummary, planActions, planPanel, sameLayouts, stepLines, treatmentDetails } from './plan-panel.js';
+import { copyGraphImage } from '../measurement/ui/graph-image-copy.js';
 import { Measurements } from './measurement.js';
 import { Dashboard } from './dashboard.js';
 import { graphData, RoomGraph } from './graphs.js';
+import { displayDelta, displayText } from './display-values.js';
+import { activeObjects, isActive, mainSeat } from './placement.js';
+import { absorptionShortfall } from './acoustics.js';
+import { displacesAir } from './materials.js';
+import { METRICS, METRIC_LABELS, WEIGHT_PRESETS } from './prediction.js';
+import { countSteps } from './search.js';
 
 const mobile=()=>document.body.classList.contains('layout-mobile');
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
@@ -23,36 +30,75 @@ class RoomPage {
         this.store=new ProjectStore();this.measurements=new Measurements();this.engine=new RoomEngine();
         this.views=[];this.types=['plan',hasWebGL()?'3d':'front'];this.secondary=true;
         this.results={};this.epoch=0;this.mapEpoch=0;this.previewEpoch=0;this.optimizeEpoch=0;
-        this.overlay='layout';this.overlayManual=false;this.busy=false;this.reported='';
+        this.overlay='layout';this.overlayManual=false;this.mapFine=false;this.busy=false;this.reported='';
         this.graph=new Dashboard(this);
-        this.menuActions=['newRoom','duplicate','rename','delete','export','import'];
+        this.menuActions=['newRoom','duplicate','rename','delete','export','worksheetExport','import'];
     }
     async start() {
         this.bind();
-        const saved=this.store.list().map(o=>this.store.load(o.id)).find(Boolean);
-        this.open(saved || this.newProject());
+        const request=takeFeatureContext('room-tuning');
+        const saved=(request&&this.store.load(request.projectId))||this.store.loadFirstAvailable();
         document.body.hidden=false;
-        if(!saved)wizard(null,options=>this.open(this.newProject(options),true));
+        this.open(saved);
         try{
             await this.measurements.open();
-            const ids=[...new Set(this.session.project.assignments.map(a=>a.measurementId))];
+            const session=this.session;
+            if(!session)return;
+            const ids=[...new Set(session.project.assignments.map(a=>a.measurementId))];
             await Promise.all(ids.map(id=>this.measurements.data(id)));
+            if(session!==this.session)return;
             this.renderPanel();this.graph.render();
+            if(request?.measurementId && saved?.id===request.projectId){
+                await this.openingPrediction;
+                const entry=this.measurements.list.find(item=>measurementRecordId(item.id)===request.measurementId);
+                if(session===this.session && entry)this.showMeasurement({measurementId:entry.id});
+            }
         }catch(e){console.warn('Measurement store unavailable',e);}
     }
-    newProject(options={}){return createProject({name:label('untitled'),...options});}
+    createRoom() {
+        const name=this.store.uniqueName(label('untitled'));
+        wizard(null,options=>{
+            this.open(createProject({...options,name:this.store.uniqueName(options?.name.trim() || name)}),true);
+            if(!options)this.report('startedDefaultRoom');
+        },{name,first:!this.session});
+    }
     report(key,error){
         if(key==='calculationError' && error?.code==='roomMemory')key='roomMemory';
         if(error)console.error('Room Tuning:',key,error);
         this.reported=key;this.status();
     }
     status(){
-        const room=this.session?.project.room;
+        if(!this.session){
+            byId('status').textContent=this.reported?label(this.reported):'';
+            byId('next-step').hidden=byId('progress').hidden=byId('cancel-work').hidden=true;
+            return;
+        }
+        const room=this.session.project.room;
         const placements=this.session?.project[this.session.layout];
         const hint=this.reported || this.visiblePrediction()?.invalidReason || (placements&&Object.values(placements).some(p=>p.detached)?'detachedHint':
             room?.openings.some(o=>o.type==='open')?'openHint':'');
-        const activity=this.busy?'optimizing':this.calculating?'computing':'ready';
-        byId('status').textContent=label(activity)+(hint?' · '+label(hint):'');
+        const activity=this.busy||(this.calculating?'computing':'ready');
+        const next=byId('next-step'),p=this.session?.project;
+        next.hidden=true;
+        const hints=[label(activity),hint&&label(hint)].filter(Boolean);
+        if(p && !this.busy && !this.calculating){
+            const objects=activeObjects(p,'current');
+            const valid=this.results.current&&!this.results.current.invalidReason&&!this.results.plan?.invalidReason&&!this.predictionError;
+            if(!objects.some(o=>o.type==='speaker')||!objects.some(o=>o.type==='seat')){
+                if(hint!=='noSpeaker'&&hint!=='noSeat')hints.push(label('nextAddObjects'));
+            }else if(valid){
+                if(sameLayouts(p)){
+                    hints.push(label('nextCreatePlan'));
+                }else{
+                    if(this.stepCountEpoch!==this.epoch){
+                        this.stepCountEpoch=this.epoch;this.stepCount=countSteps(p);
+                    }
+                    const count=this.steps?.length??this.stepCount;
+                    next.textContent=label('remainingSteps',{count});next.hidden=!count;
+                }
+            }
+        }
+        byId('status').textContent=hints.join(' · ');
         const progress=byId('progress');progress.hidden=!this.calculating&&!this.busy;
         const ratio=this.busy?this.searchProgress:this.workProgress;
         if(Number.isFinite(ratio))progress.value=ratio;else progress.removeAttribute('value');
@@ -60,12 +106,13 @@ class RoomPage {
     }
     dirty(){this.pendingSave=true;clearTimeout(this.saveTimer);this.saveTimer=setTimeout(()=>this.flush(),240);}
     flush(){
-        clearTimeout(this.saveTimer);if(!this.pendingSave)return;
+        clearTimeout(this.saveTimer);if(!this.pendingSave)return true;
         try{this.store.save(this.session.project);this.pendingSave=false;this.projectMenu();}
         catch(e){this.report('saveError',e);}
+        return !this.pendingSave;
     }
     open(p,save=false) {
-        this.flush();this.epoch++;this.mapEpoch++;this.previewEpoch++;this.optimizeEpoch++;
+        this.epoch++;this.mapEpoch++;this.previewEpoch++;this.optimizeEpoch++;
         clearTimeout(this.computeTimer);this.computeTimer=null;this.queuedPreview=false;
         this.calculating=false;this.dragging=false;
         this.previewEngine?.dispose();this.previewEngine=null;
@@ -73,38 +120,103 @@ class RoomPage {
         this.views.forEach(view=>view.dispose());this.views=[];
         this.results={};this.steps=null;this.stepsEpoch=null;this.searchResult=null;this.searchKey=null;this.busy=false;
         this.searchIds=[];this.compositeKey=null;this.searchRefresh=null;this.refreshingCandidates=false;
-        this.preview=null;this.previewPrediction=null;this.map=null;this.mapperKey=null;this.reported='';
-        this.session=new RoomSession(p);this.predictionError=false;
-        this.unsubscribe?.();this.unsubscribe=this.session.subscribe((s,reason)=>this.changed(reason));
+        this.calibrationReadout=null;
+        this.preview=null;this.previewPrediction=null;this.previewedCandidate=null;this.pinnedCandidate=null;this.hoveredCandidate=null;
+        this.map=null;this.mapperKey=null;this.reported='';
+        this.graph.mode=null;this.setPressureOverlay(false);
+        const clipboard=this.session?.clipboard||[];
+        this.unsubscribe?.();
+        document.querySelector('main').hidden=byId('projects').hidden=byId('project-actions').hidden=!p;
+        byId('empty-room').hidden=Boolean(p);
+        if(!p){
+            this.session=null;
+            byId('projects').replaceChildren();
+            if(this.store.list().length)this.report('savedRoomError');
+            else {this.status();this.createRoom();}
+            return;
+        }
+        this.session=new RoomSession(p);this.session.clipboard=clipboard;this.predictionError=false;
+        this.activeView=0;
+        this.unsubscribe=this.session.subscribe((s,reason)=>this.changed(reason));
         this.views=['primary-view','secondary-view'].map((id,i)=>new RoomView(byId(id),this.session,{
             type:this.types[i],primary:i===0,t:label,onViewChange:()=>this.scheduleMap(),
+            onMeshChange:choice=>{this.mapFine=choice==='mapFine';this.updateOverlay();},
             onInvalid:error=>this.report(error.code||'invalidShape',error)
         }));
-        this.projectMenu();this.layout();this.renderPanel();this.graph.render();this.updateOverlay();this.calculate(false);
+        this.projectMenu();this.layout();this.renderPanel();this.graph.render();this.updateOverlay();
+        this.openingPrediction=this.calculate(false);
         if(save)this.dirty();
         const assign=p.assignments.at(-1);
         if(assign){this.graph.seat=assign.seatId;this.graph.source=assign.source;}
         Promise.all(p.assignments.map(a=>this.measurements.data(a.measurementId))).then(()=>{
-            if(this.session.project===p)this.graph.render();
+            if(this.session?.project===p)this.graph.render();
         }).catch(e=>console.warn('Could not read the assigned measurement',e));
     }
     bind(){
-        const goBack=async()=>{this.flush();await returnToEffeTune('../../effetune.html');};
+        const goBack=async()=>{if(this.flush())await returnToEffeTune('../../effetune.html');};
         byId('back').onclick=goBack;
+        byId('create-room').onclick=()=>this.createRoom();
+        byId('import-room').onclick=()=>byId('import-file').click();
         byId('projects').setAttribute('aria-label',label('project'));
-        byId('projects').onchange=e=>this.projectAction(e.target.value);
+        const projects=byId('projects'),projectMenu=byId('project-menu'),projectActions=byId('project-actions');
+        projects.setAttribute('aria-label',label('project'));
+        projects.onchange=e=>this.projectAction(e.target.value);
+        projectMenu.replaceChildren(...this.menuActions.map(key=>button(key,()=>{
+            projectMenu.hidePopover();this.projectAction(key);
+        })));
+        projectMenu.addEventListener('beforetoggle',e=>{
+            if(e.newState!=='open')return;
+            const {left,bottom}=projectActions.getBoundingClientRect();
+            projectMenu.style.left=Math.max(4,Math.min(left,document.documentElement.clientWidth-174))+'px';
+            projectMenu.style.top=(bottom+4)+'px';
+        });
+        byId('next-step').onclick=()=>this.openPlanTab();
         byId('import-file').onchange=async e=>{
             const file=e.target.files[0];e.target.value='';if(!file)return;
-            try{this.open(this.store.import(await file.text()));}catch(error){this.report('loadError',error);}
+            try{
+                const text=await file.text();
+                if(this.flush())this.open(this.store.import(text));
+            }catch(error){this.report('loadError',error);}
         };
         byId('recommend').onclick=()=>this.optimize(true);
         byId('cancel-work').onclick=()=>this.engine.cancelOptimization();
-        byId('undo').onclick=()=>this.session.undo();byId('redo').onclick=()=>this.session.redo();
-        for(const key of ['undo','redo','swap','split'])byId(key).setAttribute('aria-label',label(key));
-        const layout=byId('layout');choices(layout,['current','plan'],'current');layout.setAttribute('aria-label',label('layout'));
-        layout.onchange=()=>this.session.setLayout(layout.value);
-        const overlay=byId('overlay');choices(overlay,['layout','placement','reflections'],'layout');overlay.setAttribute('aria-label',label('view'));
-        overlay.onchange=()=>{this.overlay=overlay.value;this.overlayManual=true;this.updateOverlay();};
+        const activeView=()=>this.views[byId('secondary-frame').hidden?0:this.activeView];
+        this.commandButtons=document.querySelectorAll('#toolbar [data-command]');
+        for(const button of this.commandButtons){
+            const key=button.dataset.command;
+            button.title=(['undo','redo'].includes(key)?'':label('objects')+' · ')+label('view.'+key);
+            button.setAttribute('aria-label',button.title);
+            button.onclick=()=>{
+                const view=activeView();
+                view.command(key);
+                view.canvas.focus({preventScroll:true});
+            };
+        }
+        for(const key of ['swap','split'])byId(key).setAttribute('aria-label',label(key));
+        const editMenu=byId('edit-menu');
+        editMenu.setAttribute('aria-label',label('view.editMenu'));
+        editMenu.onclick=()=>{
+            const opened=this.views.find(view=>view.menu);
+            if(opened){opened.closeMenu();return;}
+            const view=activeView();
+            const {left,bottom}=editMenu.getBoundingClientRect();
+            view?.showEditMenu(left,bottom,editMenu);
+        };
+        byId('multi-select').onclick=()=>{
+            this.session.multiSelect=!this.session.multiSelect;
+            this.layout();
+        };
+        const layout=byId('layout');layout.setAttribute('aria-label',label('editingLayout'));
+        layout.replaceChildren(...['current','plan'].map(key=>{
+            const control=button(key,()=>this.session.setLayout(key));control.dataset.layout=key;
+            return control;
+        }));
+        const overlay=byId('overlay');choices(overlay,[['layout',label('overlayNone')],'placement','reflections','pressure'],'layout');overlay.setAttribute('aria-label',label('view'));
+        overlay.onchange=()=>{
+            this.overlay=overlay.value;this.overlayManual=true;
+            if(this.pressureRequested)this.graph.display('decay');
+            else this.updateOverlay();
+        };
         byId('two-views').onclick=()=>{this.secondary=!this.secondary;this.layout();};
         byId('swap').onclick=()=>{this.types.reverse();this.types.forEach((k,i)=>this.views[i].setType(k));this.layout();this.scheduleMap();};
         const kinds=[['plan',label('topView')],['ceiling',label('ceilingPlan')],['front',label('front')],
@@ -112,12 +224,17 @@ class RoomPage {
         ['primary-kind','secondary-kind'].forEach((id,i)=>{
             const node=choices(byId(id),kinds,this.types[i]);node.setAttribute('aria-label',label('view'));
             node.onchange=()=>{this.types[i]=node.value;this.views[i].setType(node.value);this.scheduleMap();};
+            const frame=node.closest('.view-frame');
+            const activate=()=>{this.activeView=i;};
+            for(const event of ['pointerdown','focusin','wheel'])frame.addEventListener(event,activate,{passive:true});
         });
         const split=byId('split'),views=byId('views');
-        const resize=f=>views.style.setProperty('--primary-size',Math.max(20,Math.min(80,f))+'%');
+        const resize=f=>views.style.setProperty('--primary-size',Math.max(20,Math.min(80,f)));
         split.onpointerdown=event=>{split.setPointerCapture(event.pointerId);};
         split.onpointermove=event=>{
-            if(split.hasPointerCapture(event.pointerId)){const b=views.getBoundingClientRect();resize(100*(event.clientY-b.top)/b.height);}
+            if(!split.hasPointerCapture(event.pointerId))return;
+            const b=views.getBoundingClientRect(),bar=matchMedia('(any-pointer:coarse)').matches?split.offsetHeight:0;
+            if(b.height>bar)resize(100*(event.clientY-b.top-bar/2)/(b.height-bar));
         };
         split.onkeydown=event=>{
             if(['ArrowDown','ArrowUp'].includes(event.key)){
@@ -130,34 +247,92 @@ class RoomPage {
             this.paintLegend();})
             .observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
         window.addEventListener('pagehide',()=>this.flush());
+        const viewport=window.visualViewport;
+        const fitMobileView=()=>{
+            if(!mobile()||!viewport)return;
+            const root=document.documentElement;
+            root.style.setProperty('--rt-mobile-view-height',Math.min(540,Math.max(120,viewport.height*.42))+'px');
+            const focused=document.activeElement;
+            if(focused?.matches('#inspector input:not([type="checkbox"]), #inspector textarea')){
+                const bounds=focused.getBoundingClientRect();
+                if(bounds.bottom>viewport.offsetTop+viewport.height||bounds.top<byId('views').getBoundingClientRect().bottom)
+                    focused.scrollIntoView({block:'center'});
+            }
+        };
+        viewport?.addEventListener('resize',fitMobileView);
+        document.addEventListener('focusin',fitMobileView);
         installAndroidFileDownloads(window,e=>this.report('filesError',e),label);
     }
     projectMenu(){
         const p=this.session.project,items=this.store.list().filter(o=>o.id!==p.id);
-        choices(byId('projects'),[[p.id,p.name],...items.map(o=>[o.id,o.name]),...this.menuActions.map(k=>[k,label(k)])],p.id);
+        choices(byId('projects'),[[p.id,p.name],...items.map(o=>[o.id,o.name])],p.id);
     }
-    projectAction(value){
+    async projectAction(value){
         const p=this.session.project;
         this.projectMenu();
         try{
-            if(value==='newRoom')wizard(null,opts=>this.open(this.newProject(opts),true));
-            else if(value==='duplicate')this.open(this.store.duplicate(p));
+            if(value==='newRoom'){if(this.flush())this.createRoom();}
+            else if(value==='duplicate'){if(this.flush())this.open(this.store.duplicate(p));}
             else if(value==='delete')dialog(label('deleteConfirm'),(host,close)=>actions(host,button('cancel',close),button('delete',()=>{
-                this.pendingSave=false;this.store.remove(p.id);close();const next=this.store.list()[0];
-                this.open(next?this.store.load(next.id):this.newProject());if(!next)wizard(null,opts=>this.open(this.newProject(opts),true));
+                this.pendingSave=false;
+                this.store.remove(p.id);
+                close();
+                this.open(this.store.loadFirstAvailable());
             })));
             else if(value==='rename')dialog(label('name'),(host,close)=>{
                 const field=element('input');field.type='text';field.value=p.name;field.maxLength=128;field.required=true;
                 field.setAttribute('aria-label',label('name'));host.append(field);
-                actions(host,button('cancel',close),button('save',()=>{if(field.value.trim()){this.session.edit(p=>{p.name=field.value.trim();});close();}}));
+                actions(host,button('cancel',close),button('save',()=>{if(field.value.trim()){this.session.edit(p=>{p.name=this.store.uniqueName(field.value,p.id);});close();}}));
             });
             else if(value==='import')byId('import-file').click();
-            else if(value==='export'){
-                const url=URL.createObjectURL(new Blob([this.store.export(p)],{type:'application/json'}));
-                const anchor=element('a');anchor.href=url;anchor.download=p.name+'.json';document.body.append(anchor);
-                anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-            }else{const next=this.store.load(value);if(next)this.open(next);else this.report('loadError');}
-        }catch(e){this.report('saveError',e);}
+            else if(value==='export')this.download(new Blob([this.store.export(p)],{type:'application/json'}),p.name+'.json');
+            else if(value==='worksheetExport')await this.exportWorksheet(p);
+            else if(this.flush()){
+                const next=this.store.load(value);
+                if(next)this.open(next);else this.report('savedRoomError');
+            }
+        }catch(e){this.report(value==='worksheetExport'?'filesError':'saveError',e);}
+    }
+    download(blob,name){
+        const url=URL.createObjectURL(blob),anchor=element('a');
+        anchor.href=url;anchor.download=name;document.body.append(anchor);
+        anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+    async exportWorksheet(project){
+        const snapshot=clone(project),epoch=this.epoch,same=sameLayouts(snapshot);
+        if(!same&&this.steps===null)await this.loadSteps(snapshot,epoch);
+        if(epoch!==this.epoch || this.session.project!==project || JSON.stringify(project)!==JSON.stringify(snapshot) ||
+            (!same&&!this.steps?.length)){
+            this.report('stepsUnavailable');return;
+        }
+        const steps=same?[]:this.steps,plan=renderPlanImage(snapshot,label,{steps});
+        const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+        const width=plan.width,margin=28,lineHeight=23;
+        const lines=steps.flatMap((step,index)=>[label('stepLabel',{number:index+1}),...stepLines(snapshot,step.ids),'']);
+        const additions=activeObjects(snapshot,'plan').filter(o=>!isActive(snapshot.current[o.id]));
+        if(additions.length)lines.push(label('worksheetAdditions'),...additions.map(o=>objectName(snapshot,o)));
+        ctx.font='17px sans-serif';
+        const wrapped=lines.flatMap(line=>{
+            const segments=[];let segment='';
+            for(const word of line.split(/\s+/u)){
+                const next=segment?segment+' '+word:word;
+                if(segment&&ctx.measureText(next).width>width-2*margin){segments.push(segment);segment=word;}
+                else segment=next;
+            }
+            return [...segments,segment];
+        });
+        canvas.width=width;canvas.height=plan.height+margin*3+wrapped.length*lineHeight;
+        ctx.fillStyle=palette('graph-base');ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle=palette('text-primary');ctx.font='bold 23px sans-serif';ctx.textBaseline='top';
+        const rtl=document.documentElement.dir==='rtl',x=rtl?width-margin:margin;
+        ctx.direction=rtl?'rtl':'ltr';ctx.textAlign='start';
+        ctx.fillText(snapshot.name+' · '+label('worksheetTitle'),x,margin,width-2*margin);
+        ctx.drawImage(plan,0,2*margin);
+        ctx.font='17px sans-serif';
+        for(const [i,line] of wrapped.entries())ctx.fillText(line,x,plan.height+2*margin+i*lineHeight,width-2*margin);
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+        if(!blob)throw Error('Worksheet image encoding failed');
+        this.download(blob,snapshot.name+'-room-tuning.png');
     }
     layout(){
         const show=this.secondary&&!mobile();
@@ -174,24 +349,34 @@ class RoomPage {
             }
             menu.value=this.types[i];
         });
-        byId('layout').value=this.session.layout;
+        const current=this.session.layout;
+        for(const node of byId('layout').children)node.setAttribute('aria-pressed',String(node.dataset.layout===current));
+        const status=sameLayouts(this.session.project)?label('plan')+' · '+label('sameAsCurrent'):'';
+        document.querySelectorAll('.plan-band').forEach(band=>{
+            band.textContent=status?(current==='plan'?status:label(current)+' | '+status):label(current);
+        });
         byId('results').hidden=mobile()&&this.session.tab!=='graphs';
         byId('inspector').hidden=mobile()&&this.session.tab==='graphs';
-        byId('undo').disabled=!this.session.canUndo;byId('redo').disabled=!this.session.canRedo;
+        byId('multi-select').setAttribute('aria-pressed',String(this.session.multiSelect));
+        byId('toolbar').classList.toggle('editing-room',editingRoom);
+        const disabled=disabledCommands(this.session);
+        for(const button of this.commandButtons)button.disabled=disabled[button.dataset.command];
     }
     changed(reason){
+        if(reason==='grid')return;
+        if(reason==='clipboard'){this.layout();return;}
         this.dragging=reason==='preview';
-        if(reason==='selection' && this.overlay!=='reflections')this.overlayManual=false;
         if(reason==='preview'||reason==='commit'){
             this.engine.update(this.session.project);
             const key=this.searchKey;
             if(key && key!==optimizationKey(this.session.project,this.searchIds)){
                 this.optimizeEpoch++;this.engine.cancelOptimization();this.searchKey=null;this.searchResult=null;this.busy=false;
-                this.previewCandidate(null);
+                this.clearCandidatePreview();
             }
             this.reported='';this.steps=null;
             if(reason==='commit'){
-                this.dirty();if(this.preview)this.previewCandidate(null);
+                this.session.stepPreview=null;
+                this.dirty();if(this.preview)this.clearCandidatePreview();
                 this.epoch++;this.calculating=false;this.queuedPreview=false;
                 clearTimeout(this.computeTimer);
                 this.computeTimer=setTimeout(()=>{this.computeTimer=null;this.calculate(false);},0);
@@ -221,6 +406,11 @@ class RoomPage {
             const plan=same?null:await this.engine.predict(p,'plan',opts);
             if(epoch!==this.epoch || (!same&&!plan))return;
             this.results={current,plan};this.predictionError=false;this.graph.render();this.updateOverlay();
+            if(!dragging && this.calibrationReadout){
+                const {selection,review}=this.calibrationReadout;
+                this.calibrationReadout=null;
+                if(!current.invalidReason)this.showMeasurement(selection,{...review,after:current.reverb.map(band=>band.seconds)});
+            }
             if(!dragging && this.session.tab==='plan'){
                 if(same || current.invalidReason || plan?.invalidReason)this.renderPanel();
                 else await this.loadSteps(p,epoch);
@@ -232,15 +422,15 @@ class RoomPage {
             if(epoch===this.epoch){this.calculating=false;this.status();byId('results').classList.toggle('stale',Boolean(this.predictionError));this.schedulePreview();}
         }
     }
-    async loadSteps(p,epoch){
-        if(this.stepsEpoch===epoch)return;
+    loadSteps(p,epoch){
+        if(this.stepsEpoch===epoch)return this.stepsLoading;
         this.stepsEpoch=epoch;
-        try{
-            const steps=await this.engine.actions(p,{mobile:mobile()});
+        this.stepsLoading=this.engine.actions(p,{mobile:mobile()}).then(steps=>{
             if(epoch===this.epoch){this.steps=steps||[];this.renderPanel();}
-        }catch(error){
+        }).catch(error=>{
             if(epoch===this.epoch){this.steps=[];this.report('calculationError',error);this.renderPanel();}
-        }finally{if(this.stepsEpoch===epoch)this.stepsEpoch=null;}
+        }).finally(()=>{if(this.stepsEpoch===epoch)this.stepsEpoch=null;});
+        return this.stepsLoading;
     }
     unitSelection() {
         const s=this.session,ids=s.selection;
@@ -253,78 +443,174 @@ class RoomPage {
         return null;
     }
     overlayKind(){
-        if(this.overlayManual&&this.overlay==='reflections')return 'reflections';
+        if(this.overlayManual)return this.overlay;
         if((!mobile() || this.session.tab==='graphs')&&this.graph.kind==='seatGraph')return 'seats';
-        if((!mobile() || this.session.tab==='graphs')&&this.graph.kind==='decay' && this.graph.mode!=null)return 'pressure';
-        return this.overlayManual?this.overlay:this.unitSelection()?'placement':'layout';
+        const id=this.unitSelection();
+        return id&&isActive(this.session.project[this.session.layout][id])?'placement':'layout';
+    }
+    get pressureRequested(){return this.overlayManual&&this.overlay==='pressure';}
+    setPressureOverlay(enabled){
+        if(enabled){this.overlay='pressure';this.overlayManual=true;}
+        else if(this.overlay==='pressure'){this.overlay='layout';this.overlayManual=false;}
     }
     scheduleMap(){clearTimeout(this.mapTimer);this.mapTimer=setTimeout(()=>this.updateOverlay(),60);}
     paintLegend(){
         const scale=byId('map-legend').querySelector('.map-scale');
         if(scale&&this.map)scale.style.background=mapGradient(this.map.kind,this.map.min,this.map.max);
     }
+    mapLegend(kind,map,frequency){
+        const legend=byId('map-legend'),scale=element('span',null,'map-scale');
+        const quantity=kind==='placement'?'score':'decibels';
+        const range=element('span',null,'map-range');
+        range.append(element('span',displayText(quantity,map.min),'map-min'),scale,
+            element('span',displayText(quantity,map.max),'map-max'));
+        const title=label(({placement:'mapScore',seats:'mapSeats',pressure:'mapPressure'})[kind]);
+        const value=title+(Number.isFinite(frequency)?' · '+displayText('frequency',frequency)+' Hz':'');
+        legend.replaceChildren();
+        if(kind==='placement'){
+            const unavailable=element('span',null,'map-unavailable');
+            unavailable.append(element('span',null,'map-empty'),document.createTextNode(label('mapUnavailable')+
+                (map.reason?' · '+label(map.reason):'')));
+            if(map.best)legend.append(element('span','★ '+label('mapBest'),'map-best'));
+            legend.append(unavailable);
+        }
+        legend.append(element('span',value),range);
+        if(kind==='placement'){
+            legend.append(element('span',label('mapHigher')),element('span',label('mapOutsideRange')));
+            if(map.symmetric)legend.append(element('span',label('mapSymmetric')));
+            if(map.solidMap)legend.append(element('span',label('mapSolidMesh')));
+        }
+        this.paintLegend();
+        if(kind==='pressure'){
+            if(Number.isFinite(map.seatPressure))legend.append(element('span',label('bassPressureAtSeat',{level:displayText('decibels',map.seatPressure)})));
+            legend.append(button('close',()=>this.graph.selectMode(null)));
+        }
+    }
     updateOverlay(){
         if(!this.views.length)return;
         const kind=this.overlayKind(),id=this.unitSelection(),prediction=this.visiblePrediction();
-        const show=['placement','seats','pressure'].includes(kind) && (kind!=='placement'||id) && prediction && !prediction.invalidReason;
-        const plain=show?kind:kind==='reflections'?'reflections':'layout';
-        byId('overlay').value=['layout','reflections','placement'].includes(plain)?plain:'layout';
-        const results={prediction,preview:this.preview,map:null,overlay:plain};
-        this.views.forEach((view,i)=>view.setResults({...results,map:!i&&show&&this.map?.kind===kind?this.map:null}));
-        byId('map-legend').hidden=!show;
-        if(!show){this.mapEpoch++;this.map=null;this.mapperKey=null;return;}
+        const placement=kind==='placement'&&id&&this.session.project[this.session.layout][id];
+        const guidance=kind==='placement'&&(!id||!isActive(placement));
+        const show=['placement','seats','pressure'].includes(kind) && !guidance && prediction && !prediction.invalidReason &&
+            (kind!=='pressure'||this.graph.mode!=null);
+        const plain=kind==='placement'||show?kind:kind==='reflections'?'reflections':'layout';
+        byId('overlay').value=this.pressureRequested?'pressure':['layout','reflections','placement'].includes(plain)?plain:'layout';
+        byId('views').classList.toggle('is-preview',Boolean(this.preview));
+        const step=this.session.tab==='plan'?this.session.stepPreview:null;
+        const results={prediction,preview:this.preview,step,map:null,overlay:plain};
+        const matching=show&&this.map?.kind===kind&&this.map.id===id&&this.map.layout===this.session.layout&&
+            (kind!=='pressure'||this.map.modeIndex===this.graph.mode);
+        const object=show&&kind==='placement'?this.session.project.objects.find(o=>o.id===id):null;
+        const meshChoice=object&&!displacesAir(object)?(this.mapFine?'mapFine':'mapStandard'):null;
+        this.views[0].setMeshChoice(meshChoice);
+        this.views.forEach((view,i)=>view.setResults({...results,map:!i&&matching?this.map:null}));
+        const legend=byId('map-legend');
+        legend.hidden=!(show||guidance);
+        if(!show){
+            if(guidance)legend.textContent=label(id?'mapEnableObject':'mapSelectObject');
+            this.mapEpoch++;this.map=null;this.mapperKey=null;return;
+        }
         if(this.dragging)return;
-        const plane=this.views[0].mapPlane();
+        const plane=this.views[0].mapPlane(id);
         if(!plane)return;
-        const options={...plane,kind,id,modeIndex:this.graph.mode,mobile:mobile()};
+        const options={...plane,kind,id,modeIndex:this.graph.mode,mobile:mobile(),fine:kind==='placement'&&this.mapFine};
         const key=JSON.stringify([this.epoch,this.session.layout,options]);
         if(key===this.mapperKey)return;
         this.mapperKey=key;this.map=null;
+        if(!matching)legend.textContent=label('computing');
         const epoch=++this.mapEpoch;
-        this.engine.map(clone(this.session.project),this.session.layout,options).then(map=>{
+        const layout=this.session.layout;
+        this.engine.map(clone(this.session.project),layout,options).then(map=>{
             if(epoch!==this.mapEpoch||!map)return;
-            this.map={...plane,...map,kind};this.views[0].setResults({...results,map:this.map});
-            const legend=byId('map-legend'),scale=element('span',null,'map-scale');
-            const low=Number.isFinite(map.min)?map.min.toFixed(1):'—',high=Number.isFinite(map.max)?map.max.toFixed(1):'—';
-            legend.replaceChildren(label(({placement:'mapScore',seats:'mapSeats',pressure:'mapPressure'})[kind])+' · '+low,scale,high);
-            this.paintLegend();
-            if(kind==='pressure')legend.append(button('close',()=>{this.graph.mode=null;this.graph.render();this.updateOverlay();}));
+            this.map={...plane,...map,kind,id,layout,modeIndex:options.modeIndex};
+            const step=this.session.tab==='plan'?this.session.stepPreview:null;
+            this.views[0].setResults({...results,step,map:this.map});
+            const frequency=kind==='pressure'?prediction.modes.find(mode=>mode.index===options.modeIndex)?.frequency:null;
+            this.mapLegend(kind,map,frequency);
         }).catch(e=>{if(epoch===this.mapEpoch)console.warn('Could not evaluate the map',e);});
     }
-    measureButton(){
-        return button('verify',()=>this.measurements.show(this.session,this.engine,this.results.current,(seat,source)=>{
-            this.graph.seat=seat;this.graph.source=source;
-            if(mobile())this.session.setTab('graphs');this.graph.display('response');
-        },(k,e)=>this.report(k,e)),{disabled:!this.measurements.list.length,
-            title:this.measurements.list.length?null:'needMeasurement'});
+    showMeasurement(selection,review){
+        this.measurements.show(this.session,this.engine,this.results.current,(seat,source)=>{
+            const session=this.session;
+            if(session.layout==='plan'){
+                const project=session.project;
+                const sourceAvailable=source==='combined'||activeObjects(project,'plan').some(object=>
+                    source==='Sub'?object.type==='subwoofer':object.type==='speaker'&&object.channel===source);
+                if(!isActive(project.plan[seat])||!sourceAvailable||this.results.plan?.invalidReason){
+                    session.setLayout('current');
+                    this.report('currentEditing');
+                }
+            }
+            this.graph.overlay=null;this.graph.seat=seat;this.graph.source=source;
+            if(mobile())session.setTab('graphs');this.graph.display('response');
+        },(key,error)=>this.report(key,error),{selection,review,onCalibration:(selection,review)=>{
+            this.calibrationReadout={selection,review};
+        }});
+    }
+    measureControls(host){
+        const project=this.session.project;
+        const reason=!this.measurements.list.length?'needMeasurement':!mainSeat(project,'current')?'noSeat':null;
+        const verify=button('verify',()=>this.showMeasurement(),{disabled:Boolean(reason),title:reason});
+        const open=button('openMeasurement',async()=>{
+            if(!this.flush())return;
+            open.disabled=true;
+            try{await returnToEffeTune('../../effetune.html',{feature:{page:'measurement',projectId:project.id}});}
+            catch(error){this.report('openMeasurementError',error);}
+            finally{open.disabled=false;}
+        });
+        const check=element('div',null,'verify-action');
+        check.append(verify);
+        if(reason)check.append(infoTip(label(reason)));
+        planActions(host,'measurement',check,open);
     }
     renderPanel(){
         const s=this.session,host=byId('inspector');if(!s)return;
         this.returnsGraph?.dispose();this.returnsGraph=null;
         let tab=s.tab;
         if(!mobile()&&tab==='graphs')tab='layout';
-        byId('tabs').replaceChildren(...['room','layout','optimize','plan',...(mobile()?['graphs']:[])].map(k=>
-            button(k,()=>{
-                s.setTab(k);
-                if(k==='plan'){
-                    s.setLayout('plan');
-                    if(!sameLayouts(s.project)&&this.steps===null&&!this.calculating&&!this.results.current?.invalidReason&&!this.results.plan?.invalidReason)
-                        this.loadSteps(clone(s.project),this.epoch).catch(e=>this.report('calculationError',e));
-                }
-            },{className:k===tab?'active':''})));
+        byId('tabs').replaceChildren(...['room','layout','optimize','plan',...(mobile()?['graphs']:[])].map((key,index)=>{
+            const control=button(key,()=>{if(key==='plan')this.openPlanTab();else s.setTab(key);},{className:key===tab?'active':''});
+            if(key!=='graphs'){
+                const stage=element('span',String(index+1));
+                stage.setAttribute('aria-hidden','true');
+                control.dataset.stage=stage.textContent;
+                control.prepend(stage,' ');
+            }
+            return control;
+        }));
+        const focusedWeight=document.activeElement?.dataset.weight;
         host.replaceChildren();
+        if(tab==='room')host.append(element('small',label('sharedRoom'),'shared-room'));
+        else if(mobile()&&tab!=='graphs')host.append(element('small',label('editingLayout')+' · '+label(s.layout),'editing-layout'));
         const shared=()=>{if(s.layout==='plan')this.report('sharedHint');};
-        if(tab==='room')roomPanel(host,s,{shared,measure:()=>this.measureButton(),invalid:error=>{
+        if(tab==='room')roomPanel(host,s,{shared,invalid:error=>{
             this.renderPanel();this.report('invalidShape',error);
         }});
-        if(tab==='layout')layoutPanel(host,s,{shared});
-        if(tab==='optimize')this.optimizePanel(host);
+        if(tab==='layout')layoutPanel(host,s,{shared,report:key=>this.report(key)});
+        if(tab==='optimize')this.optimizePanel(host,focusedWeight);
         const invalid=this.results.plan?.invalidReason||this.results.current?.invalidReason;
-        if(tab==='plan')planPanel(host,s,this.steps,{
-            invalid,
-            measureButton:()=>this.measureButton(),search:()=>this.optimize(true),relaxations:h=>this.relaxations(h),
+        if(tab==='plan'){
+            const copySteps=planPanel(host,s,this.steps,{
+            invalid,absorptionShortfall:this.recommendationShortfall,currentScore:this.results.current?.score,
+            search:()=>this.optimize(true),
+            findCandidates:()=>{s.setTab('optimize');this.optimize(false);},
+            busy:Boolean(this.busy),relaxations:h=>this.relaxations(h),
+            tryPlan:()=>{s.setLayout('plan');s.setTab('layout');this.report('planEditing');},
             renderReturns:(h,values)=>this.renderReturns(h,[this.results.current?.score||0,...values]),report:(k,e)=>this.report(k,e)
-        });
+            });
+            planActions(host,'view.copy',...(copySteps?[copySteps]:[]),button('copyPlanImage',async()=>{
+                try{await copyGraphImage(renderPlanImage(s.project,label,{layout:s.layout}));this.report('copied');}
+                catch(error){this.report('clipboardError',error);}
+            }));
+            this.measureControls(host);
+            completionHistory(host,s.project);
+        }
+    }
+    openPlanTab(){
+        const {session:s}=this;
+        s.setTab('plan');
+        if(!sameLayouts(s.project)&&this.steps===null&&!this.calculating&&!this.results.current?.invalidReason&&!this.results.plan?.invalidReason)
+            this.loadSteps(clone(s.project),this.epoch).catch(e=>this.report('calculationError',e));
     }
     renderReturns(host,returns){
         if(!returns?.length)return;
@@ -332,14 +618,26 @@ class RoomPage {
         this.returnsGraph=new RoomGraph(graphHost);
         this.returnsGraph.update(graphData('returns',[],{returns}),label('returns'));
     }
-    optimizePanel(host){
+    optimizePanel(host,focusedWeight){
         const s=this.session,p=s.project, opt=p.optimization;
-        select(host,label('preset'),['balanced','bass','imaging','seats'],opt.preset,v=>s.edit(p=>{p.optimization.preset=v;}));
+        const presets=Object.keys(WEIGHT_PRESETS);
+        const preset=presets.find(name=>METRICS.every(key=>opt.weights[key]===WEIGHT_PRESETS[name][key]));
+        if(!preset)presets.push('custom');
+        select(host,label('preset'),presets,preset??'custom',name=>s.edit(p=>{p.optimization.weights={...WEIGHT_PRESETS[name]};}));
+        for(const key of METRICS){
+            const input=number(host,label(METRIC_LABELS[key]),opt.weights[key],
+                value=>s.edit(p=>{p.optimization.weights[key]=value;}),{min:0,max:100,quantity:'weight',slider:true});
+            const slider=input.parentElement.querySelector('input[type="range"]');
+            slider.dataset.weight=key;
+            if(key===focusedWeight)slider.focus({preventScroll:true});
+        }
+        select(host,label('changesAllowed'),['allowAdditions','moveOnly'],opt.moveOnly?'moveOnly':'allowAdditions',
+            value=>s.edit(p=>{p.optimization.moveOnly=value==='moveOnly';}));
         check(host,label('symmetry'),opt.symmetry,v=>s.edit(p=>{p.optimization.symmetry=v;}));
         if(p.room.type==='living')lengthField(host,p,'frontLimit',opt.frontWallMax??.6,
             v=>s.edit(p=>{p.optimization.frontWallMax=v;}),{min:.1,max:5});
-        if(p.objects.some(o=>o.type==='subwoofer'&&p.plan[o.id]))number(host,label('crossover')+' (Hz)',p.system.crossover,
-            v=>s.edit(p=>{p.system.crossover=v;}),{min:20,max:250,step:1,slider:true});
+        if(activeObjects(p,'plan').some(o=>o.type==='subwoofer'))number(host,label('crossover')+' (Hz)',p.system.crossover,
+            v=>s.edit(p=>{p.system.crossover=v;}),{min:20,max:250,quantity:'wholeFrequency',slider:true});
         const groupedSeats=new Set(p.objects.filter(o=>o.subtype==='sofa').flatMap(o=>seatsOnSofa(p,'plan',o).map(seat=>seat.id)));
         for(const obj of p.objects.filter(o=>p.plan[o.id]&&!['exclusion','rug','curtain'].includes(o.type))){
             if((obj.channel==='R'&&opt.symmetry)||groupedSeats.has(obj.id))continue;
@@ -352,12 +650,27 @@ class RoomPage {
         if(!result.candidates.length)host.append(element('p',label(this.refreshingCandidates?'computing':'noImprovement')));
         result.candidates.forEach((c,i)=>{
             const card=element('article',null,'card'),title=label('candidate',{number:i+1});
-            card.append(element('h3',title),element('p',physicalSummary(this.results.current?.physical,c.physical,c.effect)),
-                element('small',label(c.robust?'robust':'uncertain')));
-            card.title=label('score')+' '+Math.round(c.score);
-            actions(card,button('preview',()=>this.previewCandidate(this.previewedCandidate===c?null:c)),button('apply',()=>this.applyCandidate(c)));
-            card.onpointerenter=e=>{if(e.pointerType==='mouse')this.previewCandidate(c);};
-            card.onpointerleave=()=>this.previewCandidate(null);
+            const gain=displayDelta('score',c.beforeScore,c.score);
+            const effort=p.objects.some(obj=>c.placements[obj.id]&&obj.type==='furniture')?'effortHeavy':'effortMove';
+            const score=label('score')+' '+displayText('score',c.score)+'/100';
+            const heading=element('h3',title+' · '+(gain>0?'+':'')+displayText('score',gain)+' · '+label(effort)+' · '+
+                label(c.robust?'robust':'uncertain'));
+            heading.append(infoTip(score+' · '+label(c.robust?'robustHelp':'uncertainHelp')));
+            card.append(heading,element('p',candidateMoves(p,c.placements)),element('p',label('fromPlan',{change:physicalSummary(c)})));
+            const preview=button('preview',()=>{
+                this.pinnedCandidate=this.pinnedCandidate===c?null:c;
+                for(const node of host.querySelectorAll('.candidate-preview'))node.setAttribute('aria-pressed','false');
+                preview.setAttribute('aria-pressed',String(this.pinnedCandidate===c));
+                this.previewCandidate(this.pinnedCandidate);
+            },{className:'candidate-preview'});
+            preview.setAttribute('aria-pressed',String(this.pinnedCandidate===c));
+            actions(card,preview,button('apply',()=>this.applyCandidate(c)));
+            card.onpointerenter=e=>{
+                if(e.pointerType==='mouse'&&!this.pinnedCandidate){this.hoveredCandidate=c;this.previewCandidate(c);}
+            };
+            card.onpointerleave=()=>{
+                if(this.hoveredCandidate===c){this.hoveredCandidate=null;if(!this.pinnedCandidate)this.previewCandidate(null);}
+            };
             host.append(card);
         });
         this.relaxations(host);
@@ -365,28 +678,31 @@ class RoomPage {
             host.append(element('h2',label('treatments')));
             for(const [index,treatment] of result.treatments.entries()){
                 const card=element('article',null,'card');
-                card.append(element('h3',label(treatment.object.subtype||treatment.object.type)),
-                    element('p',physicalSummary(index?result.treatments[index-1].physical:this.visiblePrediction()?.physical,treatment.physical,treatment.effect)),
-                    element('small',actionDetails(treatment)));
-                actions(card,button('apply',()=>s.edit(p=>{
-                    for(const item of result.treatments.slice(0,index+1)){
-                        if(!p.objects.some(o=>o.id===item.object.id))p.objects.push(clone(item.object));
-                        setPlacement(p,'plan',item.object.id,item.placement);
-                    }
-                })));
+                card.append(element('h3',objectName(p,treatment.object,treatment.placement)),
+                    ...treatmentDetails(p,treatment).map(line=>element('p',line)),
+                    element('p',label(index?'afterPreviousTreatment':'fromPlan',{change:physicalSummary(treatment)})),
+                    actionDetails(treatment));
+                actions(card,button(index?'applyThroughStep':'apply',()=>s.edit(p=>this.applyTreatments(p,result.treatments.slice(0,index+1)))));
                 host.append(card);
             }
             this.renderReturns(host,result.returns);
         }
+        const shortfall=absorptionShortfallText(result.absorptionShortfall,result.treatments?.find(item=>item.object.type==='panel')?.object);
+        if(shortfall)host.append(element('p',shortfall));
     }
     planKey(p){
         return JSON.stringify([p.plan,p.objects.filter(o=>!this.searchIds.includes(o.id))]);
+    }
+    get recommendationShortfall(){
+        const last=this.recommendation;
+        return last && last.session===this.session && last.searchKey===this.searchKey && last.planKey===this.planKey(this.session.project)?last.shortfall:0;
     }
     refreshSearch(){
         const result=this.searchResult,p=this.session.project,key=this.planKey(p);
         if(!result)return;
         if(key===this.compositeKey)return this.searchRefresh;
-        this.compositeKey=key;result.treatments=[];result.returns=[];result.candidates=[];
+        this.compositeKey=key;
+        Object.assign(result,{treatments:[],returns:[],absorptionShortfall:0,candidates:[]});
         result.relaxations=key===this.relaxedPlanKey?this.originalRelaxations:[];
         const current=()=>this.searchResult===result && this.searchRefresh===pending;
         this.refreshingCandidates=this.originalCandidates.length>0;
@@ -397,13 +713,18 @@ class RoomPage {
             finally{if(current())this.renderPanel();}
         };
         const pending=Promise.all([
-            refresh(this.engine.treatments(snapshot,opts),data=>Object.assign(result,data)),
+            refresh(this.planTreatments(snapshot,opts),data=>Object.assign(result,data)),
             this.originalCandidates.length && refresh(this.engine.candidates(snapshot,this.originalCandidates,opts),data=>{
                 result.candidates=data;
             }).finally(()=>{if(current()){this.refreshingCandidates=false;this.renderPanel();}})
         ]);
         this.searchRefresh=pending;
         return pending;
+    }
+    async planTreatments(project,options){
+        if(!project.optimization.moveOnly)return this.engine.treatments(project,options);
+        const prediction=await this.engine.predict(project,'plan',options);
+        return prediction?{treatments:[],returns:[],absorptionShortfall:absorptionShortfall(prediction)}:null;
     }
     relaxations(host){
         for(const r of this.searchResult?.relaxations || []){
@@ -416,12 +737,13 @@ class RoomPage {
                 this.optimize(false);
             });
             node.textContent=(obj?objectName(this.session.project,obj)+' · ':'')+
-                (r.setting==='mobility'?label('mobility')+' → '+label(r.value):label('frontLimit')+' → '+Math.round(r.value*100)+' cm')+
-                ' · '+physicalSummary(this.results.current?.physical,r.physical,r.effect);
+                (r.setting==='mobility'?label('mobility')+' → '+label(r.value):label('frontLimit')+' → '+measure(this.session.project,r.value))+
+                ' · '+label('fromRecommended',{change:physicalSummary(r)});
             host.append(node);
         }
     }
     async previewCandidate(c){
+        if(c===this.previewedCandidate)return;
         const generation=++this.previewEpoch;this.previewedCandidate=c;this.previewPrediction=null;
         const p=c?clone(this.session.project):null;
         if(p)Object.assign(p.plan,clone(c.placements));
@@ -437,36 +759,63 @@ class RoomPage {
         }
         this.graph.render();
     }
-    applyCandidate(c){
-        const s=this.session;this.previewCandidate(null);
-        s.edit(p=>{for(const [id,place] of Object.entries(c.placements))if(p.plan[id])setPlacement(p,'plan',id,place);});
-        s.setLayout('plan');s.setTab('plan');
+    clearCandidatePreview(){
+        this.pinnedCandidate=null;this.hoveredCandidate=null;this.previewCandidate(null);
+    }
+    placeCandidate(p,c){
+        for(const [id,place] of Object.entries(c.placements))if(p.plan[id])setPlacement(p,'plan',id,place);
+    }
+    applyTreatments(p,treatments){
+        for(const {object,placement} of treatments){
+            if(!p.objects.some(o=>o.id===object.id))p.objects.push(clone(object));
+            setPlacement(p,'plan',object.id,placement);
+        }
+    }
+    applyCandidate(c,treatments=[],shortfall=0){
+        const s=this.session;this.clearCandidatePreview();
+        if(c||treatments.length)s.edit(p=>{
+            if(c)this.placeCandidate(p,c);
+            this.applyTreatments(p,treatments);
+        });
+        this.recommendation=shortfall?{session:s,searchKey:this.searchKey,planKey:this.planKey(s.project),shortfall}:null;
+        s.setLayout('plan');this.openPlanTab();this.report('planActive');
     }
     async optimize(apply){
         if(this.busy)return;
         const epoch=++this.optimizeEpoch,p=clone(this.session.project);this.searchIds=p.objects.map(o=>o.id);this.searchKey=optimizationKey(p,this.searchIds);
-        this.busy=true;this.searchProgress=0;this.searchResult=null;this.reported='';
+        this.busy=apply?'optimizing':'searchingCandidates';this.searchProgress=0;this.searchResult=null;this.reported='';
         this.renderPanel();this.status();await nextFrame();
         try{
-            const result=await this.engine.optimize(p,{mobile:mobile(),onProgress:v=>{
+            const result=await this.engine.optimize(p,{mobile:mobile(),recommendation:apply,onProgress:v=>{
                 if(epoch===this.optimizeEpoch){this.searchProgress=v;this.status();}
             }});
             if(epoch!==this.optimizeEpoch||!result)return;
-            this.searchResult=result;this.originalCandidates=result.candidates.slice();this.compositeKey=this.planKey(p);
+            const initialPlanKey=this.planKey(p);
+            this.searchResult=result;this.originalCandidates=result.candidates.slice();this.compositeKey=initialPlanKey;
             this.searchRefresh=null;this.refreshingCandidates=false;
             this.originalRelaxations=result.relaxations;
             this.relaxedPlanKey=this.planKey({...p,plan:{...p.plan,...result.candidates[0]?.placements}});
-            let pending;
-            do{
-                pending=this.refreshSearch();
+            while(epoch===this.optimizeEpoch){
+                const pending=this.refreshSearch();
                 await pending;
-            }while(epoch===this.optimizeEpoch && pending!==this.searchRefresh);
-            if(epoch!==this.optimizeEpoch)return;
-            if(apply){
-                const candidate=result.candidates.find(c=>c.gain>MIN_PLACEMENT_GAIN);
-                if(candidate)this.applyCandidate(candidate);
-                else this.report('noImprovement');
-            }else if(!result.candidates.length)this.report('noImprovement');
+                if(epoch!==this.optimizeEpoch)return;
+                if(pending!==this.searchRefresh)continue;
+                if(!apply){if(!result.candidates.length)this.report('noImprovement');break;}
+                const candidate=result.candidates[0],project=this.session.project,key=this.planKey(project);
+                let recommendation=result;
+                if(key!==initialPlanKey){
+                    const next=clone(project);
+                    if(candidate)this.placeCandidate(next,candidate);
+                    recommendation=await this.planTreatments(next,{mobile:mobile(),reverbOnly:true});
+                    if(epoch!==this.optimizeEpoch)return;
+                    if(key!==this.planKey(this.session.project)||pending!==this.searchRefresh)continue;
+                    if(!recommendation)return;
+                }
+                const {treatments,absorptionShortfall}=recommendation;
+                if(candidate||treatments.length||absorptionShortfall)this.applyCandidate(candidate,treatments,absorptionShortfall);
+                if(!candidate&&!treatments.length)this.report('noImprovement');
+                break;
+            }
         }catch(e){if(epoch===this.optimizeEpoch)this.report('calculationError',e);}
         finally{if(epoch===this.optimizeEpoch){this.busy=false;this.renderPanel();this.status();}}
     }

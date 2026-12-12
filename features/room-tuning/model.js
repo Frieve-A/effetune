@@ -1,9 +1,10 @@
 import { objectTypes, objectValid, placementValid, solidValid, sourceFaceIds, unique } from './validation.js';
 import { VisualizerHistory } from '../../js/visualizer/visualizer-history.js';
 import { resolveGeometry, solidFaces, add, sub, scale, dot, distance, mix, rotationAxes, volumeInAir } from './geometry.js';
-import { attachPlacement, attachmentTargets, axesFor, deg, detachPlacement, freePlacement, rad,
-    objectFaces,supportFrame, translatePlacement, worldPose } from './placement.js';
+import { applyWallDistances, attachPlacement, attachmentTargets, axesFor, canDisable, deg, detachPlacement, freePlacement, isActive, mainSeat, rad,
+    nearestEdgeU, objectFaces, objectWallDistances, supportFrame, translatePlacement, worldPose } from './placement.js';
 import { appendSolid, makeRoom, newId, point } from './templates.js';
+import { WEIGHT_PRESETS } from './prediction.js';
 
 export const FORMAT = 'effetune-room-tuning-1';
 const copy = value => structuredClone(value);
@@ -33,34 +34,66 @@ export function roomGeometry(room) {
 export function createProject(options = {}) {
     const room = makeRoom(options);
     const project = { format: FORMAT, id: newId('project'), name: options.name || 'Room', room, objects: [],
-        current: {}, plan: {}, system: { crossover: 80 }, optimization: { preset: 'balanced', symmetry: true },
-        assignments: [], calibration: null, unit: 'cm' };
+        current: {}, plan: {}, system: { crossover: 80 }, optimization: { weights: { ...WEIGHT_PRESETS.balanced }, symmetry: options.layoutDistances?.symmetry ?? true, moveOnly: false },
+        assignments: [], calibration: null, unit: options.unit==='in'?'in':'cm' };
     for (const [type, subtype] of [['speaker', 'pair'], ['furniture', 'sofa'], ['seat', 'main']]) {
         addObject(project, 'current', type, subtype);
     }
+    if(options.layoutDistances){
+        const geometry=roomGeometry(room),seat=mainSeat(project,'current');
+        const left=project.objects.find(object=>object.type==='speaker'&&object.channel==='L');
+        const sofa=project.objects.find(object=>object.subtype==='sofa');
+        const placements=[['seat',seat,[sofa.id,seat.id]],['speaker',left,[left.id]]];
+        if(!project.optimization.symmetry){
+            const right=project.objects.find(object=>object.channel==='R');
+            placements.push(['right',right,[right.id]]);
+        }
+        for(const [key,object,group] of placements){
+            const {faces,distances}=options.layoutDistances[key]||{};
+            if(!distances?.some(Number.isFinite))continue;
+            let refs=wallMeasurements(project,'current',object,faces);
+            const values=refs.map((ref,index)=>distances[index]??ref.clearance);
+            // Re-measure the speaker footprint after toe-in follows the new position.
+            for(let attempt=0;attempt<(object.type==='speaker'?8:1);attempt++){
+                if(refs.every((ref,index)=>Math.abs(ref.clearance-values[index])<1e-5))break;
+                const before=project.current[object.id];
+                const next=placeByWalls(project,'current',object,refs,values);
+                moveObjects(project,'current',group,{x:next.x-before.x,y:next.y-before.y,z:0},geometry);
+                refs=wallMeasurements(project,'current',object,faces);
+            }
+        }
+        if(project.optimization.symmetry)mirrorSpeaker(project,'current',left);
+    }
     return project;
+}
+
+export function wallMeasurements(project,layout,object,referenceIds) {
+    const geometry=roomGeometry(project.room);
+    const pose=worldPose(project,object,project[layout][object.id],geometry,layout);
+    return pose?objectWallDistances(geometry,object,pose,referenceIds):[];
+}
+
+export function placeByWalls(project,layout,object,refs,values) {
+    const before=project[layout][object.id],geometry=roomGeometry(project.room);
+    const pose=worldPose(project,object,before,geometry,layout);
+    const at=applyWallDistances(refs,values.map((value,i)=>value+refs[i].centerDistance-refs[i].clearance),pose);
+    return {...before,x:at.x,y:at.y};
 }
 
 function canonicalPlacement(object,placement) {
     if(object?.type!=='speaker' || placement?.kind!=='free') return placement;
     const {aim,...result}=placement;
     const defaultAim=object.aim??'fixed';
-    if((aim??defaultAim)==='seat') result.yaw=0;
     if(aim && aim!==defaultAim) result.aim=aim;
     return result;
 }
 
-// Earlier projects retained the last fixed angle when automatic aim was restored.
-export function normalizeSpeakerPlacements(project) {
-    for(const object of project.objects.filter(o=>o.type==='speaker')) for(const layout of ['current','plan']) {
-        if(project[layout][object.id]) project[layout][object.id]=canonicalPlacement(object,project[layout][object.id]);
-    }
-    return project;
-}
-
 export function setPlacement(project, layout, id, placement) {
     const object=project.objects.find(o=>o.id===id);
-    const follows = layout === 'current' && identical(canonicalPlacement(object,project.current[id]),canonicalPlacement(object,project.plan[id]));
+    const planned=project.plan[id];
+    const follows=layout==='current' &&
+        identical(canonicalPlacement(object,project.current[id]),canonicalPlacement(object,planned)) &&
+        (!placement?.off || !isActive(planned) || canDisable(project,'plan',object));
     placement=canonicalPlacement(object,placement);
     for (const target of follows ? ['current', 'plan'] : [layout]) {
         if (placement) project[target][id] = copy(placement);
@@ -68,11 +101,25 @@ export function setPlacement(project, layout, id, placement) {
     }
 }
 
+export function setActive(project, layout, id, on) {
+    const object=project.objects.find(o=>o.id===id), previous=project[layout][id];
+    if(!previous || !object || (!on && !canDisable(project,layout,object))) return;
+    const {off,...placement}=previous;
+    setPlacement(project,layout,id,on?placement:{...placement,off:true});
+}
+
+function keepActivation(placement, previous) {
+    if(!placement || !previous) return placement;
+    const {off,...geometry}=placement;
+    return previous.off?{...geometry,off:true}:geometry;
+}
+
+export const DEFAULT_PANEL_DIMENSIONS = [0.6, 0.08, 1.2];
 const dimensions = {
     speaker: [0.25, 0.3, 0.48], subwoofer: [0.4, 0.45, 0.45], seat: [0.38, 0.38, 0.12],
     sofa: [1.85, 0.86, 0.85], furniture: [0.8, 0.5, 1], bookshelf: [0.85, 0.35, 1.8],
     table: [1.2, 0.65, 0.45], cabinet: [0.8, 0.45, 1.1], curtain: [1.3, 0.04, 1.8], rug: [1.6, 0.02, 2.1],
-    panel: [0.6, 0.08, 1.2], trap: [0.42, 0.3, 1], diffuser: [0.65, 0.12, 0.65], exclusion: [1, 0.02, 1]
+    panel: DEFAULT_PANEL_DIMENSIONS, trap: [0.42, 0.3, 1], diffuser: [0.65, 0.12, 0.65], exclusion: [1, 0.02, 1]
 };
 export { objectTypes };
 export function mountKind(type, subtype) {
@@ -87,7 +134,11 @@ export function addObject(project, layout, type, subtype = type) {
     const main = project.room.solids.find(s => s.role === 'air');
     const w = Math.max(...main.vertices.map(v => v.x)) - Math.min(...main.vertices.map(v => v.x));
     const d = Math.max(...main.vertices.map(v => v.y)) - Math.min(...main.vertices.map(v => v.y));
-    const cx = main.position.x + w / 2, cy = main.position.y + d * 0.68;
+    const cx = main.position.x + w / 2;
+    const frontY = main.position.y + Math.max(...main.vertices.map(v => v.y));
+    const inward = distance => frontY - distance;
+    const cy = inward(d * 0.68), speakerOffset = Math.min(0.48, d / 5);
+    const speakerY = inward(speakerOffset);
     const [width, depth, height] = dimensions[subtype] || dimensions[type];
     const existingPair = project.objects.filter(o => o.type === 'speaker');
     const pairId = type === 'speaker' ? existingPair[0]?.pairId || newId('pair') : undefined;
@@ -98,7 +149,7 @@ export function addObject(project, layout, type, subtype = type) {
             if(!project[layout][existing.id]) {
                 const other=layout==='current'?'plan':'current';
                 setPlacement(project,layout,existing.id,project[other][existing.id] ||
-                    freePlacement(cx+(channel==='L'?-1:1)*w*0.24,main.position.y+Math.min(0.48,d/5),0.65));
+                    freePlacement(cx+(channel==='L'?-1:1)*w*0.24,speakerY,0.65));
             }
             ids.push(existing.id);
             continue;
@@ -111,7 +162,11 @@ export function addObject(project, layout, type, subtype = type) {
         let placement = freePlacement((min.x + max.x) / 2, (min.y + max.y) / 2);
         if (channel) {
             Object.assign(object, { channel, pairId, aim: 'seat' });
-            placement = freePlacement(cx + (channel === 'L' ? -1 : 1) * w * 0.24, main.position.y + Math.min(0.48, d / 5), 0.65);
+            placement = freePlacement(cx + (channel === 'L' ? -1 : 1) * w * 0.24, speakerY, 0.65);
+        } else if (type === 'subwoofer') {
+            const speakers = existingPair.map(o => project[layout][o.id]).filter(p => p?.kind === 'free');
+            const x = speakers.length === 2 ? (speakers[0].x + speakers[1].x) / 2 : cx;
+            placement = freePlacement(x, inward(Math.max(speakerOffset, depth / 2)), 0, 180);
         } else if (type === 'seat' || subtype === 'sofa') {
             placement = freePlacement(cx, cy, type === 'seat' ? 1.05 : 0);
             if (type === 'seat' && project.objects.some(o => o.type === 'seat' && project[layout][o.id])) placement.x += 0.55;
@@ -122,12 +177,12 @@ export function addObject(project, layout, type, subtype = type) {
             const targets = attachmentTargets(geometry, kind);
             const floor = type === 'rug' || type === 'exclusion';
             const favored = targets.find(t => kind === 'face' && (floor ? t.faces[0].endsWith('/floor') : t.faces[0].includes('/wall')));
-            const target = favored || targets[0];
+            const target = favored || targets.find(t=>kind!=='edge'||attachPlacement(geometry,kind,t.faces,t.point,{},height));
             if (target) {
                 const face = geometry.faces.find(f => f.id === target.faces[0]);
                 const base = { ...target.point };
                 if (kind === 'face' && !floor) base.z -= Math.min(height / 2, (face?.center.z || 0) * 0.8);
-                placement = attachPlacement(geometry, kind, target.faces, base);
+                placement = attachPlacement(geometry, kind, target.faces, base,{},height) || placement;
             }
         }
         if(channel && existingPair[0]) {
@@ -143,7 +198,7 @@ export function addObject(project, layout, type, subtype = type) {
 }
 
 function seatAndAxis(project, layout) {
-    const seat = project.objects.find(o => o.type === 'seat' && project[layout][o.id]);
+    const seat = mainSeat(project,layout);
     const pose = project[layout][seat?.id] || freePlacement(0, 0);
     const axis = axesFor(pose.yaw)[1];
     return { seat, pose, axis };
@@ -157,8 +212,10 @@ function pairPartner(project, layout, object) {
 function reflectPose(project, layout, placement, source, previous) {
     const { pose, axis } = seatAndAxis(project, layout);
     const relative = sub(placement, pose), along = dot(relative, axis);
-    const mirrored = { ...placement, aim: placement.aim ?? source.aim ?? 'fixed', x: pose.x + 2 * along * axis.x - relative.x,
-        y: pose.y + 2 * along * axis.y - relative.y, yaw: 2 * pose.yaw - placement.yaw, roll: -placement.roll || 0 };
+    const aim=placement.aim??source.aim??'fixed';
+    const mirrored = { ...placement, aim, x: pose.x + 2 * along * axis.x - relative.x,
+        y: pose.y + 2 * along * axis.y - relative.y, yaw: aim==='seat'?-placement.yaw||0:2 * pose.yaw - placement.yaw,
+        roll: -placement.roll || 0 };
     // Keep an unchanged coordinate exact when reflecting about the listening axis.
     if (previous) for (const axis of ['x', 'y']) {
         if (Math.abs(mirrored[axis] - previous[axis]) < 1e-12) mirrored[axis] = previous[axis];
@@ -167,16 +224,23 @@ function reflectPose(project, layout, placement, source, previous) {
 }
 
 export function setObjectPlacement(project, layout, id, placement) {
-    const object = project.objects.find(o => o.id === id);
-    const partner = pairPartner(project, layout, object);
     if(placement?.kind==='edge') {
+        const object=project.objects.find(o=>o.id===id);
         const geometry=roomGeometry(project.room),frame=supportFrame(geometry,'edge',placement.faces);
         if(!frame) return;
-        placement=attachPlacement(geometry,'edge',placement.faces,add(frame.origin,scale(frame.v,placement.u)),placement);
+        placement=attachPlacement(geometry,'edge',placement.faces,add(frame.origin,scale(frame.v,placement.u)),placement,object.height);
+        if(!placement)return;
     }
+    placement=keepActivation(placement,project[layout][id]);
     setPlacement(project, layout, id, placement);
+}
+
+// Mirroring is an explicit wizard/search operation. Manual edits affect only the selection.
+export function mirrorSpeaker(project,layout,object) {
+    const partner=pairPartner(project,layout,object),placement=project[layout][object.id];
     if (partner && placement?.kind === 'free') {
-        setPlacement(project,layout,partner.id,reflectPose(project,layout,placement,object,project[layout][partner.id]));
+        const previous=project[layout][partner.id];
+        setPlacement(project,layout,partner.id,keepActivation(reflectPose(project,layout,placement,object,previous),previous));
     }
 }
 
@@ -188,7 +252,8 @@ export function updateObject(project, layout, id, patch) {
         const { aim,...shared }=patch;
         const place=project[layout][id];
         const wasAutomatic=(place.aim??object.aim)==='seat';
-        const yaw=aim==='fixed' && wasAutomatic?worldPose(project,object,place,roomGeometry(project.room),layout).yaw:place.yaw;
+        const yaw=aim==='fixed' && wasAutomatic?worldPose(project,object,place,roomGeometry(project.room),layout).yaw:
+            aim==='seat' && !wasAutomatic?0:place.yaw;
         setObjectPlacement(project,layout,id,{...place,yaw,aim});
         patch=shared;
     }
@@ -202,27 +267,35 @@ export function updateObject(project, layout, id, patch) {
             let best=null;
             for(const target of attachmentTargets(geometry,kind)) {
                 const overlap=target.faces.filter(f=>previous.faces.includes(f)).length;
-                const frame=supportFrame(geometry,kind,target.faces);
                 for(const at of [pose,target.point]) {
-                    const mount=attachPlacement(geometry,kind,target.faces,at,previous);
+                    const mount=attachPlacement(geometry,kind,target.faces,at,previous,updated.height);
+                    if(!mount)continue;
                     if(kind==='face' && at===target.point) mount.v-=updated.height/2;
-                    if(kind==='edge') {
-                        const range=frame.ranges.find(r=>mount.u>=r.min-1e-6 && mount.u<=r.max+1e-6);
-                        if(range.max-range.min<updated.height) continue;
-                        mount.u=Math.max(range.min,Math.min(mount.u,range.max-updated.height));
-                    }
                     const dest=worldPose(project,updated,mount,geometry,name);
                     if(!volumeInAir(project.room.solids,geometry,objectFaces(updated,mount,dest,geometry))) continue;
                     const d=distance(pose,dest);
                     if(!best || overlap>best.overlap || (overlap===best.overlap && d<best.d)) best={mount,overlap,d};
                 }
             }
-            project[name][id]=best?.mount || {...detachPlacement(object,pose,geometry),detached:true};
+            project[name][id]=keepActivation(best?.mount || {...detachPlacement(object,pose,geometry),detached:true},previous);
+        }
+    }else if(Object.hasOwn(patch,'height')){
+        const layouts=['current','plan'].filter(name=>project[name][id]?.kind==='edge');
+        if(layouts.length){
+            const geometry=roomGeometry(project.room);
+            const starts=layouts.map(name=>{
+                const {faces,u}=project[name][id],frame=supportFrame(geometry,'edge',faces);
+                return frame?nearestEdgeU(frame.ranges,u,patch.height):null;
+            });
+            if(starts.includes(null)){
+                const {height,...other}=patch;
+                patch=other;
+            }else layouts.forEach((name,i)=>{project[name][id]={...project[name][id],u:starts[i]};});
         }
     }
     Object.assign(object, patch);
     if (partner) {
-        for (const key of ['width', 'depth', 'height', 'aim', 'mobility', 'varyHeight', 'minHeight', 'maxHeight', 'subtype']) {
+        for (const key of ['width', 'depth', 'height', 'aim', 'radiation', 'mobility', 'varyHeight', 'minHeight', 'maxHeight', 'subtype']) {
             if (Object.hasOwn(patch, key)) partner[key] = patch[key];
         }
     }
@@ -245,19 +318,12 @@ export function moveObjects(project, layout, ids, delta, geometry = roomGeometry
     for (const sofa of project.objects.filter(o => selected.has(o.id) && o.subtype === 'sofa')) {
         for (const seat of seatsOnSofa(project, layout, sofa)) selected.add(seat.id);
     }
-    const { seat, axis } = seatAndAxis(project, layout);
-    const moves = new Map();
-    for (const object of project.objects.filter(o => selected.has(o.id) && project[layout][o.id])) {
-        const partner = pairPartner(project, layout, object);
-        const together = selected.has(seat?.id);
-        const both = selected.has(partner?.id);
-        const increment = partner && both && !together ? { ...scale(axis, dot(delta, axis)), z: delta.z } : delta;
-        const placement = translatePlacement(project[layout][object.id], increment, geometry);
-        moves.set(object.id, placement);
-        if (partner && !both) moves.set(partner.id, together ?
-            translatePlacement(project[layout][partner.id], delta, geometry) : reflectPose(project, layout, placement,object,project[layout][partner.id]));
+    for (const object of project.objects) {
+        const previous=project[layout][object.id];
+        if(!selected.has(object.id)||!previous)continue;
+        const placement=translatePlacement(previous,delta,geometry,object.height);
+        setPlacement(project,layout,object.id,keepActivation(placement,previous));
     }
-    for (const [id, p] of moves) setPlacement(project, layout, id, p);
 }
 
 export function setRoomGeometry(project, mutator) {
@@ -280,7 +346,7 @@ export function setRoomGeometry(project, mutator) {
     }
     for (const [layout, obj, placement, previous] of saved) {
         if (previous && !worldPose(project, obj, placement, after, layout)) {
-            project[layout][obj.id] = { ...detachPlacement(obj, previous, after), detached: true };
+            project[layout][obj.id] = keepActivation({ ...detachPlacement(obj, previous, after), detached: true },placement);
         }
     }
     const validIds = sourceFaceIds(project.room.solids);
@@ -355,26 +421,36 @@ export function changeRoomElement(project, selection, patch) {
     });
 }
 
-export function roomCommand(project, selection, command, at) {
+export function roomCommand(project, selection, command, options) {
     if (!selection) return;
     const { solid, index, top, opening } = selectedPart(project, selection);
+    if (!solid) return;
     if (command === 'addOpening') {
-        const faceId = solid.id + '/' + (selection.kind === 'solid' ? 'floor' : selection.id);
-        const face = roomGeometry(project.room).faces.find(f => f.id === faceId);
+        const geometry=roomGeometry(project.room);
+        const airSelected=selection.kind==='solid'&&solid.role==='air';
+        const isWall=airSelected||selection.kind==='wall';
+        const wallId=options?.wallId??solid.vertices.find(v=>geometry.faces.some(f=>f.id===solid.id+'/'+v.edgeId))?.edgeId;
+        if(airSelected && !solid.vertices.some(v=>v.edgeId===wallId))return;
+        const faceId = solid.id + '/' + (airSelected?wallId:selection.kind==='solid'?'floor':selection.id);
+        const face = geometry.faces.find(f => f.id === faceId);
         if (!face) return;
-        const place = attachPlacement(roomGeometry(project.room), 'face', [faceId], face.center);
+        const place = attachPlacement(geometry, 'face', [faceId], face.center);
+        const height = 2, type = options?.type ?? 'door';
+        if (type === 'door' && isWall) {
+            const {origin, v} = face.frame;
+            place.v = Math.min(...face.vertices.map(p => dot(sub(p, origin), v))) + height / 2;
+        }
         const id = newId('opening');
-        project.room.openings.push({ id, faceId, type: 'door', u: place.u, v: place.v, width: 0.85, height: 2 });
+        project.room.openings.push({ id, faceId, type, u: place.u, v: place.v, width: 0.85, height });
         return { kind: 'opening', solidId: solid.id, id };
     }
-    if (!solid) return;
     let next = selection;
     setRoomGeometry(project, room => {
         if (command === 'insertVertex' && index >= 0) {
             const a = solid.vertices[index], b = solid.vertices[(index + 1) % solid.vertices.length];
             const id = newId('vertex');
-            solid.vertices.splice(index + 1, 0, { id, edgeId: newId('wall'), x: at?.x ?? (a.x + b.x) / 2,
-                y: at?.y ?? (a.y + b.y) / 2 });
+            solid.vertices.splice(index + 1, 0, { id, edgeId: newId('wall'), x: options?.x ?? (a.x + b.x) / 2,
+                y: options?.y ?? (a.y + b.y) / 2 });
             next = { kind: 'vertex', solidId: solid.id, id };
         } else if (command === 'addTop') {
             const t = { ...(top || solid.tops[0]), id: newId('roof') };
@@ -403,30 +479,50 @@ export function removeObjects(project, layout, ids) {
     for (const id of ids) setPlacement(project, layout, id, null);
     project.objects = project.objects.filter(o => project.current[o.id] || project.plan[o.id]);
 }
-export function copyObjects(project, layout, ids) {
-    return project.objects.filter(o => ids.includes(o.id) && o.type !== 'speaker' && project[layout][o.id])
+// Keep the fallback pose in the local clipboard without changing the serialized clipboard format.
+const clipboardWorldPoses=new WeakMap();
+export function copyObjects(project, layout, ids, {localClipboard=false}={}) {
+    const items=project.objects.filter(o => ids.includes(o.id) && o.type !== 'speaker' && project[layout][o.id])
         .map(object => ({ object: copy(object), placement: copy(project[layout][object.id]) }));
+    if(localClipboard){
+        const geometry=roomGeometry(project.room);
+        for(const item of items){
+            if(item.placement.kind==='free')continue;
+            const pose=worldPose(project,item.object,item.placement,geometry,layout);
+            if(pose)clipboardWorldPoses.set(item,{projectId:project.id,pose});
+        }
+    }
+    return items;
 }
+const copyableObject=entry=>objectValid(entry?.object)&&entry.object.type!=='speaker';
 export function clipboardCopies(text, project) {
     try {
         const data=JSON.parse(text);
         if (data?.format!=='effetune-room-objects-1' || !Array.isArray(data.items) || !data.items.length) return [];
-        return usableCopies(data.items,project);
+        const geometry=roomGeometry(project.room);
+        return data.items.filter(entry=>copyableObject(entry)&&placementValid(entry.placement,geometry,entry.object.height));
     } catch { return []; }
 }
-function usableCopies(items,project) {
-    const geometry=roomGeometry(project.room);
-    return items.filter(entry=>objectValid(entry?.object) && entry.object.type!=='speaker' &&
-        placementValid(entry.placement,geometry));
-}
 export function pasteObjects(project, layout, copies, offset = 0.05) {
-    return usableCopies(copies,project).map(({ object, placement }) => {
+    const geometry=roomGeometry(project.room),delta=point(offset,offset),ids=[];
+    for(const item of copies){
+        if(!copyableObject(item))continue;
+        const {object,placement}=item;
+        let moved;
+        if(placementValid(placement,geometry,object.height)){
+            moved=translatePlacement(placement,delta,geometry,object.height);
+        }else{
+            const source=clipboardWorldPoses.get(item);
+            if(!source||source.projectId===project.id)continue;
+            const at={...source.pose,...add(source.pose,delta)};
+            moved=keepActivation({...detachPlacement(object,at,geometry),detached:true},placement);
+        }
         const id = newId(object.type);
         project.objects.push({ ...copy(object), id });
-        const moved = translatePlacement(placement, point(offset, offset), roomGeometry(project.room));
         setPlacement(project, layout, id, moved);
-        return id;
-    });
+        ids.push(id);
+    }
+    return ids;
 }
 
 export class RoomSession {
@@ -436,6 +532,7 @@ export class RoomSession {
         this.history.record({ json: JSON.stringify(project) });
         this.listeners = new Set(onChange ? [onChange] : []);
         this.layout = 'current'; this.tab = 'layout'; this.selection = []; this.roomSelection = null;
+        this.multiSelect = false;
         this.grid = 0;
         this.section = null;
         this.clipboard = [];
@@ -445,6 +542,7 @@ export class RoomSession {
     subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
     notify(reason) { for (const fn of this.listeners) fn(this, reason); }
     setSelection(ids) { this.selection = [...new Set(ids)].filter(id => this.project[this.layout][id]); this.notify('selection'); }
+    toggleSelection(id) { this.setSelection(this.selection.includes(id)?this.selection.filter(other=>other!==id):[...this.selection,id]); }
     setRoomSelection(sel) { this.roomSelection = sel; this.pruneSelection(); this.notify('selection'); }
     pruneSelection() {
         this.selection=this.selection.filter(id=>this.project[this.layout][id]);

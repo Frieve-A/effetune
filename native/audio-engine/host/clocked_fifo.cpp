@@ -86,14 +86,14 @@ void ClockedFifo::silence(std::uint64_t generation, std::optional<std::uint64_t>
 }
 
 void ClockedFifo::open(unsigned channels, unsigned inputRate, unsigned outputRate,
-                       std::size_t targetFrames, bool live) {
+                       std::size_t targetFrames, bool live, ResamplerQuality quality) {
   if (channels > maxChannels_ || !targetFrames || targetFrames >= capacity_)
     throw std::invalid_argument("Invalid FIFO reader configuration");
   if (live && !packetEnds_) {
     packetEnds_ = std::make_unique<PacketEnd[]>(capacity_);
     producerPacketEnds_.store(packetEnds_.get(), std::memory_order_release);
   }
-  resampler_.emplace(channels, inputRate, outputRate, true);
+  resampler_.emplace(channels, inputRate, outputRate, true, quality);
   channels_ = channels;
   outputRate_ = outputRate;
   nominal_ = resampler_->inputPerOutput();

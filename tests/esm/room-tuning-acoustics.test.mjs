@@ -3,15 +3,19 @@ import test from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { checkRoomWasm } from '../../scripts/build-room-wasm.mjs';
 import { makeRoom,boxSolid,appendSolid } from '../../features/room-tuning/templates.js';
-import { createProject,addObject } from '../../features/room-tuning/model.js';
+import { createProject,addObject,updateObject } from '../../features/room-tuning/model.js';
 import { vec,resolveGeometry,containsAir,add,distance,dot,sub,scale,surfaceFrame } from '../../features/room-tuning/geometry.js';
 import { solveModes,modeSample,residualField,interpolation,SOUND_SPEED } from '../../features/room-tuning/modal.js';
-import { decay,eyring,reflectedPaths,modeKey,acousticSolids,sceneObjects } from '../../features/room-tuning/acoustics.js';
-import { predictRoom,robustChange,modalGreen } from '../../features/room-tuning/prediction.js';
-import { calibrateImpulse,estimateDecay } from '../../features/room-tuning/calibration.js';
-import { optimizeRoom,rankActions,placementMap } from '../../features/room-tuning/search.js';
+import { absorptionShortfall,decay,eyring,reflectedPaths,modeKey,acousticSolids,sceneObjects } from '../../features/room-tuning/acoustics.js';
+import { predictRoom,robustChange,modalGreen,totalScore } from '../../features/room-tuning/prediction.js';
+import { calibrateImpulse,estimateDecay,measuredDecay } from '../../features/room-tuning/calibration.js';
+import { optimizeRoom,rankActions,placementMap,treatmentSearch } from '../../features/room-tuning/search.js';
 import { RoomEngine,optimizationKey } from '../../features/room-tuning/engine.js';
 import { optimizerTable } from '../../features/room-tuning/optimizer-table.js';
+import { displayDelta } from '../../features/room-tuning/display-values.js';
+import { graphData } from '../../features/room-tuning/graphs.js';
+import { overlaySeries } from '../../features/room-tuning/measurement.js';
+import { ProjectStore } from '../../features/room-tuning/storage.js';
 
 const near=(actual,expected,tolerance=1e-6)=>assert.ok(Math.abs(actual-expected)<=tolerance,
     `${actual} should be within ${tolerance} of ${expected}`);
@@ -21,7 +25,10 @@ const box=makeRoom(),table=solveModes(box.solids);
 test('templates share the same clipped 3D air surfaces, area and volume',()=>{
     const expected={flat:50,shed:60,gable:60,hip:50+20*(1/2-4/(6*5)),attic:65,stage:50-2.8*1.5*0.25,beam:50-4*0.26*0.3};
     for(const [roof,volume] of Object.entries(expected)) {
-        const g=resolveGeometry(makeRoom({roof}).solids);
+        const isSolid=roof==='stage'||roof==='beam';
+        const room=makeRoom({roof:isSolid?'flat':roof});
+        if(isSolid) appendSolid(room,roof);
+        const g=resolveGeometry(room.solids);
         near(g.volume,volume);
         for(const f of g.faces) near(dot(f.normal,f.normal),1);
     }
@@ -113,6 +120,54 @@ test('thin aligned solid dividers retain both boundary planes and block air exch
     assert.ok(t.frequencies[1]<1);
 });
 
+test('measurement overlays retain response levels and estimate supported decay and reflection data',()=>{
+    const sampleRate=8000,onsetIndex=20,frequency=20*2**(5/3),seconds=1;
+    const tone=Float32Array.from({length:sampleRate*2},(_,i)=>
+        Math.cos(2*Math.PI*frequency*i/sampleRate)*Math.exp(-Math.log(1000)*i/(sampleRate*seconds)));
+    const decay=measuredDecay(tone,sampleRate,true);
+    near(decay.find(([hz])=>hz===frequency)[1],seconds,.05);
+    assert.ok(decay.every(([hz,value])=>hz<125||value===null));
+    assert.ok(measuredDecay(new Float32Array(sampleRate),sampleRate,true).every(([,value])=>value===null));
+    const data=new Float32Array(1200);
+    data[onsetIndex]=1;data[onsetIndex+sampleRate*.012]=.1;data[onsetIndex+sampleRate*.07]=.2;
+    const saved={name:'Test',averageFrequencyResponse:[[50,-17],[75,-12]]};
+    const bass=overlaySeries('decay',saved,{data:tone,onsetIndex:0,sampleRate});
+    assert.equal(bass.connectPoints,true);
+    assert.equal(bass.xs.length,13);
+    assert.ok(bass.ys.includes(null));
+    const response=overlaySeries('response',saved);
+    assert.deepEqual(response.ys,[-17,-12]);
+    const reflection=overlaySeries('reflectionGraph',saved,{data,onsetIndex,sampleRate});
+    assert.equal(reflection.points,false);
+    assert.equal(reflection.connectPoints,false);
+    near(reflection.ys[reflection.xs.indexOf(12)],-20,.001);
+    assert.ok(reflection.xs.includes(70));
+    const datasets=[{name:'Current',prediction:{reflections:[{source:'L',delayMs:27,levelDb:-10}]}}];
+    const chart=graphData('reflectionGraph',datasets,{measured:reflection});
+    assert.deepEqual(chart.domain,graphData('reflectionGraph',datasets).domain);
+    assert.deepEqual(chart.domain,[0,27]);
+    assert.equal(chart.independentMeasuredAxis,false);
+    assert.ok(chart.lines.includes(reflection));
+    const closeRate=48000,closeOnset=24,close=new Float32Array(240);
+    close[closeOnset]=1;
+    close[closeOnset+48]=.1;
+    close[closeOnset+64]=.2;
+    const fine=overlaySeries('reflectionGraph',saved,{data:close,onsetIndex:closeOnset,sampleRate:closeRate});
+    near(fine.ys[fine.xs.indexOf(1)],-20,.001);
+    near(fine.ys[fine.xs.indexOf(64*1000/closeRate)],20*Math.log10(.2),.001);
+    assert.equal(fine.ys[fine.xs.indexOf(56*1000/closeRate)],null);
+    near(fine.xs[1]-fine.xs[0],2*1000/closeRate,1e-9);
+    assert.equal(graphData('response',[],{measured:response}).independentMeasuredAxis,true);
+    assert.equal(overlaySeries('reverb',saved),null);
+    const midband=Float32Array.from({length:sampleRate*2},(_,i)=>
+        Math.cos(2*Math.PI*500*i/sampleRate)*Math.exp(-Math.log(1000)*i/(sampleRate*seconds)));
+    const reverb=overlaySeries('reverb',saved,{data:midband,onsetIndex:0,sampleRate});
+    assert.equal(reverb.connectPoints,true);
+    assert.deepEqual(reverb.xs,[125,250,500,1000,2000,4000]);
+    near(reverb.ys[2],seconds,.05);
+    assert.equal(reverb.ys[3],null);
+});
+
 test('coherent summation preserves asymmetric stereo phase and aligns only the subs to the primary seat',async()=>{
     const p=createProject(),[left,right]=p.objects.filter(o=>o.type==='speaker'),f=20*2**(28/12);
     p.optimization.symmetry=false;p.system.crossover=40;
@@ -154,6 +209,17 @@ test('coherent summation preserves asymmetric stereo phase and aligns only the s
         near(level(predictRoom(p,'plan',table,options),'combined'),20*Math.log10(Math.hypot(real,imag)),.001);
     }
     Object.assign(p.plan,placements);
+    const adjusted=p.objects.find(o=>o.id===first);
+    Object.assign(adjusted,{delayMs:3.5,gainDb:6,polarity:-1});
+    const mainArrival=(reference.get(left.id).d+reference.get(right.id).d)/2;
+    let real=0,imag=0;
+    for(const [id,o] of reference){
+        const phase=id===first?-2*Math.PI*f*.0035:o.isSub?k*(o.d-mainArrival):0;
+        const gain=id===first?-(10**(6/20))/(1+ratio):o.isSub?1/(1+ratio):highpass;
+        real+=gain*(Math.cos(phase)*o.real-Math.sin(phase)*o.imag);
+        imag+=gain*(Math.sin(phase)*o.real+Math.cos(phase)*o.imag);
+    }
+    near(level(predictRoom(p,'plan',table,options),'combined'),20*Math.log10(Math.hypot(real,imag)),.001);
     const baseline=predictRoom(p,'plan',table,{dragging:true}),pos=p.plan[left.id];
     const map=await placementMap(p,'plan',table,{kind:'placement',id:left.id,origin:vec(pos.x,pos.y,pos.z),
         u:vec(1),v:vec(0,1),width:.1,height:.1,columns:2,rows:2});
@@ -205,6 +271,77 @@ test('paired deterministic variations bound the nominal response, and geometric 
     assert.equal(robustChange(2,[2,1.01,1.2]),true);assert.equal(robustChange(2,[2,-1]),false);
 });
 
+test('Sweet spot width follows the direct sound and the score caps at the same-distance 60° layout',()=>{
+    const project=createProject(),speakers=project.objects.filter(o=>o.type==='speaker');
+    const seat=project.current[project.objects.find(o=>o.type==='seat').id];
+    const predict=()=>predictRoom(project,'current',table,{dragging:true});
+    function stereo(angle,radius=3) {
+        const half=angle*Math.PI/360;
+        for(const speaker of speakers) {
+            speaker.radiation='omni';
+            const sign=speaker.channel==='L'?-1:1;
+            Object.assign(project.current[speaker.id],{x:seat.x+sign*radius*Math.sin(half),
+                y:seat.y+radius*Math.cos(half),z:seat.z-speaker.height/2});
+        }
+        return predict();
+    }
+    const narrow=stereo(45),wide=stereo(75),close=stereo(60,1),reference=stereo(60);
+    const linearWidth=100/(1/(SOUND_SPEED*0.0011)+8.686/(3*15));
+    near(reference.physical.sweetSpotCm,linearWidth,0.1);
+    assert.ok(narrow.physical.sweetSpotCm>reference.physical.sweetSpotCm);
+    near(narrow.metrics.sweetSpot,reference.metrics.sweetSpot);
+    assert.ok(wide.metrics.sweetSpot<reference.metrics.sweetSpot);
+    assert.ok(close.metrics.sweetSpot<reference.metrics.sweetSpot);
+    seat.x+=0.2;
+    near(predict().physical.sweetSpotCm,reference.physical.sweetSpotCm,0.3);
+    delete project.current[speakers[0].id];
+    const mono=predict();
+    assert.equal(mono.metrics.sweetSpot,null);
+    assert.equal(mono.physical.sweetSpotCm,null);
+    assert.ok(!Object.hasOwn(mono.weights,'sweetSpot'));
+});
+
+test('Only applicable metrics contribute to the score, equally when all their weights are zero',()=>{
+    const metrics={bass:20,seats:null,reflections:60,symmetry:null,reverb:80,sweetSpot:null};
+    const weights={bass:30,seats:100,reflections:10,symmetry:0,reverb:0,sweetSpot:0};
+    assert.deepEqual(totalScore(metrics,weights),{score:30,weights:{bass:30,reflections:10,reverb:0}});
+    assert.deepEqual(totalScore(metrics,{...weights,bass:0,reflections:0}),
+        {score:160/3,weights:{bass:1,reflections:1,reverb:1}});
+});
+
+test('Speaker radiation keeps the default response and shares the selected model across the saved pair',()=>{
+    const project=createProject(),left=project.objects.find(object=>object.channel==='L');
+    const predict=()=>predictRoom(project,'current',table);
+    const defaultPrediction=predict();
+    updateObject(project,'current',left.id,{radiation:'box'});
+    assert.deepEqual(predict(),defaultPrediction);
+    updateObject(project,'current',left.id,{radiation:'omni'});
+    const omni=predict();
+    assert.notDeepEqual(omni.reflections.map(r=>r.levelDb),defaultPrediction.reflections.map(r=>r.levelDb));
+    updateObject(project,'current',left.id,{radiation:'dipole'});
+    const dipole=predict(),limit=dipole.frequencies.findIndex(hz=>hz>=100);
+    const low=p=>p.responses.find(response=>response.source==='L').levels.slice(0,limit);
+    assert.notDeepEqual(low(dipole),low(defaultPrediction));
+    assert.notDeepEqual(dipole.reflections.map(r=>r.levelDb),omni.reflections.map(r=>r.levelDb));
+    const data=new Map(),store=new ProjectStore({getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)});
+    store.save(project);
+    assert.deepEqual(store.load(project.id).objects.filter(o=>o.type==='speaker').map(o=>o.radiation),['dipole','dipole']);
+});
+
+test('Room use sets one reverberation target for prediction, graph shading, and absorption guidance',()=>{
+    const project=createProject(),living=predictRoom(project,'current',table);
+    project.room.type='dedicated';
+    const dedicated=predictRoom(project,'current',table);
+    assert.deepEqual(dedicated.reverb,living.reverb);
+    assert.ok(dedicated.physical.targetMax<living.physical.targetMax);
+    assert.ok(absorptionShortfall(dedicated)>absorptionShortfall(living));
+    for(const prediction of [living,dedicated]){
+        const target=graphData('reverb',[{name:'Current',prediction}]).lines.find(series=>series.low);
+        assert.ok(target.low.every(value=>value===prediction.physical.targetMin));
+        assert.ok(target.high.every(value=>value===prediction.physical.targetMax));
+    }
+});
+
 test('the same metric endpoints rank a treated stereo layout above a living room and an asymmetric bare room',()=>{
     const p=createProject(),[l,r]=p.objects.filter(o=>o.type==='speaker');
     const typical=predictRoom(p,'current',table).score;
@@ -235,8 +372,13 @@ test('the IR estimator recovers broadband absorption and keeps modal damping whe
     const prediction={reverb:Array.from({length:6},()=>({seconds:2*time})),modes:[{frequency:100,seconds:2*time}]};
     const result=calibrateImpulse(impulse,fs,prediction);
     result.absorption.forEach(r=>near(r,2,0.4));assert.equal(result.damping,1);
+    assert.deepEqual(result.before,prediction.reverb.map(band=>band.seconds));
+    result.measured.forEach(seconds=>near(seconds,time,.09));
     assert.equal(calibrateImpulse(null,fs,prediction),null);
     assert.equal(estimateDecay(new Float32Array(4000),fs,1000),null);
+    const short=new Float32Array(4000);short[0]=1;
+    const previous={absorption:result.absorption,damping:result.damping};
+    assert.equal(calibrateImpulse(short,fs,{...prediction,calibrationReference:{previous}}),null);
 });
 
 test('deterministic search respects fixed units and current-relative move limits; maps and actions use the same physical prediction',async()=>{
@@ -246,13 +388,14 @@ test('deterministic search respects fixed units and current-relative move limits
     const tables=new Map([[modeKey(p,'plan'),table]]);
     const a=await optimizeRoom(p,tables),b=await optimizeRoom(p,tables);
     assert.deepEqual(a.candidates,b.candidates);assert.ok(a.candidates.length);
+    const frontY=resolveGeometry(p.room.solids).bounds.max.y;
     for(const candidate of a.candidates) {
         assert.ok(candidate.gain>0);
         for(const o of fixed) assert.equal(candidate.placements[o.id],undefined);
         for(const o of [left,right]) {
             const pos=candidate.placements[o.id];
             assert.ok(Math.abs(pos.x-p.current[o.id].x)<=0.301);
-            assert.ok(Math.abs(pos.y-p.current[o.id].y)<=0.301 && pos.y<=0.601);
+            assert.ok(Math.abs(pos.y-p.current[o.id].y)<=0.301 && frontY-pos.y<=0.601);
             assert.equal(pos.z,p.current[o.id].z);
         }
     }
@@ -263,6 +406,73 @@ test('deterministic search respects fixed units and current-relative move limits
     const map=await placementMap(p,'current',table,{kind:'pressure',modeIndex:1,origin:vec(0.1,0.1,1),u:vec(1),v:vec(0,1),
         width:3.8,height:4.8,columns:9,rows:9});
     assert.ok(map.max-map.min>0.1);assert.ok(containsAir(p.room.solids,map.best));
+});
+
+test('a dedicated gable room gets feasible stereo candidates and a cumulative treatment recommendation',async()=>{
+    const p=createProject({type:'dedicated',roof:'gable',width:4.5,depth:6}),options={mobile:true,recommendation:true};
+    const full=solveModes(p.room.solids,options),key=modeKey(p,'plan',true);
+    const exactPrediction=project=>predictRoom(project,'plan',full);
+    const result=await optimizeRoom(p,new Map([[key,optimizerTable(p,'plan',full)]]),{...options,exactPrediction});
+    const baseline=exactPrediction(p);
+    assert.ok(result.candidates.length);
+    const changesVisibly=item=>assert.ok(item.effect?displayDelta(item.effect.metric,item.effect.before,item.effect.after):
+        displayDelta('score',item.beforeScore,item.score));
+    for(const c of result.candidates) {
+        const moved={...p,plan:{...p.plan,...c.placements}};
+        const objects=sceneObjects(moved,'plan'),seat=objects.find(o=>o.type==='seat');
+        const left=sub(objects.find(o=>o.channel==='L').center,seat.center),right=sub(objects.find(o=>o.channel==='R').center,seat.center);
+        assert.ok(left.x<0 && right.x>0);
+        const angle=Math.atan2(Math.abs(left.x*right.y-left.y*right.x),left.x*right.x+left.y*right.y)*180/Math.PI;
+        assert.ok(angle>=30-1e-6);
+        assert.deepEqual(c.beforePhysical,baseline.physical);
+        assert.deepEqual(c.physical,exactPrediction(moved).physical);
+        changesVisibly(c);
+    }
+    const best=result.candidates[0];
+    assert.ok(result.treatments.length>0 && result.treatments.length<=4);
+    assert.deepEqual(result.treatments[0].beforePhysical,best.physical);
+    assert.ok(result.absorptionShortfall>0);
+    Object.assign(p.plan,best.placements);
+    for(const [index,treatment] of result.treatments.entries()) {
+        const before=index?result.treatments[index-1]:best;
+        assert.deepEqual(treatment.beforePhysical,before.physical);
+        assert.equal(treatment.beforeScore,before.score);
+        changesVisibly(treatment);
+        p.objects.push(treatment.object);
+        p.plan[treatment.object.id]=treatment.placement;
+    }
+    const steps=rankActions(p,new Map([[key,full]]),options);
+    assert.ok(steps.some(s=>s.effort==='purchase'));
+    assert.deepEqual(steps[0].beforePhysical,baseline.physical);
+    for(let i=1;i<steps.length;i++) assert.deepEqual(steps[i].beforePhysical,steps[i-1].physical);
+    assert.deepEqual(steps.at(-1).physical,exactPrediction(p).physical);
+});
+
+test('a recommendation only adds treatments above the target, including when placement is fixed',async()=>{
+    const p=createProject(),options={mobile:true,recommendation:true},full=solveModes(p.room.solids,options);
+    const tables=new Map([[modeKey(p,'plan',true),full]]);
+    for(const object of p.objects) object.mobility='fixed';
+    const initialShortfall=absorptionShortfall(predictRoom(p,'plan',full));
+    const high=await optimizeRoom(p,tables,options);
+    assert.equal(high.candidates.length,0);
+    assert.ok(high.treatments.length>0);
+    // Treatments can fully meet the revised living-room reverberation target.
+    assert.ok(initialShortfall>0 && high.absorptionShortfall<initialShortfall);
+    p.optimization.moveOnly=true;
+    const moveOnly=await optimizeRoom(p,tables,options);
+    assert.deepEqual(moveOnly.candidates,high.candidates);
+    assert.deepEqual(moveOnly.treatments,[]);
+    near(moveOnly.absorptionShortfall,initialShortfall);
+    assert.deepEqual((await treatmentSearch(p,tables,options)).treatments,[]);
+    p.optimization.moveOnly=false;
+    p.calibration={absorption:Array(6).fill(2)};
+    const {rt60,targetMin,targetMax}=predictRoom(p,'plan',full).physical;
+    assert.ok(rt60>=targetMin && rt60<=targetMax,`RT60 ${rt60} should be within ${targetMin}–${targetMax}`);
+    for(const object of p.objects.filter(o=>o.type==='speaker')) object.mobility='limited';
+    const normal=await optimizeRoom(p,tables,options);
+    assert.ok(normal.candidates.length>0);
+    assert.equal(normal.treatments.length,0);
+    assert.equal(normal.absorptionShortfall,0);
 });
 
 function nodeWorker() {
@@ -340,8 +550,18 @@ test('the independent optimizer receives a compact table and refines finalists w
     const engine=new RoomEngine(nodeWorker);t.after(()=>engine.dispose());
     const result=await engine.optimize(project,{mobile:true});
     assert.ok(result.candidates.length);
+    const baseline=await engine.predict(project,'plan',{mobile:true});
+    for(const candidate of result.candidates) assert.deepEqual(candidate.beforePhysical,baseline.physical);
     const best=result.candidates[0];Object.assign(project.plan,best.placements);
     near((await engine.predict(project,'plan',{mobile:true})).score,best.score,1e-5);
+    assert.ok(result.relaxations.length);
+    for(const relaxation of result.relaxations) {
+        assert.deepEqual(relaxation.beforePhysical,best.physical);
+        const next={...project,plan:{...project.plan,...relaxation.placements}};
+        assert.deepEqual(relaxation.physical,(await engine.predict(next,'plan',{mobile:true})).physical);
+        assert.ok(relaxation.effect?displayDelta(relaxation.effect.metric,relaxation.effect.before,relaxation.effect.after):
+            displayDelta('score',relaxation.beforeScore,relaxation.score));
+    }
     let started=false;
     const partial=await engine.optimize(project,{mobile:true,onProgress:value=>{
         if(value>0){started=true;engine.cancelOptimization();}

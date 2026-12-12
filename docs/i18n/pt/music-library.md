@@ -100,6 +100,16 @@ Selecione uma faixa, álbum, artista, gênero, subpasta, pasta, resultado de pes
 
 No PC, clique duas vezes na linha de uma faixa para reproduzir a partir dela, ou clique com o botão direito / abra **Mais** para ver as ações da faixa. No celular, toque em uma faixa para reproduzi-la ou mantenha pressionado para selecionar várias faixas.
 
+## Navegar com o teclado ou o direcional (D-pad)
+
+Use as teclas de seta e Enter para navegar pela Biblioteca de música e controlar a reprodução. O direcional de um controle remoto funciona da mesma forma quando o dispositivo reconhece o controle como um teclado.
+
+| Tecla | Ação |
+| --- | --- |
+| Setas | Mova-se entre itens e controles. Na linha de uma faixa, pressione a seta para a direita para chegar aos botões da linha. Pressione Enter em **Mais** para abrir o menu da faixa. |
+| Enter | Reproduza uma faixa, abra um item ou acione um controle. Pressione Enter no nome da faixa no player para abrir o menu dela. Para mudar a posição da reprodução ou o volume, pressione Enter no controle deslizante e ajuste com as setas para a esquerda ou para a direita. |
+| Escape, Voltar (Back) ou Backspace | Feche um menu ou volte à tela anterior. Na tela de detalhes, use Voltar ou Backspace para voltar sem precisar limpar a seleção primeiro. |
+
 ## Atualizar e reconectar pastas
 
 Use **Reescanear** após adicionar, remover, renomear ou editar tags de arquivos nas suas pastas de música. A nova varredura atualiza as faixas modificadas, remove do catálogo os arquivos excluídos e reconecta itens de playlists quando arquivos correspondentes são encontrados.

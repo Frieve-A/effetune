@@ -5,6 +5,7 @@ import { openDiagnosticDialog } from '../diagnostics/diagnostic-dialog.js';
 import { openPluginHostSettingsDialog } from './plugin-host-settings-dialog.js';
 import { isAndroidHost } from '../android/bridge.js';
 import { pluginHostFormatsLabel } from '../native/plugin-host-formats.js';
+import { isDpadControlVisible } from './dpad-navigation.js';
 
 const ANDROID_PRIVACY_POLICY_URL = 'https://effetune.frieve.com/docs/android-privacy.html';
 
@@ -68,7 +69,7 @@ export class StateManager {
 
         this.settingsMenuButton?.addEventListener('click', event => {
             event?.stopPropagation?.();
-            this.toggleSettingsMenu();
+            this.toggleSettingsMenu(event.detail === 0);
         });
 
         if (this.settingsMenu && typeof document.addEventListener === 'function') {
@@ -79,7 +80,8 @@ export class StateManager {
                 this.closeSettingsMenu();
             });
             document.addEventListener('keydown', event => {
-                if (event.key === 'Escape') {
+                if (event.key === 'Escape' && !event.defaultPrevented && this.settingsMenu.classList.contains('show')) {
+                    event.preventDefault();
                     this.closeSettingsMenu();
                 }
             });
@@ -232,14 +234,24 @@ export class StateManager {
         }
     }
 
-    toggleSettingsMenu() {
+    toggleSettingsMenu(focusFirst = false) {
         if (!this.settingsMenu) return;
+        if (this.settingsMenu.classList.contains('show')) {
+            this.closeSettingsMenu();
+            return;
+        }
         if (this.settingsMenu.hidden) this.settingsMenu.hidden = false;
-        this.settingsMenu.classList.toggle('show');
+        this.settingsMenu.classList.add('show');
+        if (focusFirst) {
+            Array.from(this.settingsMenu.querySelectorAll('.settings-menu-item:not(:disabled)'))
+                .find(isDpadControlVisible)?.focus();
+        }
     }
 
     closeSettingsMenu() {
+        const restoreFocus = this.settingsMenu?.contains(document.activeElement);
         this.settingsMenu?.classList.remove('show');
+        if (restoreFocus) this.settingsMenuButton?.focus();
     }
 
     openAudioConfig() {

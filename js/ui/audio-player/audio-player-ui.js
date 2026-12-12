@@ -120,7 +120,7 @@ export class AudioPlayerUI {
     this.videoGesture = null;
     this.videoPointer = null;
     this.onVideoKeyDown = event => {
-      if (event.key === 'Escape' && this.videoExpanded) {
+      if (event.key === 'Escape' && this.videoExpanded && !this.playerPopup?.contains(event.target)) {
         event.preventDefault();
         event.stopPropagation();
         this.setVideoExpanded(false);
@@ -142,6 +142,17 @@ export class AudioPlayerUI {
     this.isDisposed = false;
     this.documentRef = globalThis.document || null;
     this.onVisibilityChange = () => {
+      const player = this.container;
+      if (this.documentRef?.visibilityState === 'visible' && isIOSHost() && this.isMobileLayout() &&
+          this.documentRef.body?.classList.contains('view-player') && player?.isConnected && !this.videoExpanded) {
+        // After iOS unlock, WKWebView's scroll layer can disagree with the DOM offset and misdirect taps.
+        const { scrollTop } = player;
+        const overflow = player.style.overflow;
+        player.style.overflow = 'clip';
+        void player.scrollTop; // Update layout with the scroll layer disabled.
+        player.style.overflow = overflow;
+        player.scrollTop = scrollTop;
+      }
       this.refreshPowerUiScheduling();
       this.refreshVideoPlayback();
     };
@@ -175,11 +186,15 @@ export class AudioPlayerUI {
     addStateListener('currentTrack', (track) => {
       this.resetVideoGestures();
       this.updateVideoPresentation();
+      this.updateControlsState();
       this.handleCurrentTrackChange(track);
       this.notifyLibraryNowPlaying(track);
     });
 
-    addStateListener('playbackMode', () => this.updateVideoPresentation());
+    addStateListener('playbackMode', () => {
+      this.updateControlsState();
+      this.updateVideoPresentation();
+    });
 
     addStateListener('currentTrackName', () => {
       this.updateTrackDisplay();
@@ -288,7 +303,11 @@ export class AudioPlayerUI {
         (control === this.shuffleButton && state?.repeatMode === 'ONE');
     }
     if (this.seekBar) this.seekBar.disabled = state?.seekBarEnabled === false;
-    if (this.speedButton) this.speedButton.hidden = this.audioPlayer.isRemote === true;
+    if (this.speedButton) {
+      const fixedSpeed = this.audioPlayer.contextManager?.requiresNormalSpeed === true;
+      this.speedButton.hidden = this.audioPlayer.isRemote === true || fixedSpeed;
+      if (fixedSpeed && this.playerPopup?.getAttribute('data-kind') === 'speed') this.closePlayerPopup();
+    }
     if (this.audioPlayer.isRemote) {
       for (const item of this.playlistDisplay?.querySelectorAll('.player-playlist-item') ?? []) {
         item.disabled = !enabled || capabilities?.seekId !== true;
@@ -386,7 +405,7 @@ export class AudioPlayerUI {
     // Remote and Android native players advance without a local AudioContext.
     return !this.isDisposed && this._powerUiEnabled && !this.documentRef?.hidden &&
       state?.isPlaying === true && (this.audioPlayer.isRemote ||
-        this.audioPlayer.contextManager?.nativeQueueOwned === true || context?.state === 'running');
+        this.audioPlayer.contextManager?.nativeQueueOwned === true || (this.audioPlayer.audioManager?.processingContextState ?? context?.state) === 'running');
   }
 
   schedulePositionUpdate() {
@@ -447,6 +466,7 @@ export class AudioPlayerUI {
     // Create container
     const container = document.createElement('div');
     container.className = 'audio-player';
+    container.setAttribute('data-dpad-region', '');
     
     // Set initial play/pause and repeat icons based on state
     const ICON = PLAYER_ICONS;
@@ -570,7 +590,7 @@ export class AudioPlayerUI {
       this.openLibraryTrackMenu(event, this.getCurrentTrack(), this.audioPlayer.stateManager.getCurrentTrackIndex?.());
     });
     this.trackNameDisplay.addEventListener('keydown', event => {
-      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      if (event.key === 'Enter' || event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
         const track = this.getCurrentTrack();
         if (!track) return;
         event.preventDefault();
@@ -1445,11 +1465,17 @@ export class AudioPlayerUI {
     this.resetVideoGestures();
     this.videoExpanded = next;
     this.closePlayerPopup();
+    const hadPlayerFocus = this.container?.contains(this.documentRef?.activeElement);
     this.container?.setAttribute('data-video-expanded', String(next));
+    if (next) this.container?.setAttribute('data-dpad-trap', '');
+    else this.container?.removeAttribute('data-dpad-trap');
     this.mountContainerForLayout();
     this.updateVideoPresentation();
     this.hideVideoControls();
     this.showVideoControls();
+    if ((next || hadPlayerFocus) && !this.container?.contains(this.documentRef?.activeElement)) {
+      this.videoExpandButton?.focus({ preventScroll: true });
+    }
   }
 
   showVideoControls() {
@@ -1662,7 +1688,7 @@ export class AudioPlayerUI {
   }
 
   openSpeedPopup(runPlaybackCommand) {
-    if (!this.speedButton || this.speedButton.disabled) return;
+    if (!this.speedButton || this.speedButton.hidden || this.speedButton.disabled) return;
     if (this.playerPopup?.getAttribute('data-kind') === 'speed') {
       this.closePlayerPopup();
       return;
@@ -1713,7 +1739,8 @@ export class AudioPlayerUI {
       if (speed !== null) applySpeed(speed);
     });
     slider.addEventListener('keydown', event => {
-      const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+      if (!slider.hasAttribute('data-dpad-adjusting')) return;
+      const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (direction === undefined && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();
       const current = this.audioPlayer.stateManager?.getStateSnapshot?.()?.playbackSpeed ?? 1;
@@ -2104,7 +2131,7 @@ export class AudioPlayerUI {
       this.closePlayerPopup();
     };
     const closeOnKeyDown = event => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
         this.closePlayerPopup();
       }

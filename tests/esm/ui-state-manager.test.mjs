@@ -4,7 +4,7 @@ import test from 'node:test';
 import { StateManager } from '../../js/ui/state-manager.js';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 
-function createElement(id, calls) {
+function createElement(id, calls, documentRef) {
   return {
     id,
     textContent: '',
@@ -55,23 +55,27 @@ function createElement(id, calls) {
     getAttribute(name) {
       return this.attributes.get(name);
     },
-    click() {
-      return this.listeners.get('click')?.();
+    contains(node) {
+      for (let current = node; current; current = current.parentNode) {
+        if (current === this) return true;
+      }
+      return false;
+    },
+    focus() {
+      documentRef.activeElement = this;
+    },
+    checkVisibility() {
+      return !this.hidden;
+    },
+    click(detail = 1) {
+      return this.listeners.get('click')?.({ target: this, detail });
     }
   };
 }
 
 function createDocument(calls) {
   const elements = new Map();
-  for (const id of [
-    'errorDisplay',
-    'resetButton',
-    'shareButton',
-    'sampleRate',
-    'settingsMenuButton',
-    'settingsMenu',
-    'installAppElement',
-    'installAppButton',
+  const menuItemIds = [
     'configSettingsButton',
     'tourSettingsButton',
     'audioConfigSettingsButton',
@@ -80,12 +84,12 @@ function createDocument(calls) {
     'backupRestoreSettingsButton',
     'resetAudioSettingsButton',
     'webUpdateSettingsButton',
+    'installAppButton',
     'privacyPolicySettingsButton'
-  ]) {
-    elements.set(id, createElement(id, calls));
-  }
-  return {
+  ];
+  const documentRef = {
     elements,
+    activeElement: null,
     getElementById(id) {
       calls.push(['getElementById', id]);
       return elements.get(id) ?? null;
@@ -94,6 +98,17 @@ function createDocument(calls) {
       calls.push(['document.addEventListener', type, typeof listener]);
     }
   };
+  for (const id of [
+    'errorDisplay', 'resetButton', 'shareButton', 'sampleRate',
+    'settingsMenuButton', 'settingsMenu', 'installAppElement', ...menuItemIds
+  ]) {
+    elements.set(id, createElement(id, calls, documentRef));
+  }
+  const menu = elements.get('settingsMenu');
+  const menuItems = menuItemIds.map(id => elements.get(id));
+  for (const item of [elements.get('installAppElement'), ...menuItems]) item.parentNode = menu;
+  menu.querySelectorAll = () => menuItems.filter(item => !item.disabled);
+  return documentRef;
 }
 
 async function withStateGlobals(options, callback) {
@@ -330,6 +345,25 @@ test('settings gear always toggles the menu in Electron and hides web-only items
 
     manager.updateLabels();
     assert.equal(documentRef.elements.get('settingsMenu').hidden, false);
+  });
+});
+
+test('the settings menu focuses an available item from the keyboard and restores focus on close', async () => {
+  await withStateGlobals({}, async ({ documentRef }) => {
+    const manager = new StateManager({});
+    const { settingsMenuButton: trigger, configSettingsButton, tourSettingsButton, audioConfigSettingsButton } = manager;
+    configSettingsButton.hidden = true;
+    tourSettingsButton.disabled = true;
+    trigger.focus();
+
+    trigger.click();
+    assert.equal(documentRef.activeElement, trigger);
+    manager.closeSettingsMenu();
+    trigger.click(0);
+    assert.equal(documentRef.activeElement, audioConfigSettingsButton);
+
+    manager.closeSettingsMenu();
+    assert.equal(documentRef.activeElement, trigger);
   });
 });
 

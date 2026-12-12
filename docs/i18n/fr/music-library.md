@@ -101,6 +101,16 @@ Sélectionnez un morceau, un album, un artiste, un genre, un sous-dossier, un do
 
 Sur PC, double-cliquez sur une ligne de morceau pour lancer la lecture à partir de ce titre, ou faites un clic droit / ouvrez **Plus** pour accéder aux actions du morceau. Sur mobile, touchez un morceau pour le lire ou maintenez le doigt dessus pour sélectionner plusieurs morceaux.
 
+## Naviguer au clavier ou avec une croix directionnelle (D-pad)
+
+Utilisez les flèches et la touche Entrée pour parcourir la Bibliothèque musicale et contrôler la lecture. La croix directionnelle d’une télécommande reconnue comme clavier fonctionne de la même manière.
+
+| Touche | Action |
+| --- | --- |
+| Flèches | Déplacez-vous entre les éléments et les commandes. Sur la ligne d’un titre, appuyez sur la flèche droite pour atteindre ses boutons, puis sur Entrée sur **Plus** pour ouvrir le menu du titre. |
+| Entrée (Enter) | Lancez un titre, ouvrez un élément ou activez une commande. Appuyez sur Entrée sur le nom du titre dans le lecteur pour ouvrir son menu. Pour changer la position de lecture ou le volume, appuyez sur Entrée sur le curseur, puis utilisez les flèches gauche et droite. |
+| Échap, Retour (Back) ou Retour arrière (Backspace) | Fermez un menu ou revenez à l’écran précédent. Depuis la vue détaillée, Retour ou Retour arrière vous ramène à l’écran précédent sans avoir à désélectionner d’abord les éléments. |
+
 ## Mettre à jour et reconnecter les dossiers
 
 Utilisez **Analyser à nouveau** après avoir ajouté, supprimé, renommé ou modifié les tags de fichiers dans vos dossiers de musique. La nouvelle analyse met à jour les morceaux modifiés, retire les fichiers supprimés du catalogue et rattache automatiquement les entrées de listes de lecture lorsque des fichiers correspondants sont trouvés.

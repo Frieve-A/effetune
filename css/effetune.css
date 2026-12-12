@@ -78,31 +78,9 @@ body {
     padding: 20px;
     background-color: var(--et-surface-3);
     color: var(--et-text-primary);
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-app-region: no-drag;
-    -moz-user-select: none;
-    -ms-user-select: none;
     width: max-content;
     display: inline-block;
     transition: padding-left 0.3s ease;
-}
-
-/* Disable image dragging globally */
-img {
-    -webkit-user-drag: none;
-    -khtml-user-drag: none;
-    -moz-user-drag: none;
-    -o-user-drag: none;
-    user-drag: none;
-}
-
-/* Override user-select for input elements */
-input {
-    user-select: text;
-    -webkit-user-select: text;
-    -moz-user-select: text;
-    -ms-user-select: text;
 }
 
 label {
@@ -1140,6 +1118,19 @@ body.layout-mobile #pipelineStats {
     cursor: default;
 }
 
+/* Keyboard focus stays on the select while its list exposes the active option. */
+body:has(select[data-standard-select="true"][aria-expanded="true"]:focus-visible)
+    .standard-select-list[data-keyboard-active]:not([hidden]) .standard-select-option.active {
+    outline: 3px solid var(--et-text-primary);
+    outline-offset: -3px;
+    box-shadow: inset 0 0 12px color-mix(in srgb, var(--et-accent) 36%, transparent);
+}
+
+body:has(select[data-standard-select="true"][aria-expanded="true"]:focus-visible)
+    .standard-select-list[data-keyboard-active]:not([hidden]) .standard-select-option.active[aria-selected="true"] {
+    outline-color: light-dark(var(--et-on-accent), var(--et-base));
+}
+
 .standard-select-gradient-preview {
     display: inline-block;
     width: 44px;
@@ -1456,6 +1447,14 @@ body.layout-mobile #pipelineStats {
     cursor: pointer;
     font-size: 16px;
     transform: translate(0px, 1px);
+}
+
+.pipeline-item-header > .plugin-name {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .plugin-header-actions {
@@ -2553,11 +2552,6 @@ body.layout-mini-player .audio-player[data-mini-player="true"] .player-artwork-i
     cursor: pointer;
 }
 
-.player-speed-popup input:focus-visible {
-    outline: 2px solid var(--et-accent);
-    outline-offset: 1px;
-}
-
 .player-speed-custom {
     display: flex;
     flex-wrap: wrap;
@@ -3454,6 +3448,41 @@ body:not(.layout-mobile) .preset-dialog-user-row > .preset-dialog-rename-button 
     box-shadow: var(--et-control-hover-shadow), var(--et-focus-ring);
 }
 
+/* Inset focus indicators stay visible in scrolled lists and clipped toolbars. */
+body :is([data-dpad-region], [data-dpad-trap], [role="dialog"], [role="alertdialog"], [role="menu"], [id="browserView"])
+    :focus-visible:not(:disabled),
+.library-paged-folder-row:has(> .library-paged-folder-main:focus-visible)::after {
+    outline: 3px solid color-mix(in srgb, var(--et-text-primary), var(--et-accent) 18%);
+    outline-offset: -3px;
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--et-accent) 36%, transparent));
+}
+
+body :is([data-dpad-region], [data-dpad-trap], [role="dialog"], [role="alertdialog"], [role="menu"], [id="browserView"])
+    :is(input[type="checkbox"], input[type="radio"]):focus-visible {
+    outline-offset: 1px;
+}
+
+body:has(.standard-select-list[data-keyboard-active]:not([hidden]))
+    select[data-standard-select="true"][aria-expanded="true"]:focus-visible {
+    outline: none;
+    filter: none;
+}
+
+/* A second edge keeps focus legible over arbitrary artwork or video. */
+body :is(.library-album-open, .library-card-play, .player-video-expand, .visualizer-expand):focus-visible {
+    --et-focus-surface-shadow: inset 0 0 0 5px var(--et-base),
+        inset 0 0 14px color-mix(in srgb, var(--et-accent) var(--et-focus-glow-strength, 24%), transparent),
+        var(--et-focus-ring);
+}
+
+.library-album-open {
+    --et-focus-glow-strength: 36%;
+}
+
+body :is(.library-album-open, .player-video-expand, .visualizer-expand):focus-visible {
+    box-shadow: var(--et-focus-surface-shadow);
+}
+
 .tab-button.active,
 .view-switch-button.active,
 .network-output-button.active,
@@ -4293,7 +4322,6 @@ input[type="radio"]:disabled {
 .audio-config-dialog select:focus,
 .config-dialog select:focus,
 .config-select:focus {
-    outline: none !important;
     border-color: var(--et-accent) !important;
     box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.24), var(--et-focus-ring) !important;
 }
@@ -4493,23 +4521,56 @@ input[type="radio"]:disabled {
 }
 
 .ios-au-parameters[open] {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
     width: min(480px, calc(100% - 2rem));
     max-height: calc(100dvh - 3rem);
+    padding: 16px;
     gap: 0.85rem;
+    overflow: hidden;
+    color: var(--et-text-primary);
+    background: var(--et-panel-gradient);
+    border: 1px solid var(--et-border-strong);
+    border-radius: 10px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
 }
 
 .ios-au-parameters::backdrop {
     background: rgba(0, 0, 0, 0.62);
 }
 
-.ios-au-parameters .parameter-row {
+.ios-au-parameters > header {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: 10px;
 }
 
-.ios-au-parameters input {
-    width: 8rem;
-    max-width: 45%;
+.ios-au-parameters > header h2 {
+    margin: 0;
+    font-size: 1.125rem;
+    overflow-wrap: anywhere;
+}
+
+.ios-au-parameter-list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 3px;
+}
+
+.ios-au-parameter-list > .parameter-row {
+    flex-shrink: 0;
+}
+
+.ios-au-parameter-list .parameter-row > label:first-child {
+    height: auto;
+    overflow-wrap: anywhere;
+}
+
+.ios-au-parameters > [role="status"]:empty {
+    display: none;
 }
 
 .plugin-host-settings-status {
@@ -4968,9 +5029,7 @@ body.view-browser .double-blind-test { display: none !important; }
     user-select: text;
 }
 .browser-address:focus-visible {
-    outline: none;
     border-color: var(--et-accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--et-accent) 20%, transparent);
 }
 .browser-content { position: relative; flex: 1; min-height: 0; }
 .browser-status {
@@ -5215,7 +5274,7 @@ body .audio-player .player-video-expand.ios-video-pip {
 }
 
 body .audio-player[data-video-expanded="true"][data-video="true"] .player-video-expand.ios-video-pip {
-    right: calc(var(--video-safe-right) + 48px);
+    right: calc(max(12px, var(--video-safe-right)) + 48px);
 }
 
 .ios-pip-source {

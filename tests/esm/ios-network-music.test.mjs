@@ -648,6 +648,34 @@ test('iOS retries a transient setup error after 30 seconds, cancels on deselecti
   assert.notEqual(api.sessions.get(ids[0]).generation, old);
   assert.equal(opens(ids[1]), 1);
   assert.equal(opens(ids[2]), 0);
+  // Play succeeded, but the receiver never fetched the stream.
+  t.mock.timers.tick(30000);
+  assert.equal(api.sessions.get(ids[0]).state, 'unreachable');
+  assert.equal(api.status().syncing, false);
+  t.mock.timers.tick(30000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(opens(ids[0]), 3);
+});
+
+test('iOS retries a Cast receiver that never fetches the opened stream', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { win, bridge, requests } = environment();
+  const cast = { id: 'cast:one', address: '192.168.1.8', name: 'One' };
+  bridge.request = async (name, args) => {
+    requests.push({ name, args });
+    return name === 'stream.castDevices' ? [cast] : 'http://192.168.1.5/live/test';
+  };
+  const api = new IOSNetworkOutput(bridge, win);
+  t.after(() => api.dispose());
+  await api.setConfiguration({ enabled: true, targets: [{ id: cast.id, type: 'cast', enabled: true }] });
+  await api.updateRoute({ active: true, revision: 1 });
+  t.mock.timers.tick(29999);
+  assert.equal(api.sessions.get(cast.id).state, 'connecting');
+  t.mock.timers.tick(1);
+  assert.equal(api.sessions.get(cast.id).state, 'unreachable');
+  assert.equal(api.status().syncing, false);
+  t.mock.timers.tick(30000);
+  assert.equal(requests.filter(r => r.name === 'stream.open').length, 2);
 });
 
 test('the first Cast selection replaces a target restored at startup', async t => {

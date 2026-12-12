@@ -81,8 +81,8 @@
     "electron": "^45.6.1",
     "electron-builder": "^26.18.1",
     "esbuild": "^0.28.2",
-    "eslint": "^10.14.0",
-    "playwright": "^1.65.0",
+    "eslint": "^10.17.0",
+    "playwright": "^1.66.0",
     "rimraf": "^6.1.4"
   },
   "build": {
@@ -419,20 +419,25 @@
     "npmRebuild": false
   },
   "dependencies": {
-    "@mediabunny/flac-encoder": "1.66.5",
+    "@mediabunny/flac-encoder": "1.66.7",
     "bonjour-service": "1.4.4",
     "electron-updater": "6.8.11",
-    "mediabunny": "1.66.5",
-    "music-metadata": "^13.0.1",
+    "mediabunny": "1.66.7",
+    "music-metadata": "^13.3.0",
     "qrcode-generator": "^2.0.4",
     "strtok3": "^10.7.0",
     "ws": "^8.22.1"
   },
   "overrides": {
-    "minimatch@9 || 10": "11.0.10",
-    "tar@7": "8.1.1",
+    "minimatch@9": "11.0.12",
+    "minimatch@10": "11.0.12",
+    "tar@7": "8.1.7",
     "@electron/get": {
       "global-agent": "4.1.8"
+    },
+    "@electron/asar": "4.3.4",
+    "rimraf@2": {
+      "glob": "14.0.9"
     }
   }
 }

@@ -1,6 +1,7 @@
 #include "device/null/null_device.h"
 #include "frame.h"
 #include "host/file_fifo.h"
+#include "host/io_pipeline.h"
 #include "host/pipeline.h"
 #include "pffft.h"
 #include "registry.h"
@@ -509,6 +510,42 @@ bool rendersLargeDevicePeriod() {
          session.position() > session.maxBlock();
 }
 
+bool routesResamplingQuality() {
+  FileFifo file;
+  Session session;
+  session.setFileInput(&file);
+  constexpr auto quality = ResamplerQuality::High;
+  SessionFormat format{48000, 1, 1, 128, 96000, 44100, quality};
+  if (!session.open(format))
+    return false;
+  const auto checkDelays = [&](unsigned generation) {
+    Resampler output(1, format.sampleRate, format.deviceRate, false, quality);
+    Resampler feed(1, format.sampleRate, format.sampleRate, true, quality);
+    Resampler capture(1, format.captureRate, format.sampleRate, true, quality);
+    const FileFifo::TrackInfo track{generation, 1, 0, format.captureRate, 1, 1};
+    if (!file.start(track, false))
+      return false;
+    float sample = 0;
+    file.mix(&sample, 1, 1, 0, nullptr, nullptr);
+    Resampler trackConverter(1, track.rate, format.sampleRate, false, quality);
+    return session.io()->outputDelayFrames() == output.delayInputFrames() &&
+           session.feed().delayInputFrames() == feed.delayInputFrames() &&
+           session.capture().delayInputFrames() == capture.delayInputFrames() &&
+           file.snapshot().converterDelay ==
+               trackConverter.delayInputFrames() / trackConverter.inputPerOutput();
+  };
+  if (!checkDelays(1) || !session.startParallel(false))
+    return false;
+  auto &branch = *session.branch(1);
+  Resampler standard(1, format.sampleRate, format.deviceRate);
+  if (branch.format().resamplerQuality != ResamplerQuality::Standard ||
+      branch.io()->outputDelayFrames() != standard.delayInputFrames())
+    return false;
+  format.deviceRate = 44100;
+  format.captureRate = 96000;
+  return session.reconfigureDevice(format) && checkDelays(2);
+}
+
 bool observesPhysicalRender() {
   Session session;
   if (!session.open({48000, 0, 2, 128}))
@@ -852,6 +889,10 @@ int main() {
   }
   if (!loadsIrAsset(false, true)) {
     std::cerr << "A skipped effect could not rebuild its cached impulse response\n";
+    return 1;
+  }
+  if (!routesResamplingQuality()) {
+    std::cerr << "Session resampling quality did not reach the expected converters\n";
     return 1;
   }
   if (!keepsWetHistoryWhileBypassed() || !preservesRamp() || !loadsIrAsset(false) ||

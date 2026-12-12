@@ -45,7 +45,7 @@ test('measurement shared layout keeps actions, history and analysis selectors st
             }
             const filename = path.resolve(root, '.' + decodeURIComponent(url.pathname));
             if (!filename.startsWith(root)) return route.abort();
-            if (url.pathname === '/features/measurement/app.js') return route.fulfill({ body: '', contentType: 'text/javascript' });
+            if (url.pathname === '/features/measurement/app.js') return route.fulfill({ body: 'export function returnFromMeasurement() {}', contentType: 'text/javascript' });
             try { await route.fulfill({ body: await fs.readFile(filename), contentType: mime[path.extname(filename)] || 'application/octet-stream' }); }
             catch { await route.fulfill({ status: 404, body: '' }); }
         });
@@ -469,6 +469,38 @@ test('measurement shared layout keeps actions, history and analysis selectors st
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.equal(await page.locator('#frequencyAnalysisReadout').textContent(), wrappedReadout, 'wrapping keyboard text does not redraw and clear its graph');
         if (screenshotDir) await page.locator('#frequencyAnalysisPanel').screenshot({ path: path.join(screenshotDir, 'narrow-wrapped-readout.png') });
+
+        await page.setViewportSize({ width: 1450, height: 650 });
+        await page.waitForFunction(() => !document.body.classList.contains('layout-mobile'));
+        await page.evaluate(() => {
+            const { ui, storage, measurement } = window.analysisFixture;
+            storage.measurements = [measurement, ...Array.from({ length: 15 }, (_, index) => ({
+                ...measurement, id: `history-${index}`, name: `Saved measurement ${index}`
+            }))];
+            ui.updateMeasurementList();
+        });
+        const historyItem = page.locator('#measurementList [data-id="history-6"]');
+        const leftScrollTop = await historyItem.evaluate(item => {
+            const pane = item.closest('.left-pane');
+            pane.scrollTop = item.getBoundingClientRect().top - pane.getBoundingClientRect().top - 30;
+            return pane.scrollTop;
+        });
+        assert.ok(leftScrollTop > 0, 'The history scrolls within the left pane');
+        const rightScrollTop = await page.locator('.main-content').evaluate(pane => {
+            pane.scrollTop = 300;
+            return pane.scrollTop;
+        });
+        assert.ok(rightScrollTop > 0, 'The results scroll within the right pane');
+        const scrollPositions = () => page.evaluate(() => ({
+            left: document.querySelector('.left-pane').scrollTop,
+            right: document.querySelector('.main-content').scrollTop,
+            page: window.scrollY
+        }));
+        assert.deepEqual(await scrollPositions(), { left: leftScrollTop, right: rightScrollTop, page: 0 });
+        await historyItem.getByText('Saved measurement 6', { exact: true }).click();
+        assert.equal(await page.locator('.measurement-item.selected').getAttribute('data-id'), 'history-6');
+        assert.deepEqual(await scrollPositions(), { left: leftScrollTop, right: 0, page: 0 });
+
         if (screenshotDir) await fs.writeFile(path.join(screenshotDir, 'coordinates.json'), JSON.stringify(evidence, null, 2));
         assert.deepEqual(errors, []);
     } finally { await browser.close(); }

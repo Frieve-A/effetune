@@ -166,12 +166,10 @@ body.layout-mobile .mobile-plugin-list-close svg {
     flex: 0 0 auto;
 }
 
-body.layout-mobile .mobile-menu-button:focus-visible,
 body.layout-mobile .mobile-mini-button:focus-visible,
 body.layout-mobile .mobile-mini-open-music:focus-visible,
 body.layout-mobile .mobile-plugin-fab:focus-visible,
-body.layout-mobile .mobile-plugin-list-close:focus-visible,
-body.layout-mobile .mobile-bottom-button:focus-visible {
+body.layout-mobile .mobile-plugin-list-close:focus-visible {
     outline: 2px solid var(--et-accent);
     outline-offset: 2px;
 }
@@ -904,13 +902,9 @@ body.layout-mobile .pipeline-item-header .toggle-button.off::before {
 }
 
 body.layout-mobile .pipeline-item-header .plugin-name {
-    flex: 1 1 0;
-    min-width: 0;
     min-height: 40px;
-    display: flex;
-    align-items: center;
+    align-content: center;
     line-height: 20px;
-    overflow-wrap: anywhere;
 }
 
 body.layout-mobile .pipeline-item-header > .lock-button,

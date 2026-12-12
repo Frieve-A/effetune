@@ -14,6 +14,7 @@ import { isIOSHost } from '../ios/bridge.js';
 
 export const WEB_APP_CONFIG_KEY = 'effetune_app_config';
 export const WEB_AUDIO_PREFERENCES_KEY = 'effetune_audio_preferences';
+export const IOS_DEFAULT_SAMPLE_RATE = 48000;
 export const WEB_AUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   audioDriver: 'standard',
   inputDeviceId: 'default',
@@ -532,7 +533,7 @@ export async function saveWebPowerSavingSettings(partialPowerSaving, options = {
 export function loadWebAudioPreferences() {
   const preferences = readObject(getLocalStorage(), WEB_AUDIO_PREFERENCES_KEY, null);
   if (preferences) return normalizeWebAudioPreferences(preferences);
-  return isIOSHost() ? normalizeWebAudioPreferences({ inputDeviceId: NO_AUDIO_INPUT_DEVICE_ID, sampleRate: 48000 }) : null;
+  return isIOSHost() ? normalizeWebAudioPreferences({ inputDeviceId: NO_AUDIO_INPUT_DEVICE_ID, sampleRate: IOS_DEFAULT_SAMPLE_RATE }) : null;
 }
 
 export function normalizeWebAudioPreferences(preferences) {

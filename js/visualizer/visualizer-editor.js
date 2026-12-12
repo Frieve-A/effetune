@@ -881,7 +881,7 @@ export class VisualizerEditor {
                 (analogMeter && ['sc', 'ln', 'ls', 'dc'].includes(key)) || (rhythm && key === 'sp') || (guitar && key === 'ro') ? Number(value) : value;
             // Mode, Detector, and dial choices decide which Analog Meter parameters apply; Peak toggles Peak Hold/Fall Time;
             // a fixed Root enables the Scale Guide.
-            this.changed((analogMeter && ['md', 'sc', 'de', 'dc'].includes(key)) || key === 'pk' || (guitar && key === 'ro') || key === 'lyricsView' || key === 'lyricsMotion' || key === 'lyricsPart' ||
+            this.changed((analogMeter && ['md', 'sc', 'de', 'dc'].includes(key)) || (item.type === 'stereo' && key === 'dm') || key === 'pk' || (guitar && key === 'ro') || key === 'lyricsView' || key === 'lyricsMotion' || key === 'lyricsPart' ||
                 (item.type === 'midi' && ['showControllers', 'knobStyle', 'flashChanges', 'keyboardColor', 'showKeyboard', 'showLevel'].includes(key)));
         };
         const disabled = key => (midiMode && item.type === 'guitar' && ['th', 'cf'].includes(key)) ||
@@ -1064,6 +1064,15 @@ export class VisualizerEditor {
             }
         } else if (item.type === 'stereo') {
             range('wt', 'Window', 0.01, 1, 0.001, 'ms', 1000);
+            select('dm', 'Display', [
+                ['classic', this.t('visualizer.paramChoice.classicDots', 'Classic dots')],
+                ['dots', this.t('visualizer.paramChoice.crtDots', 'CRT dots')],
+                ['lissajous', this.t('visualizer.paramChoice.crtLissajous', 'CRT Lissajous')]
+            ]);
+            if (params.dm !== 'classic') {
+                this.field(parent, this.t('visualizer.param.traceDecay', 'Decay'), 'range', params.dc,
+                    value => update('dc', value), { min: 1, max: 1000, step: 1, unit: 'ms' });
+            }
             peakControls(1);
             check('showCorrelation', 'Correlation');
             check('showBalance', 'Balance');

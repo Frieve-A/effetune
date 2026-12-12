@@ -18,7 +18,7 @@ import {
     sweepH3View,
     sweepStaticView
 } from '../../js/utils/measurement-dsp/speaker-distortion/index.js';
-import { LIMIT_OPACITY, chartBands } from './speaker-distortion-chart.js';
+import { LIMIT_OPACITY, chartBands, singleToneItems, sweepSpan } from './speaker-distortion-chart.js';
 import {
     classFigure,
     formatDb,
@@ -501,21 +501,6 @@ export function chartH(model, entry, resolution, t, unmasked = false) {
 
 // Expected single-tone lines per Filter Length, dotted like chart E's predicted lines.
 const SINGLE_TONE_LENGTHS = [['short', 'analysis:diagShort', '--sdc-l0'], ['long', 'analysis:diagLong', '--sdc-l12']];
-// Half the 1/24-octave spacing of the sweep points.
-const SWEEP_HALF_STEP = 2 ** (1 / 48);
-
-/**
- * Span { lo, hi } of sweep point k: halfway (geometric mean) to its neighbours, so neighbouring points share an
- * edge although the rounded frequencies are not evenly spaced; the outer edges of the first and last point lie
- * half a step out.
- */
-function sweepSpan(frequencies, k) {
-    const f = frequencies[k];
-    return {
-        lo: k > 0 ? Math.sqrt(frequencies[k - 1] * f) : f / SWEEP_HALF_STEP,
-        hi: k < frequencies.length - 1 ? Math.sqrt(f * frequencies[k + 1]) : f * SWEEP_HALF_STEP
-    };
-}
 
 /**
  * One harmonic of single tones of the set Signal Level sweep against the fundamental: measured without the
@@ -529,23 +514,12 @@ function singleToneChart(entry, viewOf, color, expected, noFitKey, t) {
         items.push({ kind: 'note', text: t('analysis:diagChannelFailed') });
     } else {
         const view = viewOf(entry.sweep, null);
-        const at = (k, y) => (y === null ? null
-            : { x: view.frequencies[k], ...sweepSpan(view.frequencies, k), y });
-        const series = values => values.map((y, k) => at(k, y));
-        const measured = series(view.measured);
-        const floor = {
-            kind: 'area', color: '--sdc-lim', opacity: LIMIT_OPACITY,
-            points: view.noise.map((top, k) => (top === null ? null : { ...at(k, top), top, bottom: -Infinity }))
-        };
         const lines = expected.filter(line => line.response)
-            .map(line => ({ ...line, points: series(viewOf(entry.sweep, line.response).expected) }));
-        items.push(floor, curve(measured, color, 2.4));
-        for (const line of lines) items.push(curve(line.points, line.color, 2.2, '2 3'));
-        items.push(legend(t('analysis:diagLegendSingleToneMeasured'), color, 2.4, null, measured));
-        for (const line of lines) items.push(legend(line.text, line.color, 2.2, '2 3', line.points));
-        items.push({ kind: 'legend', text: t('analysis:diagLegendNoiseFloor'), color: '--sdc-lim', opacity: LIMIT_OPACITY,
-            square: true, points: floor.points });
-        if (!isDrawn(measured)) items.push({ kind: 'note', text: t('analysis:diagNotEnoughSignal') });
+            .map(line => ({ ...line, values: viewOf(entry.sweep, line.response).expected }));
+        items.push(...singleToneItems(view, color, lines, {
+            measured: t('analysis:diagLegendSingleToneMeasured'), floor: t('analysis:diagLegendNoiseFloor')
+        }));
+        if (!isDrawn(view.measured)) items.push({ kind: 'note', text: t('analysis:diagNotEnoughSignal') });
         else if (!lines.length) note = t(noFitKey);
     }
     return {

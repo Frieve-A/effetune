@@ -10,7 +10,7 @@ Añade un efecto Audio Unit para ajustar el sonido de la reproducción o toca un
 
 **iPhone y iPad (versión en desarrollo).** Instala la app de iOS que ofrece el efecto o instrumento AUv3 y añádelo desde la lista de Audio Units de EffeTune. Cada instancia utiliza uno o dos canales. Core Audio es el controlador predeterminado en iOS. Las instrucciones de procesamiento de archivos según el controlador que aparecen a continuación corresponden a macOS.
 
-En iPhone y iPad, **Editor** abre la interfaz del plug-in si tiene una propia. Con Core Audio, toca **Parámetros** para ajustar sus controles directamente. Si el plug-in carece de interfaz propia, esos controles se abren con **Editor**.
+En iPhone y iPad, **Editor** abre la interfaz del plug-in si tiene una propia. Con Core Audio, toca **Parameters** para ajustar sus controles directamente. Si el plug-in carece de interfaz propia, esos controles se abren con **Editor**.
 
 ## macOS · Requisitos
 

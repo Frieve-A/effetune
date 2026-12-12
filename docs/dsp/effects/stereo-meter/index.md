@@ -41,9 +41,7 @@ A fascinating visualization tool that lets you see how your music creates a sens
   - Top/Bottom: Sound shared by left and right channels, such as centered or mono-like content
   - Left/Right: Difference or out-of-phase content between the channels
   - Sounds that are much stronger on one side can appear toward the labeled corners
-  - Green dots dance with the current music
-  - White line traces the musical peaks
-  - The white peak line decays with every audio sample, so its movement stays consistent regardless of the audio processing block size
+  - Slow or repeated passes make the trace brighter. The peak outline shrinks as peaks decay.
 - **Correlation Bar** (Left side)
   - Shows left/right channel correlation
   - Top (+1.0): Left and right are nearly the same, often sounding centered
@@ -67,7 +65,10 @@ A fascinating visualization tool that lets you see how your music creates a sens
   - Lower values: See quick musical changes
   - Higher values: See overall sound patterns
   - Default: 100 ms works well for most music
-- **Gain** (0-24 dB; default 0 dB) - Enlarges only the dots and peak line in the diamond. Raise it to see quieter patterns more clearly. It does not change the sound or the correlation and balance readings.
+- **Decay** (1–1000 ms) - Sets the time for a single point or segment to fade to 10% brightness (default 20 ms). Shorten it to see recent movement or lengthen it for a longer trail. **Window** cuts off older samples even if they are still bright.
+- **Gain** (0-24 dB; default 0 dB) - Enlarges only the trace and peak line in the diamond. Raise it to see quieter patterns more clearly. It does not change the sound or the correlation and balance readings.
+- **Display** - **Dots** (default) plots each sample separately. **Lissajous** connects consecutive samples with straight lines. Try a shorter **Window** if the lines overlap too much.
+- **Peak** - Show or hide the outline of recent peaks in each direction. On by default.
 
 ### Enjoying Your Music
 1. **Watch Different Styles**

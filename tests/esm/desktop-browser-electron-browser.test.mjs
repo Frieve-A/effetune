@@ -198,9 +198,30 @@ function fixtureToneLevels(measurement) {
   return [measurement.tones[0][0], measurement.tones[1][1]];
 }
 
+async function startMeasuredFixture(application, page, deviceId) {
+  if (deviceId) {
+    await page.evaluate(id => {
+      const { audioContext, ioManager } = window.audioManager;
+      const sinkId = ioManager.audioContextSinkMode ? audioContext.sinkId : ioManager.audioElement?.sinkId;
+      if (sinkId !== id || ioManager.currentOutputDeviceId !== id) {
+        throw new Error('The requested virtual output is not the active playback device.');
+      }
+      ioManager.outputGainNode.gain.value = 1;
+    }, deviceId);
+  }
+  return browserEvaluate(application, 'startFixture()');
+}
+
 test('desktop Browser captures HTTP and MSE playback through the production DSP and owns its resources', {
   timeout: 100_000
 }, async t => {
+  const outputLabel = process.env.EFFETUNE_TEST_AUDIO_OUTPUT;
+  const inputLabel = process.env.EFFETUNE_TEST_AUDIO_INPUT;
+  const virtualAudio = outputLabel !== undefined || inputLabel !== undefined;
+  if (virtualAudio) {
+    assert.ok(outputLabel?.trim() && inputLabel?.trim(),
+      'Set both EFFETUNE_TEST_AUDIO_OUTPUT and EFFETUNE_TEST_AUDIO_INPUT to exact device labels.');
+  }
   const profile = await realpath(await mkdtemp(path.join(os.tmpdir(), 'effetune-desktop-browser-')));
   const fixture = await startFixture();
   let application;
@@ -230,7 +251,10 @@ test('desktop Browser captures HTTP and MSE playback through the production DSP 
       onboardingTourShown: true, language: 'en', checkForUpdatesOnStartup: false,
     }));
     await writeFile(path.join(profile, 'audio-preferences.json'), JSON.stringify({
-      inputDeviceId: '__effetune_no_audio_input__', sampleRate: 48000, outputDeviceId: 'default'
+      inputDeviceId: '__effetune_no_audio_input__', sampleRate: 48000,
+      // Reconnection and reset resolve the same endpoint from these isolated preferences.
+      outputDeviceId: virtualAudio ? '__effetune_test_audio_output__' : 'default',
+      ...(virtualAudio && { outputDeviceLabel: outputLabel })
     }));
     ({ application, page } = await launch(profile, fixture.origin));
     await page.locator('#browserButton').click();
@@ -267,25 +291,36 @@ test('desktop Browser captures HTTP and MSE playback through the production DSP 
     assert.equal(settings.noiseSuppression, false);
     assert.equal(settings.autoGainControl, false);
     stage('first-click live stereo capture');
-    await page.evaluate(async () => {
+    await page.evaluate(async useVirtualAudio => {
       window.audioManager.pipelineA = [];
       await window.audioManager.setPipeline([]);
-      window.audioManager.ioManager.outputGainNode.gain.value = 1;
-    });
+      window.audioManager.ioManager.outputGainNode.gain.value = useVirtualAudio ? 0 : 1;
+    }, virtualAudio);
 
     await page.evaluate(url => window.electronAPI.browser.navigate(url), `${fixture.origin}/source`);
-    await browserEvaluate(application, 'startFixture()');
+    if (!virtualAudio) await startMeasuredFixture(application, page);
     // Probe the visible, permission-granted app, not the hidden observer document.
-    const hasAudioOutput = await page.evaluate(async () =>
+    const hasAudioOutput = virtualAudio || await page.evaluate(async () =>
       (await navigator.mediaDevices.enumerateDevices()).some(device => device.kind === 'audiooutput'));
+    const outputDeviceId = virtualAudio ? await page.evaluate(async label => {
+      const outputs = (await navigator.mediaDevices.enumerateDevices()).filter(({ kind, deviceId, label: name }) =>
+        kind === 'audiooutput' && deviceId && deviceId !== 'default' && deviceId !== 'communications' && name === label);
+      if (outputs.length !== 1) throw new Error(`Expected one output named ${JSON.stringify(label)}, found ${outputs.length}.`);
+      const { deviceId } = outputs[0];
+      if (!await window.audioManager.ioManager.reapplyOutputDevice(deviceId)) {
+        throw new Error(`Could not select virtual output ${JSON.stringify(label)}.`);
+      }
+      return deviceId;
+    }, outputLabel) : null;
     if (hasAudioOutput) {
-      const observerSettings = await application.evaluate(() => globalThis.browserFixture.createObserver());
+      const observerSettings = await application.evaluate((_electron, label) => globalThis.browserFixture.createObserver(label), inputLabel ?? null);
       assert.equal(observerSettings.channelCount, 2);
     }
+    if (virtualAudio) await startMeasuredFixture(application, page, outputDeviceId);
     await installMeters(page);
     await page.waitForTimeout(500);
     const unity = await page.evaluate(() => browserTestMeters.measure());
-    const physicalUnity = hasAudioOutput ? await application.evaluate(() => globalThis.browserFixture.measureOutput()) : null;
+    const observedUnity = hasAudioOutput ? await application.evaluate(() => globalThis.browserFixture.measureOutput()) : null;
     assert.ok(unity.input.every(value => value > 0.005), `live input: ${JSON.stringify(unity)}`);
     assertRatio(unity.output, unity.input, [1, 1], 0.04, 'unity DSP');
     stage('HTTP input and unity DSP');
@@ -304,14 +339,14 @@ test('desktop Browser captures HTTP and MSE playback through the production DSP 
     await installMeters(page);
     await page.waitForTimeout(350);
     const processed = await page.evaluate(() => browserTestMeters.measure());
-    const physicalProcessed = hasAudioOutput ? await application.evaluate(() => globalThis.browserFixture.measureOutput()) : null;
+    const observedProcessed = hasAudioOutput ? await application.evaluate(() => globalThis.browserFixture.measureOutput()) : null;
     assertRatio(processed.output, processed.input, [0.5, 0.25], 0.03, 'left/right production Volume processing');
     stage('independent left/right DSP gains');
 
     await page.evaluate(() => { window.audioManager.ioManager.outputGainNode.gain.value = 0; });
     await page.waitForTimeout(350);
     const zero = await page.evaluate(() => browserTestMeters.measure());
-    const physicalZero = hasAudioOutput ? await application.evaluate(() => globalThis.browserFixture.measureOutput()) : null;
+    const observedZero = hasAudioOutput ? await application.evaluate(() => globalThis.browserFixture.measureOutput()) : null;
     assertRatio(zero.input, unity.input, [1, 1], 0.04, 'input survives output mute without feedback');
     assert.ok(zero.output.every(value => value === 0));
     stage('zero processing output preserves live input');
@@ -324,7 +359,7 @@ test('desktop Browser captures HTTP and MSE playback through the production DSP 
     await installMeters(page);
     assert.equal(await page.evaluate(() => window.uiManager.browserView.input.selected), true);
     await page.evaluate(url => window.electronAPI.browser.navigate(url), `${fixture.origin}/source?mse=1`);
-    await browserEvaluate(application, 'startFixture()');
+    await startMeasuredFixture(application, page, outputDeviceId);
     await page.waitForTimeout(350);
     const mse = await page.evaluate(() => browserTestMeters.measure());
     assert.ok(mse.input.every(value => value > 0.005), 'MSE supplies live stereo audio');
@@ -408,17 +443,19 @@ test('desktop Browser captures HTTP and MSE playback through the production DSP 
     assert.match(await browserEvaluate(application, 'document.cookie'), /browserFixture=present/);
     stage('restart cookie, bookmark and start-page persistence');
     t.diagnostic(JSON.stringify({ versions: await application.evaluate(() => process.versions), unity, processed, mse,
-      physicalUnity, physicalProcessed, physicalZero }));
-    await t.test('physical output preserves DSP gains without direct sound leakage', {
+      outputMeasurement: virtualAudio ? 'virtual-device' : 'system-loopback', observedUnity, observedProcessed, observedZero }));
+    await t.test(virtualAudio ? 'virtual output preserves DSP gains and mutes at zero gain' :
+      'physical output preserves DSP gains without direct sound leakage', {
       skip: hasAudioOutput ? false : 'System-loopback measurement requires an available audio output device.'
     }, () => {
-      const reference = fixtureToneLevels(physicalUnity);
+      const reference = fixtureToneLevels(observedUnity);
       assert.ok(reference.every(value => value > 0.0001), 'output observer must hear both fixture tones');
-      assertRatio(fixtureToneLevels(physicalProcessed), reference, [0.5, 0.25], 0.1,
-        'physical fixture tones without double playback');
-      assert.ok(fixtureToneLevels(physicalZero).every((value, index) => value < reference[index] * 0.03),
-        `no fixture tone leakage at zero processing gain: ${JSON.stringify({ physicalZero, physicalUnity })}`);
-      stage('physical fixture-tone gains and direct-sound suppression');
+      assertRatio(fixtureToneLevels(observedProcessed), reference, [0.5, 0.25], 0.1,
+        virtualAudio ? 'virtual fixture-tone gains' : 'physical fixture tones without double playback');
+      const muteCheck = virtualAudio ? 'virtual output mutes at zero processing gain' : 'no fixture tone leakage at zero processing gain';
+      assert.ok(fixtureToneLevels(observedZero).every((value, index) => value < reference[index] * 0.03),
+        `${muteCheck}: ${JSON.stringify({ observedZero, observedUnity })}`);
+      stage(virtualAudio ? 'virtual fixture-tone gains and mute' : 'physical fixture-tone gains and direct-sound suppression');
     });
   } finally {
     clearTimeout(deadline);

@@ -96,6 +96,10 @@ class FakeElement {
     return this._innerHTML;
   }
 
+  focus() {
+    this.ownerDocument.activeElement = this;
+  }
+
   appendChild(child) {
     child.parentNode = this;
     this.children.push(child);
@@ -422,7 +426,7 @@ async function withIntegrationGlobals(options, callback) {
 }
 
 test('web environment delegates safely and detects Electron changes', async () => {
-  await withIntegrationGlobals({}, async ({ instance, windowRef, navigatorRef }) => {
+  await withIntegrationGlobals({}, async ({ instance, windowRef, documentRef, navigatorRef }) => {
     assert.equal(instance.isElectron, false);
     instance.addDragDropDebugHandler();
 
@@ -464,6 +468,7 @@ test('web environment delegates safely and detects Electron changes', async () =
       language: 'en'
     });
     assert.equal(await instance.showConfigDialog(), undefined);
+    assert.equal(documentRef.activeElement.id, 'config-category-general');
 
     assert.equal(instance.isElectronEnvironment(), false);
     navigatorRef.userAgent = 'Effetune Electron/30.0';

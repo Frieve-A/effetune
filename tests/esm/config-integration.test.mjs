@@ -1802,7 +1802,14 @@ test('showConfigDialog supports last/default startup states and Escape close', a
   });
 
   await withGlobals({ window: lastStartup.window, document: lastStartup.document }, async () => {
+    const settingsButton = lastStartup.document.createElement('button');
+    settingsButton.id = 'settingsMenuButton';
+    lastStartup.document.elementsById.set(settingsButton.id, settingsButton);
     await showConfigDialog(true, null);
+    const dialog = lastStartup.document.body.children[0];
+    assert.equal(dialog.getAttribute('role'), 'dialog');
+    assert.equal(dialog.getAttribute('aria-modal'), 'true');
+    assert.equal(lastStartup.document.activeElement, lastStartup.document.getElementById('config-category-general'));
     assert.equal(lastStartup.document.getElementById('pl-last').checked, true);
     assert.equal(lastStartup.document.getElementById('tray').checked, true);
     const tray = lastStartup.document.getElementById('tray');
@@ -1820,6 +1827,7 @@ test('showConfigDialog supports last/default startup states and Escape close', a
       preventDefault() {}
     });
     assert.equal(lastStartup.document.body.children.length, 0);
+    assert.equal(lastStartup.document.activeElement, settingsButton);
   });
 
   const defaultStartup = createConfigHarness({

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 
@@ -19,6 +20,10 @@ final class IOSDocuments: @unchecked Sendable {
     private let grants = NSLock()
     private var temporaryGrants: [UUID: URL] = [:]
     private let bookmarkPrefix = "effetune.ios.files.grant."
+    // Accessed on IOSServices' serial file queue. Each iterator owns its snapshot.
+    private var listings: [String: (uri: String, names: [String], offset: Int)] = [:]
+    func clearListings() { listings.removeAll() }
+
     private let browserDownloads = IOSBrowserDownloads()
 
     init(defaults: UserDefaults = .standard, temporary: URL = FileManager.default.temporaryDirectory.appendingPathComponent("EffeTune-exports")) {
@@ -41,7 +46,7 @@ final class IOSDocuments: @unchecked Sendable {
     }
 
     private static func validName(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 255 &&
+        !name.isEmpty && name != "." && name != ".." &&
             !name.contains("/") && !name.contains("\\") && !name.utf8.contains(0)
     }
 
@@ -123,10 +128,23 @@ final class IOSDocuments: @unchecked Sendable {
         }
         let directory = values.isDirectory == true
         let writable = values.isWritable == true
-        return ["uri": ref.uri, "documentId": ref.uri, "name": url.lastPathComponent, "size": values.fileSize ?? 0,
+        let uri = ref.uri
+        guard uri.utf8.count <= 8192 else { throw IOSServiceError("invalid-name") }
+        return ["uri": uri, "documentId": uri, "name": url.lastPathComponent, "size": values.fileSize ?? 0,
                 "lastModified": Int64((values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000),
                 "isDirectory": directory, "mimeType": values.contentType?.preferredMIMEType ?? "application/octet-stream",
                 "writable": writable, "canRename": !directory && writable, "canDelete": !directory && writable]
+    }
+
+    // Include the volume and file identity so replacing a file at the same path
+    // cannot retarget a saved grant. Some providers expose no stable identity.
+    private func grantIndexKey(_ url: URL) -> String? {
+        guard let volume = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString,
+              let attributes = try? fm.attributesOfItem(atPath: url.path),
+              let inode = attributes[.systemFileNumber] as? NSNumber,
+              let created = attributes[.creationDate] as? Date else { return nil }
+        let identity = "\(volume):\(inode):\(created.timeIntervalSince1970):\(url.standardizedFileURL.path)"
+        return "effetune.ios.files.identity." + Data(SHA256.hash(data: Data(identity.utf8))).base64EncodedString()
     }
 
     func register(_ url: URL) throws -> [String: Any] {
@@ -134,11 +152,14 @@ final class IOSDocuments: @unchecked Sendable {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let managed = browserDownloads.fileID(url)
-        let ref = Reference(id: managed ?? UUID(), parts: [])
+        let key = managed == nil ? grantIndexKey(url) : nil
+        let existing = key.flatMap { defaults.data(forKey: $0) }.flatMap { String(data: $0, encoding: .utf8) }.flatMap(UUID.init(uuidString:))
+        let ref = Reference(id: managed ?? existing ?? UUID(), parts: [])
         do {
             var info = try coordinate(url) { try record(ref, at: $0) }
             let data = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
             defaults.set(data, forKey: bookmarkPrefix + ref.id.uuidString)
+            if let key, existing == nil { defaults.set(Data(ref.id.uuidString.utf8), forKey: key) }
             if let managed { info["browserImportToken"] = browserDownloads.completeStage(managed, registered: true) }
             return info
         } catch {
@@ -164,7 +185,7 @@ final class IOSDocuments: @unchecked Sendable {
     }
 
     func makeTemporary(_ name: String) throws -> [String: Any] {
-        guard Self.validName(name) else { throw IOSServiceError("invalid-name") }
+        guard name.utf8.count <= 255, Self.validName(name) else { throw IOSServiceError("invalid-name") }
         let dir = temporary.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent(name)
@@ -191,11 +212,11 @@ final class IOSDocuments: @unchecked Sendable {
     }
 
     func discardExport(_ uri: String) {
-        guard let file = try? exportURL(uri), let ref = try? reference(uri) else { return }
-        try? fm.removeItem(at: file.deletingLastPathComponent())
+        guard let ref = try? reference(uri), ref.parts.isEmpty else { return }
         grants.lock()
-        temporaryGrants.removeValue(forKey: ref.id)
+        let file = temporaryGrants.removeValue(forKey: ref.id)
         grants.unlock()
+        if let file { try? fm.removeItem(at: file.deletingLastPathComponent()) }
     }
 
     private func integer(_ args: [String: Any], _ name: String, fallback: Int? = nil, max: Int = Int.max) throws -> Int {
@@ -231,6 +252,9 @@ final class IOSDocuments: @unchecked Sendable {
             return s
         }
         switch name {
+        case "documents.discardExport":
+            discardExport(try string("uri"))
+            return [:]
         case "documents.createTemporary": return try makeTemporary(string("name"))
         case "documents.read":
             let offset = try integer(args, "offset", fallback: 0)
@@ -276,12 +300,19 @@ final class IOSDocuments: @unchecked Sendable {
             }
             return ["granted": granted == true]
         case "documents.list":
-            let ref = try reference(string("uri"))
+            let uri = try string("uri")
+            let ref = try reference(uri)
             let offset = try integer(args, "offset", fallback: 0)
+            let token = args["listing"] as? String ?? UUID().uuidString
+            let listing = listings.removeValue(forKey: token)
+            guard offset == 0 || (listing?.uri == uri && listing?.offset == offset) else {
+                throw IOSServiceError("invalid-range")
+            }
+            if args["cancel"] as? Bool == true { return [:] }
             let limit = try integer(args, "limit", fallback: 128, max: 256)
             guard limit > 0 else { throw IOSServiceError("invalid-range") }
             return try scoped(ref) { url in try coordinate(url) { folder in
-                let names = try fm.contentsOfDirectory(atPath: folder.path).sorted()
+                let names = try listing?.names ?? fm.contentsOfDirectory(atPath: folder.path).sorted()
                 var index = min(offset, names.count)
                 var entries = [[String: Any]]()
                 while index < names.count && entries.count < limit {
@@ -289,15 +320,23 @@ final class IOSDocuments: @unchecked Sendable {
                     index += 1
                     guard Self.validName(name) else { continue }
                     let child = folder.appendingPathComponent(name)
-                    guard (try? child.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { continue }
-                    entries.append(try record(ref.child(name), at: child))
+                    do {
+                        guard try child.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { continue }
+                        entries.append(try record(ref.child(name), at: child))
+                    } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                        continue
+                    }
                 }
-                return ["entries": entries, "nextOffset": index < names.count ? index as Any : NSNull()]
+                if index == names.count { return ["entries": entries, "nextOffset": NSNull()] }
+                listings[token] = (uri, names, index)
+                return ["entries": entries, "nextOffset": index, "listing": token]
             } }
         case "documents.create":
             let parent = try reference(string("uri"))
             let name = try string("name")
+            guard name.utf8.count <= 255 else { throw IOSServiceError("invalid-name") }
             let ref = try parent.child(name)
+            guard ref.uri.utf8.count <= 8192 else { throw IOSServiceError("invalid-name") }
             return try scoped(parent) { url in try coordinate(url, writing: .forMerging) { folder in
                 guard try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
                     throw IOSServiceError("document-unavailable")

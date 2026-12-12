@@ -3,8 +3,17 @@ import { point } from './templates.js';
 
 export const rad = n => n * Math.PI / 180;
 export const deg = n => n * 180 / Math.PI;
+export const wrapYaw = angle => ((angle+180)%360+360)%360-180;
+export const LIMITED_TRAVEL = 0.30;
 export const axisX = point(1), axisY = point(0, 1), axisZ = point(0, 0, 1);
 const clamp = (n, low, high) => Math.min(Math.max(n, low), high);
+
+export const isActive = placement => Boolean(placement && !placement.off);
+export const activeObjects = (project, layout) => project.objects.filter(o=>isActive(project[layout][o.id]));
+export const mainSeat = (project, layout) => project.objects.find(o=>o.type==='seat' && isActive(project[layout][o.id]));
+export const canDisable = (project, layout, object) => object.type!=='speaker' && object!==mainSeat(project,layout);
+export const scenePlacement = placement => isActive(placement)?placement:undefined;
+export const mobilityOrigin = (current, start) => scenePlacement(current) ?? scenePlacement(start);
 
 export function axesFor(yaw = 0, pitch = 0, roll = 0) {
     const a = rad(yaw), b = rad(pitch), c = rad(roll);
@@ -96,11 +105,23 @@ function edgeSpan(geometry,ids) {
     cache.set(key,span);return span;
 }
 
-function nearestEdgeU(ranges,u) {
-    return ranges.map(r=>clamp(u,r.min,r.max)).reduce((a,b)=>Math.abs(a-u)<=Math.abs(b-u)?a:b);
+function edgeStarts(ranges,height) {
+    return ranges.flatMap(({edge,min,max})=>max-min>=height-1e-7?[{edge,min,max:Math.max(min,max-height)}]:[]);
 }
-export function edgeFragment(geometry,faces,u) {
-    return edgeSpan(geometry,faces)?.ranges.find(r=>u>=r.min-1e-6 && u<=r.max+1e-6)?.edge||null;
+export function nearestEdgeU(ranges,u,height) {
+    let nearest=null;
+    for(const {min,max} of edgeStarts(ranges,height)) {
+        const candidate=clamp(u,min,max);
+        if(nearest===null || Math.abs(candidate-u)<Math.abs(nearest-u)) nearest=candidate;
+    }
+    return nearest;
+}
+export function edgeStartRange(ranges,u,height) {
+    return edgeStarts(ranges,height).find(r=>u>=r.min-1e-6 && u<=r.max+1e-6);
+}
+export function edgeFragment(geometry,faces,u,height=0) {
+    const span=edgeSpan(geometry,faces);
+    return (span&&edgeStartRange(span.ranges,u,height)?.edge)||null;
 }
 
 export function attachmentTargets(geometry, kind) {
@@ -123,7 +144,12 @@ export function supportFrame(geometry, kind, ids) {
     const inward = unit(scale(faces.reduce((s, f) => add(s, f.normal), point()), -1));
     if (kind === 'edge') {
         const span=edgeSpan(geometry,ids);
-        return span && {...span,inward};
+        if (!span) return null;
+        const rays = faces.map((face, i) => {
+            const tangent = unit(cross(span.v, face.normal));
+            return dot(tangent, faces[1 - i].normal) > 0 ? scale(tangent, -1) : tangent;
+        });
+        return { ...span, inward, rays };
     }
     const corner = geometry.corners.find(c => sameFaces(c.faces, ids));
     if (!corner) return null;
@@ -133,12 +159,13 @@ export function supportFrame(geometry, kind, ids) {
     return { origin: corner.point, v: dirs[0] || axisZ, inward, cornerAxes: dirs };
 }
 
-export function attachPlacement(geometry, kind, faces, p, previous = {}) {
+export function attachPlacement(geometry, kind, faces, p, previous = {}, height = 0) {
     const frame = supportFrame(geometry, kind, faces);
     if (!frame) return null;
     const delta = sub(p, frame.origin);
-    return { kind, faces: [...faces], u: kind === 'face' ? dot(delta, frame.u) :
-        kind === 'edge' ? nearestEdgeU(frame.ranges,dot(delta,frame.v)) : 0,
+    const u=kind==='face'?dot(delta,frame.u):kind==='edge'?nearestEdgeU(frame.ranges,dot(delta,frame.v),height):0;
+    if(u===null) return null;
+    return { kind, faces: [...faces], u,
     v: kind === 'face' ? dot(delta, frame.v) : 0, gap: previous.gap || 0, angle: previous.angle || 0 };
 }
 
@@ -148,14 +175,14 @@ export function worldPose(project, object, placement, geometry, layout = 'curren
         let { x, y, z, yaw = 0, pitch = 0, roll = 0 } = placement;
         z += supportHeight(geometry, x, y);
         if (object.type === 'speaker' && (placement.aim ?? object.aim) === 'seat') {
-            const seat = project.objects.find(o => o.type === 'seat' && project[layout]?.[o.id]);
+            const seat = mainSeat(project,layout);
             const ear = seat && project[layout][seat.id];
-            if (ear?.kind === 'free') yaw = deg(Math.atan2(x - ear.x, ear.y - y));
+            if (ear?.kind === 'free') yaw = wrapYaw(yaw+deg(Math.atan2(x - ear.x, ear.y - y)));
         }
         return { x, y, z, yaw, pitch, roll, axes: axesFor(yaw, pitch, roll) };
     }
     const frame = supportFrame(geometry, placement.kind, placement.faces);
-    if (!frame || (placement.kind==='edge' && !edgeFragment(geometry,placement.faces,placement.u))) return null;
+    if (!frame || (placement.kind==='edge' && !edgeFragment(geometry,placement.faces,placement.u,object.height))) return null;
     let base = frame.origin, zAxis = frame.v, yAxis = frame.inward;
     if (placement.kind === 'face') {
         const angle = rad(placement.angle || 0);
@@ -164,7 +191,11 @@ export function worldPose(project, object, placement, geometry, layout = 'curren
         base = add(base, scale(yAxis, (placement.gap || 0) + object.depth / 2));
     } else if (placement.kind === 'edge') {
         base = add(base, scale(frame.v, placement.u));
-        base = add(base, scale(yAxis, object.depth / 2));
+        const [widthRay, depthRay] = frame.rays;
+        base = add(base, add(scale(widthRay, object.width / 2), scale(depthRay, object.depth / 2)));
+        const widthAxis = dot(cross(widthRay, depthRay), frame.v) < 0 ? scale(widthRay, -1) : widthRay;
+        const axes = [widthAxis, depthRay, frame.v];
+        return { ...base, ...poseAngles(axes), axes };
     } else {
         if (frame.cornerAxes.length >= 3) {
             const [, a, b] = frame.cornerAxes;
@@ -182,12 +213,15 @@ export function detachPlacement(object, pose, geometry) {
         pose.yaw, pose.pitch, pose.roll) };
 }
 
-export function translatePlacement(p, delta, geometry) {
+export function translatePlacement(p, delta, geometry, height=0) {
     if (p.kind === 'free') return { ...p, x: p.x + delta.x, y: p.y + delta.y, z: p.z + delta.z };
     const f = supportFrame(geometry, p.kind, p.faces);
     if (!f) return p;
     if (p.kind === 'face') return { ...p, u: p.u + dot(delta, f.u), v: p.v + dot(delta, f.v) };
-    if (p.kind === 'edge') return { ...p, u: nearestEdgeU(f.ranges,p.u+dot(delta,f.v)) };
+    if (p.kind === 'edge') {
+        const u=nearestEdgeU(f.ranges,p.u+dot(delta,f.v),height);
+        return u===null?p:{...p,u};
+    }
     return p;
 }
 
@@ -197,10 +231,27 @@ export function boxCorners(pose, object) {
         add(pose, add(scale(z, k * object.height), add(scale(x, i * object.width / 2), scale(y, j * object.depth / 2))))));
 }
 
+export function objectWallDistances(geometry,object,pose,referenceIds) {
+    const refs=referenceIds?referenceIds.flatMap(id=>{
+        const face=geometry.faces.find(f=>f.id===id);
+        return face?[{faceId:id,origin:face.vertices[0],normal:scale(face.normal,-1)}]:[];
+    }):wallReferences(geometry,pose);
+    const corners=boxCorners(pose,object);
+    return refs.map(ref=>{
+        const distances=corners.map(corner=>dot(sub(corner,ref.origin),ref.normal));
+        const clearance=Math.min(...distances);
+        const nearest=corners.filter((_,i)=>distances[i]-clearance<1e-7);
+        const start=scale(nearest.reduce(add,point()),1/nearest.length);
+        return {...ref,clearance,start,foot:sub(start,scale(ref.normal,clearance)),
+            centerDistance:dot(sub(pose,ref.origin),ref.normal)};
+    });
+}
+
 export function boxesOverlap(a, b) {
     const center = o => add(o.pose, scale(o.pose.axes[2], o.height / 2));
     const delta = sub(center(a), center(b));
-    const axes = [...a.pose.axes, ...b.pose.axes, ...a.pose.axes.flatMap(x => b.pose.axes.map(y => cross(x, y)))];
+    const normals = ({ pose: { axes: [x, y, z] } }) => [cross(y, z), cross(z, x), cross(x, y)];
+    const axes = [...normals(a), ...normals(b), ...a.pose.axes.flatMap(x => b.pose.axes.map(y => cross(x, y)))];
     const radius = (o, axis) => [o.width, o.depth, o.height].reduce((sum, size, i) =>
         sum + Math.abs(dot(axis, o.pose.axes[i])) * size / 2, 0);
     return axes.filter(axis => norm(axis) > 1e-7).every(axis => {
@@ -209,16 +260,27 @@ export function boxesOverlap(a, b) {
     });
 }
 
+export function collides(a, b, geometry) {
+    if(a.id===b.id || !isActive(a.placement) || !isActive(b.placement) || a.type==='rug' || b.type==='rug' ||
+        (a.type==='seat' && b.subtype==='sofa') || (b.type==='seat' && a.subtype==='sofa')) return false;
+    const extent=(object,other)=>{
+        if(object.type!=='exclusion') return object;
+        const faceId=object.placement.faces?.[0];
+        const floor=geometry.faces.find(f=>f.id===faceId)?.normal.z < -0.65;
+        if(!floor && !other.placement.faces?.includes(faceId)) return object;
+        const depth=Math.max(geometry.bounds.max.z-geometry.bounds.min.z,object.depth);
+        const shift=scale(object.pose.axes[1],(depth-object.depth)/2);
+        return {...object,depth,pose:{...object.pose,...add(object.pose,shift)}};
+    };
+    return boxesOverlap(extent(a,b),extent(b,a));
+}
+
 export function objectFaces(object, placement, pose, geometry) {
     let vertices = boxCorners(pose, object);
     let polygons = [[3,2,1,0],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
     if (object.type === 'trap' && placement.kind === 'edge') {
         const frame = supportFrame(geometry, 'edge', placement.faces);
-        const faces = placement.faces.map(id => geometry.faces.find(f => f.id === id));
-        const rays = faces.map((face, i) => {
-            const tangent = unit(cross(frame.v, face.normal));
-            return dot(tangent, faces[1 - i].normal) > 0 ? scale(tangent, -1) : tangent;
-        });
+        const rays = frame.rays;
         const spine = add(frame.origin, scale(frame.v, placement.u));
         const base = [spine, add(spine, scale(rays[0], object.width)), add(spine, scale(rays[1], object.depth))];
         vertices = [...base, ...base.map(v => add(v, scale(frame.v, object.height)))];

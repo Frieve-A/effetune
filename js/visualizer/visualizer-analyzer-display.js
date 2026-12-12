@@ -41,8 +41,6 @@ const themeColorCss = hex => hex.length === 9
     : `rgb(${hexRgb(hex).join(',')})`;
 const DEFAULT_THEME_PALETTE = Object.fromEntries(Object.entries({ ...DEFAULT_THEME_COLORS,
     'graph-trace': DEFAULT_TRACE_COLOR }).map(([role, color]) => [role, themeColorCss(color)]));
-// Non-finite coordinates make canvas path and rect calls no-ops, hiding a peak trace.
-const HIDDEN_STEREO_PEAKS = new Float32Array(360).fill(NaN);
 const DB_POWER = Math.LN10 / 10;
 const SPECTRUM_FLOOR_POWER = 10 ** -14.5;
 const MIDI_CHANNEL_COLORS = Array.from({ length: 16 }, (_, channel) => midiChannelRgb(channel));
@@ -577,10 +575,10 @@ class AnalyzerDisplay {
             this.lastTime = time;
             if (this.type === 'spectrum') this.stepSpectrum(item, dt);
             else if (this.type === 'chroma') this.stepChroma(item.params.cf, dt);
-            else if (this.type === 'stereo' && plugin.currentMeasurements) {
+            else if (this.type === 'stereo' && item.params.pk && plugin.currentMeasurements) {
                 measurements = plugin.currentMeasurements;
                 plugin.currentMeasurements = { ...measurements,
-                    peakBuffer: item.params.pk === false ? HIDDEN_STEREO_PEAKS : this.stepStereo(measurements.peakBuffer, item.params, dt) };
+                    peakBuffer: this.stepStereo(measurements.peakBuffer, item.params, dt) };
             }
             plugin[this.drawMethod](time * 1000);
         } finally {

@@ -377,7 +377,13 @@ class HostedPlugin extends PluginBase {
                     this._parameterEditor?.close();
                 }
                 this._renderStatus();
-                this._renderActionButtons();
+                if (data.retired) {
+                    this._settleAllFetches();
+                    this._editorOpen = false;
+                    this._editorAvailable = false;
+                    this._programs = null;
+                    this._renderControls();
+                } else this._renderActionButtons();
                 // A started or restarted host may offer an editor the last one did not.
                 if (!wasRunning && this._running && this._programBox) {
                     this._post({ type: 'pluginHostGetParams', id: this.id });
@@ -459,6 +465,10 @@ class HostedPlugin extends PluginBase {
         if (!settle) return;
         this._pendingFetches.delete(requestId);
         settle();
+    }
+
+    _settleAllFetches() {
+        for (const requestId of this._pendingFetches.keys()) this._settleFetch(requestId);
     }
 
     // Plan 2.9: paths that carry the body first ask every live hosted node for a fresh one.
@@ -657,8 +667,7 @@ class HostedPlugin extends PluginBase {
         container.appendChild(this._programBox);
         this._editorButton = this._createButton('Editor', () => this._openEditor());
         if (this.constructor.format === 'au' && window.audioManager?.isIOSCoreAudio) {
-            this._parameterEditorButton = this._createButton(
-                pluginHostText('pluginHost.editor.parameters', 'Parameters'), () => this._openEditor(true));
+            this._parameterEditorButton = this._createButton('Parameters', () => this._openEditor(true));
         }
         this._importButton = this._createButton('Import', () => this._runPresetAction('importPreset'));
         this._exportButton = this._createButton('Export', () => this._runPresetAction('exportPreset'));
@@ -685,7 +694,7 @@ class HostedPlugin extends PluginBase {
     }
 
     cleanup() {
-        for (const requestId of [...this._pendingFetches.keys()]) this._settleFetch(requestId);
+        this._settleAllFetches();
         clearTimeout(this._statusTimer);
         this._statusTimer = null;
         this._statusElement = null;

@@ -330,7 +330,7 @@ test('library album card play button uses the mobile primary player styling', ()
   assert.match(playRule, /background:\s*linear-gradient\(180deg,\s*color-mix\(in srgb,\s*var\(--et-text-primary\) 22%,\s*transparent\)/);
   assert.match(playRule, /linear-gradient\(180deg,\s*var\(--et-accent-hover\),\s*var\(--et-accent-pressed\)\);/);
   assert.match(playRule, /border:\s*1px solid var\(--et-accent-hover\);/);
-  assert.match(playRule, /box-shadow:\s*0 12px 28px color-mix\(in srgb,\s*var\(--et-accent\) 32%,\s*transparent\)/);
+  assert.match(playRule, /box-shadow:[^;]*\b0 12px 28px color-mix\(in srgb,\s*var\(--et-accent\) 32%,\s*transparent\)/);
   assert.match(playRule, /transition:[^;]*transform 0\.12s ease;/);
   assert.match(iconRule, /width:\s*18px;/);
   assert.match(iconRule, /height:\s*18px;/);

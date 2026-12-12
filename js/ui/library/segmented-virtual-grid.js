@@ -41,19 +41,16 @@ export class SegmentedVirtualGridGeometry {
     return this.list.createWindow(anchorRow);
   }
 
-  getRenderRange(options) {
-    const range = this.list.getRenderRange(options);
-    const startOrdinal = Math.min(this.itemCount, range.startOrdinal * this.columns);
-    const uncappedEnd = Math.min(this.itemCount, range.endOrdinal * this.columns);
-    const endOrdinal = Math.min(uncappedEnd, startOrdinal + PAGED_GRID_MAX_RENDERED_CARDS);
+  getRenderRange({ window, scrollTop, viewportHeight, bufferRows }) {
+    const range = this.list.getRenderRange({
+      window, scrollTop, viewportHeight, bufferRows,
+      maxRenderedRows: Math.floor(PAGED_GRID_MAX_RENDERED_CARDS / this.columns)
+    });
     return {
-      ...range,
-      startOrdinal,
-      endOrdinal,
-      firstVisibleOrdinal: Math.min(
-        Math.max(0, this.itemCount - 1),
-        range.firstVisibleOrdinal * this.columns
-      )
+      startOrdinal: Math.min(this.itemCount, range.startOrdinal * this.columns),
+      endOrdinal: Math.min(this.itemCount, range.endOrdinal * this.columns),
+      translateY: range.translateY,
+      firstVisibleOrdinal: (range.firstVisibleOrdinal ?? 0) * this.columns
     };
   }
 

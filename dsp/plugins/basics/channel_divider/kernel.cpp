@@ -121,6 +121,13 @@ public:
         const float right = input_[frame_count + frame];
         renderFrame(left, right, band_count, low_pass_[active_bank_], high_pass_[active_bank_],
                     active_output);
+        if (transition_remaining_ == 0u) {
+          for (std::uint32_t channel = 0u; channel < channel_count; ++channel) {
+            const std::size_t index = static_cast<std::size_t>(channel) * frame_count + frame;
+            audio[index] = channel < active_output.size() ? active_output[channel] : 0.0F;
+          }
+          continue;
+        }
         const std::uint32_t target_bank = 1u - active_bank_;
         renderFrame(left, right, band_count, low_pass_[target_bank], high_pass_[target_bank],
                     target_output);
@@ -248,8 +255,6 @@ private:
                  const std::array<float, kCrossoverCount> &frequencies,
                  const std::array<float, kCrossoverCount> &slopes, bool preserve_state) noexcept {
     for (std::uint32_t index = 0u; index < kCrossoverCount; ++index) {
-      const FilterBank low_state = low_pass_[active_bank_][index];
-      const FilterBank high_state = high_pass_[active_bank_][index];
       resetBank(low_pass_[bank_index][index]);
       resetBank(high_pass_[bank_index][index]);
       if (index >= band_count - 1u)
@@ -262,9 +267,10 @@ private:
         frequency = maximum;
       designBank(low_pass_[bank_index][index], sample_rate_, frequency, slopes[index], false);
       designBank(high_pass_[bank_index][index], sample_rate_, frequency, slopes[index], true);
-      if (preserve_state) {
-        low_pass_[bank_index][index].states = low_state.states;
-        high_pass_[bank_index][index].states = high_state.states;
+      // Delay samples from a different filter can produce a large transient.
+      if (preserve_state && frequencies[index] == configured_frequencies_[index]) {
+        low_pass_[bank_index][index].states = low_pass_[active_bank_][index].states;
+        high_pass_[bank_index][index].states = high_pass_[active_bank_][index].states;
       }
     }
   }

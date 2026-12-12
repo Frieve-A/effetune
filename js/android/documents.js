@@ -3,11 +3,36 @@ import { getMobileBridge, withMobileScreenOn } from '../mobile/host.js';
 
 export const ANDROID_FILE_CHUNK_BYTES = 256 * 1024;
 
+// iOS returns a snapshot token. Android uses only the numeric offset.
+export async function* documentEntries(list, check) {
+    let offset = 0;
+    let listing;
+    try {
+        do {
+            check();
+            const page = await list(offset, listing);
+            listing = page.listing;
+            if (!Array.isArray(page.entries) || page.entries.length > 256) throw new Error('Invalid document listing');
+            if (page.nextOffset != null &&
+                (!page.entries.length || !Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset)) {
+                throw new Error('Invalid folder page');
+            }
+            offset = page.nextOffset;
+            check();
+            yield* page.entries;
+        } while (offset != null);
+    } finally {
+        if (listing) await list(offset, listing, true).catch(error => console.warn('Folder cleanup failed', error));
+    }
+}
+
 export class AndroidDocuments {
     constructor(bridge = getMobileBridge()) { this.bridge = bridge; }
 
     pick(options) { return this.bridge.request('documents.pick', options); }
-    list(uri, offset = 0) { return this.bridge.request('documents.list', { uri, offset, limit: 256 }); }
+    list(uri, offset = 0, listing, cancel) {
+        return this.bridge.request('documents.list', { uri, offset, limit: 256, ...(listing && { listing, cancel: !!cancel }) });
+    }
 
     read(uri, options) {
         return withMobileScreenOn(() => this.readChunks(uri, options));

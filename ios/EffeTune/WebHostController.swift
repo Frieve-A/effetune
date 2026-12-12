@@ -75,12 +75,20 @@ final class WebHostController: UIViewController, WKNavigationDelegate, WKUIDeleg
         catch { NSLog("EffeTune could not bind its app origin: %@", String(describing: error)); showFailure(); return }
         server = host
         let url = URL(string: BundleServer.origin + "/effetune.html")!
-        guard let cookie = HTTPCookie.cookies(withResponseHeaderFields: [
-            "Set-Cookie": "EffeTuneSession=\(host.token); Path=/; HttpOnly; SameSite=Strict"
-        ], for: url).first else { showFailure(); return }
-        browser.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [weak self] in
-            self?.browser.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+        Task {
+            do { try await restoreBundleSession() }
+            catch { showFailure(); return }
+            browser.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
         }
+    }
+
+    // The page and the native server may outlive WebKit's session cookie.
+    func restoreBundleSession() async throws {
+        guard let server, let url = URL(string: BundleServer.origin),
+              let cookie = HTTPCookie.cookies(withResponseHeaderFields: [
+                  "Set-Cookie": "EffeTuneSession=\(server.token); Path=/; HttpOnly; SameSite=Strict"
+              ], for: url).first else { throw HostError.unavailable }
+        await browser.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
     }
 
     private func showFailure() {
@@ -169,6 +177,7 @@ final class WebHostController: UIViewController, WKNavigationDelegate, WKUIDeleg
         if command.hasPrefix("openhome.") { return try await openHome.handle(command, payload) }
         if command.hasPrefix("au.") { return try await audioUnits.handle(command, payload) }
         switch command {
+        case "bundle.restoreSession": try await restoreBundleSession()
         case "documents.takeShared":
             guard browser.url?.path == "/effetune.html" else { throw HostError.invalid }
             return try await services.handle(command, payload: payload)

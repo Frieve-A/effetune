@@ -24,6 +24,7 @@ test('remote album preparation survives a library redraw but respects cancellati
     const controller = {
       selectedLibraryId: 'library-a', selectedPlayerId: 'player-a',
       libraryGeneration: 0, playerGeneration: 0, queueTracksMax: 4096,
+      libraryLocations: new Map(),
       api: { isPwa: true, networkMusicBrowse: () => browse.promise },
       canPlayItem: () => true,
       playItems: async (...args) => { commands.push(args); return { accepted: true }; }
@@ -820,6 +821,52 @@ test('whole-list selection includes other pages, retains exclusions and starts a
   view.librarySelection = new Set([1, 103]);
   await view.playLibrarySelection('server-a', 'queue');
   assert.deepEqual(commands[2][0].map(item => item.trackId), ['track-1', 'track-103']);
+});
+
+test('positional playback refreshes the library and leaves the queue alone when a browse revision changes', async () => {
+  for (const changeAt of [0, 100]) {
+    const items = Array.from({ length: 205 }, (_, index) => ({ id: `track-${index}` }));
+    const { controller, view, commands } = libraryPlaybackFixture(items);
+    const { networkMusicBrowse } = controller.api;
+    controller.libraryLocations.set('server-a', { objectId: 'album', start: 100 });
+    view.libraryRows = items.slice(100, 200).map((item, index) => ({ item, sourceOrdinal: 100 + index }));
+    view.libraryUpdateId = 41;
+    view.librarySelection = new Set([102]);
+    view.librarySelectionAll = true;
+    const starts = [];
+    controller.api.networkMusicBrowse = async request => {
+      starts.push(request.start);
+      const page = await networkMusicBrowse(request);
+      return { ...page, updateId: request.start < changeAt ? 41 : 42 };
+    };
+    let refreshes = 0;
+    view.renderLibrary = async () => { refreshes++; };
+    assert.deepEqual(await view.playLibrarySelection('server-a', 'play', 3), { accepted: false });
+    assert.deepEqual(starts, changeAt === 0 ? [0] : [0, 100]);
+    assert.equal(commands.length, 0);
+    assert.equal(refreshes, 1);
+    assert.equal(view.librarySelection.size, 0);
+    assert.equal(view.librarySelectionAll, false);
+    clearTimeout(view.playbackToastTimer);
+  }
+});
+
+test('Back restores cross-page exclusions only with matching browse revision or track identity', () => {
+  const { view } = libraryPlaybackFixture([]);
+  view.libraryView = { root: { classList: { toggle() {} } } };
+  const saved = { all: true, ordinals: new Set([1, 101]), trackIds: new Map([[101, 'excluded']]), updateId: 42 };
+  const restore = (updateId, currentTrack, selection = saved) => {
+    view.libraryUpdateId = updateId;
+    view.librarySelection = new Set();
+    view.librarySelectionAll = false;
+    view.restoreLibrarySelection(selection, [{ id: 'other' }, { id: currentTrack }], 100);
+    return [view.librarySelectionAll, [...view.librarySelection]];
+  };
+  assert.deepEqual(restore(42, 'excluded'), [true, [1, 101]]);
+  assert.deepEqual(restore(42, 'replacement'), [false, []]);
+  assert.deepEqual(restore(43, 'excluded'), [false, []]);
+  assert.deepEqual(restore(null, 'excluded', { ...saved, all: false }), [false, [101]]);
+  assert.deepEqual(restore(null, 'other', { ...saved, ordinals: new Set() }), [true, []]);
 });
 
 test('collection playback accepts 301 tracks and stops at the shared queue capacity', async () => {

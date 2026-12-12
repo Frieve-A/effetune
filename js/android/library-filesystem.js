@@ -1,3 +1,4 @@
+import { documentEntries } from './documents.js';
 import { requestAndroidDocument, AndroidDocumentFile } from './library-io.js';
 import { isSupportedLibraryPath, isSupportedCuePath, isSupportedPlaylistPath } from '../library/constants.js';
 import { createBlobSource } from '../library/archive/archive-reader.js';
@@ -22,19 +23,10 @@ export class AndroidLibraryFilesystem {
 
     async *entries(relativeDirectory = '', signal) {
         const { uri } = await this.resolve(relativeDirectory);
-        let offset = 0;
-        for (;;) {
-            signal?.throwIfAborted();
-            const page = await requestAndroidDocument('documents.list', { uri, offset, limit: 256 });
-            signal?.throwIfAborted();
-            const entries = page.entries;
-            if (!Array.isArray(entries) || entries.length > 256) throw new Error('Invalid document listing');
-            for (const entry of entries) yield entry;
-            if (page.nextOffset == null) return;
-            if (!entries.length) throw new Error('Document listing did not advance');
-            if (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset) throw new Error('Invalid document listing offset');
-            offset = page.nextOffset;
-        }
+        const list = (offset, listing, cancel) => requestAndroidDocument('documents.list', {
+            uri, offset, limit: 256, ...(listing && { listing, cancel: !!cancel })
+        });
+        yield* documentEntries(list, () => signal?.throwIfAborted());
     }
 
     async *enumerateDirectory({ relativeDirectory = '', signal } = {}) {

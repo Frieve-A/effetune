@@ -761,7 +761,9 @@ test('a VST 3 effect processes the real-time null device input', async context =
     await session.send({ type: 'setInputMix', enabled: true });
     await session.send({ type: 'startStream' });
     await engine.next('sessionState', m => m.state === 'running');
-    await engine.next('pluginHostState', m => m.id === 1 && m.state === 'ready');
+    if (engine.state(1)?.state !== 'ready') {
+      await engine.next('pluginHostState', m => m.id === 1 && m.state === 'ready');
+    }
     await session.send({ type: 'testSetInput', level: 0.5 });
     await engine.next('testInputSet', m => m.accepted);
     await delay(300);

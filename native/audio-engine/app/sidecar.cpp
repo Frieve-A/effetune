@@ -742,6 +742,13 @@ void handleControl(DeviceHost &device, Frame &frame) {
                          readNumber(frame.message, "periodFrames", 128),
                          readNumber(frame.message, "deviceRate", 0),
                          readNumber(frame.message, "captureRate", 0)};
+    const auto quality = frame.message.GetString("resamplingQuality");
+    if (quality == "high")
+      format.resamplerQuality = ResamplerQuality::High;
+    else if (quality == "veryHigh")
+      format.resamplerQuality = ResamplerQuality::VeryHigh;
+    else if (quality == "maximum")
+      format.resamplerQuality = ResamplerQuality::Maximum;
     const auto error = device.open(
         format, std::string(frame.message.GetString("outputDeviceId").value_or("default")),
         std::string(frame.message.GetString("inputDeviceId").value_or("")),

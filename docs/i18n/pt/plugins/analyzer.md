@@ -400,9 +400,7 @@ Uma ferramenta fascinante de visualização que permite ver como sua música cri
   - Cima/Baixo: Som compartilhado pelos canais esquerdo e direito, como conteúdo centralizado ou próximo de mono
   - Esquerda/Direita: Diferença ou conteúdo fora de fase entre os canais
   - Sons muito mais fortes de um lado podem aparecer perto dos cantos rotulados
-  - Pontos verdes dançam com a música atual
-  - Linha branca traça os picos musicais
-  - A linha branca de picos decai a cada amostra de áudio, mantendo o mesmo movimento independentemente do tamanho do bloco de processamento
+  - O traçado fica mais brilhante onde se move devagar ou passa várias vezes. O contorno dos picos encolhe com o tempo.
 - **Barra de Correlação** (lado esquerdo)
   - Mostra a correlação entre os canais esquerdo e direito
   - Topo (+1.0): Esquerda e direita são quase iguais, normalmente soando centralizadas
@@ -426,7 +424,10 @@ Uma ferramenta fascinante de visualização que permite ver como sua música cri
   - Valores menores: Veja mudanças musicais rápidas
   - Valores maiores: Veja padrões sonoros gerais
   - Padrão: 100 ms funciona bem para a maioria das músicas
-- **Gain** (0 a 24 dB; padrão: 0 dB) - Amplia apenas os pontos e a linha de picos no gráfico em forma de losango. Aumente o valor para ver melhor os padrões dos trechos mais baixos. Não altera o áudio nem as leituras de correlação e balanço.
+- **Decay** (1–1000 ms) - Tempo para o brilho de um ponto ou segmento cair a 10% do valor inicial (padrão de 20 ms). Reduza para acompanhar os movimentos recentes ou aumente para prolongar o rastro. **Window** limita a duração do rastro.
+- **Gain** (0 a 24 dB; padrão: 0 dB) - Amplia apenas o traçado e a linha de picos no gráfico em forma de losango. Aumente o valor para ver melhor os padrões dos trechos mais baixos. Não altera o áudio nem as leituras de correlação e balanço.
+- **Display** - **Dots** (padrão) exibe um ponto por amostra. **Lissajous** liga amostras consecutivas com segmentos de reta. Se as linhas se sobrepuserem demais, reduza **Window**.
+- **Peak** - Mostra ou oculta o contorno dos picos recentes em cada direção. Ativado por padrão.
 
 ### Aproveite sua música
 1. **Observe Diferentes Estilos**

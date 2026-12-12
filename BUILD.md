@@ -19,7 +19,7 @@ When updating Electron or preparing a desktop release, check
 [Chromium issue 572363272](https://issues.chromium.org/issues/572363272),
 [the Chromium fix](https://chromium.googlesource.com/chromium/src/+/3d2d8d9b2e7f7fdf7179a452088bfd537d72ecb0),
 and [Symphonia #585](https://github.com/pdeljanov/Symphonia/issues/585).
-Development Electron 45.6.1 uses Chromium 156.0.8078.129, whose decoder source still has the
+Development Electron 45.7.0 uses Chromium 156.0.8078.129, whose decoder source still has the
 affected 32-bit side-channel path. An upstream fix alone is not enough: verify
 that the Electron runtime being shipped contains it.
 
@@ -206,6 +206,14 @@ and tray startup, including the real preload readiness signal. Maximized startup
 also runs without a debugger attached: Chromium can withhold animation frames
 and `ready-to-show` while the restored window is hidden, so neither event may
 gate application preparation or presentation.
+
+For the Browser output measurement, set both `EFFETUNE_TEST_AUDIO_OUTPUT` and
+`EFFETUNE_TEST_AUDIO_INPUT` to the exact output and input labels of a stereo
+virtual cable such as VB-CABLE or BlackHole. The test verifies DSP gains and
+mute through that cable. With both variables unset, the usual system-loopback
+test also verifies direct-sound suppression. These variables apply only to
+this measurement. To avoid other tests that use the system default, run
+`node --test --test-name-pattern="^desktop Browser captures HTTP and MSE playback" tests/esm/desktop-browser-electron-browser.test.mjs`.
 
 The precache check never regenerates a stale `sw-precache.js`; if it fails, run
 `npm run assets:web` and then rerun `npm run verify`.
@@ -950,6 +958,8 @@ npm run test:audio-engine
 The build produces the engine and `effetune-plugin-host` in `out/native/audio-engine/<platform>-<arch>/`. x64 builds include baseline SSE2 and an AVX2/FMA `-v3` variant. The sidecar checks instruction support before starting the v3 engine, and the desktop host selects the baseline executable if the CPU cannot run v3. Set `EFFETUNE_AUDIO_ENGINE_FORCE_BASELINE=1` to exercise that fallback. `test:audio-engine` verifies Debug and Release for every variant on the host. On Linux or WSL, also run `npm run test:audio-engine -- --gcc` for the GCC Debug warning build.
 
 On macOS, run `node tests/helpers/run-au-host-tests.mjs` from a logged-in desktop session after both native commands. The runner registers a temporary Audio Unit in the current user's plug-in folder and removes it at exit. Add `--electron` to include the app and plug-in editor checks.
+
+Run the Release `rate_conversion_tests` binary with `--benchmark` to report resampler processing time relative to audio duration and filter table generation time. On Windows x64, use `rate_conversion_tests.exe` in `out/native/audio-engine/win32-x64/tests/clang-cl-baseline-Release-tests/` or `rate_conversion_tests-v3.exe` in `out/native/audio-engine/win32-x64/tests/clang-cl-v3-Release-tests/`.
 
 The native build uses the DSP Core with the PFFFT SIMD path and enables equivalent floating-point transformations in its own build tree. The native test build uses an independent output tree so it can check allocation guards without replacing packaged executables. To isolate numerical differences, configure the sidecar CMake project with `-DET_AUDIO_ENGINE_OPTIMIZE_FP=OFF` and use a separate output directory.
 

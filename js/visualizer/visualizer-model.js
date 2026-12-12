@@ -446,6 +446,8 @@ export function normalizeParams(type, input) {
         gainDb: Math.round(number(params.gainDb, 0, -24, 24)), ...axes
     };
     if (type === 'stereo') return { wt: Math.round(number(params.wt, 0.1, 0.01, 1) * 1000) / 1000,
+        dm: ['dots', 'lissajous'].includes(params.dm) ? params.dm : 'classic',
+        dc: Math.round(number(params.dc, 20, 1, 1000)),
         gainDb: Math.round(number(params.gainDb, 0, -24, 24)), pk: params.pk !== false,
         // The DSP envelope already falls 20 dB/s, so slower peak falls are the only ones possible.
         ph: Math.round(number(params.ph, 0, 0, 10) * 10) / 10,
@@ -724,7 +726,7 @@ export function validateLayout(value) {
         midi: ['knobValuePosition', 'knobSize', 'knobStyle', 'knobFillColor', 'knobOutlineColor',
             'knobIndicatorColor', 'flashChanges', 'flashColor', 'keyboardActiveColor', 'levelMeter', 'levelPalette'],
         'midi-event-list': ['scrollMode'],
-        stereo: ['pk', 'ph', 'pf'], 'level-meter': ['cf', 'pk', 'ph', 'pf', 'ds'], chroma: ['cf'],
+        stereo: ['pk', 'ph', 'pf', 'dm', 'dc'], 'level-meter': ['cf', 'pk', 'ph', 'pf', 'ds'], chroma: ['cf'],
         'analog-meter': ['de', 'nr', 'os', 'dc', ...Object.keys(METER_APPEARANCE_DEFAULTS)],
         'rhythm-analyzer': ['showBeat', 'showBpm', 'dm', 'preferMidi']
     };

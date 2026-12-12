@@ -80,16 +80,21 @@ export class SegmentedVirtualListGeometry {
     };
   }
 
-  getRenderRange({ window, scrollTop, viewportHeight, bufferRows = 10 }) {
+  getRenderRange({ window, scrollTop, viewportHeight, bufferRows = 10, maxRenderedRows = Infinity }) {
     if (!window || window.endOrdinal <= window.startOrdinal) {
       return { startOrdinal: 0, endOrdinal: 0, translateY: 0 };
     }
     const safeViewportHeight = Math.max(0, Number(viewportHeight) || 0);
     const safeScrollTop = this.clampScrollTop(window, scrollTop, safeViewportHeight);
     const firstVisible = window.startOrdinal + Math.floor(safeScrollTop / this.rowHeight);
-    const visibleRows = Math.ceil(safeViewportHeight / this.rowHeight);
-    const startOrdinal = Math.max(window.startOrdinal, firstVisible - bufferRows);
-    const endOrdinal = Math.min(window.endOrdinal, firstVisible + visibleRows + bufferRows);
+    const visibleEnd = Math.min(
+      window.endOrdinal,
+      window.startOrdinal + Math.ceil((safeScrollTop + safeViewportHeight) / this.rowHeight)
+    );
+    const rowBudget = Math.max(maxRenderedRows, visibleEnd - firstVisible);
+    const startOrdinal = Math.max(window.startOrdinal, firstVisible - bufferRows, visibleEnd - rowBudget);
+    const bufferedEnd = firstVisible + Math.ceil(safeViewportHeight / this.rowHeight) + bufferRows;
+    const endOrdinal = Math.min(window.endOrdinal, Math.max(visibleEnd, bufferedEnd), startOrdinal + rowBudget);
     return {
       startOrdinal,
       endOrdinal,
@@ -127,7 +132,7 @@ export class SegmentedVirtualListGeometry {
     const currentSegment = window.anchorSegmentIndex ?? Math.floor(
       (window.firstSegmentIndex + window.lastSegmentIndex) / 2
     );
-    if (anchorSegment === currentSegment || this.segmentCount <= 3) {
+    if (anchorSegment === currentSegment || (window.startOrdinal === 0 && window.endOrdinal === this.rowCount)) {
       return {
         changed: safeScrollTop !== requestedScrollTop,
         window,

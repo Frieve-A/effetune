@@ -1715,6 +1715,24 @@ test('createPlayerUI uses fallback text and handles alternate insertion targets'
   });
 });
 
+test('Enter opens the Now Playing track menu only when there is a track', async () => {
+  await withAudioPlayerGlobals({}, async ({ calls, documentRef }) => {
+    const player = createAudioPlayer(calls);
+    const ui = new AudioPlayerUI(player);
+    ui.createPlayerUI();
+    const event = { key: 'Enter', preventDefault() { this.defaultPrevented = true; } };
+    await Promise.all(ui.trackNameDisplay.dispatchEvent('keydown', event));
+    assert.equal(ui.playerPopup, null);
+
+    player.stateManager.setState({ currentTrack: { name: 'Track', libraryTrackId: '123' } });
+    await Promise.all(ui.trackNameDisplay.dispatchEvent('keydown', event));
+    assert.equal(ui.playerPopup?.getAttribute('role'), 'menu');
+    assert.equal(ui.playerPopupReturnFocus, ui.trackNameDisplay);
+    assert.equal(documentRef.activeElement?.parentNode, ui.playerPopup);
+    ui.removeUI();
+  });
+});
+
 test('speed popup keeps presets, slider, number, and button display synchronized', async () => {
   await withAudioPlayerGlobals({}, async ({ calls, documentRef }) => {
     const player = createAudioPlayer(calls, { state: { playbackSpeed: 1 } });
@@ -1770,6 +1788,12 @@ test('speed popup keeps presets, slider, number, and button display synchronized
     slider.dispatchEvent('input');
     assert.equal(ui.speedButton.textContent, '1x');
     assert.equal(slider.getAttribute('aria-valuetext'), '1x');
+    const unexpectedPrevention = () => assert.fail('The player must leave navigation arrows to the D-pad layer');
+    slider.dispatchEvent('keydown', { key: 'ArrowRight', preventDefault: unexpectedPrevention });
+    assert.equal(ui.speedButton.textContent, '1x');
+    slider.setAttribute('data-dpad-adjusting', '');
+    slider.dispatchEvent('keydown', { key: 'ArrowUp', preventDefault: unexpectedPrevention });
+    slider.dispatchEvent('keydown', { key: 'ArrowDown', preventDefault: unexpectedPrevention });
     slider.dispatchEvent('keydown', { key: 'ArrowRight', preventDefault() {} });
     assert.equal(ui.speedButton.textContent, '1.01x');
     slider.dispatchEvent('keydown', { key: 'ArrowLeft', preventDefault() {} });
@@ -3143,7 +3167,14 @@ test('position animation stops while hidden, power-disabled, or suspended and re
       player.audioContext.state = 'suspended';
       frames[ui.positionRaf - 1]();
       assert.equal(ui.positionRaf, null);
+      player.audioManager = { processingContextState: 'running' };
+      player.stateManager.emit('currentTrackPosition', 1);
+      assert.notEqual(ui.positionRaf, null);
+      player.audioManager.processingContextState = 'suspended';
       player.audioContext.state = 'running';
+      frames[ui.positionRaf - 1]();
+      assert.equal(ui.positionRaf, null);
+      delete player.audioManager;
       ui.setPowerUiEnabled(true);
       assert.notEqual(ui.positionRaf, null);
     } finally {

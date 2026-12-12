@@ -415,6 +415,32 @@ test('MobileNav restores plugin-list input when an exit is cancelled or mobile m
   });
 });
 
+test('MobileMenu engages its keyboard trap and returns focus on Escape', async () => {
+  const documentRef = createDocument();
+  await withGlobals({ document: documentRef, window: {} }, async () => {
+    const menu = new MobileMenu({ layoutMode: createLayoutMode('mobile') });
+    for (const item of menu.panel.querySelectorAll('button')) {
+      item.checkVisibility = () => !item.hidden;
+      item.focus = () => { documentRef.activeElement = item; };
+    }
+    menu.button.focus = () => { documentRef.activeElement = menu.button; };
+    menu.button.focus();
+    const [activate] = menu.button.listeners.get('click');
+    activate({ detail: 1 });
+    assert.equal(documentRef.activeElement, menu.button);
+    menu.close();
+    activate({ detail: 0 });
+    assert.equal(menu.panel.attributes.role, 'menu');
+    assert.equal(documentRef.activeElement.textContent, 'Open music file...');
+    const [keydown] = menu.panel.listeners.get('keydown');
+    let prevented = false;
+    keydown({ key: 'Escape', preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(menu.panel.inert, true);
+    assert.equal(documentRef.activeElement, menu.button);
+  });
+});
+
 test('MobileMenu removes overflow controls when leaving mobile mode', async () => {
   const documentRef = createDocument();
   const layoutMode = createLayoutMode('mobile');

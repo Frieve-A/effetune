@@ -56,6 +56,28 @@ test('grid card widths stay identical while gaps exclude the outer edges', () =>
   assert.equal(last.leftPercent / 100 * 800 + last.leftOffsetPx + cardWidthPx, 800);
 });
 
+test('wide grid renders the complete visible range before spending its buffer budget', () => {
+  const geometry = new SegmentedVirtualGridGeometry({
+    itemCount: 648,
+    containerWidth: 2296,
+    rowHeight: 241
+  });
+  const window = geometry.createWindow();
+  const scrollTop = 10 * geometry.rowHeight + 64;
+  const firstVisible = 10 * geometry.columns;
+
+  for (const [viewportHeight, visibleRows] of [[1600, 7], [2129, 10]]) {
+    const range = geometry.getRenderRange({ window, scrollTop, viewportHeight, bufferRows: 2 });
+    const visibleEnd = firstVisible + visibleRows * geometry.columns;
+    assert.ok(range.startOrdinal <= firstVisible);
+    assert.ok(range.endOrdinal >= visibleEnd, `visible cards end at ${visibleEnd}, rendered at ${range.endOrdinal}`);
+    assert.ok(range.endOrdinal - range.startOrdinal <= Math.max(
+      PAGED_GRID_MAX_RENDERED_CARDS,
+      visibleEnd - firstVisible
+    ));
+  }
+});
+
 test('five-million-item grid resolves the final card exactly', () => {
   const geometry = new SegmentedVirtualGridGeometry({ itemCount: 5_000_000, containerWidth: 760 });
   const lastOrdinal = geometry.itemCount - 1;

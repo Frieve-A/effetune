@@ -19,7 +19,7 @@ const schemaPath = path.join(pluginRoot, 'params.json');
 const goldenDir = path.join(pluginRoot, 'golden');
 const kernelPath = path.join(pluginRoot, 'kernel.cpp');
 const rendererPath = path.join(repoRoot, 'plugins', 'analyzer', 'stereo_meter.js');
-const jsEngineHash = '5bb98c17c2338f8c00ac1f4a0c7a6553567b27a5f9b7b9cc97dddbf032889419';
+const jsEngineHash = '5aa38f0c2fa5cf24736d65bf12d575a53dec711f1a312131781912e00c1e8c1c';
 
 async function directoryBytes(directory) {
   const entries = await fs.readdir(directory, { withFileTypes: true });
@@ -185,7 +185,6 @@ test('Stereo Meter kernel and renderer freeze the bounded v2 sample-delta contra
   assert.match(sampleHandlerBody, /xBuffer: this\.dspXBuffer/);
   assert.match(sampleHandlerBody, /yBuffer: this\.dspYBuffer/);
   assert.match(renderer, /return Math\.exp\(-\(offset \* offset\)/);
-  assert.match(renderer, /Draw every sample in the selected window with the original age grading/);
 
   const coordinateBytesPerSecond = 96000 * 8;
   const fixedFrameBytes = (16 + 1464 + 3) & ~3;

@@ -428,6 +428,26 @@ function nativeOutputHarness({processTap = false} = {}) {
   return {window,Tap,opened,ready,sent,errors,options,connections};
 }
 
+test('the configured resampling quality is sent when opening a native session and reported in diagnostics', async () => {
+  const {window,Tap,sent} = nativeOutputHarness();
+  await withGlobals({window,AudioWorkletNode:Tap},async () => {
+    const manager = new NativeAudioManager({});
+    manager.contextManager.initAudioContext = async () => {
+      manager.contextManager.audioContext = {sampleRate:48000,audioWorklet:{async addModule() {}},async resume() {}};
+    };
+    try {
+      const preferences = {audioDriver:'wasapi',inputDeviceId:NO_AUDIO_INPUT_DEVICE_ID,resamplingQuality:'veryHigh'};
+      assert.equal(await manager.initAudio(preferences),'');
+      assert.equal(sent.findLast(message => message.type === 'openSession').resamplingQuality,'veryHigh');
+      assert.equal(manager.getDiagnosticNativeState().openSettings.resamplingQuality,'veryHigh');
+    } finally {
+      manager.engineLifetime.abort();
+      manager._cancelPendingDspControlRequests();
+      manager.telemetryHub.setPort(null);
+    }
+  });
+});
+
 test('exclusive WASAPI reports specific output failures at startup and recovery', async t => {
   t.mock.method(console,'warn',() => {});
   const cases = [['busy','exclusiveBusy'],['unsupportedFormat','exclusiveFormat'],['exclusiveNotAllowed','exclusiveNotAllowed']];
@@ -484,6 +504,7 @@ test('native startup and device recovery keep gain gated until a playable pipeli
     };
     try {
       assert.equal(await manager.initAudio({audioDriver:'wasapi',inputDeviceId:NO_AUDIO_INPUT_DEVICE_ID}),'');
+      assert.equal(lastCommand('openSession').resamplingQuality,'standard');
       const oversized = Array.from({length:GRAPH_V1_CAPACITY.maxEffectiveInstances + 1},(_,i) => new VolumePlugin(i+1));
       manager.updateCurrentPipeline(oversized);
       assert.equal(await manager.waitForDspActivationBeforeOutput(),true);

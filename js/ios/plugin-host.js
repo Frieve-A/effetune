@@ -128,11 +128,10 @@ export class IOSPluginHost {
         if (record.closed) return;
         console.warn('AUv3 processing failed:', error);
         record.node.port.postMessage({ type: 'iosAudioUnitPrepared', id: record.id, generation: record.generation });
-        this.notify(record, { type: 'pluginHostState', state: error?.code === 'channels' ? 'channels' : 'failed' });
-        this.closeRecord(record);
+        this.closeRecord(record, error?.code === 'channels' ? 'channels' : 'failed');
     }
 
-    closeRecord(record) {
+    closeRecord(record, state = 'idle') {
         if (record.closed) return;
         record.closed = true;
         record.dialog?.close();
@@ -140,6 +139,7 @@ export class IOSPluginHost {
         records?.delete(record.id);
         if (!records?.size) this.worklets.delete(record.node);
         this.renderers.delete(record.instance);
+        this.notify(record, { type: 'pluginHostState', state, retired: true });
         // Closing after an in-progress open keeps a superseded native instance
         // from appearing after the close request has already completed.
         void record.open.then(() => this.bridge.request('au.close', { instance: record.instance }), () => {})
@@ -211,6 +211,7 @@ export class IOSPluginHost {
             else if (data.open) action = this.openParameterEditor(record);
             else record.dialog?.close();
             void action?.catch(error => {
+                if (record.closed) return;
                 console.warn('AUv3 editor could not open:', error);
                 this.notify(record, { type: 'pluginHostEditorClosed' });
                 this.window.uiManager?.setError?.('pluginHost.editor.openFailed', true);
@@ -228,6 +229,7 @@ export class IOSPluginHost {
                 if (!record.closed) return this.bridge.request('au.setParameter', { instance: record.instance, id, value });
             }, updates => {
                 record.dialog = null;
+                if (record.closed) return;
                 this.notify(record, { type: 'pluginHostEditorClosed' });
                 void updates.then(() => record.closed || this.fetchState(record, { reason: 'edit' }))
                     .catch(error => console.warn('AUv3 settings could not be read:', error));
@@ -255,50 +257,57 @@ export class IOSPluginHost {
         const previousFocus = doc.activeElement;
         const text = key => this.window.uiManager?.t?.(key) ?? key;
         const dialog = doc.createElement('dialog');
-        dialog.className = 'backup-restore-dialog ios-au-parameters';
-        const header = doc.createElement('h2');
-        header.id = 'ios-au-editor-heading';
-        header.textContent = plugin.displayName;
-        dialog.setAttribute('aria-labelledby', header.id);
-        dialog.append(header);
+        dialog.className = 'ios-au-parameters';
+        const header = doc.createElement('header');
+        const title = doc.createElement('h2');
+        title.id = `ios-au-editor-${plugin.id}-heading`;
+        title.textContent = plugin.displayName;
+        dialog.setAttribute('aria-labelledby', title.id);
         const controls = doc.createElement('div');
+        controls.className = 'plugin-parameter-ui ios-au-parameter-list';
         const status = doc.createElement('div');
+        status.className = 'plugin-host-settings-error';
         status.setAttribute('role', 'status');
         const close = doc.createElement('button');
         close.type = 'button';
         close.className = 'header-button';
-        close.textContent = text('backupRestore.action.close');
+        close.textContent = 'Close';
+        close.autofocus = true;
         close.addEventListener('click', () => dialog.close());
+        header.append(title, close);
         let updates = Promise.resolve();
         for (const parameter of parameters || []) {
             if (typeof parameter.id !== 'string' || !Number.isFinite(parameter.value) ||
                     !Number.isFinite(parameter.min) || !Number.isFinite(parameter.max) || parameter.max <= parameter.min) continue;
-            const row = doc.createElement('label');
-            row.className = 'parameter-row';
-            const caption = doc.createElement('span');
-            caption.textContent = parameter.unitName ? `${parameter.name} (${parameter.unitName})` : parameter.name;
-            const input = doc.createElement('input');
-            input.type = 'number';
-            input.step = 'any';
-            input.min = String(parameter.min);
-            input.max = String(parameter.max);
-            input.value = String(parameter.value);
-            input.addEventListener('change', () => {
-                if (!input.checkValidity() || !Number.isFinite(input.valueAsNumber)) return;
-                const value = input.valueAsNumber;
+            const { id, name, unitName, min, max, value } = parameter;
+            // Keep the controls in sync while editing. Commit once per change because Core Audio serializes the AU state.
+            const row = plugin.createParameterControl(name, min, max, 'any', value, () => {}, unitName);
+            const [label, slider, input] = row.children;
+            const commit = event => {
+                const value = event.target.valueAsNumber;
+                if (!Number.isFinite(value)) return;
+                const next = Math.min(max, Math.max(min, value));
                 updates = updates.then(async () => {
-                    await setParameter(parameter.id, value, parameter);
+                    await setParameter(id, next, parameter);
                     status.textContent = '';
                 }).catch(error => {
                     console.warn('AUv3 parameter could not be set:', error);
                     status.textContent = text('pluginHost.settings.actionFailed');
                 });
-            });
-            row.append(caption, input);
+            };
+            slider.addEventListener('change', commit);
+            input.addEventListener('change', commit);
+            // Audio Units can expose multiple parameters with the same display name.
+            const controlId = `ios-au-${plugin.id}-parameter-${controls.children.length}`;
+            label.id = `${controlId}-label`;
+            slider.id = slider.name = `${controlId}-slider`;
+            label.htmlFor = slider.id;
+            input.id = input.name = `${controlId}-value`;
+            input.setAttribute('aria-labelledby', label.id);
             controls.append(row);
         }
         if (!controls.hasChildNodes()) controls.textContent = text('pluginHost.editor.noParameters');
-        dialog.append(controls, status, close);
+        dialog.append(header, controls, status);
         dialog.addEventListener('close', () => {
             dialog.remove();
             previousFocus?.focus();

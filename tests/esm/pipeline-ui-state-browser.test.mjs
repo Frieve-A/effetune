@@ -44,7 +44,10 @@ async function mount(page, mobile = false) {
             audioManager: { pipeline: [], pipelineManager: manager },
             pluginManager: { effectCategories: { Basics: { plugins: ['Volume'] } } },
             expandedPlugins: new Set(), selectedPlugins: new Set(),
-            updatePluginNameDisplayState() {}, handlePluginSelection() {},
+            updatePluginNameDisplayState(plugin, nameElement) {
+                nameElement.textContent = plugin.displayName ?? plugin.name;
+            },
+            handlePluginSelection() {},
             updateWorkletPlugin() {}, updateAllPluginDisplayState() {},
             updateURL() {
                 window.savedState = PipelineUI.getSerializablePluginStateLong(window.effect);

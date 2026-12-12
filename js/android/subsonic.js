@@ -30,7 +30,8 @@ export class AndroidSubsonicTransport {
 
   url(source, method, params) {
     const url = new URL(`/subsonic/${method}`, this.origin);
-    url.search = new URLSearchParams({ ...params, source });
+    // Foundation reads a literal "+" in query items, unlike form decoders.
+    url.search = new URLSearchParams({ ...params, source }).toString().replaceAll('+', '%20');
     return url.href;
   }
 

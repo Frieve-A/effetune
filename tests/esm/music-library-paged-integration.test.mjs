@@ -4215,8 +4215,8 @@ test('paged track scrolling reuses overlapping row elements', async () => {
 
     view.content.scrollTop = 12 * view.getTrackRowHeight();
     view.content.listeners.get('scroll')();
-    assert.equal(view.pagedFocusedEntityId, 'track-2');
-    assert.equal(rowElements.get('track-2').tabIndex, 0);
+    assert.equal(view.pagedFocusedEntityId, 'track-12');
+    assert.equal(rowElements.get('track-12').tabIndex, 0);
   });
 });
 
@@ -4831,7 +4831,7 @@ test('paged album cards reserve enough virtual row height for square artwork', a
     const grid = shell.children.find(child => child.className?.includes('library-paged-grid'));
     const rowLayer = grid.children.find(child => child.className === 'library-paged-row-layer');
     assert.equal(rowLayer.children[0].style.height, '384px');
-    assert.equal(rowLayer.children[0].style.left, '0%');
+    assert.equal(rowLayer.children[0].style.insetInlineStart, '0%');
     assert.equal(rowLayer.children[0].style.width, '100%');
   });
 });
@@ -5017,7 +5017,8 @@ test('paged media card Play starts playback without competing with an entity pag
     }]);
 
     let stopped = 0;
-    playButton.listeners.get('keydown')({ stopPropagation: () => { stopped += 1; } });
+    playButton.listeners.get('keydown')({ key: 'Enter', stopPropagation: () => { stopped += 1; } });
+    playButton.listeners.get('keydown')({ key: 'Escape', stopPropagation: () => { stopped += 1; } });
     playButton.listeners.get('click')({ stopPropagation: () => { stopped += 1; } });
     assert.equal(stopped, 2);
     assert.deepEqual(calls.slice(2), [
@@ -5373,8 +5374,7 @@ test('paged keyboard navigation uses entity open buttons while preserving text e
   };
   const playButton = createRowButton('library-card-play');
   view.handleContentKeyDown({ key: 'ArrowDown', target: playButton, preventDefault() { prevented += 1; } });
-  assert.equal(prevented, 0);
-  assert.deepEqual(calls, []);
+  assert.equal(prevented, 1);
 
   const entityOpenButton = createRowButton('library-paged-entity-open');
   view.handleContentKeyDown({
@@ -5403,6 +5403,7 @@ test('paged keyboard navigation uses entity open buttons while preserving text e
   view.handleContentKeyDown({ key: 'Enter', target: view.content, preventDefault() { prevented += 1; } });
   assert.deepEqual(calls, [
     ['move', 1, { extend: false }],
+    ['move', 1, { extend: false }],
     ['boundary', 'Home', { extend: false }],
     ['boundary', 'End', { extend: true }],
     ['prefix', 'r'],
@@ -5411,7 +5412,7 @@ test('paged keyboard navigation uses entity open buttons while preserving text e
     ['toggle', { extend: false }],
     ['activate']
   ]);
-  assert.equal(prevented, 8);
+  assert.equal(prevented, 9);
 });
 
 test('paged keyboard command failures are contained behind a generic localized message', async () => {

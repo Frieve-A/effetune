@@ -15,23 +15,44 @@ export function defaultSection(geometry, seat) {
 }
 
 export function makeProjection(type, bounds, width, height, camera = {}, section) {
-    const target = mix(bounds.min, bounds.max, 0.5), span = sub(bounds.max, bounds.min);
+    const seatView=type==='3d'?camera.seatView:null;
+    const target = seatView?.target||mix(bounds.min, bounds.max, 0.5), span = sub(bounds.max, bounds.min);
     let right = axisX, up = ['plan','ceiling'].includes(type) ? axisY : axisZ;
     if (type === 'side') right = axisY;
     if (type === 'section') right = unit(sub(section.b, section.a));
     if (camera.reverse && ['front', 'side', 'section'].includes(type)) right = scale(right, -1);
-    if (type === '3d') {
+    if(seatView) {
+        const back=unit(sub(seatView.eye,target));
+        right=unit(cross(axisZ,back));up=unit(cross(back,right));
+    }else if (type === '3d') {
         const a = camera.azimuth ?? -0.75, b = camera.elevation ?? 0.55;
         right = point(Math.cos(a), Math.sin(a));
         up = point(-Math.sin(a) * Math.sin(b), Math.cos(a) * Math.sin(b), Math.cos(b));
     }
     const toward = unit(cross(right, up)), diagonal = Math.max(1, norm(span));
-    const depth = diagonal * 1.8, eye = add(target, scale(toward, depth));
+    const depth = seatView?norm(sub(seatView.eye,target)):diagonal*1.8,eye=seatView?.eye||add(target,scale(toward,depth));
     const perspective = type === '3d';
     const spanOn = v => Math.abs(v.x) * span.x + Math.abs(v.y) * span.y + Math.abs(v.z) * span.z;
     const fit = Math.min(width * 0.78 / Math.max(0.1, spanOn(right)), height * 0.74 / Math.max(0.1, spanOn(up)));
-    const pixels = fit * (camera.zoom || 1);
+    const pixels = (seatView?width/(2*depth):fit) * (camera.zoom || 1);
     const ox = width / 2 + (camera.panX || 0), oy = height * 0.47 + (camera.panY || 0);
+    const nearDepth=depth*(seatView?.eye ? 0.03 : 0.20);
+    const nearPlane=perspective?{origin:sub(eye,scale(toward,nearDepth)),normal:toward}:null;
+    const depthOf=p=>depth-dot(sub(p,target),toward);
+    const inFront=p=>!nearPlane||depthOf(p)>=nearDepth-1e-7;
+    function clipCoordinates(p) {
+        const rel=sub(p,target),w=depthOf(p)/depth;
+        return [(2*ox/width-1)*w+2*dot(rel,right)*pixels/width,
+            (1-2*oy/height)*w+2*dot(rel,up)*pixels/height,w-2*nearDepth/depth,w];
+    }
+    function clipSegment(a,b) {
+        if(!nearPlane)return [a,b];
+        const from=depthOf(a)-nearDepth,to=depthOf(b)-nearDepth;
+        if(from>=0&&to>=0)return [a,b];
+        if(from<0&&to<0)return null;
+        const crossing=mix(a,b,from/(from-to));
+        return from>=0?[a,crossing]:[crossing,b];
+    }
     function project(p) {
         const rel = sub(p, target), d = depth - dot(rel, toward), k = perspective ? depth / Math.max(d, depth * 0.03) : 1;
         return { x: ox + dot(rel, right) * pixels * k, y: oy - dot(rel, up) * pixels * k, depth: d };
@@ -46,7 +67,8 @@ export function makeProjection(type, bounds, width, height, camera = {}, section
         if (Math.abs(angle) < 1e-7) return null;
         return add(r.origin, scale(r.direction, dot(sub(anchor, r.origin), normal) / angle));
     }
-    return { type, target, right, up, toward, eye, depth, pixels, width, height, project, ray, intersect };
+    return { type, target, right, up, toward, eye, depth, pixels, width, height, project, ray, intersect,
+        nearPlane,inFront,clipCoordinates,clipSegment };
 }
 
 export function nearFace(face, projection) {
@@ -61,7 +83,7 @@ export function hitFaces(faces, projection, screen, transparent = false) {
         const range = dot(sub(face.vertices[0], ray.origin), face.normal) / denom;
         if (range < 0) continue;
         const world = add(ray.origin, scale(ray.direction, range));
-        if (containsPointOnFace(face, world)) hits.push({ face, point: world, range });
+        if ((!projection.nearPlane||projection.inFront(world))&&containsPointOnFace(face, world)) hits.push({ face, point: world, range });
     }
     return hits.sort((a, b) => a.range - b.range);
 }
@@ -91,10 +113,22 @@ export function screenAxes(pose, projection) {
     return Math.abs(dot(pose.axes[a],projection.right)) >= Math.abs(dot(pose.axes[b],projection.right)) ? [a,b] : [b,a];
 }
 export const dimKeys = ['width', 'depth', 'height'];
-export function resizeBox(object, pose, axes, signs, delta, centered, proportional) {
+export const snapValue=(value,grid)=>grid?Math.round(value/grid)*grid:value;
+
+export function resizeBox(object, pose, axes, signs, delta, centered, proportional, grid = 0) {
     const sizes = dimKeys.map(k => object[k]), next = sizes.slice();
-    axes.forEach((axis, i) => { if (signs[i]) next[axis] = Math.max(0.01,
-        sizes[axis] + dot(delta, pose.axes[axis]) * signs[i] * (centered ? 2 : 1)); });
+    // The sides of an edge-mounted trap follow its walls, which can meet at an oblique angle.
+    const [x, y, z] = pose.axes, normals = [cross(y,z), cross(z,x), cross(x,y)];
+    const determinant = dot(x,normals[0]);
+    axes.forEach((axis, i) => {
+        if (!signs[i]) return;
+        const displacement = dot(delta,normals[axis]) / determinant;
+        // Snap the dragged edge. For an oblique corner trap, use its local travel instead.
+        const edge=grid && Math.abs(determinant)>.999999
+            ? dot(pose,pose.axes[axis])+sizes[axis]*(signs[i]+(axis===2?1:0))/2 : 0;
+        const amount = snapValue(edge+displacement,grid)-edge;
+        next[axis] = Math.max(0.01, sizes[axis] + amount * signs[i] * (centered ? 2 : 1));
+    });
     if (proportional) {
         const ratios = axes.map(axis => next[axis] / sizes[axis]);
         const ratio = ratios.reduce((a, b) => Math.abs(a - 1) >= Math.abs(b - 1) ? a : b, 1);
@@ -111,11 +145,15 @@ export function resizeBox(object, pose, axes, signs, delta, centered, proportion
 export function snapTranslation({ projection, pose, object, delta, targets, faces = [], normal = projection.toward, grid = 0, disabled }) {
     if (disabled) return { delta, guides: [] };
     let adjusted = { ...delta };
-    const guides = [], base = add(pose, delta), corners = object ? boxCorners({ ...pose, ...base }, object) : [];
+    const guides = [], base = add(pose, delta), corners = object && !grid ? boxCorners({ ...pose, ...base }, object) : [];
     const tangent = projection.type==='3d' ? unit(cross(Math.abs(normal.z)>0.9?axisY:axisZ,normal)) : projection.right;
     const across = projection.type==='3d' ? unit(cross(normal,tangent)) : projection.up;
     for (const axis of [tangent, across]) {
         const center = dot(base, axis);
+        if(grid){
+            adjusted=add(adjusted,scale(axis,snapValue(center,grid)-center));
+            continue;
+        }
         const values = corners.map(p => dot(p, axis));
         const anchors = values.length ? [center, Math.min(...values), Math.max(...values)] : [center];
         let best = 7 / projection.pixels, shift = 0, guide;
@@ -123,11 +161,10 @@ export function snapTranslation({ projection, pose, object, delta, targets, face
             const change = dot(target, axis) - value;
             if (Math.abs(change) < best) { best = Math.abs(change); shift = change; guide = target; }
         }
-        if (!guide && grid) shift = Math.round(center / grid) * grid - center;
         adjusted = add(adjusted, scale(axis, shift));
         if (guide) guides.push({ target: guide, axis });
     }
-    if (object) {
+    if (object && !grid) {
         // Use perpendicular clearance to finite faces. Project the correction into
         // the drag plane so snapping to an inclined wall cannot alter hidden depth.
         let best = 6 / projection.pixels, contact;

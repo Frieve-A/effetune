@@ -10,7 +10,7 @@ Audio Unit 이펙트를 추가해 재생음을 조정하거나, MIDI 파일이�
 
 **iPhone 및 iPad 개발판**에서는 AUv3 이펙트나 악기를 제공하는 iOS 앱을 설치한 후 EffeTune의 Audio Unit 목록에서 추가하세요. 각 인스턴스는 1채널 또는 2채널을 사용합니다. iOS의 기본 드라이버는 Core Audio입니다. 아래의 드라이버별 파일 처리 안내는 macOS에 해당합니다.
 
-iPhone과 iPad에서 플러그인에 전용 화면이 있으면 **Editor**로 열 수 있습니다. Core Audio에서 설정을 직접 조절하려면 **매개변수**를 탭하세요. 전용 화면이 없는 플러그인은 **Editor**에서 조절 항목을 열 수 있습니다.
+iPhone과 iPad에서 플러그인에 전용 화면이 있으면 **Editor**로 열 수 있습니다. Core Audio에서 설정을 직접 조절하려면 **Parameters**를 탭하세요. 전용 화면이 없는 플러그인은 **Editor**에서 조절 항목을 열 수 있습니다.
 
 ## macOS · 필요한 환경
 

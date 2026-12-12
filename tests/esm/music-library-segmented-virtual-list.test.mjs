@@ -36,6 +36,13 @@ test('segmented geometry preserves exact first and last row locations', () => {
   assert.equal(last.segmentStartOrdinal + last.ordinalInSegment, 1_000_000);
 });
 
+test('scrolling through a three-segment catalog reaches the final segment', () => {
+  const geometry = new SegmentedVirtualListGeometry({ rowCount: 450_000, rowHeight: 40 });
+  const first = geometry.createWindow(0);
+  const nearEnd = geometry.rebaseWindow({ window: first, scrollTop: first.heightPx - 800, viewportHeight: 800 });
+  assert.equal(nearEnd.window.endOrdinal, geometry.rowCount);
+});
+
 test('render range stays bounded to the active three-segment window', () => {
   const geometry = new SegmentedVirtualListGeometry({ rowCount: 5_000_000, rowHeight: 40 });
   const window = geometry.createWindow(2_500_000);
@@ -50,6 +57,18 @@ test('render range stays bounded to the active three-segment window', () => {
   assert.equal(range.endOrdinal, 2_500_000 + 20 + 12);
   assert.ok(range.startOrdinal >= window.startOrdinal);
   assert.ok(range.endOrdinal <= window.endOrdinal);
+});
+
+test('track render range spends its row budget on the full viewport first', () => {
+  const geometry = new SegmentedVirtualListGeometry({ rowCount: 200, rowHeight: 40 });
+  const window = geometry.createWindow();
+  for (const [viewportHeight, startOrdinal, endOrdinal] of [[3100, 78, 158], [3120, 79, 159], [3720, 80, 174]]) {
+    assert.deepEqual(geometry.getRenderRange({
+      window, scrollTop: 3220, viewportHeight, maxRenderedRows: 80
+    }), {
+      startOrdinal, endOrdinal, translateY: startOrdinal * 40, firstVisibleOrdinal: 80
+    });
+  }
 });
 
 test('scroll rebasing preserves the exact logical row while changing physical segments', () => {

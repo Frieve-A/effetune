@@ -113,6 +113,7 @@ export class MobileNav {
             this.playerView = document.createElement('div');
             this.playerView.id = 'mobilePlayerView';
             this.playerView.className = 'mobile-player-view';
+            this.playerView.setAttribute('data-dpad-region', '');
             this.emptyPlayer = document.createElement('div');
             this.emptyPlayer.className = 'mobile-player-empty';
             this.emptyPlayer.innerHTML = `
@@ -176,6 +177,7 @@ export class MobileNav {
         if (!this.nav) {
             this.nav = document.createElement('nav');
             this.nav.className = 'mobile-bottom-nav';
+            this.nav.setAttribute('data-dpad-region', '');
             this.nav.setAttribute('aria-label', 'Primary mobile navigation');
             this.nav.innerHTML = `
                 <button type="button" class="mobile-bottom-button" data-view="player" aria-label="Player">

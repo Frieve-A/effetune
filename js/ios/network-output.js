@@ -6,6 +6,7 @@ import { createLiveFlacEncoder } from '../network-music/live-flac.js';
 import { didl, didlItem, service } from '../network-music/upnp/protocol.js';
 
 const STORAGE = 'effetune.ios.networkOutput.v1';
+const FIRST_GET_TIMEOUT_MS = 30000;
 const RETRY_MS = 30000;
 const RESYNC_TIMEOUT_MS = 30000;
 export function hasSavedIOSUPnPOutput(storage) {
@@ -28,6 +29,7 @@ export class IOSNetworkOutput {
       const session = this.sessions.get(id);
       if (!session || session.generation !== generation || session.state === 'unreachable') return;
       if (state === 'unreachable') { this.fail(id, session); return; }
+      if (state === 'playing') clearTimeout(session.connectTimer);
       session.state = state;
       session.wantsPcm = pcm === true;
       this.applyDelays();
@@ -209,6 +211,7 @@ export class IOSNetworkOutput {
 
   fail(id, session, wait = RETRY_MS) {
     if (session.state === 'unreachable' || this.sessions.get(id) !== session) return;
+    clearTimeout(session.connectTimer);
     session.state = 'unreachable';
     session.resyncing = false;
     for (const entry of session.encoders.values()) entry.encoder?.close();
@@ -258,12 +261,17 @@ export class IOSNetworkOutput {
             if (!mime) { session.note = 'format'; throw new Error('No compatible lossless sink'); }
           }
           const uri = await this.bridge.request('stream.open', { id, generation: session.generation, peer: device.address, mime });
-          if (!current() || target.type === 'cast') return;
-          const endpoint = service(device, 'AVTransport');
-          const metadata = didl([didlItem({ id: 'live', title: 'EffeTune', uri, streamKind: 'live-pcm-v1', protocolInfo: 'http-get:*:' + mime + ':DLNA.ORG_OP=00;DLNA.ORG_FLAGS=01700000000000000000000000000000' })]);
-          await this.direct.invoke(endpoint, 'SetAVTransportURI', { InstanceID: 0, CurrentURI: uri, CurrentURIMetaData: metadata }, current);
           if (!current()) return;
-          await this.direct.invoke(endpoint, 'Play', { InstanceID: 0, Speed: 1 }, current);
+          if (target.type !== 'cast') {
+            const endpoint = service(device, 'AVTransport');
+            const metadata = didl([didlItem({ id: 'live', title: 'EffeTune', uri, streamKind: 'live-pcm-v1', protocolInfo: 'http-get:*:' + mime + ':DLNA.ORG_OP=00;DLNA.ORG_FLAGS=01700000000000000000000000000000' })]);
+            await this.direct.invoke(endpoint, 'SetAVTransportURI', { InstanceID: 0, CurrentURI: uri, CurrentURIMetaData: metadata }, current);
+            if (!current()) return;
+            await this.direct.invoke(endpoint, 'Play', { InstanceID: 0, Speed: 1 }, current);
+          }
+          if (current() && session.state === 'connecting') {
+            session.connectTimer = setTimeout(() => this.fail(id, session), FIRST_GET_TIMEOUT_MS);
+          }
         } catch (error) {
           if (current()) this.fail(id, session);
           console.debug('iOS network stream could not start', error);
@@ -276,6 +284,7 @@ export class IOSNetworkOutput {
   stop(id) {
     const session = this.sessions.get(id);
     if (!session) return;
+    clearTimeout(session.connectTimer);
     clearTimeout(session.retryTimer);
     for (const entry of session.encoders.values()) entry.encoder?.close();
     this.sessions.delete(id);

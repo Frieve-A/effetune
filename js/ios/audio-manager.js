@@ -28,6 +28,9 @@ export class IOSAudioManager extends NativeAudioManager {
     requestMicrophoneAccess() { return this.bridge.requestMicrophoneAccess(); }
 
     initAudio(preferences) {
+        // WebKit feeds the native mixer. Its media playback must not interrupt the Core Audio output.
+        const session = globalThis.navigator?.audioSession;
+        if (session) session.type = 'ambient';
         return super.initAudio({ ...(preferences ?? loadWebAudioPreferences()), audioDriver: 'coreaudio' });
     }
 

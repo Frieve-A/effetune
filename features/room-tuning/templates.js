@@ -16,8 +16,11 @@ export function boxSolid(id, role, width, depth, height, position = point()) {
 
 export function makeRoom(options = {}) {
     const { width = 4, depth = 5, height = 2.5, lowHeight = height, highHeight = height + 1,
-        roof = 'flat', connected = false, type = 'living', construction = 'unknown' } = options;
-    if (![width, depth, height, lowHeight, highHeight].every(n => Number.isFinite(n) && n > 0)) {
+        roof = 'flat', roofDirection = 'perpendicularWall', connected = false,
+        adjoiningWidth = width / 2, adjoiningDepth = depth * .55, type = 'living', construction = 'unknown' } = options;
+    const dimensions = [width, depth, height, lowHeight, highHeight];
+    if (connected) dimensions.push(adjoiningWidth, adjoiningDepth);
+    if (!dimensions.every(n => Number.isFinite(n) && n > 0)) {
         throw new RangeError('Room dimensions must be positive');
     }
     const base = boxSolid('room', 'air', width, depth, height);
@@ -30,7 +33,8 @@ export function makeRoom(options = {}) {
     ];
     if (['shed', 'gable', 'hip', 'attic'].includes(roof)) {
         const count = roof === 'shed' ? 1 : roof === 'hip' ? 4 : 2;
-        base.tops = slopes.slice(0, count).map(([a, b, span], i) => {
+        const first = roof !== 'hip' && roofDirection === 'parallelWall' ? (roof === 'shed' ? 3 : 2) : 0;
+        base.tops = slopes.slice(first, first + count).map(([a, b, span], i) => {
             const run = roof === 'shed' ? span : roof === 'attic' ? span / 4 : roof === 'hip' ? Math.min(width, depth) / 2 : span / 2;
             return roofPlane('roof' + i, a, b, lowHeight, rise, run);
         });
@@ -38,12 +42,12 @@ export function makeRoom(options = {}) {
     }
     const room = { type, construction, clutter: 'normal', solids: [base], materials: {}, openings: [] };
     if (connected) {
-        const wing = boxSolid('wing', 'air', width * 0.5, depth * 0.55, lowHeight, point(width, depth * 0.45));
+        const wingHeight = roof === 'flat' ? height : lowHeight;
+        const wing = boxSolid('wing', 'air', adjoiningWidth, adjoiningDepth, wingHeight, point(width, 0));
         room.solids.push(wing);
-        room.openings.push({ id: 'adjoining', faceId: 'wing/wall1', type: 'open', u: depth * 0.275,
-            v: lowHeight * 0.45, width: depth * 0.48, height: lowHeight * 0.9 });
+        room.openings.push({ id: 'adjoining', faceId: 'wing/wall1', type: 'open', u: adjoiningDepth / 2,
+            v: wingHeight * 0.45, width: adjoiningDepth * .87, height: wingHeight * 0.9 });
     }
-    if (roof === 'beam' || roof === 'stage') appendSolid(room, roof);
     return room;
 }
 
@@ -55,7 +59,7 @@ export function appendSolid(room, kind) {
     const presets = {
         beam: ['solid', w, 0.26, 0.3, 0, d / 2, h - 0.3],
         column: ['solid', 0.4, 0.4, h, w / 2, d / 2, 0],
-        stage: ['solid', w * 0.7, d * 0.3, 0.25, w * 0.15, 0, 0],
+        stage: ['solid', w * 0.7, d * 0.3, 0.25, w * 0.15, d * 0.7, 0],
         soffit: ['solid', w * 0.3, d, 0.35, 0, 0, h - 0.35],
         recess: ['air', 0.5, d * 0.4, h * 0.8, w, d / 3, 0],
         coffer: ['air', w * 0.6, d * 0.6, 0.5, w * 0.2, d * 0.2, h],

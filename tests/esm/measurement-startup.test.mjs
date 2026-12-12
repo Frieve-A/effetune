@@ -15,6 +15,7 @@ test('measurement first display waits for translations and UI initialization', a
   const translationReady = new Promise(resolve => { finishTranslation = resolve; });
   const events = [];
   const initialize = runInNewContext(startup + '\ninitializeApp', {
+    roomTuningContext: null,
     document: { body: { style: { removeProperty(property) {
       assert.equal(property, 'visibility');
       assert.equal(text, '周波数応答測定');
@@ -31,6 +32,7 @@ test('measurement first display waits for translations and UI initialization', a
       events.push('storage');
     } },
     checkBrowserAudioSupport() {},
+    async takePipelineHandoffOnce() { return null; },
     uiManager: { async initialize() {
       assert.equal(visibility, 'hidden');
       events.push('ui');
@@ -56,10 +58,11 @@ test('measurement first display waits for translations and UI initialization', a
 test('measurement initialization failure reveals the error notification', async () => {
   const events = [];
   const initialize = runInNewContext(startup + '\ninitializeApp', {
+    roomTuningContext: null,
     document: { body: { style: { removeProperty() { events.push('reveal'); } } } },
     i18n: { async initI18n() {}, t: () => '測定の準備ができませんでした。' },
     dataStorage: { async initialize() { throw new Error('Storage unavailable'); } },
-    console: { error() {} },
+    console: { error(_message, error) { assert.equal(error.message, 'Storage unavailable'); } },
     uiManager: { showNotification(message, type) {
       assert.equal(message, '測定の準備ができませんでした。');
       assert.equal(type, 'error');

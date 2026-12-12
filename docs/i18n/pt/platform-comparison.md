@@ -38,6 +38,7 @@ features:
   visualizer: Visualizar o áudio em tempo real
   vst3: Usar efeitos e instrumentos VST 3
   audio-unit: Usar efeitos e instrumentos Audio Unit
+  resampling-quality: Qualidade da reamostragem
   exclusive: Saída WASAPI em modo exclusivo
   acoustic: Medir a resposta das caixas de som com um microfone
   benchmark-native: Medir o desempenho do DSP nativo no aplicativo

@@ -93,6 +93,7 @@ test('remote enabled edits synchronize the header toggle independently of master
     core.audioManager = win.audioManager;
     core.updateAllPluginDisplayState = PipelineCore.prototype.updateAllPluginDisplayState;
     core.updatePluginNameDisplayState = PipelineCore.prototype.updatePluginNameDisplayState;
+    core.updatePluginNameText = PipelineCore.prototype.updatePluginNameText;
     let sectionEnabled = true;
     pipeline[0]._setSectionEnabled = value => { pipeline[0].sectionEnabled = value; };
     core.getPluginSectionState = () => ({ insideSection: true, sectionEnabled });

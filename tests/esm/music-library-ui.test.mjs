@@ -1316,6 +1316,128 @@ test('paged entity-card keyboard navigation is fenced by the row dispatcher', as
   ]);
 });
 
+test('paged arrows follow the focused row, grid columns, reading direction and list boundaries', async () => {
+  const view = Object.create(LibraryView.prototype);
+  let direction = 'ltr';
+  view.content = { ownerDocument: { defaultView: { getComputedStyle: () => ({ direction }) } } };
+  view.pagedState = { phase: 'committed', totalCount: 8 };
+  view.getPagedQuery = () => ({ endpoint: 'tracks' });
+  view.pagedController = {
+    ensureOrdinal: async () => ({ accepted: true }),
+    getCachedRows: ordinal => [{ row: { trackUid: String(ordinal) } }],
+    createAnchor: anchor => anchor,
+    createViewState: () => view.pagedState
+  };
+  const focused = [];
+  view.renderPagedCommitted = () => focused.push(view.pagedPendingFocusKey);
+  let command;
+  view.runPagedKeyboardCommand = (_event, run) => { command = run(); };
+  const row = new FakeElement();
+  row.closest = selector => selector === '.library-paged-row' ? row : null;
+  const press = async (key, ordinal, target = row) => {
+    row.dataset.ordinal = String(ordinal);
+    let prevented = false;
+    view.handleContentKeyDown({ key, target, preventDefault: () => { prevented = true; } });
+    await command;
+    return prevented;
+  };
+  assert.equal(await press('ArrowUp', 0), false);
+  assert.equal(await press('ArrowDown', 7), false);
+  assert.equal(await press('ArrowDown', 3), true);
+  assert.deepEqual(focused, ['4']);
+  view.pagedGridColumns = 3;
+  assert.equal(await press('ArrowUp', 2), false);
+  assert.equal(await press('ArrowDown', 6), false);
+  assert.equal(await press('ArrowLeft', 3), false);
+  assert.equal(await press('ArrowRight', 5), false);
+  assert.equal(await press('ArrowRight', 7), false);
+  for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) await press(key, 4);
+  await press('ArrowDown', 5);
+  direction = 'rtl';
+  await press('ArrowRight', 4);
+  await press('ArrowLeft', 4);
+  assert.deepEqual(focused, ['4', '5', '3', '1', '7', '7', '3', '5']);
+  view.detail = { type: 'artist' };
+  view.navigateBack = () => { view.detail = null; };
+  assert.equal(await press('ArrowRight', 3), true);
+  assert.equal(view.detail, null);
+
+  direction = 'ltr';
+  view.pagedGridColumns = 1;
+  row.dataset.dpadComposite = '';
+  const doc = row.ownerDocument = createDocument();
+  const buttons = ['input', 'button', 'button'].map(tag => {
+    const control = doc.createElement(tag);
+    control.closest = selector => selector === '.library-paged-row' ? row : selector.includes('button') ? control : null;
+    control.checkVisibility = () => true;
+    return control;
+  });
+  buttons[0].type = 'checkbox';
+  buttons[1].disabled = true;
+  row.querySelectorAll = () => buttons;
+  for (const [target, key, expected] of [
+    [row, 'ArrowRight', buttons[0]], [buttons[0], 'ArrowRight', buttons[2]],
+    [buttons[2], 'ArrowRight', buttons[2]], [buttons[2], 'ArrowLeft', buttons[0]],
+    [buttons[0], 'ArrowLeft', row]
+  ]) {
+    assert.equal(await press(key, 4, target), true);
+    assert.equal(doc.activeElement, expected);
+  }
+  await press('ArrowDown', 2, buttons[2]);
+  assert.equal(focused.at(-1), '3');
+
+  view.pagedGridColumns = 3;
+  delete row.dataset.dpadComposite;
+  const [main, reconnect, rescan, remove] = ['main', 'reconnect', 'rescan', 'remove'].map(name => {
+    const button = doc.createElement('button');
+    button.closest = selector => selector === '.library-paged-row' ? row : selector.includes('button') ? button : null;
+    button.checkVisibility = () => true;
+    button.matches = selector => selector === `.library-paged-folder-${name}`;
+    button.offsetTop = name === 'remove' ? 40 : 0;
+    return button;
+  });
+  row.matches = selector => selector === '.library-paged-folder-row';
+  row.querySelector = selector => main.matches(selector) ? main : null;
+  row.querySelectorAll = selector => selector === '.library-paged-folder-actions button:enabled' ? [reconnect, rescan, remove] : [];
+  row.scrollIntoView = () => {};
+  main.focus();
+  for (const [key, expected] of [
+    ['ArrowDown', rescan], ['ArrowDown', remove], ['ArrowUp', rescan], ['ArrowUp', main]
+  ]) {
+    assert.equal(await press(key, 4, doc.activeElement), true);
+    assert.equal(doc.activeElement, expected);
+  }
+  for (const key of ['ArrowLeft', 'ArrowRight']) assert.equal(await press(key, 4, rescan), false);
+});
+
+test('Library Escape focuses the current desktop nav item and respects other open traps', async () => {
+  const doc = createDocument();
+  doc.body.classList.add('view-library');
+  const root = doc.createElement('section');
+  const nav = root.appendChild(doc.createElement('aside'));
+  const navItem = nav.appendChild(doc.createElement('button'));
+  navItem.closest = selector => selector === '.library-nav' ? nav : null;
+  nav.querySelector = selector => selector === '.library-nav-item[data-view="tracks"]' ? navItem : null;
+  const view = Object.assign(Object.create(LibraryView.prototype), {
+    root, nav, currentView: 'tracks', getPagedSelectionProjection: () => ({ hasAny: false })
+  });
+  await withGlobals({ document: doc }, () => {
+    root.appendChild(doc.createElement('button')).focus();
+    assert.equal(view.handleLibraryEscape({}), true);
+    assert.equal(doc.activeElement, navItem);
+    assert.equal(view.handleLibraryEscape({}), false);
+    const externalDialog = doc.createElement('div');
+    externalDialog.closest = selector => selector.includes('[role="dialog"]') ? externalDialog : null;
+    externalDialog.focus();
+    Object.assign(view, { detail: { type: 'album' }, searchQuery: 'Morning' });
+    view.handleGlobalLibraryKeyDown({ key: 'Escape' });
+    navItem.focus();
+    view.handleGlobalLibraryKeyDown({ key: 'Escape', defaultPrevented: true });
+    assert.equal(view.detail.type, 'album');
+    assert.equal(view.searchQuery, 'Morning');
+  });
+});
+
 test('paged track rows show and refresh the now-playing indicator', async () => {
   const documentRef = createDocument();
   const view = Object.assign(Object.create(LibraryView.prototype), {

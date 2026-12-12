@@ -1,4 +1,5 @@
 import { getMobileBridge, isMobileHost } from '../mobile/host.js';
+import { isIOSHost } from '../ios/bridge.js';
 import { AndroidDocuments } from './documents.js';
 
 export function shareAndroidContent(payload) {
@@ -11,13 +12,22 @@ export async function exportAndroidFile(blob, filename, translate, { signal, onW
     const shareLabel = translate('fileExport.android.share');
     const selected = await documents.pick({ kind: 'export', name: filename, mimeType,
         saveLabel: translate('fileExport.android.save'), shareLabel });
-    await documents.write(selected.uri, blob, {
-        signal,
-        onProgress: onWriteProgress && (progress => onWriteProgress({ ...progress, share: selected.share }))
-    });
-    if (!selected.share) return 'saved';
-    await shareAndroidContent({ uri: selected.uri, mimeType, title: shareLabel });
-    return 'shareOpened';
+    try {
+        await documents.write(selected.uri, blob, {
+            signal,
+            onProgress: onWriteProgress && (progress => onWriteProgress({ ...progress, share: selected.share }))
+        });
+        if (!selected.share) return 'saved';
+        signal?.throwIfAborted();
+        await shareAndroidContent({ uri: selected.uri, mimeType, title: shareLabel });
+        return 'shareOpened';
+    } catch (error) {
+        if (selected.share && isIOSHost()) {
+            await documents.bridge.request('documents.discardExport', { uri: selected.uri })
+                .catch(cause => console.warn('Temporary export cleanup failed', cause));
+        }
+        throw error;
+    }
 }
 
 export function installAndroidFileDownloads(

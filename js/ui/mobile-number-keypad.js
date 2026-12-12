@@ -135,6 +135,8 @@ export class MobileNumberKeypad {
         this.cancelButton = null;
         this.numberButtons = [];
         this.originalReadOnly = false;
+        this.hostDialog = null;
+        this.onHostDialogClose = () => this.cancel();
         this.originalInputMode = null;
         this.pendingPointer = null;
 
@@ -389,6 +391,10 @@ export class MobileNumberKeypad {
         this.buildView();
         if (!this.root) return;
 
+        // A modal dialog makes the keypad in the page body inert.
+        this.hostDialog = input.closest?.('dialog[open]') ?? null;
+        this.hostDialog?.appendChild(this.root);
+        this.hostDialog?.addEventListener('close', this.onHostDialogClose);
         this.target = input;
         this.originalReadOnly = input.readOnly === true;
         this.originalInputMode = input.getAttribute?.('inputmode') ?? null;
@@ -479,8 +485,14 @@ export class MobileNumberKeypad {
     }
 
     close() {
-        this.documentRef?.activeElement?.blur?.();
+        const activeElement = this.documentRef?.activeElement;
+        if (!this.hostDialog || this.root?.contains(activeElement)) activeElement?.blur?.();
         if (this.root) this.root.hidden = true;
+        if (this.hostDialog) {
+            this.hostDialog.removeEventListener('close', this.onHostDialogClose);
+            this.documentRef.body.appendChild(this.root);
+            this.hostDialog = null;
+        }
         this.documentRef?.body?.classList?.remove?.('mobile-number-keypad-open');
         this.target = null;
         this.state = { buffer: '', replaceOnNextDigit: false };

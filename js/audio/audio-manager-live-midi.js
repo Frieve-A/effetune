@@ -138,7 +138,7 @@ export const audioManagerLiveMidiMethods = {
         }
         const event = { status: data[0], data1: data[1], data2: data[2] ?? 0,
             ...(systemReset && { systemReset }), ...(drumMode && { drumMode }),
-            seconds: this.audioContext?.currentTime ?? 0,
+            seconds: this.getPresentationRenderSeconds?.() ?? this.audioContext?.currentTime ?? 0,
             timeStamp: Number.isFinite(timeStamp) ? timeStamp : performance.now(),
             targets: targets.map(({ plugin, token, owner }) => ({ plugin, token, owner })) };
         live.state.apply(event);
@@ -295,7 +295,7 @@ export const audioManagerLiveMidiMethods = {
     getLiveMidiPresentation() {
         const live = this._liveMidi;
         if (!live?.sourceKey || musicPlayerOwnsMidi(this.powerPolicyController)) return null;
-        const position = this.audioContext?.currentTime ?? 0;
+        const position = this.getPresentationRenderSeconds?.() ?? this.audioContext?.currentTime ?? 0;
         live.state.prune(position);
         return { hasMidi: true, live: live.state, position, generation: live.generation,
             playing: true, paused: false, speed: 1, preparing: false };

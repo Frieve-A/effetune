@@ -132,6 +132,35 @@ test('native video clicks defer playback and double clicks expand or restore wit
   }
 });
 
+test('mobile video expansion keeps D-pad focus in the player when it moves to the overlay', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await createPlayerPage(browser, { touch: true });
+    await page.evaluate(async () => {
+      const { installDpadNavigation } = await import('/js/ui/dpad-navigation.js');
+      installDpadNavigation(document);
+      const mobileView = document.createElement('div');
+      mobileView.id = 'mobilePlayerView';
+      document.body.appendChild(mobileView);
+      window.uiManager.layoutMode.isMobile = true;
+      window.fixture.ui.mountContainerForLayout();
+    });
+    const expand = page.locator('.player-video-expand');
+    await expand.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await expand.evaluate(button => button === document.activeElement), true);
+    assert.equal(await page.locator('body > .audio-player[data-dpad-trap]').count(), 1);
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('[data-dpad-trap]'))), true);
+    await page.keyboard.press('Backspace');
+    assert.equal(await page.locator('#mobilePlayerView > .audio-player').count(), 1);
+    assert.equal(await expand.evaluate(button => button === document.activeElement), true);
+    assert.equal(await page.locator('.audio-player[data-dpad-trap]').count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('native touch taps reveal controls and seek only on expanded left or right double taps', async () => {
   const browser = await chromium.launch({ headless: true });
   try {

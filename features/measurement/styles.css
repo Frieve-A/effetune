@@ -28,11 +28,6 @@ body {
     padding: 20px;
     background-color: var(--et-surface-3);
     color: var(--et-text-primary);
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-app-region: no-drag;
-    -moz-user-select: none;
-    -ms-user-select: none;
     width: 100%;
     display: block;
     transition: padding-left 0.3s ease;
@@ -166,6 +161,24 @@ body {
     position: relative;
     width: auto;
     min-width: 0;
+}
+
+@media (width > 1000px) {
+    body:not(.layout-mobile) {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+    }
+
+    body:not(.layout-mobile) .app-container {
+        flex: 1;
+        min-height: 0;
+    }
+
+    body:not(.layout-mobile) :is(.left-pane, .main-content) {
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+    }
 }
 
 .screen {

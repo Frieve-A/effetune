@@ -72,6 +72,7 @@ final class IOSServices: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentat
     }
 
     func rendererLeft() {
+        fileQueue.async { IOSDocuments.shared.clearListings() }
         shareRevision = UUID()
         remotePeer.reset()
         remote.rendererLeft(); contentDirectory.stop()

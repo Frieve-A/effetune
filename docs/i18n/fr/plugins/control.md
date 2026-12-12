@@ -20,6 +20,8 @@ Envoie le son de cet endroit vers Network Output tout en le laissant passer dans
 
 L'effet Section regroupe plusieurs effets afin de pouvoir contourner ou rétablir toute cette partie de la chaîne avec un seul basculement ON/OFF. Chaque effet conserve son propre état ON/OFF.
 
+Lorsque vous donnez un nom à une section, ce nom s’affiche à côté de celui de chaque effet de la section dans la chaîne.
+
 ### Aperçu
 
 - **Nom**: Section

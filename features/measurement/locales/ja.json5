@@ -683,6 +683,7 @@
   "title:main": "EffeTune 音響特性の測定", // メインページのタイトル
   "title:levelAdjustment": "レベル調整", // レベル調整画面のタイトル
   "button:back": "EffeTuneに戻る", // 戻るボタンのテキスト
+  "button:returnToRoomTuning": "ルームチューニングに戻る",
   "button:backSimple": "戻る", // シンプルな戻るボタンのテキスト
   
   // エラーメッセージ

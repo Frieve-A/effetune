@@ -6,9 +6,10 @@ lang: en
 
 # Version History
 
-### Version 2.22.0 (Dec 11, 2026)
-- Added WASAPI exclusive mode for Windows native audio output
+### Version 2.22.0 (Dec 12, 2026)
 - Added Room Tuning for comparing speaker, seat, furniture, and acoustic treatment placements.
+- Supports directional key navigation for remote control operation
+- Added WASAPI exclusive mode for Windows native audio output
 - Various minor improvements
 
 ### Version 2.21.0 (Dec 5, 2026)

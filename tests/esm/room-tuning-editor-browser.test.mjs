@@ -34,6 +34,63 @@ async function openEditor(page) {
     await page.waitForFunction(()=>window.fixture?.views[0].scene);
 }
 
+async function touchInput(page) {
+    const cdp=await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+    const touch=(type,...touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+    const tap=async point=>{await touch('touchStart',point);await touch('touchEnd');};
+    return {cdp,touch,tap};
+}
+
+test('Room and object editing share a dotted grid, custom spacing and Alt bypass',async()=>{
+    const browser=await chromium.launch();
+    try{
+        const page=await browser.newPage({viewport:{width:1100,height:650}});
+        await openEditor(page);
+        const grid=page.locator('#a-grid');
+        await page.evaluate(()=>{
+            const {views,session}=window.fixture;
+            session.setTab('room');
+            const context=views[0].context,arc=context.arc.bind(context);
+            window.dots=0;
+            context.arc=(x,y,r,...args)=>{if(r===1)window.dots++;arc(x,y,r,...args);};
+        });
+        await grid.selectOption(String(.91/4));
+        near(await page.evaluate(()=>window.fixture.session.grid),.2275);
+        assert.ok(await page.evaluate(()=>window.dots>100));
+        await grid.selectOption('custom');
+        const custom=page.locator('#a .rt-grid-custom input');
+        await custom.fill('17.25');
+        await custom.press('Tab');
+        near(await page.evaluate(()=>window.fixture.session.grid),.1725);
+        await page.evaluate(()=>window.fixture.session.setTab('layout'));
+        const drag=async alt=>{
+            const {x,y}=await page.evaluate(()=>{
+                const {views,session}=window.fixture,v=views[0];
+                session.setSelection([]);
+                const p=v.projection.project(v.scene.entries.find(e=>e.object.channel==='L').center);
+                const rect=v.canvas.getBoundingClientRect();
+                return {x:p.x+rect.left,y:p.y+rect.top};
+            });
+            if(alt)await page.keyboard.down('Alt');
+            await page.mouse.move(x,y);await page.mouse.down();
+            await page.mouse.move(x+21,y+17,{steps:3});await page.mouse.up();
+            if(alt)await page.keyboard.up('Alt');
+            return page.evaluate(()=>{
+                const {project,layout}=window.fixture.session;
+                return project.objects.filter(o=>o.type==='speaker').map(o=>project[layout][o.id]);
+            });
+        };
+        const [left,right]=await drag(false);
+        for(const axis of ['x','y'])near(left[axis]/.1725,Math.round(left[axis]/.1725));
+        const [free,other]=await drag(true);
+        assert.deepEqual(other,right);
+        assert.ok(Math.abs(free.x/.1725-Math.round(free.x/.1725))>.001);
+        await grid.selectOption('0');
+        assert.equal(await page.evaluate(()=>window.fixture.session.grid),0);
+    }finally{await browser.close();}
+});
+
 test('Plan and perspective views share selection, pointer edits, camera state and WebGL restoration', async () => {
     const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']});
     try {
@@ -95,6 +152,42 @@ test('Plan and perspective views share selection, pointer edits, camera state an
         await page.mouse.move(box.x+135,box.y+90);await page.mouse.down({button:'right'});
         await page.mouse.move(box.x+180,box.y+108,{steps:4});await page.mouse.up({button:'right'});
         assert.deepEqual(await page.evaluate(()=>[Boolean(window.fixture.views[1].camera.azimuth),window.fixture.session.canUndo]),[true,false]);
+        const perspectivePane=page.locator('#b'),standard=perspectivePane.getByRole('combobox',{name:'Standard view'});
+        assert.equal(await standard.inputValue(),'custom');
+        await perspectivePane.getByRole('button',{name:'Reset view'}).click();
+        assert.equal(await standard.inputValue(),'iso');
+        near(await page.evaluate(()=>window.fixture.views[1].camera.azimuth),-.75);
+        await standard.selectOption('seat');
+        const fromSeat=await page.evaluate(()=>{
+            const view=window.fixture.views[1],entries=view.scene.entries;
+            const seat=entries.find(entry=>entry.object.type==='seat').pose;
+            const speakers=entries.filter(entry=>entry.object.type==='speaker');
+            const target=Object.fromEntries(['x','y','z'].map(axis=>[axis,
+                speakers.reduce((sum,e)=>sum+e.center[axis],0)/speakers.length]));
+            const projection=view.projection;
+            const floor=view.scene.geometry.faces.find(face=>face.normal.z<-.99 &&
+                face.vertices.some(p=>projection.project(p).depth<0) &&
+                face.vertices.some(p=>projection.inFront(p)));
+            const context=view.gl.gl,bufferData=context.bufferData;
+            let uploaded;
+            context.bufferData=function(target,data,usage){
+                uploaded=Array.from(data);
+                return bufferData.call(this,target,data,usage);
+            };
+            try{view.gl.render(projection,[{face:floor,color:'#888888',shell:true}]);}
+            finally{context.bufferData=bufferData;}
+            const clipCoordinates=[floor.vertices[0],floor.vertices[1],floor.vertices[2]]
+                .flatMap(vertex=>projection.clipCoordinates(vertex));
+            const glCoordinates=uploaded.filter((value,index)=>index<24 && index%8<4);
+            return {eye:projection.eye,seat,target,focus:projection.target,clipCoordinates,glCoordinates};
+        });
+        for(const axis of ['x','y','z']){
+            near(fromSeat.eye[axis],fromSeat.seat[axis]);
+            near(fromSeat.focus[axis],fromSeat.target[axis]);
+        }
+        assert.equal(fromSeat.glCoordinates.length,12);
+        fromSeat.glCoordinates.forEach((coordinate,index)=>near(coordinate,fromSeat.clipCoordinates[index]));
+        await standard.selectOption('iso');
         await page.evaluate(()=>{
             const gl=window.fixture.views[1].gl.gl;
             window.loss=gl.getExtension('WEBGL_lose_context');window.loss.loseContext();
@@ -199,6 +292,35 @@ test('Plan and perspective views share selection, pointer edits, camera state an
             assert.ok(Math.abs(result.azimuth-start.azimuth)>0.1);
             assert.equal(result.project,start.project);
         }
+        const orbit=perspectivePane.getByRole('button',{name:'Orbit'});
+        assert.equal(await orbit.getAttribute('aria-pressed'),'false');
+        await orbit.click();
+        assert.equal(await orbit.getAttribute('aria-pressed'),'true');
+        const wall=await page.evaluate(()=>{
+            const {session,views}=window.fixture;session.setTab('room');
+            const view=views[1],rect=view.canvas.getBoundingClientRect();
+            const point=view.scene.geometry.faces.map(face=>view.projection.project(face.center)).find(p=>
+                view.roomHit(p) && document.elementFromPoint(rect.left+p.x,rect.top+p.y)===view.canvas);
+            if(!point)throw new Error('No visible face to test touch orbit');
+            return {x:rect.left+point.x,y:rect.top+point.y,azimuth:view.camera.azimuth};
+        });
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:wall.x,y:wall.y}]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:wall.x+25,y:wall.y+7}]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        assert.ok(Math.abs(await page.evaluate(()=>window.fixture.views[1].camera.azimuth)-wall.azimuth)>.1);
+        await orbit.click();
+        assert.equal(await orbit.getAttribute('aria-pressed'),'false');
+        await page.evaluate(()=>window.fixture.session.setTab('layout'));
+        const largerTouchHit=await page.evaluate(()=>{
+            const {session,views}=window.fixture,view=views[0];
+            session.setSelection([session.project.objects.find(object=>object.channel==='L').id]);
+            const rotation=view.handles.find(handle=>handle.mode==='rotate');
+            return [[20,0],[-20,0],[0,20],[0,-20]].some(([x,y])=>{
+                const point={x:rotation.screen.x+x,y:rotation.screen.y+y};
+                return view.handleAt(point,true)===rotation && view.handleAt(point,false)!==rotation;
+            });
+        });
+        assert.ok(largerTouchHit);
         const touchStart=await page.evaluate(()=>{
             const {session,views}=window.fixture,v=views[0];v.setType('plan');v.fit();session.setSelection([]);
             const entry=v.scene.entries.find(e=>e.object.channel==='L'),p=v.projection.project(entry.center);
@@ -318,13 +440,16 @@ test('Plan and perspective views share selection, pointer edits, camera state an
             const {views,session}=window.fixture,v=views[0];session.setLayout('current');session.setSelection([]);
             const plan=structuredClone(session.project.plan),seat=session.project.objects.find(o=>o.type==='seat');
             plan[seat.id].x+=.4;
-            const labels=[],ctx=v.context,original=ctx.fillText;
+            const labels=[],ctx=v.context,original=ctx.fillText,dash=ctx.setLineDash;
+            let outlines=0;
             ctx.fillText=function(t,...args){labels.push(t);original.call(this,t,...args);};
-            try{v.setResults({overlay:'layout',preview:{layout:plan}});}finally{ctx.fillText=original;}
-            return labels;
+            ctx.setLineDash=function(pattern){if(pattern.join(',')==='4,3')outlines++;dash.call(this,pattern);};
+            try{v.setResults({overlay:'layout',preview:{layout:plan}});}
+            finally{ctx.fillText=original;ctx.setLineDash=dash;}
+            return {labels,outlines};
         });
-        assert.ok(preview.includes('+'),'A Plan-only object has a candidate outline in Current');
-        assert.ok(preview.filter(t=>t==='➜').length>=3,'Main seat and both re-aimed stereo speakers appear in the candidate');
+        assert.ok(preview.labels.includes('+'),'A Plan-only object has a candidate outline in Current');
+        assert.ok(preview.outlines>=4,'The preview outlines the addition, main seat, and both re-aimed speakers');
         const maps=await page.evaluate(async()=>{
             const {mapGradient}=await import('/features/room-tuning/view-drawing.js'),v=window.fixture.views[0];
             const rows=[];
@@ -414,6 +539,208 @@ test('Floor and ceiling plans pick their own geometry and share the selected cei
         });
         await drag(handle,0,-16);
         assert.ok((await top()).height>initial.top.height+.05);
+    }finally{await browser.close();}
+});
+test('Touch holds the selected overlapping object, pans and extends selections in the plan view',async()=>{
+    const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
+    try{
+        const page=await browser.newPage({viewport:{width:1100,height:650}});
+        await openEditor(page);
+        const {touch,tap}=await touchInput(page);
+        const fixture=await page.evaluate(()=>{
+            const {session,views:[view],addObject}=window.fixture;
+            let upper,lower;
+            session.edit(p=>{
+                [upper]=addObject(p,'current','furniture','cabinet');
+                [lower]=addObject(p,'current','furniture','cabinet');
+                for(const [id,height] of [[upper,.9],[lower,.6]]) {
+                    Object.assign(p.objects.find(o=>o.id===id),{width:.65,depth:.65,height});
+                    Object.assign(p.current[id],{x:2,y:2.4,z:0,yaw:0});
+                }
+            });
+            session.setSelection([lower]);
+            const rect=view.canvas.getBoundingClientRect();
+            const absolute=p=>({x:rect.left+p.x,y:rect.top+p.y});
+            const middle=view.projection.project(view.scene.entries.find(e=>e.object.id===lower).center);
+            const speaker=view.scene.entries.find(e=>e.object.channel==='L');
+            const corners=speaker.corners.map(view.projection.project);
+            const xs=corners.map(p=>p.x),ys=corners.map(p=>p.y);
+            return {upper,lower,speaker:speaker.object.id,center:absolute(middle),
+                overlap:view.objectHits(middle),handle:Boolean(view.handleAt(middle,true)),
+                blank:absolute({x:20,y:20}),speakerCenter:absolute(view.projection.project(speaker.center)),
+                marqueeStart:absolute({x:Math.min(...xs)-12,y:Math.min(...ys)-12}),
+                marqueeEnd:absolute({x:Math.max(...xs)+12,y:Math.max(...ys)+12})};
+        });
+        const {upper,lower,speaker,center,blank,speakerCenter,marqueeStart,marqueeEnd}=fixture;
+        assert.deepEqual(fixture.overlap,[upper,lower]);
+        assert.equal(fixture.handle,false);
+        const selected=()=>page.evaluate(()=>window.fixture.session.selection);
+        const positions=()=>page.evaluate(ids=>ids.map(id=>window.fixture.session.project.current[id].x),[upper,lower,speaker]);
+        const menu=page.getByRole('menu');
+        const before=await positions();
+        await touch('touchStart',center);
+        await touch('touchMove',{...center,x:center.x+6});
+        await menu.waitFor();
+        assert.deepEqual(await selected(),[lower]);
+        const sameMenu=await page.evaluate(point=>{
+            const view=window.fixture.views[0],opened=view.menu;
+            const event=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:point.x,clientY:point.y});
+            view.canvas.dispatchEvent(event);
+            return event.defaultPrevented&&opened===view.menu;
+        },center);
+        assert.equal(sameMenu,true);
+        assert.equal(await menu.count(),1);
+        await touch('touchMove',{...center,x:center.x+42});await touch('touchEnd');
+        assert.deepEqual(await positions(),before,'moving after the menu opens leaves the object in place');
+
+        await touch('touchStart',center);await touch('touchMove',{...center,x:center.x+35});
+        await new Promise(resolve=>setTimeout(resolve,550));
+        assert.equal(await menu.count(),0);
+        await touch('touchEnd');
+        const moved=await positions();
+        assert.equal(moved[0],before[0]);assert.ok(moved[1]>before[1]+.1);
+        assert.deepEqual(await selected(),[lower]);
+
+        await touch('touchStart',blank);
+        assert.deepEqual(await selected(),[lower]);
+        await touch('touchMove',{x:blank.x+30,y:blank.y+20});await touch('touchEnd');
+        assert.deepEqual(await page.evaluate(()=>{
+            const {panX,panY}=window.fixture.views[0].camera;return [panX,panY];
+        }),[30,20]);
+        assert.deepEqual(await selected(),[lower]);
+        await tap(blank);
+        assert.deepEqual(await selected(),[]);
+
+        await page.evaluate(id=>{
+            const {session,views:[view]}=window.fixture;
+            view.fit();session.setSelection([id]);session.multiSelect=true;
+        },lower);
+        await touch('touchStart',speakerCenter);
+        assert.deepEqual(await selected(),[lower]);
+        await touch('touchEnd');assert.deepEqual(await selected(),[lower,speaker]);
+        await touch('touchStart',speakerCenter);
+        assert.deepEqual(await selected(),[lower,speaker]);
+        await touch('touchEnd');assert.deepEqual(await selected(),[lower]);
+        await touch('touchStart',marqueeStart);await touch('touchMove',marqueeEnd);await touch('touchEnd');
+        assert.deepEqual(await selected(),[lower,speaker]);
+        await touch('touchStart',speakerCenter);
+        await touch('touchMove',{...speakerCenter,x:speakerCenter.x+32});await touch('touchEnd');
+        const group=await positions();
+        assert.equal(group[0],moved[0]);
+        assert.ok(group[2]>moved[2]+.1);near(group[1]-moved[1],group[2]-moved[2]);
+        assert.deepEqual(await selected(),[lower,speaker]);
+
+        const mouse=await page.evaluate(id=>{
+            const {session,views:[view]}=window.fixture;
+            session.multiSelect=false;session.setSelection([]);
+            const entry=view.scene.entries.find(e=>e.object.id===id),p=view.projection.project(entry.center);
+            const {left,top}=view.canvas.getBoundingClientRect();
+            return {x:left+p.x,y:top+p.y,project:JSON.stringify(session.project),history:session.history.index};
+        },lower);
+        await page.mouse.move(mouse.x,mouse.y);await page.mouse.down();
+        await page.mouse.move(mouse.x+25,mouse.y,{steps:4});
+        assert.notEqual(await page.evaluate(()=>JSON.stringify(window.fixture.session.project)),mouse.project);
+        await page.evaluate(({x,y})=>window.fixture.views[0].canvas.dispatchEvent(new MouseEvent('contextmenu',{
+            clientX:x,clientY:y,bubbles:true,cancelable:true
+        })),mouse);
+        await menu.waitFor();
+        await page.mouse.up();
+        assert.deepEqual(await page.evaluate(()=>{
+            const {session,views:[view]}=window.fixture;
+            return [JSON.stringify(session.project),session.history.index,view.drag];
+        }),[mouse.project,mouse.history,null]);
+    }finally{await browser.close();}
+});
+
+test('Touch contacts spanning the split views cancel the pending or active edit',async()=>{
+    const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
+    try{
+        const page=await browser.newPage({viewport:{width:1100,height:650}});
+        await openEditor(page);
+        const {touch,tap}=await touchInput(page);
+        const [primary,secondary]=await page.evaluate(()=>{
+            const {session,views}=window.fixture;
+            views[1].setType('plan');session.setSelection([]);
+            return views.map((view,i)=>{
+                const entry=view.scene.entries.find(e=>i===0?e.object.channel==='L':e.object.subtype==='sofa');
+                const p=view.projection.project(entry.center),r=view.canvas.getBoundingClientRect();
+                return {x:p.x+r.left,y:p.y+r.top,id:i+1};
+            });
+        });
+        const state=()=>page.evaluate(()=>{
+            const {session,views}=window.fixture;
+            return [JSON.stringify(session.project),session.history.index,session.selection,views.map(view=>view.drag?.mode||null)];
+        });
+        const before=await state();
+        for(const activeEdit of [false,true]){
+            const first=activeEdit?{...primary,x:primary.x+32}:primary;
+            await touch('touchStart',primary);
+            if(activeEdit){
+                await touch('touchMove',first);
+                assert.notEqual((await state())[0],before[0]);
+            }
+            await touch('touchStart',first,secondary);
+            assert.deepEqual(await state(),before);
+            await new Promise(resolve=>setTimeout(resolve,550));
+            assert.equal(await page.getByRole('menu').count(),0);
+            await touch('touchEnd',first);
+            await touch('touchMove',{...secondary,x:secondary.x+35});
+            await touch('touchEnd');
+            assert.deepEqual(await state(),before);
+        }
+        await tap(primary);
+        assert.equal((await state())[2].length,1,'a new single contact edits normally after the gesture ends');
+    }finally{await browser.close();}
+});
+
+test('Touch picks nearby room walls and keeps their label, while pen and mouse use the original radius',async()=>{
+    const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
+    try{
+        const page=await browser.newPage({viewport:{width:1100,height:650}});
+        await openEditor(page);
+        const {cdp,touch,tap}=await touchInput(page);
+        const wall=await page.evaluate(()=>{
+            const {session,views:[view]}=window.fixture;
+            session.setTab('room');session.setRoomSelection(null);
+            const p=view.projection.project({x:4,y:2.1,z:0}),r=view.canvas.getBoundingClientRect();
+            return {line:{x:r.left+p.x,y:r.top+p.y},near:{x:r.left+p.x+15,y:r.top+p.y}};
+        });
+        const roomPart=()=>page.evaluate(()=>window.fixture.session.roomSelection);
+        const label=page.locator('#a .rt-room-hover');
+        await page.mouse.click(wall.near.x,wall.near.y);
+        assert.equal(await roomPart(),null);
+        await tap(wall.near);
+        assert.deepEqual(await roomPart(),{kind:'wall',solidId:'room',id:'wall1'});
+        await label.waitFor();assert.equal(await label.innerText(),'Right wall');
+        await page.evaluate(()=>window.fixture.views[0].canvas.dispatchEvent(new Event('pointerleave')));
+        assert.equal(await label.isVisible(),true);
+        const doubleClick=await page.evaluate(point=>{
+            const {session,views:[view]}=window.fixture;
+            const count=session.project.room.solids[0].vertices.length;
+            const event=new MouseEvent('dblclick',{bubbles:true,cancelable:true,clientX:point.x,clientY:point.y});
+            view.canvas.dispatchEvent(event);
+            return [event.defaultPrevented,count,session.project.room.solids[0].vertices.length];
+        },wall.line);
+        assert.equal(doubleClick[0],true);assert.equal(doubleClick[1],doubleClick[2]);
+
+        const pen=(type,point,buttons)=>cdp.send('Input.dispatchMouseEvent',{
+            type,pointerType:'pen',button:'left',buttons,clickCount:1,...point
+        });
+        await pen('mousePressed',wall.near,1);
+        assert.equal(await page.evaluate(()=>window.fixture.views[0].lastPointerDown),'pen');
+        await new Promise(resolve=>setTimeout(resolve,550));
+        assert.equal(await page.getByRole('menu').count(),0);
+        await pen('mouseReleased',wall.near,0);
+        assert.equal(await roomPart(),null);assert.equal(await label.isHidden(),true);
+        await pen('mousePressed',wall.line,1);await pen('mouseReleased',wall.line,0);
+        assert.equal((await roomPart()).id,'wall1');
+        await page.mouse.click(wall.line.x,wall.line.y,{button:'right'});
+        await page.getByRole('menuitem',{name:labels['view.insertVertex']}).waitFor();
+        await page.keyboard.press('Escape');
+
+        await touch('touchStart',wall.line);await touch('touchCancel');
+        await new Promise(resolve=>setTimeout(resolve,550));
+        assert.equal(await page.getByRole('menu').count(),0);
     }finally{await browser.close();}
 });
 function near(a,b){assert.ok(Math.abs(a-b)<1e-6,a+' != '+b);}

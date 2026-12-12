@@ -538,6 +538,10 @@ export async function showConfigDialog(isElectron, currentConfig) {
 
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'config-title');
+  const mobileMenuButton = document.activeElement?.matches?.('.mobile-menu-button') ? document.activeElement : null;
   overlay.innerHTML = dialogHTML;
   document.body.appendChild(overlay);
   const networkSettings = (networkMusicAPI || remoteControlSettings) ? new NetworkMusicSettings({
@@ -2560,10 +2564,11 @@ export async function showConfigDialog(isElectron, currentConfig) {
     document.body.removeChild(overlay);
     document.head.removeChild(style);
     document.removeEventListener('keydown', handleKeydown);
+    (mobileMenuButton || document.getElementById('settingsMenuButton'))?.focus();
   }
 
   function handleKeydown(e) {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault();
       closeDialog();
     }
@@ -2573,6 +2578,7 @@ export async function showConfigDialog(isElectron, currentConfig) {
   document.getElementById('library-sharing-save')?.addEventListener('click', saveLibrarySharing);
   document.getElementById('library-sharing-enabled')?.addEventListener('change', markLibrarySharingUnsaved);
   document.addEventListener('keydown', handleKeydown);
+  document.getElementById(`config-category-${categories[0]}`).focus();
 
   if (typeof openHomeAPI?.onStatus === 'function') {
     removeOpenHomeStatusListener = openHomeAPI.onStatus(status => {

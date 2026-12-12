@@ -96,19 +96,20 @@ globalThis.browserFixture = {
     return mainWindow?.contentView.children.find(view =>
       view.webContents?.getURL().startsWith(`${origin}/`))?.webContents;
   },
-  async createObserver() {
+  async createObserver(inputLabel) {
     const observer = new BrowserWindow({ show: false, webPreferences: {
       partition: 'browser-test-output-observer', sandbox: true, contextIsolation: true,
       nodeIntegration: false, backgroundThrottling: false
     } });
     const observerContents = observer.webContents;
-    observerContents.session.setPermissionCheckHandler((sender, permission) =>
-      sender === observerContents && ['media', 'display-capture'].includes(permission));
+    const allowPermission = (sender, permission) => sender === observerContents &&
+      (permission === 'media' || (!inputLabel && permission === 'display-capture'));
+    observerContents.session.setPermissionCheckHandler(allowPermission);
     observerContents.session.setPermissionRequestHandler((sender, permission, callback) =>
-      callback(sender === observerContents && ['media', 'display-capture'].includes(permission)));
+      callback(allowPermission(sender, permission)));
     observerContents.session.setDisplayMediaRequestHandler((request, callback) => {
       const target = this.contents();
-      if (request.frame !== observerContents.mainFrame || !request.audioRequested || !target) {
+      if (inputLabel || request.frame !== observerContents.mainFrame || !request.audioRequested || !target) {
         callback({});
         return;
       }
@@ -118,8 +119,9 @@ globalThis.browserFixture = {
     try {
       await observer.loadFile(path.join(fixtureDirectory, 'observer.html'));
       globalThis.browserFixtureObserver = observer;
-      return await observerContents.executeJavaScript(`startObserver().catch(error => {
-        throw new Error('System-loopback observer: ' + error.name + ': ' + error.message);
+      const mode = inputLabel ? 'Virtual-device' : 'System-loopback';
+      return await observerContents.executeJavaScript(`startObserver(${JSON.stringify(inputLabel)}).catch(error => {
+        throw new Error('${mode} observer: ' + error.name + ': ' + error.message);
       })`, true);
     } catch (error) {
       observer.destroy();

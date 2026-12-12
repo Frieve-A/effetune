@@ -237,6 +237,14 @@ public:
       return status;
     }
   }
+  // iOS can stop RemoteIO without a matching stop request from the engine.
+  bool outputStopped() const noexcept override {
+    if (!unit_)
+      return true;
+    UInt32 active = 0, size = sizeof(active);
+    return AudioUnitGetProperty(unit_, kAudioOutputUnitProperty_IsRunning, kAudioUnitScope_Global, 0,
+                                &active, &size) == noErr && !active;
+  }
   DeviceError start() override {
     if (running_)
       return DeviceError::None;

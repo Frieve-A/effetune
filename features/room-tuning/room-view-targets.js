@@ -1,5 +1,5 @@
 import { add, dot, mix, scale, sub } from './geometry.js';
-import { distanceToSegment, hitFaces, nearFace, solidLocal, solidPoint } from './view-geometry.js';
+import { cutPolygon, distanceToSegment, hitFaces, nearFace, solidLocal, solidPoint } from './view-geometry.js';
 
 export const sameRoomPart = (a,b) => a && b && a.kind===b.kind && a.solidId===b.solidId &&
     (a.kind==='solid' || a.id===b.id && a.otherId===b.otherId);
@@ -77,14 +77,21 @@ export function roomViewTargets(room,scene,projection,section) {
         for(let i=0;i<visible.length;i++)lines.push({a:visible[i],b:visible[(i+1)%visible.length],selection});
     }
     const visibleAt=world=>{
+        if(projection.nearPlane&&!projection.inFront(world))return false;
         if(!blockers.length)return true;
         const p=project(world),nearest=hitFaces(blockers,projection,p)[0];
         return !nearest||project(nearest.point).depth>=p.depth-1e-5;
     };
     // Split projected outlines where an opaque polygon starts or stops covering
     // them. Drawing, line picking and ridge handles then share the visible spans.
-    const polygons=blockers.map(f=>f.vertices.map(project));
+    const near=projection.nearPlane;
+    const polygons=blockers.map(f=>(near?cutPolygon(f.vertices,near.origin,near.normal).visible:f.vertices).map(project));
     function visibleSpans(line) {
+        if(near){
+            const points=projection.clipSegment(line.a,line.b);
+            if(!points)return [];
+            if(points[0]!==line.a||points[1]!==line.b)line={...line,a:points[0],b:points[1]};
+        }
         if(!blockers.length)return [line];
         const a=project(line.a),b=project(line.b),dx=b.x-a.x,dy=b.y-a.y;
         if(Math.hypot(dx,dy)<.01) {
@@ -119,9 +126,9 @@ export function roomViewTargets(room,scene,projection,section) {
             [...faces,...openings].some(f=>match(selection,f.selection)&&
                 (visibleAt(f.center)||f.vertices.some(visibleAt)));
     }
-    function pick(screen) {
+    function pick(screen,radius=5) {
         const lineHits=outlines.map(line=>({line,...distanceToSegment(screen,project(line.a),project(line.b))}))
-            .filter(h=>h.distance<5).sort((a,b)=>
+            .filter(h=>h.distance<radius).sort((a,b)=>
                 Number(b.line.selection.kind==='opening')-Number(a.line.selection.kind==='opening')||
                 Number(b.line.selection.kind==='ridge')-Number(a.line.selection.kind==='ridge')||
                 a.distance-b.distance||project(mix(a.line.a,a.line.b,a.t)).depth-project(mix(b.line.a,b.line.b,b.t)).depth);
