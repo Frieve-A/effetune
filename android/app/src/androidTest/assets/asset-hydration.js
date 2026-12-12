@@ -22,6 +22,15 @@
         throw new Error('Asset preparation did not finish');
     };
     const snapshot = () => bridge.request('snapshot.get');
+    // Power transitions also advance the service revision without editing the pipeline.
+    const historyState = ({ slot, pipelines, masterBypass, assetRefs, canUndo, canRedo }) =>
+        ({ slot, pipelines, masterBypass, assetRefs, canUndo, canRedo });
+    const checkHistory = (before, after, message) => {
+        const expected = historyState(before), actual = historyState(after);
+        if (JSON.stringify(expected) !== JSON.stringify(actual)) {
+            throw new Error(message + ': ' + JSON.stringify({ expected, actual }));
+        }
+    };
     const render = async plugin => {
         const input = await wave('render.wav', 440, 24000);
         const pipeline = manager.pipeline;
@@ -66,8 +75,7 @@
         async previewFinished() {
             const state = await snapshot(), before = window.__previewBefore;
             check(window.__previewPlugin._previewMidi === -1, 'SFZ preview did not release');
-            check(state.revision === before.revision && JSON.stringify(state.pipelines) === JSON.stringify(before.pipelines) &&
-                JSON.stringify(state.assetRefs) === JSON.stringify(before.assetRefs), 'Preview changed canonical history/assets');
+            checkHistory(before, state, 'Preview changed canonical history/assets');
             check(!Object.hasOwn(window.__previewPlugin.getParameters(), 'pm'), 'Preview leaked into serialized state');
             window.__previewPlugin.canvas.remove(); window.__previewUi.remove();
             delete window.__previewUi; delete window.__previewBefore;
@@ -88,13 +96,8 @@
             gain.value = String(original); gain.dispatchEvent(new Event('input', { bubbles: true }));
             await manager.pendingMutation;
             const restored = await snapshot();
-            check(JSON.stringify(restored.pipelines) === JSON.stringify(before.pipelines) &&
-                JSON.stringify(restored.assetRefs) === JSON.stringify(before.assetRefs), 'Control restoration changed assets or parameters: ' +
-                JSON.stringify({ before: before.pipelines, after: restored.pipelines, beforeRefs: before.assetRefs, afterRefs: restored.assetRefs }));
+            checkHistory(before, restored, 'Control restoration changed assets or parameters');
             window.__previewBefore = restored;
-            const fixture = JSON.parse(localStorage.getItem('android-asset-fixture'));
-            fixture.revision = restored.revision;
-            localStorage.setItem('android-asset-fixture', JSON.stringify(fixture));
             return { done: true };
         },
         async seed() {
@@ -125,7 +128,7 @@
             await bridge.request('audio.start');
             const current = await snapshot();
             const fixture = { irIds, sfzIds, irPluginId: ir.id, sfzPluginId: sfz.id,
-                firstRefs: first.assetRefs, refs: current.assetRefs, revision: current.revision };
+                firstRefs: first.assetRefs, history: historyState(current) };
             localStorage.setItem('android-asset-fixture', JSON.stringify(fixture));
             return fixture;
         },
@@ -134,17 +137,16 @@
             let ir = manager.pipeline.find(plugin => plugin.id === fixture.irPluginId);
             let sfz = manager.pipeline.find(plugin => plugin.id === fixture.sfzPluginId);
             const restored = await snapshot();
-            check(restored.revision === fixture.revision && JSON.stringify(restored.assetRefs) === JSON.stringify(fixture.refs),
-                'Hydration changed native history/assets: ' + JSON.stringify({ before: fixture, after: { revision: restored.revision, refs: restored.assetRefs, definitions: restored.assetDefinitions } }));
+            checkHistory(fixture.history, restored, 'Hydration changed native history/assets');
             check(ir.ir === fixture.irIds[1] && ir._pcm && ir._prepared, 'Recreated IR has no host PCM');
             check(sfz.sf === fixture.sfzIds[1] && sfz.getWasmAssets().size === 0, 'Recreated SFZ should keep native samples lazy');
             check(manager.isExternalAssetInUse('IR', fixture.irIds[0]) && manager.isExternalAssetInUse('SFZ', fixture.sfzIds[0]), 'Native history source is not protected');
             const currentIr = await render(ir), currentSfz = await render(sfz);
             const offline = await snapshot();
-            check(offline.revision === restored.revision && JSON.stringify(offline.assetRefs) === JSON.stringify(restored.assetRefs), 'Offline hydration replaced a native asset');
+            checkHistory(restored, offline, 'Offline hydration changed native history/assets');
             const beforeFrames = ir._prepared.frames;
             ir.setParameters({ dt: 50, tr: 50 });
-            await wait(async () => (await snapshot()).assetRefs[`IRReverbPlugin:${ir.id}:0`]?.id !== fixture.refs[`IRReverbPlugin:${ir.id}:0`]?.id);
+            await wait(async () => (await snapshot()).assetRefs[`IRReverbPlugin:${ir.id}:0`]?.id !== restored.assetRefs[`IRReverbPlugin:${ir.id}:0`]?.id);
             await manager.pendingMutation;
             check(ir._prepared.frames < beforeFrames && ir.getWasmAssets().get(0).externalAssetParameters.dt === 50, 'Decay/Trim did not prepare a new host asset');
             const edited = await snapshot();
@@ -162,7 +164,7 @@
             const beforeOldRender = await snapshot();
             const oldIr = await render(ir), oldSfz = await render(sfz);
             const afterOldRender = await snapshot();
-            check(afterOldRender.revision === beforeOldRender.revision, 'Rendering an old version mutated history');
+            checkHistory(beforeOldRender, afterOldRender, 'Rendering an old version mutated history');
             check(Math.abs(oldIr.energy - currentIr.energy) > 0.0001 && Math.abs(oldSfz.weighted - currentSfz.weighted) > 0.0001, 'Offline renderer did not use restored source samples');
             return { currentIr, currentSfz, oldIr, oldSfz, frames: ir._prepared.frames };
         },

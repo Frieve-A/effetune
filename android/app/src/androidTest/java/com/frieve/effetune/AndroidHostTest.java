@@ -784,17 +784,18 @@ public final class AndroidHostTest {
                 AtomicReference<String> failure = new AtomicReference<>();
                 lease.service.attach(owner, (name, snapshot) -> {
                     if (finished.getCount() == 0) return;
+                    boolean ended = name.equals("playback-ended");
+                    if (!ended && !name.equals("snapshot")) return;
                     JSONObject playback = snapshot.optJSONObject("playback");
                     int index = playback.optInt("index");
                     boolean playing = playback.optBoolean("playing");
-                    if (name.equals("playback-ended")) {
+                    if (ended) {
                         // A natural end stops on the first track at 0 s.
                         if (!reachedLast.get()) failure.set("Playback ended before the last playable track");
                         else if (index != 0 || playing || playback.optDouble("position") != 0) failure.set("Natural end did not select the first track: " + playback);
                         finished.countDown();
                         return;
                     }
-                    if (!name.equals("snapshot")) return;
                     if (index == 0 && playing && started.compareAndSet(false, true)) {
                         lease.service.setVisible(owner, false);
                     }

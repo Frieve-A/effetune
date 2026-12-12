@@ -35,7 +35,7 @@ or an unverified Chromium version cutoff.
 
 ## Android builds
 
-The Android application uses the shared Web UI and the same C++ DSP core. Its Service owns realtime audio and uses the desktop host library from `native/audio-engine` with `ET_AUDIO_ENGINE_HOST_ONLY` enabled. Foreground file conversion uses the existing offline Web/WASM processors. Install JDK 17, Android SDK platform 37, Build Tools 36.0.0, NDK 28.2.13676358, and CMake 3.31.6. Set `JAVA_HOME` and `ANDROID_HOME` to those installations (or set `sdk.dir` in the untracked `android/local.properties`). The Gradle wrapper pins Gradle 9.9.3. The project pins Android Gradle Plugin 9.5.3, Oboe 1.11.2, and AndroidX WebKit 1.18.0.
+The Android application uses the shared Web UI and the same C++ DSP core. Its Service owns realtime audio and uses the desktop host library from `native/audio-engine` with `ET_AUDIO_ENGINE_HOST_ONLY` enabled. Foreground file conversion uses the existing offline Web/WASM processors. Install JDK 17, Android SDK platform 37, Build Tools 36.0.0, NDK 28.2.13676358, and CMake 3.31.6. Set `JAVA_HOME` and `ANDROID_HOME` to those installations (or set `sdk.dir` in the untracked `android/local.properties`). The Gradle wrapper pins Gradle 9.9.4. The project pins Android Gradle Plugin 9.5.3, Oboe 1.11.2, and AndroidX WebKit 1.18.0.
 
 Android 10 (API 29) is the minimum, and API 37 is the target. Use an updated Android System WebView with `WEB_MESSAGE_LISTENER` support; an old system-image WebView is not sufficient even when native audio tests pass. The supported APK ABIs are `arm64-v8a` and `x86_64`.
 

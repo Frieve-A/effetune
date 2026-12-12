@@ -102,6 +102,8 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           script: |
+            # The emulator can report a physical keyboard even with hw.keyboard disabled.
+            adb shell settings put secure show_ime_with_hard_keyboard 1
             adb pull /product/app/webview/webview.apk out/android/current-webview.apk
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -126,6 +128,7 @@ jobs:
           emulator-boot-timeout: 180
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           script: |
+            adb shell settings put secure show_ime_with_hard_keyboard 1
             adb install -r out/android/current-webview.apk
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
