@@ -68,7 +68,8 @@ jobs:
   build-linux:
     if: inputs.stage == 'linux'
     name: Build Linux
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: Ubuntu 26.04 builds need glibc 2.43 and an x86-64-v3 CPU (#97).
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Check out Git repository
@@ -99,6 +100,9 @@ jobs:
           sudo sed -i 's/^Types: deb$/Types: deb deb-src/' "$sources"
           grep -F 'Types: deb deb-src' "$sources"
           sudo apt-get update
+          # Release builds fetch the exact sources of bundled libraries, which apt only
+          # offers for current archive versions, so bring the image's packages up to date.
+          sudo apt-get upgrade --yes
           sudo apt-get install --yes build-essential clang cmake ninja-build pkg-config \
             python3 python3-venv perl make flex bison m4 patchelf dpkg-dev gnupg \
             libnl-3-dev libnl-genl-3-dev libavahi-compat-libdnssd-dev libdbus-1-dev
@@ -145,6 +149,17 @@ jobs:
 
       - name: Verify packaged native audio engine
         run: npm run smoke:audio-engine-package
+
+      - name: Verify Linux audio engine CPU baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          for binary in dist/linux-unpacked/resources/audio-engine/effetune-*; do
+            if readelf -n "$binary" | grep -E 'x86 ISA needed:.*x86-64-v[234]'; then
+              echo "$binary must also start on CPUs without AVX2 (baseline fallback)." >&2
+              exit 1
+            fi
+          done
 
       - name: Verify Linux OpenHome loader contract
         shell: bash
