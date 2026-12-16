@@ -58,6 +58,7 @@ function buildXfLines(cues, duration, lines) {
                 escaped = false;
                 if (character === 'r') { flushWord(); finish(); }
                 else if (character === 'n') { flushWord(); clear(cue.seconds); }
+                else if (ruby) ruby.text += character === 't' ? ' ' : character;
                 else if (character === 't') append(line?.text ? ' ' : '    ');
                 else append(character);
                 continue;
