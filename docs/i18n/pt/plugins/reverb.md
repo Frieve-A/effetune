@@ -1,6 +1,6 @@
 ---
 title: "Plugins de Reverberação - Reverb de convolução, hall, placa e sala - EffeTune"
-description: "Plugins de reverb Dattorro Plate Reverb, FDN Reverb, IR Reverb e RS Reverb."
+description: "Plugins de reverb Dattorro Plate Reverb, FDN Reverb, IR Reverb, Room Tuning Reverb e RS Reverb."
 lang: pt
 ---
 
@@ -13,6 +13,7 @@ Uma coleção de plugins que adicionam espaço e atmosfera à sua música. Esses
 - [Dattorro Plate Reverb](#dattorro-plate-reverb) - Reverb de placa clássico baseado no algoritmo Dattorro
 - [FDN Reverb](#fdn-reverb) - Reverb de Rede de Atraso de Feedback com matriz de difusão avançada
 - [IR Reverb](#ir-reverb) - Reverb por convolução com uma resposta ao impulso importada
+- [Room Tuning Reverb](#room-tuning-reverb) - Ouça a reverberação prevista no assento principal de uma sala salva
 - [RS Reverb](#rs-reverb) - Cria ambiência e espaço natural de sala
 
 ## Dattorro Plate Reverb
@@ -322,6 +323,24 @@ Os arquivos IR importados ficam na **Biblioteca de respostas ao impulso**, onde 
 URLs compartilhadas e predefinições identificam a IR, mas não incluem seus dados de áudio. Se a IR não estiver disponível, nenhum som wet é produzido; importe ou selecione a IR novamente, ou escolha uma substituta. O sinal direto continua conforme **Dry** e **Dry Level**.
 
 Para material disponível gratuitamente, comece pela [biblioteca OpenAIR](https://www.openair.hosted.york.ac.uk/) da Universidade de York, pelos [downloads do EchoThief](https://www.echothief.com/downloads/) ou por envios individuais de IR no [Freesound](https://freesound.org/). “Gratuito” não significa sem restrições: o OpenAIR informa a licença na página de cada conteúdo, e os arquivos do Freesound podem ser CC0, CC BY ou CC BY-NC. Verifique a página de download específica, guarde o autor, a fonte e a licença junto com o arquivo, faça a atribuição quando exigida e confirme se o uso comercial ou a redistribuição pretendidos são permitidos. O EffeTune não armazena nem verifica informações de licença.
+
+## Room Tuning Reverb
+
+Antes de mover o sofá, experimente a nova posição com uma música conhecida. O efeito acrescenta as reflexões e a reverberação das caixas principais previstas no assento principal. Como os canais são independentes, a simulação não reproduz como o som de cada caixa chega aos dois ouvidos. O subwoofer fica de fora.
+
+### Compare duas disposições
+
+1. Nas configurações, abra [Ajuste acústico da sala](../room-tuning.md), selecione **Plano** e avance o sofá. As alterações são salvas automaticamente.
+2. No efeito, escolha a sala em **Room** e selecione **Current** (atual) em **Layout**. A reverberação de cada disposição é gerada automaticamente na primeira vez que você a seleciona. Na parte inferior do efeito, **Active** indica qual delas você está ouvindo.
+3. Ouça um trecho curto com notas graves bem distintas. Mude para **Plan** (plano) e observe quais notas ressoam por mais tempo. Quando as duas reverberações estiverem prontas, você poderá alternar entre elas na hora, até mudar de sala em **Room**.
+
+Depois de editar a sala, confira o campo **Room**. Se nenhuma sala estiver selecionada, escolha a sala novamente para gerar a reverberação automaticamente. Se a mesma sala continuar selecionada, escolha a disposição que deseja atualizar e clique em **Update** para aplicar as alterações salvas. Se a geração falhar, clique em **Update** para tentar novamente.
+
+- **Wet Level** — O ajuste padrão de 0 dB mantém o nível da resposta ao impulso gerada. Aumente para realçar as reflexões. Diminua se elas encobrirem a música.
+- **Dry / Dry Level** — Ative **Dry** para incluir o som original. Aumente **Dry Level** para destacá-lo ou desative **Dry** para ouvir só a reverberação.
+- **Pre Delay** — Aumente para separar o som original das primeiras reflexões. Comece com 0 ms para manter o intervalo previsto.
+
+A predefinição faz referência à resposta ao impulso (IR) gerada. Em outro dispositivo ou na extensão do navegador, restaure um backup que inclua as duas. Se faltar a IR, restaure-a ou gere outra no aplicativo. A extensão apenas reproduz a reverberação salva.
 
 ## RS Reverb
 

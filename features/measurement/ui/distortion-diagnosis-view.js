@@ -51,7 +51,7 @@ import {
 } from '../distortion-diagnosis.js';
 import { copyTextToClipboard } from '../../../js/utils/clipboard-utils.js';
 import { bindNumberInput, updateRangeFill } from '../../../js/ui/range-fill.js';
-import { composeGraphImage, copyGraphImage, exportScale } from './graph-image-copy.js';
+import { copySvgChart } from './graph-image-copy.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const COPIED_MS = 5000;
@@ -85,7 +85,6 @@ const RESET_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" 
     + '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
 const S_LEVEL_TICKS = [[-100, '−100'], [-50, '−50'], [0, '0'], [50, '+50'], [100, '+100']];
 const KEYBOARD_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
-const CSS_VARIABLE = /var\((--[\w-]+)\)/g;
 // The acoustic graphs' Copy image icon (measurement.html).
 const COPY_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
     + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 4h-5L7.5 7H4a2 2 '
@@ -325,29 +324,6 @@ function staticMap({ levels, columns, scale: autoScale }, override) {
 
 // Readout of a chart drawn by the shared renderer.
 const readable = chart => ({ chart, plot: chart.plot, extent: chart.extent, read: x => readChartAt(chart, x) });
-
-/**
- * The chart as shown, `width` x `height` CSS px, rasterised at `dpr` for Copy image. Its colours and font
- * are resolved from the page first: the image of an SVG sees neither the page's styles nor its fonts.
- */
-async function rasterizeChart(svg, width, height, dpr) {
-    const style = getComputedStyle(svg);
-    const copy = svg.cloneNode(true);
-    copy.removeAttribute('style');
-    for (const [name, value] of [['xmlns', SVG_NS], ['width', width], ['height', height], ['font-family', style.fontFamily]]) {
-        copy.setAttribute(name, value);
-    }
-    const markup = new XMLSerializer().serializeToString(copy)
-        .replace(CSS_VARIABLE, (_, name) => style.getPropertyValue(name).trim());
-    const image = new Image();
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas;
-}
 
 export default class DistortionDiagnosisView {
     /**
@@ -899,18 +875,8 @@ export default class DistortionDiagnosisView {
         button.disabled = true;
         status.textContent = '';
         const { width, height } = chart;
-        const dpr = exportScale(width, height);
-        const style = getComputedStyle(svg);
-        const resolve = value => value.replace(CSS_VARIABLE, (_, name) => style.getPropertyValue(name).trim());
-        const legend = (chart.drawn.chart?.legend ?? []).map(entry => (entry.square
-            ? { text: entry.text, color: resolve(entry.style.fill), opacity: entry.style['fill-opacity'], fill: true }
-            : { text: entry.text, color: resolve(entry.style.stroke),
-                dash: entry.style['stroke-dasharray']?.split(' ').map(Number) ?? [] }));
-        // The image is handed over while the click is still being handled; the clipboard waits for it.
-        const image = rasterizeChart(svg, width, height, dpr).then(graph => composeGraphImage(graph,
-            { width, height, dpr, title: t(`analysis:diagTitle${chart.key}`), subtitle, legend }));
         try {
-            await copyGraphImage(image);
+            await copySvgChart(svg, chart.drawn.chart, width, height, t(`analysis:diagTitle${chart.key}`), subtitle);
             status.textContent = t('analysis:imageCopied');
         } catch (error) {
             console.error('Graph image copy failed:', error);

@@ -280,6 +280,7 @@ function createCaptureGraph(context, resources) {
  * Runs the shared suspend/resume smoke for one compressed-codec simulator.
  *
  * @param {object} codec
+ * @param {Float32Array} [codec.rhythm] mono percussion for beat-tracking recovery
  * @param {string} codec.pluginType registered plugin type, e.g. 'BluetoothSBCSimulatorPlugin'
  * @param {string} codec.label human readable name used in failure messages
  * @param {object} codec.parameters production parameter set passed to the generated packer
@@ -329,15 +330,22 @@ export async function runCodecResumeWasmSmoke(codec) {
     ));
     await Promise.all(resources.map(resource => configurePowerPolicy(resource, codec)));
 
+    const rhythm = codec.rhythm;
+    let beatBuffer;
+    if (rhythm) {
+      // Keep the source connected through the capture so delayed hits can drain.
+      beatBuffer = context.createBuffer(CHANNELS, rhythm.length + SAMPLE_RATE, SAMPLE_RATE);
+      for (let ch = 0; ch < CHANNELS; ch++) beatBuffer.copyToChannel(rhythm, ch);
+    }
     const prefixFrames = 24000;
     const prefix = new AudioBufferSourceNode(context, {
-      buffer: createInputBuffer(context, prefixFrames)
+      buffer: beatBuffer ?? createInputBuffer(context, prefixFrames)
     });
     sources.push(prefix);
     prefix.connect(resources[0].node);
     prefix.connect(resources[1].node);
     prefix.start(context.currentTime + 0.03);
-    await wait(260);
+    await wait(rhythm ? 2800 : 260);
 
     await Promise.all([resources[0], resources[2]].map(
       resource => enterSkippedTransport(resource, codec)
@@ -356,11 +364,11 @@ export async function runCodecResumeWasmSmoke(codec) {
 
     const suffixFrames = 36000;
     const suffix = new AudioBufferSourceNode(context, {
-      buffer: createInputBuffer(context, suffixFrames, prefixFrames)
+      buffer: beatBuffer ?? createInputBuffer(context, suffixFrames, prefixFrames)
     });
     sources.push(suffix);
     for (const resource of resources) suffix.connect(resource.node);
-    const capturePromise = captureGraph.captureFrames(48000);
+    const capturePromise = captureGraph.captureFrames(rhythm ? rhythm.length + SAMPLE_RATE : 48000);
     suffix.start(context.currentTime + 0.08);
     await capturePromise;
 
@@ -410,6 +418,7 @@ export async function runCodecResumeWasmSmoke(codec) {
       paramHashMatchesArtifact: packer.hash === (kernelMetadata.hash >>> 0),
       productionKernelCount: readyMessages[0].kernels.length,
       sampleCount,
+      ...(rhythm && { resumedSamples: resetOutput[0] }),
       exactResetMatches,
       continuedDifferences,
       nonZeroSamples,

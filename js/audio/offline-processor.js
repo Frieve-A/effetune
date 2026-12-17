@@ -7,7 +7,9 @@ import { instantiateDsp, loadDspModule } from './dsp-wasm-loader.js';
 import { getDspRolloutConfig, isWasmDspPreferenceOff } from './dsp-rollout.js';
 import { buildOfflineGraphDescriptor } from './offline-graph-descriptor.js';
 import { buildDspPipelineDescriptor } from './dsp-pipeline-descriptor.js';
-import { getPluginExecutionUnsupportedReason } from './plugin-execution-capabilities.js';
+import {
+    getPluginExecutionChannelMode, getPluginExecutionUnsupportedReason, getPluginFormatUnsupportedReason
+} from './plugin-execution-capabilities.js';
 import { preflightOfflineOutput } from './audio-encoder.js';
 import { sfzAssetWarmupSamples } from '../sfz/asset.js';
 import { TelemetryHub } from './telemetry-hub.js';
@@ -80,10 +82,9 @@ export class OfflineProcessor {
             // H-22: with the native driver, enabled hosted nodes run in the offline engine.
             const active = this.getSectionAwareActivePlugins(pipeline);
             const iosAudioUnits = active.some(isIOSOfflineAudioUnit);
-            const engineJob = selectOfflineEngine(active)
-                ? await collectEngineJob(pipeline, active, globalThis.window.audioManager) : null;
+            const useEngine = selectOfflineEngine(active);
             if (this.isCancelled) return null;
-            if (midiInput && !engineJob && !iosAudioUnits) pipeline = snapshotMidiPipeline(pipeline,
+            if (midiInput && !useEngine && !iosAudioUnits) pipeline = snapshotMidiPipeline(pipeline,
                 outputSettings?.sampleRate ?? this.contextManager.audioContext.sampleRate);
             const offlineDspAssetCandidates = this.captureOfflineDspAssetCandidates(pipeline);
             // Read file as ArrayBuffer and decode audio data
@@ -97,7 +98,7 @@ export class OfflineProcessor {
                 fileName: file.name, signal: this.encodingAbortController.signal
             });
             // The engine renders at the live rate its plugin data was built for; the encoder converts.
-            const midiSampleRate = engineJob || iosAudioUnits ? this.contextManager.audioContext.sampleRate
+            const midiSampleRate = useEngine || iosAudioUnits ? this.contextManager.audioContext.sampleRate
                 : outputSettings?.sampleRate ?? this.contextManager.audioContext.sampleRate;
             const audioBuffer = midiTimeline ? { numberOfChannels: 2,
                 length: Math.max(1, Math.ceil(midiTimeline.duration * midiSampleRate)), sampleRate: midiSampleRate }
@@ -108,26 +109,37 @@ export class OfflineProcessor {
             const { numberOfChannels, sampleRate } = audioBuffer;
             let totalSamples = audioBuffer.length + (midiTimeline ? MIDI_MAX_TAIL_SECONDS * sampleRate : 0);
             const outputChannelCount = this.getOfflineOutputChannelCount(numberOfChannels);
+            const format = { sampleRate, channelCount: outputChannelCount };
+            // A route outside the render width has no input or output, even in bypass.
+            const hasRoute = plugin => getPluginExecutionChannelMode(plugin.channel, outputChannelCount) !== null;
+            if (!pipeline.every(hasRoute)) pipeline = pipeline.filter(hasRoute);
             preflightOfflineOutput({
                 numberOfChannels: outputChannelCount,
                 length: iosAudioUnits && midiTimeline ? audioBuffer.length : totalSamples,
                 sampleRate
             }, outputSettings);
-            if (engineJob) {
+            if (useEngine) {
+                const engineJob = await collectEngineJob(pipeline, active, globalThis.window.audioManager, {
+                    format,
+                    isCurrent: () => !this.isCancelled
+                });
+                if (this.isCancelled) return null;
                 return await this.processWithEngine(engineJob, {
                     audioBuffer, midiTimeline, pipeline, outputChannelCount, outputSettings, progressCallback });
             }
             if (iosAudioUnits) {
-                if (midiTimeline) this.ensureOfflineInstrument(active, true);
+                if (midiTimeline) this.ensureOfflineInstrument(active.filter(hasRoute), true);
                 return await this.processWithIOSAudioUnits({ audioBuffer, midiTimeline, pipeline,
                     outputChannelCount, outputSettings, progressCallback });
             }
+            const assetCandidates = offlineDspAssetCandidates.filter(plugin =>
+                !getPluginFormatUnsupportedReason(plugin, format));
             requiredOfflineDspAssetPlugins = this.captureRequiredOfflineDspAssetPlugins(
-                offlineDspAssetCandidates,
+                assetCandidates,
                 { sampleRate, outputChannelCount }
             );
             const offlineDspAssetRequirements = await this.resolveOfflineDspAssetRequirements(
-                offlineDspAssetCandidates,
+                assetCandidates,
                 { sampleRate, outputChannelCount, isCurrent: () => !this.isCancelled },
                 requiredOfflineDspAssetPlugins
             );
@@ -385,6 +397,7 @@ export class OfflineProcessor {
                 pipeline,
                 masterBypass: false,
                 streamSamples: true,
+                prepareOriginalAssets: true,
                 format: { sampleRate, channelCount: outputChannelCount },
                 prepareAsset: ({ plugin, type, descriptor, moduleInfo }) => {
                     preparation.moduleInfo = moduleInfo;
@@ -696,6 +709,7 @@ export class OfflineProcessor {
                             this.destroyOfflineDspSession(session);
                             return null;
                         }
+                        if (plugin.offlineDspAssetFromOriginal && error?.userMessageKey) throw error;
                         this.warnOfflineDspOnce(
                             session,
                             `offline-state:${plugin.id}`,
@@ -1614,12 +1628,7 @@ export class OfflineProcessor {
     offlineExecutionUnsupportedReason(session, plugin, outputChannelCount, sampleRate) {
         const parameters = this.getOfflinePluginParameters(session, plugin, sampleRate);
         const channel = parameters.channel ?? plugin.channel ?? null;
-        const routing = this.getOfflineChannelRouting(channel, outputChannelCount);
-        if (routing.processMode === 'skip') return null;
-        return getPluginExecutionUnsupportedReason(plugin, {
-            sampleRate,
-            channelMode: this.offlineChannelModeForRouting(routing)
-        });
+        return getPluginFormatUnsupportedReason(plugin, { sampleRate, channelCount: outputChannelCount }, channel);
     }
 
     applyOfflineRoutingResult(outputBuffer, finalResultBuffer, routing, inputBus, outputBus, blockSize, totalSize) {

@@ -54,10 +54,10 @@ public:
   int setOutput(int deviceId, int bufferBursts);
   int setOutputDevice(int deviceId) { return setOutput(deviceId, bufferBursts_); }
   int setInputDevice(int deviceId);
-  int setNetworkOutput(bool attached, bool paused);
+  int setNetworkOutput(bool attached, bool paused, unsigned rate, unsigned bits);
   int setNetworkLocalDelay(unsigned request, bool active, double ms, bool local);
   int setNetworkReceiveSession(bool active, std::uint64_t generation);
-  void setLiveInput(bool enabled);
+  void setLiveInput(unsigned rate);
   void activateLiveInput(std::uint64_t generation);
   // 0: retry, 1: accepted, 2: accepted and the initial preroll is complete.
   int writeLivePcm(const float *pcm, unsigned frames);
@@ -243,6 +243,7 @@ private:
   void applyPending() noexcept;
   audio::Session session_;
   bool networkAttached_ = false;
+  unsigned networkRate_ = 44100, networkBits_ = 16;
   std::optional<std::uint64_t> reportedRoute_;
   std::shared_ptr<oboe::AudioStream> output_, input_;
   std::unique_ptr<oboe::LatencyTuner> tuner_;

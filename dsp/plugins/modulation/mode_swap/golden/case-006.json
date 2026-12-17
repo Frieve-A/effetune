@@ -1,0 +1,30 @@
+{
+  "formatVersion": 1,
+  "type": "ModeSwapPlugin",
+  "id": "harmonic-leading-tone-48k",
+  "stimulus": "sin1k",
+  "sampleRate": 48000,
+  "channels": 1,
+  "frameCount": 25601,
+  "blockSize": 37,
+  "channelMode": "mono",
+  "channel": "L",
+  "caseIndex": 5,
+  "seed": "0xeffe7a5b",
+  "params": {
+    "im": "Major",
+    "ky": "C",
+    "ms": "Harmonic"
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:1e557f8ef5355a0fe4e10fa25ffdd05fbc42223a45ad6592574941a357003140",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type ModeSwapPlugin --promote-production-native",
+  "outputFloats": 25601,
+  "byteLength": 102404,
+  "binary": "case-006.f32"
+}

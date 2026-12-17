@@ -201,7 +201,7 @@ A channel routing tool for fixing unusual speaker or headphone channel layouts, 
 
 ## MultiChannel Panel
 
-A comprehensive control panel for managing multiple audio channels individually. This plugin provides complete control over volume, muting, soloing, and delay for up to 16 channels, with a visual level meter for each channel.
+A control panel for adjusting volume, mute, solo, delay, and polarity on up to 16 audio channels, with a level meter for each channel.
 
 Scroll within the panel to reach channels below the visible area.
 
@@ -210,6 +210,8 @@ Scroll within the panel to reach channels below the visible area.
 - To create custom volume balance between different channels
 - When you need to apply individual delay to specific channels
 - For monitoring levels across multiple channels simultaneously
+
+In EffeTune, you can [set speaker levels, delays, and relative polarity from an acoustic measurement](../measurement.md#matching-speaker-levels-and-arrival-times).
 
 ### Features
 - Individual controls for up to 16 audio channels
@@ -227,6 +229,8 @@ Scroll within the panel to reach channels below the visible area.
   - When any channel is soloed, only soloed channels play
   - Multiple channels can be soloed simultaneously
 
+- **Ø** - Inverts the channel’s signal polarity. This rectangular button sits to the right of **M** and **S** and is off by default. Set it independently on each channel, including linked channels.
+
 - **Volume** - Adjusts individual channel loudness (-20dB to +10dB)
   - Fine control with slider or direct value input
   - Linked channels maintain the same volume
@@ -237,9 +241,7 @@ Scroll within the panel to reach channels below the visible area.
   - Allows phase adjustment between channels
 
 #### Channel Linking
-- **Link** - Connects adjacent channels for synchronized control
-  - Changes to one linked channel affect all connected channels
-  - Maintains consistent settings across linked channel groups
+- **Link** - Synchronizes mute, solo, volume, and delay across adjacent channels
   - Useful for stereo pairs or multi-channel groups
 
 ### Visual Monitoring
@@ -254,6 +256,7 @@ Scroll within the panel to reach channels below the visible area.
 ### Practical Applications
 - Balancing surround sound or multi-speaker playback
 - Matching speaker timing when speakers are at different distances
+- Comparing how reversing one speaker’s polarity affects the combined sound
 - Temporarily muting or soloing individual speakers during setup
 - Linking stereo pairs or speaker groups for easier adjustment
 

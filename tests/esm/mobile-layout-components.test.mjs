@@ -320,7 +320,7 @@ test('MobileNav removes generated mobile DOM and remounts the player on desktop 
   });
 });
 
-test('MobileNav shows Open Music on the mini player when no track is loaded', async () => {
+test('MobileNav reserves the mini player for loaded tracks', async () => {
   const documentRef = createDocument();
   const stateManager = createStateManager({
     currentTrack: null,
@@ -351,21 +351,17 @@ test('MobileNav shows Open Music on the mini player when no track is loaded', as
   }, async () => {
     const mobileNav = new MobileNav(uiManager);
     const track = mobileNav.miniPlayer.querySelector('.mobile-mini-track');
-    const openMusic = mobileNav.miniPlayer.querySelector('.mobile-mini-open-music');
     const play = mobileNav.miniPlayer.querySelector('.mobile-mini-play');
     const next = mobileNav.miniPlayer.querySelector('.mobile-mini-next');
 
     assert.equal(track.textContent, 'No track loaded');
-    assert.equal(openMusic.hidden, false);
+    assert.equal(mobileNav.miniPlayer.hidden, true);
     assert.equal(play.hidden, true);
     assert.equal(next.hidden, true);
 
-    openMusic.click();
-    assert.equal(documentRef.openMusicButton.clicked, true);
-
     stateManager.setState({ currentTrackName: 'Loaded track', isPlaying: true });
     assert.equal(track.textContent, 'Loaded track');
-    assert.equal(openMusic.hidden, true);
+    assert.equal(mobileNav.miniPlayer.hidden, false);
     assert.equal(play.hidden, false);
     assert.equal(next.hidden, false);
     assert.equal(play.innerHTML.includes('<rect'), true);
@@ -469,7 +465,7 @@ test('MobileMenu removes overflow controls when leaving mobile mode', async () =
     const panel = menu.panel;
     const backdrop = menu.backdrop;
 
-    assert.equal(documentRef.titleContainer.children.includes(button), true);
+    assert.match(button.className, /mobile-bottom-button/);
     assert.equal(documentRef.body.children.includes(panel), true);
     assert.equal(documentRef.body.children.includes(backdrop), true);
     assert.equal(panel.children.includes(documentRef.getElementById('installAppElement')), true);
@@ -715,7 +711,7 @@ test('MobileMenu applies translated labels to settings actions', async () => {
   const documentRef = createDocument();
   const layoutMode = createLayoutMode('mobile');
   const labels = {
-    'menu.settings': 'Translated Settings',
+    'library.action.more': 'Translated More',
     'menu.file.openMusicFile': 'Translated Open',
     'menu.file.processAudioFiles': 'Translated Process',
     'dialog.config.title': 'Translated Config',
@@ -742,8 +738,8 @@ test('MobileMenu applies translated labels to settings actions', async () => {
     window: { location: { search: '' } }
   }, async () => {
     const menu = new MobileMenu(uiManager);
-    assert.equal(menu.button.title, 'Translated Settings');
-    assert.equal(menu.button.attributes['aria-label'], 'Translated Settings');
+    assert.equal(menu.button.title, 'Translated More');
+    assert.equal(menu.button.attributes['aria-label'], 'Translated More');
     assert.equal(menu.panel.children.some(item => item.textContent === 'Translated Open'), true);
     assert.equal(menu.panel.children.some(item => item.textContent === 'Translated Process'), true);
     assert.equal(menu.panel.children.some(item => item.textContent === 'Translated Config'), true);

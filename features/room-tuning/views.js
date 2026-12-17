@@ -1,7 +1,7 @@
 import { add, sub, dot, cross, scale, unit, mix, distance, surfaceFrame, rotationAxes } from './geometry.js';
 import { RoomGL, hasWebGL } from './webgl.js';
 import { activeObjects, axisX, axisY, axisZ, attachPlacement, attachmentTargets, detachPlacement, translatePlacement,
-    deg, isActive, mainSeat, poseAngles, wallReferences, worldPose, wrapYaw } from './placement.js';
+    deg, isActive, mainSeat, poseAngles, rotatedPlacement, rotatesAtBase, wallReferences, worldPose, wrapYaw } from './placement.js';
 import { changeRoomElement, roomCommand, roomGeometry, moveObjects, setObjectPlacement, updateObject, copyObjects,
     pasteObjects, removeObjects, solidDimensions, mountKind, clipboardCopies } from './model.js';
 import { makeProjection, defaultSection, solidPoint, solidLocal, distanceToSegment, hitFaces,
@@ -214,6 +214,12 @@ export class RoomView {
         return Math.hypot(target.x-eye.x,target.y-eye.y)>.05?{eye,target}:null;
     }
     fit() { Object.assign(this.camera,{zoom:1,panX:0,panY:0}); this.render(); }
+    pan(dx,dy) {
+        if(this.type==='3d')this.customView=true;
+        this.camera.panX=(this.camera.panX||0)+dx;
+        this.camera.panY=(this.camera.panY||0)+dy;
+        this.render();
+    }
     zoom(factor,at) {
         if(this.type==='3d')this.customView=true;
         const current=this.camera.zoom||1, next=Math.max(0.12,Math.min(12,current*factor));
@@ -248,7 +254,6 @@ export class RoomView {
             if(custom && document.activeElement!==this.gridInput)
                 this.gridInput.value=String(Number((this.session.grid/this.gridFactor).toPrecision(12)));
         }
-        this.canvas.style.cursor=this.hand||this.space?'grab':'default';
         const geometry=roomGeometry(this.session.project.room);
         const seatView=this.standardSelect&&this.seatCamera(geometry);
         if(this.standardSelect){
@@ -301,6 +306,11 @@ export class RoomView {
         const faces=this.scene.entries.flatMap(e=>e.faces.map(f=>({...f,vertices:this.scene.clip(f.vertices).visible}))).filter(f=>f.vertices.length>=3);
         return [...new Set(hitFaces(faces,this.projection,screen).map(h=>h.face.id))];
     }
+    objectHit(screen,cycle=false) {
+        const hits=this.objectHits(screen),selected=this.session.selection;
+        if(cycle && hits.length)return hits[(hits.indexOf(selected.at(-1))+1)%hits.length];
+        return hits.find(id=>selected.includes(id))||hits[0];
+    }
     roomHit(screen,{cycle=false,touch=false}={}) {
         const hits=this.scene.room?.pick(screen,touch?touchHitRadius:undefined)||[];
         if(touch) return hits.find(sel=>sameRoomPart(sel,this.session.roomSelection))||hits[0]||null;
@@ -326,7 +336,7 @@ export class RoomView {
         if(target) {
             this.canvas.style.cursor=target.mode==='slope'||target.selection.kind==='ridge'?'ns-resize':
                 this.type==='ceiling'&&target.selection.kind==='top'&&target.mode==='room'?'pointer':'move';
-        } else this.canvas.style.cursor=this.hand||this.space?'grab':'default';
+        } else this.canvas.style.cursor=this.drag?.mode==='pan'?'grabbing':this.hand||this.space?'grab':'default';
         if(previous===target || previous?.mode===target?.mode&&sameRoomPart(previous?.selection,target?.selection))return;
         if(this.scene && this.message.hidden) {
             this.context.clearRect(0,0,this.projection.width,this.projection.height);
@@ -338,6 +348,7 @@ export class RoomView {
         if (!this.projection || !this.message.hidden) return;
         if (this.drag && (this.pointers.size!==1 || e.pointerType!=='touch' || this.drag.pointerType!=='touch')) return;
         this.closeMenu();
+        this.suppressMenu=false;
         const p=this.screen(e),session=this.session,touch=e.pointerType==='touch';
         this.canvas.setPointerCapture(e.pointerId);e.preventDefault();
         if(touch&&this.trackTouch(e.pointerId))return;
@@ -363,7 +374,7 @@ export class RoomView {
                 this.showEditMenu(clientX,clientY);
             },longPressDelay);
         }
-        if (e.button===2) {drag.mode=this.type==='3d'?'orbit':'context';return;}
+        if (e.button===2) {drag.mode=this.type==='3d'&&!e.shiftKey?'orbit':'pan';return;}
         const pan=this.hand||this.space||e.button===1,orbit=this.orbit&&this.type==='3d';
         if(pan||orbit) {
             drag.mode=pan?'pan':'orbit';
@@ -378,8 +389,7 @@ export class RoomView {
                 session.setRoomSelection(handle.selection);
             if (handle.mode.startsWith('section')) drag.section=structuredClone(this.getSection());
             if(touch&&multi&&session.tab!=='room'){
-                const hits=this.objectHits(p);
-                drag.toggleId=hits.find(id=>session.selection.includes(id))||hits[0];
+                drag.toggleId=this.objectHit(p);
             }
             return;
         }
@@ -397,9 +407,7 @@ export class RoomView {
             if(this.type==='ceiling' && sel?.kind==='top')drag.mode='empty';
             return;
         }
-        const ids=this.objectHits(p);
-        const id=touch?ids.find(hit=>session.selection.includes(hit))||ids[0]:
-            cycle?ids[(ids.indexOf(session.selection.at(-1))+1)%ids.length]:ids[0];
+        const id=this.objectHit(p,!touch && cycle);
         if(!id) {
             drag.mode=touchOrbit?'orbit':touch&&!multi?'pan':'marquee';drag.extendSelection=multi;
             drag.clearSelection=touch;
@@ -457,10 +465,7 @@ export class RoomView {
             if(d.selectOnMove)this.session.setSelection(d.ids);
         }
         const prev=d.last;d.last=p;
-        if(d.mode==='pan') {
-            if(this.type==='3d')this.customView=true;
-            this.camera.panX=(this.camera.panX||0)+p.x-prev.x;this.camera.panY=(this.camera.panY||0)+p.y-prev.y;this.render();return;
-        }
+        if(d.mode==='pan')return this.pan(p.x-prev.x,p.y-prev.y);
         if(d.mode==='orbit') {
             this.customView=true;this.camera.fromSeat=false;
             this.camera.azimuth=(this.camera.azimuth??-0.75)-(p.x-prev.x)*0.009;
@@ -480,7 +485,7 @@ export class RoomView {
             else for(const k of ['a','b'])this.session.section[k]=add(d.section[k],delta);
             this.session.notify('view');this.onViewChange?.();return;
         }
-        if(['context','empty'].includes(d.mode))return;
+        if(d.mode==='empty')return;
         const s=this.session;
         // Each frame starts from pointer-down positions, including the unchanged Current layout.
         const prior=s.project;s.project=structuredClone(d.replay||d.base);this.guides=[];this.candidate=null;
@@ -525,6 +530,10 @@ export class RoomView {
             const automatic=obj.type==='speaker' && (placement.aim??obj.aim)==='seat';
             if(this.type!=='3d' && placement.kind==='free') {
                 const axes=this.rotateInView(pose.axes,center,d,p,e,g);
+                if(rotatesAtBase(obj)) {
+                    setObjectPlacement(project,l,obj.id,rotatedPlacement(obj,placement,poseAngles(axes),g));
+                    return;
+                }
                 const base=sub(center,scale(axes[2],obj.height/2));
                 const next=detachPlacement(obj,{...base,...poseAngles(axes)},g);
                 if(automatic) {
@@ -548,12 +557,13 @@ export class RoomView {
             }
             const rot=d.rotation||(this.type==='plan'?'yaw':'pitch');
             let delta=rotationDrag(this.projection.project(center),d.start,p);
-            if(this.type==='3d'&&rot==='pitch'&&dot(this.projection.toward,pose.axes[0])<0)delta=-delta;
+            if(d.rotationAxis && dot(this.projection.toward,d.rotationAxis)<0)delta=-delta;
             const key=placement.kind==='face'?'angle':rot;
             const directions=g.edges.map(edge=>deg(Math.atan2(edge.b.y-edge.a.y,edge.b.x-edge.a.x)));
             const value=snapAngle((key==='angle'?placement.angle:pose[rot])+delta,e.shiftKey,e.altKey,directions);
-            const angle=automatic&&key==='yaw'?wrapYaw(placement.yaw+value-pose.yaw):value;
-            setObjectPlacement(project,l,obj.id,{...placement,[key]:angle});
+            const angle=automatic&&key==='yaw'?wrapYaw(placement.yaw+value-pose.yaw):
+                obj.type==='furniture'?wrapYaw(value):value;
+            setObjectPlacement(project,l,obj.id,rotatedPlacement(obj,placement,{[key]:angle},g));
             this.readout=angle.toFixed(1)+'°';return;
         }
         if(d.mode==='gap') {
@@ -570,13 +580,17 @@ export class RoomView {
                 delta=this.planeDelta(d.start,p,d.world,normal);
             }
             const resized=resizeBox(obj,pose,d.axes,d.signs,delta,e.ctrlKey||e.metaKey,e.shiftKey,e.altKey?0:s.grid);
-            updateObject(project,l,obj.id,resized.patch);
-            let next=translatePlacement(placement,resized.offset,g,obj.height);
-            if(placement.kind==='face'&&d.axes.includes(1)) {
-                const move=dot(resized.offset,pose.axes[1])-(resized.patch.depth-d.base.objects.find(o=>o.id===obj.id).depth)/2;
-                next={...next,gap:Math.max(0,placement.gap+move)};
+            if(placement.kind==='free') {
+                updateObject(project,l,obj.id,resized.patch,translatePlacement(placement,resized.offset,g));
+            } else {
+                updateObject(project,l,obj.id,resized.patch);
+                let next=translatePlacement(placement,resized.offset,g,obj.height);
+                if(placement.kind==='face'&&d.axes.includes(1)) {
+                    const move=dot(resized.offset,pose.axes[1])-(resized.patch.depth-d.base.objects.find(o=>o.id===obj.id).depth)/2;
+                    next={...next,gap:Math.max(0,placement.gap+move)};
+                }
+                setObjectPlacement(project,l,obj.id,next);
             }
-            setObjectPlacement(project,l,obj.id,next);
             this.readout=d.axes.map(i=>dimText(resized.patch[dimKeys[i]],project.unit)).join(' × ');return;
         }
         let delta;
@@ -754,12 +768,21 @@ export class RoomView {
         if(this.canvas.hasPointerCapture(e.pointerId))this.canvas.releasePointerCapture(e.pointerId);
         if(!d||!owned||d.mode==='pinch'&&this.pointers.size)return;
         this.finishDrag(d,allowTap);
+        if(allowTap && d.pendingMenu && !d.moved)this.openMenuAt(e);
     }
     finishDrag(d,allowTap) {
         if(d.longPress)clearTimeout(d.longPress);
-        this.suppressMenu=d.mode==='orbit'&&d.moved;
+        this.suppressMenu=d.button===2 && (d.moved||!allowTap);
         this.session.wallDrag=null;
         if(d.edited)this.session.commit();
+        if(d.edited && this.type==='plan' && d.mode==='room' && d.selection?.kind==='solid') {
+            // Keep the floor under the pointer when the view adopts the new room bounds.
+            const {min,max}=this.scene.geometry.bounds;
+            const {project,target}=this.projection;
+            const center=project(mix(min,max,.5)),previous=project(target);
+            this.camera.panX=(this.camera.panX||0)+center.x-previous.x;
+            this.camera.panY=(this.camera.panY||0)+center.y-previous.y;
+        }
         this.drag=null;this.guides=[];this.candidate=null;this.readout=null;this.marquee=null;
         if(allowTap&&d.pointerType==='touch'&&!d.moved&&d.mode!=='menu'){
             if(d.toggleId)return this.session.toggleSelection(d.toggleId);
@@ -784,8 +807,13 @@ export class RoomView {
     }
     wheel(e) {
         e.preventDefault();this.touchLabel=false;
-        if(e.ctrlKey||e.metaKey||this.type==='3d')this.zoom(Math.exp(-e.deltaY*0.0018),this.screen(e));
-        else {this.camera.panX=(this.camera.panX||0)-e.deltaX;this.camera.panY=(this.camera.panY||0)-e.deltaY;this.render();}
+        // Electron also listens for Ctrl-wheel on the document to zoom the whole page.
+        if(e.ctrlKey||e.metaKey)e.stopPropagation();
+        const unit=e.deltaMode===1?16:e.deltaMode===2?this.canvas.clientHeight:1;
+        const dx=e.deltaX*unit,dy=e.deltaY*unit;
+        if(e.ctrlKey||e.metaKey||this.type==='3d')this.zoom(Math.exp(-dy*0.0018),this.screen(e));
+        else if(e.shiftKey&&!dx)this.pan(-dy,0);
+        else this.pan(-dx,-dy);
     }
     applyRoomEdit(fn,phase) {
         try { this.session.edit(fn,phase); }
@@ -858,6 +886,10 @@ export class RoomView {
         if(!dirs[key]||!this.projection)return;
         e.preventDefault();
         const [x,y]=dirs[key],step=(s.grid||0.01)*(e.shiftKey?10:1);
+        if(s.tab==='room'?!s.roomSelection:!s.selection.length) {
+            const pixels=e.shiftKey?100:20;
+            return this.pan(x*pixels,-y*pixels);
+        }
         const delta=add(scale(this.type==='3d'?axisX:this.projection.right,x*step),scale(this.type==='3d'?axisY:this.projection.up,y*step));
         if(s.tab==='room') {
             if(!this.scene.room?.accepts(s.roomSelection))return;
@@ -889,12 +921,17 @@ export class RoomView {
         e.preventDefault();
         if(this.lastPointerDown==='touch')return;
         const d=this.drag;
-        if(d?.button===0&&!['orbit','context','pan'].includes(d.mode))this.cancel({pointerId:d.pointer});
-        if(this.suppressMenu||this.drag?.moved){this.suppressMenu=false;return;}
+        // Some platforms send contextmenu on press, before a right drag can be distinguished.
+        if(d?.button===2){d.pendingMenu=true;return;}
+        if(d?.button===0&&!['orbit','pan'].includes(d.mode))this.cancel({pointerId:d.pointer});
+        if((e.button===2 && this.suppressMenu)||this.drag?.moved)return;
+        this.openMenuAt(e);
+    }
+    openMenuAt(e) {
         const s=this.session,room=s.tab==='room',p=this.screen(e);
         if(room) {
             const sel=this.handleAt(p)?.selection||this.roomHit(p);s.setRoomSelection(sel);
-        } else {const hit=this.objectHits(p)[0];if(hit&&!s.selection.includes(hit))s.setSelection([hit]);}
+        } else {const hit=this.objectHit(p);if(hit&&!s.selection.includes(hit))s.setSelection([hit]);}
         this.showEditMenu(e.clientX,e.clientY);
     }
     showEditMenu(x,y,anchor) {

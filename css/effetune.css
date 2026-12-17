@@ -5473,8 +5473,5 @@ body.view-visualizer .network-effects,
 .audio-player .player-volume { width: 64px; flex: 0 0 64px; }
 .audio-player .player-volume-value { display: none; }
 body.layout-mobile .library-local-nav, body.layout-mobile .network-library-nav { display: flex; gap: 6px; }
-body.layout-mobile .network-playback-target { flex: 1 0 100%; }
-body.layout-mobile .network-playback-target .network-select { flex: 1 1 0; min-width: 0; max-width: none; width: 100%; padding: 0 8px; }
-body.layout-mobile .title-container:has(.network-playback-target) { min-height: 138px; }
-body.layout-mobile .title-container:has(.network-playback-target) .header-buttons { position: static; margin-top: 12px; flex-wrap: wrap; }
-body.layout-mobile .header-buttons #openMusicButton { display: inline-flex !important; }
+body.layout-mobile .network-playback-target { flex: 1 1 auto; }
+body.layout-mobile .network-playback-target .network-select { height: 40px; flex: 1 1 0; min-width: 0; max-width: none; width: 100%; padding: 0 8px; }

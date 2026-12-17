@@ -6,9 +6,10 @@ import { createProject, RoomSession, roomGeometry, setObjectPlacement, moveObjec
     removeObjects, setActive, setPlacement } from '../../features/room-tuning/model.js';
 import { attachPlacement, attachmentTargets, worldPose, boxesOverlap, objectFaces, wallReferences, applyWallDistances,
     axesFor, boxCorners, axisZ, activeObjects, canDisable, collides, isActive, mainSeat,
-    supportFrame } from '../../features/room-tuning/placement.js';
+    rotatedPlacement, supportFrame } from '../../features/room-tuning/placement.js';
 import { vec, add, sub, scale, distance, dot, mix, containsAir } from '../../features/room-tuning/geometry.js';
 import { makeProjection, hitFaces, resizeBox, snapTranslation, snapAngle, cutPolygon, solidLocal } from '../../features/room-tuning/view-geometry.js';
+import { RoomView } from '../../features/room-tuning/views.js';
 import { ProjectStore, validateProject } from '../../features/room-tuning/storage.js';
 import { absorptionPanelCount, candidateMoves, finishSteps, planPanel, sameLayouts, stepLines,
     treatmentDetails } from '../../features/room-tuning/plan-panel.js';
@@ -28,6 +29,54 @@ const nearPoint = (a,b) => near(distance(a,b),0);
 const geometry = p => roomGeometry(p.room);
 const layoutObject = (p,id) => p.objects.find(o => o.id===id);
 const pose = (p,id,layout='current') => worldPose(p,layoutObject(p,id),p[layout][id],geometry(p),layout);
+
+test('Furniture and free panels preserve floor contact or elevated base heights when rotated or resized',()=>{
+    const p=createProject(),g=geometry(p);
+    const lowestPoint=(id,layout)=>Math.min(...objectFaces(layoutObject(p,id),p[layout][id],pose(p,id,layout),g)
+        .flatMap(face=>face.vertices.map(vertex=>vertex.z)));
+    for(const [type,subtype] of [['furniture','cabinet'],['furniture','chair'],['panel','reflector'],['panel','freestanding']]) {
+        const [id]=addObject(p,'current',type,subtype),object=layoutObject(p,id);
+        const start=p.current[id],angles={yaw:32,pitch:17,roll:-12};
+        const tilted=rotatedPlacement(object,start,angles,g);
+        setObjectPlacement(p,'current',id,tilted);
+        near(lowestPoint(id,'current'),0);
+        near(rotatedPlacement(object,tilted,{pitch:0,roll:0},g).z,0);
+        near(rotatedPlacement(object,{...start,z:.6},angles,g).z,.6);
+        assert.deepEqual(p.plan[id],tilted);
+
+        setObjectPlacement(p,'plan',id,rotatedPlacement(object,tilted,{pitch:-9,roll:20},g));
+        updateObject(p,'current',id,{width:object.width+.12,depth:object.depth+.08});
+        near(lowestPoint(id,'current'),0);
+        near(lowestPoint(id,'plan'),0);
+
+        const elevated={...p.plan[id],z:.6};
+        setObjectPlacement(p,'plan',id,elevated);
+        updateObject(p,'plan',id,{width:object.width-.12});
+        near(lowestPoint(id,'current'),0);
+        assert.deepEqual(p.plan[id],elevated);
+    }
+
+    const [id]=addObject(p,'current','panel','reflector');
+    const start=rotatedPlacement(layoutObject(p,id),p.current[id],{pitch:17,roll:20},g);
+    setObjectPlacement(p,'current',id,start);
+    const drag={mode:'resize',id,axes:[0,1],signs:[1,0]};
+    const delta=scale(pose(p,id).axes[0],.18);
+    const view={session:{project:p,layout:'current',grid:0},type:'front',planeDelta:()=>delta};
+    RoomView.prototype.editObject.call(view,drag,{},{});
+    const current=p.current[id];
+    near(current.x,start.x+delta.x/2);
+    near(current.y,start.y+delta.y/2);
+    near(lowestPoint(id,'current'),0);
+    assert.deepEqual(p.plan[id],current);
+
+    const elevated={...current,z:.6};
+    setObjectPlacement(p,'plan',id,elevated);
+    view.session.layout='plan';
+    RoomView.prototype.editObject.call(view,drag,{},{});
+    near(p.plan[id].z,elevated.z+delta.z/2);
+    assert.deepEqual(p.current[id],{...current,z:p.current[id].z});
+    near(lowestPoint(id,'current'),0);
+});
 
 test('Room Tuning map legend uses valid color stops without palette colors', async () => {
     const fallback = 'linear-gradient(to right, rgba(0,0,0, 0.72) 0%, rgba(0,0,0, 0.72) 50%, rgba(0,0,0, 0.72) 100%)';

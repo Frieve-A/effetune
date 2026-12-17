@@ -881,7 +881,7 @@ public final class AudioService extends Service {
                         JSONObject copy = withCurrentBypass(slots.containsKey(from) ? slots.get(from) : packer.prepareChain(new JSONArray(), masterBypass, from)).put("slot", to);
                         replacePipeline(copy);
                         break;
-                    case "audio.devices": reply.complete(audioDevices(), null); return;
+                    case "audio.devices": reply.complete(audioDevices(args.optBoolean("includeAllChannelCounts")), null); return;
                     case "audio.notificationText":
                         saveNotificationText(args.getJSONObject("text"));
                         reply.complete(new JSONObject(), null); return;
@@ -2610,7 +2610,7 @@ public final class AudioService extends Service {
                 uri.getAuthority(), DocumentsContract.getTreeDocumentId(uri)));
     }
 
-    private JSONObject audioDevices() {
+    private JSONObject audioDevices(boolean includeAllChannelCounts) {
         JSONArray inputs = new JSONArray(), outputs = new JSONArray();
         HashSet<String> inputLabels = new HashSet<>(), outputLabels = new HashSet<>();
         for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_ALL)) {
@@ -2618,9 +2618,10 @@ public final class AudioService extends Service {
             if (label == null) continue;
             if (device.isSource()) inputs.put(object("id", device.getId(), "label", uniqueLabel(label, inputLabels)));
             if (device.isSink()) outputs.put(object("id", device.getId(), "label", uniqueLabel(label, outputLabels),
-                    "channelCounts", new JSONArray(outputChannelCounts(device))));
+                    "channelCounts", new JSONArray(outputChannelCounts(device, includeAllChannelCounts))));
         }
-        return object("inputs", inputs, "outputs", outputs, "defaultOutputChannelCounts", new JSONArray(outputChannelCounts(outputDevice(0))),
+        return object("inputs", inputs, "outputs", outputs,
+                "defaultOutputChannelCounts", new JSONArray(outputChannelCounts(outputDevice(0), includeAllChannelCounts)),
                 "unprocessed", unprocessedInputSupported());
     }
 
@@ -2636,17 +2637,22 @@ public final class AudioService extends Service {
         return null;
     }
 
-    private static java.util.SortedSet<Integer> outputChannelCounts(AudioDeviceInfo device) {
+    static java.util.SortedSet<Integer> outputChannelCounts(AudioDeviceInfo device, boolean includeAll) {
+        boolean external = device != null && device.getType() != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER &&
+                device.getType() != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE;
+        return outputChannelCounts(external ? device.getChannelCounts() : new int[0], includeAll);
+    }
+
+    static java.util.SortedSet<Integer> outputChannelCounts(int[] reported, boolean includeAll) {
+        // Vibration playback needs to recognize multichannel sinks even above the player's limit.
         java.util.SortedSet<Integer> counts = new java.util.TreeSet<>();
-        if (device != null && device.getType() != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER &&
-                device.getType() != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE)
-            for (int count : device.getChannelCounts()) if (count >= 2 && count <= 16) counts.add(count);
+        for (int count : reported) if (count >= 2 && (includeAll || count <= 16)) counts.add(count);
         if (counts.isEmpty()) counts.add(2);
         return counts;
     }
 
     private int outputWidth(int device, int requested) {
-        java.util.SortedSet<Integer> counts = outputChannelCounts(outputDevice(device));
+        java.util.SortedSet<Integer> counts = outputChannelCounts(outputDevice(device), false);
         int width = counts.first();
         for (int count : counts) if (count <= requested) width = count;
         return width;
@@ -3057,6 +3063,7 @@ public final class AudioService extends Service {
         engine = next; decoder = createDecoder();
         if (liveMidiEnabled) engine.liveMidiSource(true);
         previousDecoder.close();
+        networkOutput.stopPacketReader();
         previous.close();
         engine.setPlayerGain(muted ? 0 : volume);
         engine.setMeasurementMeter(meterChannel);
@@ -4576,6 +4583,7 @@ public final class AudioService extends Service {
         try {
             for (TelemetryBatch.Packet packet : packets) {
                 TelemetryBatch.Timing timing = packet.timing();
+                networkOutput.observeTelemetryRoute(timing.routeRevision());
                 output.send("telemetry", withVisualClock(object("revision", revision,
                         "packet", Base64.encodeToString(packet.data(), Base64.NO_WRAP), "endFrame", timing.endFrame(),
                         "mixerEndFrame", timing.mixerEndFrame(), "contextFrameOffset", 0, "routeRevision", timing.routeRevision(),
@@ -4584,44 +4592,14 @@ public final class AudioService extends Service {
         } catch (JSONException error) { Log.w("EffeTuneTelemetry", "Telemetry dropped", error); }
     }
 
-    private static JSONObject spectrumAnalysis(double[] f, int base, double rate) {
-        return object("highQuality", true, "sampleRate", rate, "points", 12, "hopSamples", f[base + 2],
-                "generation", f[base], "captureEndSample", f[base + 5], "frameIndex", f[base + 1],
-                "firstValidIndex", f[base + 3], "validCellCount", f[base + 4], "minFrequency", 20, "maxFrequency", 40000,
-                "binCount", 2048, "cellCount", 2048, "flags", 0, "timeSeconds", f[base + 5] / rate);
-    }
-
-    // One desktop spectrumOverlay message per frame; see packSpectrumFrame in native_engine.cpp for the layout.
     private void publishSpectrum(Events output, double[] clock) {
         byte[] data = engine.drainSpectrum();
         if (output == null || data == null) return;
-        ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         try {
-            for (int offset = 0; data.length - offset >= 188;) {
-                double[] f = new double[23];
-                for (int i = 0; i < 23; i++) f[i] = buffer.getDouble(offset + 8 * i);
-                long bytes = 4L * Integer.toUnsignedLong(buffer.getInt(offset + 184));
-                offset += 188;
-                if (bytes > data.length - offset) return;
-                boolean compare = f[9] != 0, hq = f[10] != 0;
-                double rate = f[5];
-                if (!(rate > 0)) { offset += (int) bytes; continue; }
-                JSONObject timing = object("version", 1, "generation", f[1], "frameIndex", f[2], "captureEndFrame", f[6],
-                        "windowAgeFrames", hq ? 8192 : 2048,
-                        "completionFrames", hq ? 48 + Math.max(2048L, ((long) rate + 29) / 30) / 16 * 16 : 0L,
-                        "tapDelayFrames", f[4]);
-                JSONObject message = object("type", "spectrumOverlay", "branch", 0, "mode", compare ? "compare" : "after",
-                        "quality", hq ? "hq" : "normal", "spectrumPluginId", f[0], "endFrame", f[7], "routeRevision", f[8],
-                        "sampleRate", rate, "time", f[7] / rate, "timing", timing,
-                        "packet", Base64.encodeToString(data, offset, (int) bytes, Base64.NO_WRAP));
-                if (!hq) message.put("bufferPosition", f[3]);
-                else {
-                    message.put("outputSpectrum", spectrumAnalysis(f, 17, rate));
-                    if (compare) message.put("inputSpectrum", spectrumAnalysis(f, 11, rate));
-                }
+            SpectrumBatch.read(data, (message, offset, bytes) -> {
+                message.put("packet", Base64.encodeToString(data, offset, bytes, Base64.NO_WRAP));
                 output.send("spectrum-overlay", withVisualClock(message, clock));
-                offset += (int) bytes;
-            }
+            });
         } catch (JSONException error) { Log.w("EffeTuneTelemetry", "Spectrum overlay dropped", error); }
     }
 

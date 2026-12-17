@@ -19,16 +19,20 @@ function renderNotice(entry) {
     const preferences = window.audioPreferences || window.electronIntegration?.audioPreferences || {};
     const disabled = isWasmDspPreferenceOff(preferences);
     const unavailable = state?.state === 'bypassed' && unavailableReasons.has(state.reason);
-    let message = '';
-    if (unavailable || (!state && disabled)) {
+    let key;
+    let fallback = '';
+    if (state?.state === 'bypassed' && state.reason === 'nativeUnavailable') {
+        key = 'status.nativeEffectUnavailable';
+        fallback = 'The native audio engine can’t run this effect. Restart EffeTune. If the problem persists, update the app.';
+    } else if (unavailable || (!state && disabled)) {
         const settingsDisabled = disabled && (!state || state.reason === 'rolloutDisabled');
-        const key = settingsDisabled ? 'status.wasmEffectDisabled' : 'status.wasmEffectUnavailable';
-        const fallback = settingsDisabled
+        key = settingsDisabled ? 'status.wasmEffectDisabled' : 'status.wasmEffectUnavailable';
+        fallback = settingsDisabled
             ? 'This effect is not running. In Audio Configuration, enable "Use WebAssembly audio processing".'
             : 'This effect is not running because WebAssembly audio processing is unavailable. Check "Use WebAssembly audio processing" in Audio Configuration. If it is enabled, reset audio or reload EffeTune.';
-        const translated = window.uiManager?.t?.(key);
-        message = translated && translated !== key ? translated : fallback;
     }
+    const translated = key && window.uiManager?.t?.(key);
+    const message = translated && translated !== key ? translated : fallback;
     notice.textContent = message;
     notice.hidden = !message;
 }

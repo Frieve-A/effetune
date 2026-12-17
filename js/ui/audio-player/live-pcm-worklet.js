@@ -8,7 +8,13 @@ class LivePcmProcessor extends AudioWorkletProcessor {
     this.announced = false;
     this.disposed = false;
     this.port.onmessage = ({ data }) => {
-      if (data.type === 'start') { this.generation = data.generation; this.core.reset(); this.announced = false; }
+      if (data.type === 'start') {
+        this.generation = data.generation;
+        if (data.sampleRate && data.sampleRate !== this.core.inputSampleRate)
+          this.core = new LivePcmCore(this.core.outputSampleRate, data.sampleRate);
+        else this.core.reset();
+        this.announced = false;
+      }
       if (data.generation !== this.generation) return;
       if (data.type === 'reset') { this.core.reset(data.startFrame); this.announced = false; }
       if (data.type === 'position') {

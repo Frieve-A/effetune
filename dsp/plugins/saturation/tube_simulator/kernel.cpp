@@ -1214,6 +1214,9 @@ public:
 
   void reset() noexcept override {
     if (runtime_event_.latched == 0u) {
+      // Graph setup applies parameters for latency inspection before reset. Capture them
+      // before the first audio block applies pending parameters again and clears the flag.
+      capturePendingParameters();
       cancelFeedbackTransition();
       resetModel();
     }
@@ -2140,6 +2143,7 @@ private:
     if (!paramsDirty()) {
       return;
     }
+    params_dirty_ = false;
     Path2Parameters decoded;
     if (decodeParameters(decoded)) {
       decoded_parameters_ = decoded;

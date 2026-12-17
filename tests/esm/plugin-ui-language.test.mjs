@@ -30,6 +30,9 @@ test('effect plugin UI does not depend on the app language', async () => {
         if (file === path.join(pluginsRoot, 'sfz-instrument.js')) {
             // SFZ diagnostics use the app language; its controls are checked by the owning UI test.
             source = source.replace('const translated = window.uiManager?.t?.(key, params);', '');
+        } else if (file === path.join(pluginsRoot, 'reverb', 'room_tuning_reverb.js')) {
+            // Only room reverb error messages use the app language.
+            source = source.replace('const translated = window.uiManager?.t?.(errorId);', '');
         } else if (file === path.join(pluginsRoot, 'hosted-plugin.js')) {
             // Hosted plug-in status and file-processing confirmation use the app language.
             source = source.replace('const translated = window.uiManager?.t?.(key, { format });', '');

@@ -45,6 +45,7 @@ public:
     for (std::uint32_t c = 0u; c < count_; ++c) {
       const auto interval = low_ + c;
       first_[c] = states_;
+      offStart_[c] = states_ + (interval + 15u) / 16u;
       const double bpm = 60.0 / (kBeatDt * interval);
       double best = std::numeric_limits<double>::infinity();
       for (std::uint32_t t = 0u; t < 61u; ++t) {
@@ -59,7 +60,7 @@ public:
       for (std::uint32_t p = 0u; p < interval; ++p) {
         const double phase = static_cast<double>(p) / interval;
         chain_[states_] = static_cast<std::uint8_t>(c);
-        beat_[states_] = phase < 1.0 / 16.0;
+        beat_[states_] = states_ < offStart_[c];
         cos_[states_] = dsp::portableCos(6.283185307179586 * phase);
         sin_[states_] = dsp::portableSin(6.283185307179586 * phase);
         ++states_;
@@ -148,11 +149,18 @@ public:
       new_[first] *= a;
       total += new_[first];
       nextDp_[first] = (nextDp_[first] + onLog) + logPrior;
-      for (auto s = first + 1u; s <= last_[d]; ++s) {
-        new_[s] = alpha_[s - 1u] * (beat_[s] ? a : off);
-        total += new_[s];
-        nextDp_[s] = (dp_[s - 1u] + (beat_[s] ? onLog : offLog)) + logPrior;
-      }
+      // The beat region is the first 1/16 of the chain. Keep the sum in
+      // state order but select the emission weights once per region.
+      const auto accumulate = [&](std::uint32_t begin, std::uint32_t end, double weight,
+                                  float logWeight) {
+        for (auto s = begin; s < end; ++s) {
+          new_[s] = alpha_[s - 1u] * weight;
+          total += new_[s];
+          nextDp_[s] = (dp_[s - 1u] + logWeight) + logPrior;
+        }
+      };
+      accumulate(first + 1u, offStart_[d], a, onLog);
+      accumulate(offStart_[d], last_[d] + 1u, off, offLog);
     }
     evidence_ = total > 0.0 ? dsp::portableLog(16.0 * total) : -50.0;
     if (!std::isfinite(evidence_))
@@ -330,7 +338,7 @@ private:
   std::uint32_t transitionsReady_ = 0u;
   std::array<std::uint8_t, kChains> predecessor_{};
   std::uint32_t low_ = kMinInterval, high_ = kMaxInterval, count_ = 0u, states_ = 0u;
-  std::array<std::uint32_t, kChains> first_{}, last_{}, tempo_{}, edges_{};
+  std::array<std::uint32_t, kChains> first_{}, offStart_{}, last_{}, tempo_{}, edges_{};
   std::array<std::array<std::uint8_t, kChains>, kChains> sources_{};
   std::array<std::array<double, kChains>, kChains> probability_{};
   std::array<std::array<float, kChains>, kChains> logProbability_{};

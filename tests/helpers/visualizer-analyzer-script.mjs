@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 export const analyzerDisplayDependencies = [
   ['visualizer-midi', 'midiChannelRgb'],
   ['visualizer-drums', 'DrumsDisplay'],
+  ['visualizer-live-staff', 'LiveStaffDisplay'],
   ['visualizer-note-text', 'NoteTextDisplay']
 ].map(([file, name]) => {
   const source = readFileSync(new URL(`../../js/visualizer/${file}.js`, import.meta.url), 'utf8')

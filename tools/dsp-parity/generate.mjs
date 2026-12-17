@@ -27,7 +27,7 @@ import {
   runNativeReferenceCase
 } from './runners.mjs';
 import { discoverGoldenTargets } from './run.mjs';
-import { generateStimulus, noiseSeedForCase, STIMULUS_IDS } from './stimuli.mjs';
+import { generateStimulus, noiseSeedForCase, ALL_STIMULUS_IDS, STIMULUS_IDS } from './stimuli.mjs';
 import { comparePerSample, formatComparison } from './tolerance.mjs';
 import {
   assertMp3LogicalFieldsMatch,
@@ -435,7 +435,7 @@ export async function requireSbcPromotionConformance(type, repoRoot, args) {
 function filterCases(cases, args) {
   let selected = cases;
   if (args.stimulus) {
-    if (!STIMULUS_IDS.includes(args.stimulus)) throw new Error(`Unknown stimulus ${args.stimulus}`);
+    if (!ALL_STIMULUS_IDS.includes(args.stimulus)) throw new Error(`Unknown stimulus ${args.stimulus}`);
     selected = selected.filter(testCase => testCase.stimulus === args.stimulus);
   }
   if (args.frames !== undefined) {
@@ -455,7 +455,7 @@ async function unportedSelfCheckCases(type, repoRoot, args) {
   const sampleRate = positiveInteger(args['sample-rate'], 'sample-rate', 48000);
   const frames = positiveInteger(args.frames, 'frames', sampleRate);
   const stimuli = args.stimulus ? [args.stimulus] : STIMULUS_IDS;
-  if (stimuli.some(id => !STIMULUS_IDS.includes(id))) throw new Error(`Unknown stimulus ${args.stimulus}`);
+  if (stimuli.some(id => !ALL_STIMULUS_IDS.includes(id))) throw new Error(`Unknown stimulus ${args.stimulus}`);
   return stimuli.map((stimulus, caseIndex) => ({
     id: `self-check-${stimulus}`,
     stimulus,

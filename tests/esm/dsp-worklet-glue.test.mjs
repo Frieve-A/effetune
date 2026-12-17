@@ -7,9 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { decodeDspPipelineDescriptor } from '../../js/audio/dsp-pipeline-descriptor.js';
 import { PowerPolicyController } from '../../js/audio/power-policy-controller.js';
 import { SHIPPED_ENABLED_TYPES } from '../../js/audio/dsp-rollout.js';
-import { instantiateDspBinding } from '../../js/audio/dsp-engine-binding.js';
+import { findUpstreamAnalysisSource, instantiateDspBinding } from '../../js/audio/dsp-engine-binding.js';
 import { createReferenceSession } from '../../tools/dsp-parity/node-host.mjs';
 import { DSP_PARAM_PACKERS } from '../../js/audio/dsp-params.generated.js';
+import { parseTelemetryPacket, TelemetryFrameType } from '../../js/audio/telemetry-hub.js';
 import { analyzeTemporalCapabilities } from '../../js/audio/power-topology.js';
 import { AudioContextManager } from '../../js/ui/audio-player/audio-context-manager.js';
 import { decodeTelemetryPacket } from '../../dsp/bindings/js/src/telemetry.js';
@@ -654,7 +655,7 @@ async function instantiateDspBinding(payload, options) {
     }
   }
   const sandbox = {
-    ...(options.useInjectedBinding ? { WebAssembly } : {}),
+    ...(options.useInjectedBinding ? { WebAssembly } : { findUpstreamAnalysisSource }),
     ArrayBuffer,
     Math: options.math ?? Math,
     DataView,
@@ -790,6 +791,39 @@ test('SFZ analysis links require an unchanged upstream note input and survive di
   processor.updateNetworkRoute();
   processor.rebuildDspLatencyPlan(new Map([[1, 32], [2, 0], [3, 0]]));
   assert.equal(processor.noteAnalysisProducers.size, 0, 'Unequal aligned inputs must unlink');
+});
+
+test('Swing links only to compatible upstream rhythm analysis and keeps its producer active', async () => {
+  const { processor, binding } = await createWorkletHarness();
+  processor.dspLive = true;
+  processor.dspBinding = binding;
+  processor.powerPolicy.displayDspBypassed = true;
+  const rhythm = pluginConfig({ id: 1, type: 'RhythmAnalyzerPlugin', parameters: { mn: 40, mx: 240, dm: 'drums' } });
+  const middle = pluginConfig({ id: 2, type: 'LevelMeterPlugin' });
+  const swing = pluginConfig({ id: 3, type: 'SwingPlugin' });
+  processor.plugins = [rhythm, middle, swing];
+  for (const plugin of processor.plugins) processor.wasmInstances.set(plugin.id, { id: 100 + plugin.id, ready: true });
+  processor.updateNetworkRoute();
+  const check = (source, latency = 0) => {
+    processor.rebuildDspLatencyPlan(new Map([[1, latency], [2, 0], [3, 13440]]));
+    assert.deepEqual(binding.calls.filter(call => call[0] === 'instanceSetAnalysisSource').at(-1),
+      ['instanceSetAnalysisSource', 103, source]);
+    assert.equal(processor.isDisplayDspExecutionBypassed(rhythm), !source && !rhythm.parameters.ck);
+  };
+  check(101);
+  check(0, 32);
+  rhythm.parameters.mn = 60;
+  check(0);
+  rhythm.parameters.mn = 40;
+  rhythm.parameters.ck = true;
+  check(0);
+  rhythm.parameters.ck = false;
+  middle.type = 'DelayPlugin';
+  check(0);
+  middle.outputBus = 1;
+  check(101);
+  swing.channel = 'R';
+  check(0);
 });
 
 const TEST_WASM_EXECUTION_CAPABILITIES = Object.freeze({
@@ -6589,6 +6623,36 @@ test('worklet type fuse overrides mixed Tube Simulator support reasons', async (
   assert.deepEqual(latestState(8), { state: 'bypassed', reason: 'runtimeFallback' });
 });
 
+test('Swing processes six rates and passes unsupported audio through unchanged', async () => {
+  const context = { PluginBase: class {}, window: {} };
+  vm.runInNewContext(await fs.readFile(
+    path.join(repoRoot, 'plugins/modulation/swing.js'), 'utf8'), context);
+  const type = 'SwingPlugin';
+  const packer = DSP_PARAM_PACKERS.get(type);
+  const parameters = { enabled: true, am4: 7, am8: 4, am16: 2 };
+  const swing = pluginConfig({ type, channel: null, parameters,
+    executionCapabilities: context.window.SwingPlugin.executionCapabilities,
+    wasmParams: packer.pack(parameters), wasmParamsHash: packer.hash });
+  const wasm = await fs.readFile(path.join(repoRoot, 'plugins/dsp/effetune-dsp.wasm'));
+  for (const sampleRate of [32000, 44100, 48000, 88200, 96000, 176400, 192000]) {
+    const binding = await instantiateDspBinding(wasm);
+    const harness = await createWorkletHarness({ binding, sampleRate });
+    await harness.send({ type: 'updatePlugins', plugins: [swing] });
+    await harness.send({ type: 'dspEnableTypes', types: [type] });
+    await harness.send({ type: 'dspModule', module: {} });
+    const output = processBlock(harness.processor, 0.25);
+    const status = messagesOf(harness.posts, 'dspExecutionState').at(-1).message;
+    if (sampleRate === 32000) {
+      assert.equal(status.state, 'bypassed');
+      assert.equal(status.reason, 'unsupportedSampleRate');
+      assert.ok(output.every(channel => channel.every(sample => sample === 0.25)));
+    } else {
+      assert.equal(status.state, 'active');
+      assert.equal(harness.processor.dspPipelineLatencySamples, sampleRate * 280 / 1000);
+    }
+  }
+});
+
 test('worklet skips the native Just Intonation instance on unsupported audio configurations', async t => {
   const type = 'JustIntonationPlugin';
   const packer = DSP_PARAM_PACKERS.get(type);
@@ -8419,6 +8483,81 @@ test('skipped Rhythm instances consume finite boundaries and restore fused workl
     }
   }
 });
+
+async function checkAutomaticKeyBoundary(type, parameters, expectedLatency) {
+  const sampleRate = 96000;
+  const block = 128;
+  const trackBoundary = 1024 * block;
+  const frames = 2 * trackBoundary;
+  const binding = await instantiateDspBinding(await fs.readFile(path.join(repoRoot,
+    'plugins/dsp/effetune-dsp.simd.wasm')));
+  const h = await createWorkletHarness({ binding, sampleRate });
+  const packer = DSP_PARAM_PACKERS.get(type);
+  const configured = pluginConfig({ type, channel: null, parameters,
+    wasmParams: packer.pack(parameters), wasmParamsHash: packer.hash,
+    executionCapabilities: { requiresWasm: true, supportedSampleRates: [96000],
+      supportedChannelModes: ['mono', 'stereo-pair'] } });
+  const renderTrack = (frame, notes) => notes.reduce((value, note, index) => {
+    const phase = 2 * Math.PI * 440 * 2 ** ((note - 69) / 12) * frame / sampleRate;
+    return value + (0.07 + 0.02 * (index % 2)) * (Math.sin(phase) + 0.2 * Math.sin(phase * 2));
+  }, 0);
+  const dry = Float32Array.from({ length: frames }, (_, frame) => frame < trackBoundary
+    ? renderTrack(frame, [48, 55, 60, 64, 67])
+    : renderTrack(frame - trackBoundary, [45, 52, 57, 60, 64]));
+  const output = new Float32Array(frames);
+  const notifications = [];
+  const notify = binding.streamBoundaryInstance.bind(binding);
+  let frame = 0;
+  binding.streamBoundaryInstance = id => { notifications.push([id, frame]); return notify(id); };
+  try {
+    await h.send({ type: 'updatePlugins', plugins: [configured], masterBypass: false });
+    await h.send({ type: 'dspEnableTypes', types: [type] });
+    await h.send({ type: 'dspModule', module: {} });
+    await h.send({ type: 'streamBoundary', frame: trackBoundary });
+    const keys = [[], []];
+    h.processor.port.postMessage = message => {
+      if (message.type !== 'dspTelemetry') return;
+      const packet = new Uint8Array(message.packet);
+      parseTelemetryPacket(packet, message.bytes, ({ tapId, frameType, formatVersion, payload }) => {
+        if (frameType !== TelemetryFrameType.TAP_KEY_STATUS) return;
+        assert.equal(tapId, configured.id);
+        assert.equal(formatVersion, 1);
+        assert.equal(payload.getUint32(0, true), sampleRate);
+        assert.equal(payload.getUint32(4, true), expectedLatency);
+        keys[frame < trackBoundary ? 0 : 1].push(payload.getUint32(8, true));
+      });
+      if (message.recycle !== false) h.processor.dspPacketPool.push(packet);
+    };
+    for (; frame < frames; frame += block) {
+      h.setContextFrame(frame);
+      const input = dry.subarray(frame, frame + block);
+      const rendered = [output.subarray(frame, frame + block), new Float32Array(block)];
+      h.processor.process([[input, input]], [rendered], {});
+    }
+    const instance = h.processor.wasmInstances.get(7).id;
+    const latency = binding.instanceLatency(instance);
+    assert.equal(latency, expectedLatency);
+    assert.deepEqual(notifications, [[instance, trackBoundary]]);
+    assert.equal(keys[0].at(-1), 0, 'C major');
+    assert.equal(keys[1][0], 255, 'pending after the track boundary');
+    assert.equal(keys[1].at(-1), 21, 'A minor');
+    const tail = trackBoundary + latency;
+    const steady = sampleRate + latency;
+    assert.ok(output.subarray(steady, steady + 8 * block).some((sample, i) =>
+      Math.abs(sample - dry[sampleRate + i]) > 0.005), 'Auto converted the first track before the boundary');
+    assert.ok(output.subarray(tail - block, tail).some(sample => Math.abs(sample) > 0.02));
+    for (let i = 0; i < 3 * block; ++i) {
+      assert.ok(Math.abs(output[tail + i] - dry[trackBoundary + i]) < 2e-6,
+        `The next track starts with delayed dry audio at sample ${i}`);
+    }
+  } finally { binding.close(); }
+}
+
+test('96 kHz Mode Swap restarts Auto on a worklet track boundary and preserves the delayed previous audio', () =>
+  checkAutomaticKeyBoundary('ModeSwapPlugin', { enabled: true, im: 'Auto', ky: 'C' }, 22654));
+
+test('96 kHz Just Intonation restarts Auto on a worklet track boundary and preserves the delayed previous audio', () =>
+  checkAutomaticKeyBoundary('JustIntonationPlugin', { enabled: true, md: 'Auto', ky: 'G' }, 11956));
 
 test('finite Rhythm endpoints split real worklet audio exactly before EOF and the next generation', async () => {
   const fixture = await fs.readFile(path.join(repoRoot,

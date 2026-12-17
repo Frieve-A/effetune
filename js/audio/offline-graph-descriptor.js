@@ -1,5 +1,12 @@
 import { buildDspPipelineNodes, encodeDspChannelSpec } from './dsp-pipeline-descriptor.js';
 
+export function offlineChannelSelection(channel, channelCount) {
+    const spec = encodeDspChannelSpec(channel);
+    const first = spec >= 16 ? (spec - 16) * 2 : spec >= 0 ? spec : 0;
+    const count = spec === -2 ? channelCount : spec === -1 || spec >= 16 ? 2 : 1;
+    return { spec, first, count };
+}
+
 // Internal export graph. Each channel retains its ordered bus sum until a plugin
 // replaces it in place or adds its selected output to a different bus.
 export function buildOfflineGraphDescriptor(pipeline, channelCount, options) {
@@ -25,9 +32,7 @@ export function buildOfflineGraphDescriptor(pipeline, channelCount, options) {
         edges.push(...sources.values());
     };
     for (const node of chain) {
-        const spec = encodeDspChannelSpec(node.channel);
-        const first = spec >= 16 ? (spec - 16) * 2 : spec >= 0 ? spec : 0;
-        const count = spec === -2 ? channelCount : spec === -1 || spec >= 16 ? 2 : 1;
+        const { spec, first, count } = offlineChannelSelection(node.channel, channelCount);
         if (first + count > channelCount) continue;
         const index = nodes.length;
         nodes.push({ ...node, channelSpec: spec });

@@ -64,6 +64,7 @@ const DSP_EXECUTION_BYPASS_REASONS = new Set([
     'unsupportedSampleRate',
     'unsupportedChannelMode',
     'wasmUnavailable',
+    'nativeUnavailable',
     'rolloutDisabled',
     'runtimeFallback',
     'jsFallbackCapacityExceeded',

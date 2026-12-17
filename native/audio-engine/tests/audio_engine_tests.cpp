@@ -498,6 +498,74 @@ bool gatesLatencyChanges() {
   return silent && session.output().topologyReady() && session.latency() == 240 && signal[0] > .1f;
 }
 
+bool swingFollowsMidiAtItsInput(bool retime) {
+  Session session;
+  if (!session.open({48000, 0, 2, 128}))
+    return false;
+  auto &pipeline = *session.pipeline();
+  // The first Swing is dry but delays the second one's input by 280 ms.
+  const auto hash = effetune::registry::find("SwingPlugin")->paramsHash;
+  const PluginSettings dry{1, "SwingPlugin", hash, {0, 0, 0}, {}};
+  const PluginSettings swing{2, "SwingPlugin", hash, {0, 12.5f, 0}, {}};
+  if (!pipeline.configure({dry, swing}, descriptor({1, 2})))
+    return false;
+  MidiScheduler::Transport song;
+  song.generation = 1;
+  song.hasTimeline = song.playing = true;
+  song.points = {{0, 0, 0, 60, 4, 4}};
+  song.position = .375;
+  song.speed = 2;
+  song.duration = retime ? 8 : 1.625;
+  constexpr int anchor = 1069;
+  song.anchor = anchor;
+  // The player sends the same timeline again on natural end.
+  auto drain = song;
+  if (!pipeline.midi.configure(song) || !pipeline.prepareMidi())
+    return false;
+
+  // Retime before the delayed eighth starts, or begin draining mid-cycle.
+  const int frames = anchor + (retime ? 27000 : 30000);
+  constexpr int hit = anchor + 18000;
+  std::vector<float> input(frames * 2);
+  input[hit] = .5f;
+  if (!session.render(input, frames))
+    return false;
+  if (retime) {
+    pipeline.midi.speed(1, session.position(), 48000);
+  } else {
+    drain.generation = 2;
+    drain.playing = false;
+    drain.draining = true;
+    drain.position = 0;
+    if (pipeline.midi.takeEnded() != 1 || !pipeline.midi.configure(drain) ||
+        !pipeline.prepareMidi())
+      return false;
+  }
+
+  // The hit at 1.125 is 1/4 of a 12000-frame eighth, giving half the 12.5% shift.
+  // The next hit at 1.625 is delayed twice as much after slowing down.
+  constexpr int block = 48000;
+  std::vector<float> output(block * 2);
+  output[6000] = .5f;
+  if (!session.render(output, block))
+    return false;
+  const auto latency = static_cast<int>(session.latency());
+  const auto shifted = [&](int at, int shift) {
+    if (at < 2000 || at + 2000 > block)
+      return false;
+    auto first = output.begin() + at - 2000;
+    auto peak = std::max_element(first, first + 4000);
+    return *peak > .2f && std::abs(peak - first - 2000 - shift) <= 48;
+  };
+  if (!shifted(hit - frames + latency, 750) || !shifted(6000 + latency, retime ? 1500 : 0))
+    return false;
+  // Live MIDI has no song clock. The sparse input cannot establish an acoustic beat.
+  std::fill(output.begin(), output.end(), 0.f);
+  output[6000] = .5f;
+  return pipeline.midi.configureInput(3, true, session.position()) &&
+         session.render(output, block) && shifted(6000 + latency, 0);
+}
+
 bool rendersLargeDevicePeriod() {
   Session session;
   SessionFormat format{384000, 0, 1, 4096, 48000};
@@ -697,6 +765,70 @@ bool appliesFileBoundaryToBothBranches() {
          initialB && afterA == initialA + 1 && afterB == initialB + 1;
 }
 
+bool restartsAutoKeyAtFileBoundary(const char *type, const std::vector<float> &params,
+                                   unsigned rate, unsigned expectedLatency) {
+  constexpr unsigned quantum = 128;
+  const unsigned boundary = quantum * 512 * (rate / 48000);
+  Session session;
+  const auto *kernel = effetune::registry::find(type);
+  if (!kernel || !session.open({rate, 0, 2, quantum}) ||
+      !session.pipeline()->configure({{1, type, kernel->paramsHash, params, {}, false}},
+                                     descriptor({1})))
+    return false;
+  const unsigned latency = session.latency();
+  if (latency != expectedLatency)
+    return false;
+  const auto source = [=](unsigned frame) {
+    constexpr std::array major{48, 55, 60, 64, 67};
+    constexpr std::array minor{43, 50, 55, 58, 62};
+    const auto &notes = frame < boundary ? major : minor;
+    const double time = static_cast<double>(frame < boundary ? frame : frame - boundary) / rate;
+    double sample = 0;
+    for (const auto note : notes) {
+      const auto phase = 6.283185307179586 * time * 440.0 * std::exp2((note - 69) / 12.0);
+      sample += .08 * (std::sin(phase) + .2 * std::sin(2 * phase));
+    }
+    return static_cast<float>(sample);
+  };
+  std::array<float, quantum * 2> block;
+  float previousTail = 0;
+  bool reportedMajor = false, restarted = false;
+  bool converted = false;
+  for (unsigned frame = 0; frame < boundary + latency + quantum * 4; frame += quantum) {
+    if (frame == boundary)
+      session.noteFileBoundary(boundary);
+    for (unsigned i = 0; i < quantum; ++i)
+      block[i] = block[quantum + i] = source(frame + i);
+    if (!session.render(block, quantum))
+      return false;
+    while (const auto *packet = session.telemetry()->front()) {
+      std::array<std::uint32_t, 3> status{};
+      if (packet->bytes < effetune::kTelemetryHeaderBytes + sizeof(status) || packet->data[0] != 36)
+        return false;
+      std::memcpy(status.data(), packet->data.data() + effetune::kTelemetryHeaderBytes,
+                  sizeof(status));
+      if (status[0] != rate || status[1] != expectedLatency)
+        return false;
+      if (frame < boundary)
+        reportedMajor = status[2] == 0;
+      else
+        restarted |= status[2] == 255;
+      session.telemetry()->pop();
+    }
+    for (unsigned i = 0; i < quantum; ++i) {
+      const unsigned at = frame + i;
+      if (at >= rate + latency && at < rate + latency + 8 * quantum)
+        converted |= std::abs(block[i] - source(at - latency)) > .005f;
+      if (at >= boundary + latency - quantum && at < boundary + latency)
+        previousTail += std::abs(block[i]);
+      if (at >= boundary + latency && at < boundary + latency + 3 * quantum &&
+          std::abs(block[i] - source(at - latency)) > 2e-6f)
+        return false;
+    }
+  }
+  return reportedMajor && restarted && converted && previousTail > .02f;
+}
+
 bool comparesSpectrum(bool hq) {
   Session session;
   if (!session.open({48000, 0, 2, 128}))
@@ -870,6 +1002,14 @@ int main() {
     std::cerr << "File PCM boundary did not reset both analyzers\n";
     return 1;
   }
+  if (!restartsAutoKeyAtFileBoundary("ModeSwapPlugin", {0.f, 0.f, 0.f}, 48000, 11264) ||
+      !restartsAutoKeyAtFileBoundary("ModeSwapPlugin", {0.f, 0.f, 0.f}, 96000, 22654) ||
+      !restartsAutoKeyAtFileBoundary("JustIntonationPlugin", {7.f, 2.f}, 48000, 5963) ||
+      !restartsAutoKeyAtFileBoundary("JustIntonationPlugin", {7.f, 2.f}, 96000, 11956)) {
+    std::cerr << "Failed to preserve the delayed tail or reset automatic key detection at a file "
+                 "boundary\n";
+    return 1;
+  }
   if (!exchangesRoomEqDuringPlayback(false) || !exchangesRoomEqDuringPlayback(true)) {
     std::cerr << "Room EQ asset replacement, cancellation or latency recovery "
                  "failed\n";
@@ -893,6 +1033,10 @@ int main() {
   }
   if (!routesResamplingQuality()) {
     std::cerr << "Session resampling quality did not reach the expected converters\n";
+    return 1;
+  }
+  if (!swingFollowsMidiAtItsInput(false) || !swingFollowsMidiAtItsInput(true)) {
+    std::cerr << "Swing lost MIDI alignment or retained a song clock during live input\n";
     return 1;
   }
   if (!keepsWetHistoryWhileBypassed() || !preservesRamp() || !loadsIrAsset(false) ||

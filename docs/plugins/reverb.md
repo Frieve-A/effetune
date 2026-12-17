@@ -1,6 +1,6 @@
 ---
 title: "Reverb Plugins - Convolution, Hall, Plate & Room Reverb - EffeTune"
-description: "Reverb effect plugins including Dattorro Plate Reverb, FDN Reverb, IR Reverb, and RS Reverb."
+description: "Reverb effect plugins including Dattorro Plate Reverb, FDN Reverb, IR Reverb, Room Tuning Reverb, and RS Reverb."
 lang: en
 ---
 
@@ -13,6 +13,7 @@ A collection of plugins that add space and atmosphere to your music. These effec
 - [Dattorro Plate Reverb](#dattorro-plate-reverb) - Classic plate reverb based on Dattorro algorithm
 - [FDN Reverb](#fdn-reverb) - Feedback Delay Network reverb with advanced diffusion matrix
 - [IR Reverb](#ir-reverb) - Convolution reverb using an imported acoustic impulse response
+- [Room Tuning Reverb](#room-tuning-reverb) - Hear the predicted reverb at the main seat in a saved room
 - [RS Reverb](#rs-reverb) - Creates natural room ambience and space
 
 ## Dattorro Plate Reverb
@@ -322,6 +323,24 @@ Imported IR files are kept in the **Impulse Response Library**, where you can se
 Shared URLs and presets identify the IR but do not include its audio data. If the IR is unavailable, no wet sound is produced; import or select the IR again, or choose a replacement. The direct signal continues according to **Dry** and **Dry Level**.
 
 For freely available material, start with the University of York [OpenAIR library](https://www.openair.hosted.york.ac.uk/), [EchoThief downloads](https://www.echothief.com/downloads/), or individual IR uploads on [Freesound](https://freesound.org/). “Free” does not mean unrestricted: OpenAIR records the license on each content page, and Freesound files may be CC0, CC BY, or CC BY-NC. Check the specific download page, keep the author/source/license with the file, provide attribution where required, and confirm that your intended commercial or redistribution use is permitted. EffeTune does not store or verify licensing information.
+
+## Room Tuning Reverb
+
+Before you move the sofa, try the new position with music you know. This effect adds the predicted reflections and decay from the main speakers at the main seat. It approximates part of the prediction. Each stereo channel stays separate, so you won’t hear the sound from each speaker reaching both ears. The subwoofer is excluded.
+
+### Compare two layouts
+
+1. In **Settings > [Room Tuning](../room-tuning.md)**, switch to **Plan** and move the sofa forward. Changes are saved automatically.
+2. In the effect, choose your **Room** and set **Layout** to **Current**. Reverb is generated automatically the first time you select each layout. **Active** at the bottom shows which one you’re hearing.
+3. Play a short phrase with distinct bass notes. Switch to **Plan** and listen for notes that linger longer. Once both layouts are ready, switch between them instantly until you change **Room**.
+
+After editing a room, check **Room**. If no room is selected, choose it again to generate reverb automatically. If the same room is still selected, choose the layout you want to refresh and click **Update** to apply the saved changes. You can also use **Update** to retry if generation fails.
+
+- **Wet Level** — The default setting of 0 dB preserves the level of the generated impulse response. Raise it to hear more reflections. Lower it if they obscure the music.
+- **Dry / Dry Level** — Keep **Dry** on to include the original music. Raise **Dry Level** to bring it forward or turn **Dry** off to hear just the reverb.
+- **Pre Delay** — Increase it to leave more time between the original sound and the first reflections. Start at 0 ms to keep the predicted timing.
+
+The preset refers to a generated impulse response (IR). To move the sound to another device or the browser extension, restore a backup containing both the preset and its IR. If the IR is missing, restore it or regenerate it in the app. The extension can play saved reverb but cannot generate it.
 
 ## RS Reverb
 

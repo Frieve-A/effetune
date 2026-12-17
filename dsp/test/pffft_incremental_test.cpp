@@ -213,7 +213,8 @@ void verifyTransform(int points, int sequence, int workBudget, double &maximumSt
 } // namespace
 
 int main() {
-  constexpr std::array pointsList{256, 512, 1024, 2048, 4096, 8192, 16384};
+  constexpr std::array pointsList{256,  512,  1024, 2048,  2880,  3072, 4096,
+                                  5760, 6144, 8192, 11520, 12288, 16384};
   double maximumStepMicroseconds = 0.0;
   for (const int points : pointsList) {
     verifyTransform(points, 0, 256, maximumStepMicroseconds);

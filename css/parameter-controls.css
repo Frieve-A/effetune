@@ -4,6 +4,17 @@
     --et-parameter-row-margin: 2px;
 }
 
+.plugin-parameter-ui .key-mode-status {
+    color: var(--et-surface-74);
+    font-size: 0.9em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4em;
+    margin: var(--et-parameter-row-margin) 0;
+    white-space: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
 .plugin-parameter-ui .parameter-row {
     display: flex;
     align-items: center;

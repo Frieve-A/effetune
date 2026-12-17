@@ -101,7 +101,7 @@
       "channelMode": "mono",
       "frames": 114000,
       "blockSize": 128,
-      "params": { "wf": 1, "nr": "Off", "hs": -75, "dp": 20, "rl": 0 }
+      "params": { "wf": 3, "nr": "Off", "hs": -75, "dp": 20, "rl": 0 }
     },
     {
       "id": "azimuth-wobble-portable",

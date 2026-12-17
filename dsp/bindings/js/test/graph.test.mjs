@@ -10,6 +10,7 @@ import {
   createGraph,
   createJustIntonation,
   createSendReturnGraphDocument,
+  createSwing,
   createVolume,
   createWetDryGraphDocument,
   encodeEta1,
@@ -166,6 +167,23 @@ test('Graph stream channel errors identify the original node', async t => {
         graph.close();
       }
     });
+  }
+});
+
+test('Swing accepts six processing rates and reports its fixed delay', async () => {
+  const graph = await Graph.fromChain([createSwing({ quarterNote: 7, eighthNote: 4, sixteenthNote: 2 })], { variant: 'baseline' });
+  try {
+    for (const sampleRate of [44100, 48000, 88200, 96000, 176400, 192000]) {
+      const stream = await graph.stream({ sampleRate, channels: 2 });
+      try {
+        assert.equal(stream.latencySamples, sampleRate * 280 / 1000);
+      } finally {
+        stream.close();
+      }
+    }
+    await assert.rejects(graph.stream({ sampleRate: 32000, channels: 2 }), ValidationError);
+  } finally {
+    graph.close();
   }
 });
 

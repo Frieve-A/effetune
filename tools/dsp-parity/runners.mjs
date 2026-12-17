@@ -152,7 +152,9 @@ export async function runNativeCase({
 }
 
 export function runNativeReferenceCase(options) {
-  return runNativeCase({ ...options, referenceDirect: true });
+  // The two descriptors share the same parameter layout and convolution reference.
+  const type = options.type === 'RoomTuningReverbPlugin' ? 'IRReverbPlugin' : options.type;
+  return runNativeCase({ ...options, type, referenceDirect: true });
 }
 
 function fnv1a32(source) {

@@ -1596,6 +1596,58 @@ test('offline required assets fail closed across every DSP preparation step', as
   }
 });
 
+test('bypassed effects require no offline assets or design work for the render format', async () => {
+  for (const [channel, sampleRate] of [['L', 48000], ['34', 48000], [null, 32000]]) {
+    await withOfflineGlobals({ window: {} }, async ({ calls }) => {
+      const { processor, file } = createHarness(calls, {
+        audioBuffer: createAudioBuffer([[1, 2], [10, 20]], sampleRate),
+        offlineProcessorOptions: createFakeDspRuntime(calls).dependencies
+      });
+      const plugin = createPlugin(calls, { channel });
+      plugin.executionCapabilities = {
+        requiresWasm: true, supportedChannelModes: ['stereo-pair'], supportedSampleRates: [48000]
+      };
+      plugin.offlineDspAssetRequired = true;
+      plugin.resolveOfflineDspAssetRequirement = async () => {
+        calls.push(['resolveRequirement']);
+        return { required: true };
+      };
+      const { encodedBuffer } = await processor.processAudioFile(file, [plugin]);
+      assert.deepEqual([...encodedBuffer.getChannelData(0)], [1, 2]);
+      assert.deepEqual([...encodedBuffer.getChannelData(1)], [10, 20]);
+      assert.equal(calls.some(([name]) => name === 'resolveRequirement' || name === 'executeProcessor'), false);
+    });
+  }
+});
+
+test('only SFZ players routed within the output width enter offline preparation', async () => {
+  await withOfflineGlobals({ window: {} }, async ({ calls }) => {
+    class SoundFontPlayerPlugin {}
+    const runtime = createFakeDspRuntime(calls, { typeName: SoundFontPlayerPlugin.name });
+    const { processor, file } = createHarness(calls, { offlineProcessorOptions: runtime.dependencies });
+    const players = ['34', null].map((channel, id) => Object.assign(new SoundFontPlayerPlugin(), {
+      channel, id, enabled: true, sf: 'test', offlineDspAssetRequired: true,
+      getParameters: () => ({ channel }),
+      getWasmAssets: () => new Map([[0, {
+        payload: new ArrayBuffer(64), footprintBytes: 64, processingChannels: 2, formatTag: 1
+      }]])
+    }));
+    const prepared = [];
+    processor.prepareOfflineSfzAsset = (session, plugin, type, asset) => {
+      prepared.push(plugin.id);
+      return asset;
+    };
+    await processor.processAudioFile(file, players);
+    assert.deepEqual(prepared, [1]);
+    assert.equal(calls.filter(([name]) => name === 'dspCreateInstance').length, 1);
+    const midi = Uint8Array.from([77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 3, 232,
+      77, 84, 114, 107, 0, 0, 0, 12, 0, 144, 69, 127, 1, 128, 69, 0, 0, 255, 47, 0]);
+    await assert.rejects(processor.processAudioFile({
+      name: 'notes.mid', size: midi.byteLength, arrayBuffer: async () => midi.buffer
+    }, [players[0]], null, { sampleRate: 48000 }), { userMessageKey: 'sfzPlayer.error.offlineInstrument' });
+  });
+});
+
 test('Room EQ offline snapshot removes stale required intent when its measurement is missing',
   async () => {
     await withOfflineGlobals({ window: {} }, async ({ calls }) => {

@@ -88,6 +88,10 @@ public:
   }
   void restartChordKey() noexcept { chord_restart_ = true; }
   const ChordKeyHead &chordKeyHead() const noexcept { return chord_; }
+  std::uint8_t currentKey() const noexcept {
+    // A frame already past ChordFold can still complete after a track change.
+    return chord_restart_ || !chord_enabled_ ? 255u : chord_.result()[6];
+  }
   double scheduleWeight() const noexcept {
     auto total = 0.0;
     for (auto weight : slot_weights_)
@@ -98,9 +102,9 @@ public:
                  bool chord_key_enabled) noexcept {
     const auto minimum = minimum_midi - 21u, maximum = maximum_midi - 21u;
     if (minimum == minimum_pitch_ && maximum == maximum_pitch_ &&
-        chord_key_enabled == chord_enabled_)
+        chord_key_enabled == chord_requested_)
       return false;
-    chord_enabled_ = chord_key_enabled;
+    chord_requested_ = chord_key_enabled;
     minimum_pitch_ = minimum;
     maximum_pitch_ = maximum;
     schedule_dirty_ = true;
@@ -312,6 +316,8 @@ private:
       timbre_->start(pitch, confirmed, emit);
   }
   bool buildSchedule() {
+    // A mode change must not alter the inputs of a partially processed frame.
+    chord_enabled_ = chord_requested_;
     schedule_->clear();
     const auto weight = [](double value) {
       return static_cast<std::uint32_t>(std::max(1.0, std::round(value)));
@@ -474,9 +480,10 @@ private:
     }
     fine_history_[history_head_].fill(0.0F);
     below_floor_[history_head_] = frontends_[0]->belowFloor();
+    if (chord_enabled_)
+      chord_level_.fill(-240.0F);
     if constexpr (!RetuneOnly) {
       level_history_[history_head_].fill(-240.0F);
-      chord_level_.fill(-240.0F);
       for (auto cell = 0u; cell < kFinePitches; ++cell)
         writeF32(staging_.data() + kLevelOffset + cell * 4u, -240.0F);
     }
@@ -486,11 +493,12 @@ private:
     const auto kind = static_cast<Stage>(stage.kind);
     // Keep the stage schedule so the age-two records keep their original timing.
     if constexpr (RetuneOnly)
-      if (kind == Stage::Prefix)
+      if (!chord_enabled_ && kind == Stage::Prefix)
         return;
     if (kind <= Stage::Prefix) {
       if (!frontends_[stage.channel]->run(kind, stage.begin, stage.end,
-                                          features_[stage.channel].data()))
+                                          features_[stage.channel].data(),
+                                          chord_enabled_ && stage.channel == 0u))
         ready_ = false;
       if (kind == Stage::Features)
         network_->setInput(stage.channel, features_[stage.channel].data(), stage.begin, stage.end);
@@ -538,7 +546,7 @@ private:
         TimbreAnalysis::setInput(timbre_->frame(frame_index_ - 1u), features_[0].data(),
                                  features_[1].data());
       }
-      network_->recurrent(begin, end);
+      network_->recurrent(begin, end, !RetuneOnly || chord_enabled_);
       if (timbre_enabled_ && timbre_requested_)
         for (auto pitch = begin; pitch < end; ++pitch) {
           if (pitch < minimum_pitch_ || pitch > maximum_pitch_)
@@ -559,7 +567,12 @@ private:
           continue;
         if (visible)
           writeF32(staging_.data() + kPitchCentsOffset + pitch * 4u, cents);
-        if constexpr (!RetuneOnly) {
+        if constexpr (RetuneOnly) {
+          if (chord_enabled_) {
+            const auto strongest = std::max_element(shape, shape + kFineDivisions) - shape;
+            chord_level_[pitch] = level(pitch, static_cast<std::uint32_t>(strongest));
+          }
+        } else {
           auto strongest = 0u;
           for (auto division = 0u; division < kFineDivisions; ++division) {
             const auto value = level(pitch, division);
@@ -711,7 +724,8 @@ private:
   std::array<std::unique_ptr<Frontend>, 2> frontends_;
   std::unique_ptr<Network> network_;
   ChordKeyHead chord_;
-  bool chord_enabled_ = false, chord_restart_ = false, pending_note_written_ = false;
+  bool chord_requested_ = false, chord_enabled_ = false, chord_restart_ = false;
+  bool pending_note_written_ = false;
   std::array<float, 88> chord_level_{};
   std::array<std::uint8_t, 32> chord_staging_{};
   std::array<std::array<std::uint8_t, 32>, kPendingFrames> chord_pending_{};

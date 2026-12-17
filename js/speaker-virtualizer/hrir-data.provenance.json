@@ -1,0 +1,159 @@
+{
+  "generator": "scripts/gen-speaker-virtualizer-hrir.py",
+  "generator_sha256": "0fe674ec6a01a9944a45711c4707a05f1e4a0a56596ddece0b7f30a24f89639a",
+  "dataset": "SADIE II",
+  "license": "https://zenodo.org/records/12092466/files/LICENSE.txt",
+  "license_sha256": "49bbe9114e49214df2ccc324cb3ac8d1d1aa1c3a0947f94c286765e86647b32e",
+  "sample_rate_hz": 48000,
+  "angles_degrees_per_side": [
+    20,
+    30,
+    40,
+    50,
+    60
+  ],
+  "taps": 256,
+  "encoding": "Base64 signed int16 LE, one scale per head, planar LL LR RL RR per angle",
+  "heads": [
+    {
+      "id": "ku100",
+      "subject": "D1",
+      "url": "https://zenodo.org/records/12092466/files/D1_HRIR_SOFA.zip",
+      "file": "D1_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "9af7cb19531e52fb7ae8ec92621e6ab62b1d5fe584b3742be36699a0ddb0ccd4"
+    },
+    {
+      "id": "kemar",
+      "subject": "D2",
+      "url": "https://zenodo.org/records/12092466/files/D2_HRIR_SOFA.zip",
+      "file": "D2_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "bb4f3d4126e686f438c4dcd8c11541e62393c0d90db1da6f17d1dd13d01c8ef7"
+    },
+    {
+      "id": "s1",
+      "subject": "H3",
+      "url": "https://zenodo.org/records/12092466/files/H3_HRIR_SOFA.zip",
+      "file": "H3_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "55a4c119a89f1eb35799d0f23a1ef2cf4676042beff9386d84c74a767806d24e"
+    },
+    {
+      "id": "s2",
+      "subject": "H4",
+      "url": "https://zenodo.org/records/12092466/files/H4_HRIR_SOFA.zip",
+      "file": "H4_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "971cf51703eea1ffa24819130f77de45e64b25213be67d4ca19c80cf80a99b69"
+    },
+    {
+      "id": "s3",
+      "subject": "H5",
+      "url": "https://zenodo.org/records/12092466/files/H5_HRIR_SOFA.zip",
+      "file": "H5_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "9505d17ab92fbb9af3904ba7b3e0166a10820cfb556b3c9e99a15cf619baa634"
+    },
+    {
+      "id": "s4",
+      "subject": "H6",
+      "url": "https://zenodo.org/records/12092466/files/H6_HRIR_SOFA.zip",
+      "file": "H6_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "785738cb0285a224d898d3f1cf84a81aaf6843c6ddefcdde7dcaaf9b772f5f80"
+    },
+    {
+      "id": "s5",
+      "subject": "H7",
+      "url": "https://zenodo.org/records/12092466/files/H7_HRIR_SOFA.zip",
+      "file": "H7_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "7274886c6f5cd7f2d1dbc41e5f0aede8748af812038a82cf52e90326946b4b52"
+    },
+    {
+      "id": "s6",
+      "subject": "H8",
+      "url": "https://zenodo.org/records/12092466/files/H8_HRIR_SOFA.zip",
+      "file": "H8_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "58f23f78c39c30389c7bb1d95c7737b8d2210e76462d05aa6763ed257fa05979"
+    },
+    {
+      "id": "s7",
+      "subject": "H9",
+      "url": "https://zenodo.org/records/12092466/files/H9_HRIR_SOFA.zip",
+      "file": "H9_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "751ff726d7e2da72257357ffc910f0bae1cc88ee588f4b436a39f8c4af650c1f"
+    },
+    {
+      "id": "s8",
+      "subject": "H10",
+      "url": "https://zenodo.org/records/12092466/files/H10_HRIR_SOFA.zip",
+      "file": "H10_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "b48cf93b1b3919fa61a787242c75763fad2a4b0ee3464e53e165ba12a9720fde"
+    },
+    {
+      "id": "s9",
+      "subject": "H11",
+      "url": "https://zenodo.org/records/12092466/files/H11_HRIR_SOFA.zip",
+      "file": "H11_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "f6c57499831ffbb9ca1e35c0342655d52d42b2182a2f34ecf1238e5eb7aa2ec0"
+    },
+    {
+      "id": "s10",
+      "subject": "H12",
+      "url": "https://zenodo.org/records/12092466/files/H12_HRIR_SOFA.zip",
+      "file": "H12_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "4f340638a34b41b00475900fa245ebe095d145f34d78f5982a23ca9cc87a85e9"
+    },
+    {
+      "id": "s11",
+      "subject": "H13",
+      "url": "https://zenodo.org/records/12092466/files/H13_HRIR_SOFA.zip",
+      "file": "H13_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "beb0d077c7a9dac5ecba74f672c5ab88eb88f75ca1d7d72d212bccb1ff6b411e"
+    },
+    {
+      "id": "s12",
+      "subject": "H14",
+      "url": "https://zenodo.org/records/12092466/files/H14_HRIR_SOFA.zip",
+      "file": "H14_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "138534b11963beeffd6383eee936e64c876084c2d9eea75e3f891dd487a61958"
+    },
+    {
+      "id": "s13",
+      "subject": "H15",
+      "url": "https://zenodo.org/records/12092466/files/H15_HRIR_SOFA.zip",
+      "file": "H15_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "b0fe2ffda2d197330f0f55da9bfed61569d456784bb2b09f552c55ffacc88297"
+    },
+    {
+      "id": "s14",
+      "subject": "H16",
+      "url": "https://zenodo.org/records/12092466/files/H16_HRIR_SOFA.zip",
+      "file": "H16_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "ac427c44eefa5b01891fe0d368807ee55710a13e67a56c45f2300db8ed0499b6"
+    },
+    {
+      "id": "s15",
+      "subject": "H17",
+      "url": "https://zenodo.org/records/12092466/files/H17_HRIR_SOFA.zip",
+      "file": "H17_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "98a26916ecf28baa568771d7c54af57707753e9e6af17ea1399b9471a14bd84a"
+    },
+    {
+      "id": "s16",
+      "subject": "H18",
+      "url": "https://zenodo.org/records/12092466/files/H18_HRIR_SOFA.zip",
+      "file": "H18_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "eb5bdf43a3d94f4cf8a533b560c11e0927ee08eb69d4b758e69193a42c12ba8d"
+    },
+    {
+      "id": "s17",
+      "subject": "H19",
+      "url": "https://zenodo.org/records/12092466/files/H19_HRIR_SOFA.zip",
+      "file": "H19_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "d28380500d40f428af702d90dbfdcef86328071796d45adf4a5822d88f49167c"
+    },
+    {
+      "id": "s18",
+      "subject": "H20",
+      "url": "https://zenodo.org/records/12092466/files/H20_HRIR_SOFA.zip",
+      "file": "H20_48K_24bit_256tap_FIR_SOFA.sofa",
+      "sha256": "0377272defbf45f1f098c2fc0256fc4a9aa022545033ac9c80ea661403f61181"
+    }
+  ]
+}

@@ -16,10 +16,12 @@ Una colección de plugins que añaden movimiento y variación a tu música media
 - [Doppler Distortion](#doppler-distortion) - Simula los cambios naturales y dinámicos en el sonido producidos por el sutil movimiento del cono del altavoz.
 - [Frequency Shifter](#frequency-shifter) - Traslada frecuencias, aplica Ring Mod o un barrido Barber-pole
 - [Just Intonation](#just-intonation) - Acerca a la afinación justa las grabaciones de práctica y los acompañamientos MIDI
+- [Mode Swap](#mode-swap) - Permite escuchar la misma grabación en modo mayor y menor
 - [Phaser](#phaser) - Crea picos y muescas móviles mediante barridos de fase
 - [Pitch Shifter](#pitch-shifter) - Cambia el tono de tu música sin afectar la velocidad de reproducción
 - [Pitch Shifter HQ](#pitch-shifter-hq) - Cambia el tono con menos artefactos de fase cuando la calidad importa más que la latencia o el uso de CPU
 - [Rotary Speaker](#rotary-speaker) - Combina el movimiento independiente de bocina y tambor
+- [Swing](#swing) - Adelanta o retrasa los contratiempos sin cambiar la altura de las notas
 - [Tremolo](#tremolo) - Crea variaciones rítmicas de volumen para un sonido pulsante y dinámico
 - [Wow Flutter](#wow-flutter) - Recrea las suaves variaciones de tono de los discos de vinilo y los reproductores de cinta
 
@@ -148,14 +150,17 @@ Just Intonation ajusta la altura de las notas en grabaciones de práctica y acom
 
 ### Guía para mejorar el sonido
 
-- Ajusta **Key** y **Mode** a la tonalidad de la música. Para un acompañamiento en do mayor, elige **C** y **Major**. Para la menor, elige **A** y **Minor**.
+- Si no conoces la tonalidad o si cambia a lo largo de la pieza, prueba **Auto** en **Mode**. La detección puede tardar en seguir un cambio de tonalidad. Si la afinación no te convence, ajusta la tonalidad a mano.
+- Para un acompañamiento en do mayor, elige **C** y **Major**. Para la menor, elige **A** y **Minor**.
 - Para practicar con MIDI, carga un SoundFont en [**SoundFont Player**](others.md#soundfont-player) con **SoundFont Library…** y coloca **Just Intonation** después en **Effect Pipeline**.
 - Activa y desactiva el efecto mientras escuchas un acorde sostenido con notas claras y estables, como uno de instrumentos de viento metal. Fíjate en cómo cambian los batimientos entre las notas.
 
 ### Parámetros
 
-- **Key** fija la tónica. Elige la nota que da nombre a la tonalidad, de **C** a **B**. Al cambiarla, cambian las notas cuya altura sube o baja.
-- **Mode** permite elegir **Major** o **Minor** y cambia la afinación de la nota situada una séptima menor por encima de la tónica. Los valores predeterminados son **C** y **Major**.
+- En **Mode**, **Auto** (predeterminado) detecta la tónica y si la tonalidad es mayor o menor. Las notas conservan su altura original hasta que se identifica la tonalidad. Al elegir **Major** o **Minor**, fijas el modo y cambia la afinación de la nota situada una séptima menor por encima de la tónica.
+- Con **Major** o **Minor**, **Key** permite elegir la tónica entre **C** (predeterminada) y **B**. La tónica determina qué notas suben o bajan. En **Auto**, este control queda desactivado.
+
+La línea de estado bajo los controles muestra en milisegundos el retardo que añade el efecto (**Latency**). En **Auto** también muestra la tonalidad detectada en la grabación original, por ejemplo, **C Major** (do mayor) o **A Minor** (la menor). Hasta que se detecta la tonalidad, aparece una raya (—).
 
 ### Compatibilidad y límites
 
@@ -164,9 +169,40 @@ Just Intonation ajusta la altura de las notas en grabaciones de práctica y acom
 - El efecto añade un retardo de unos 124 a 125 ms. Si se omite, el aviso situado debajo de los controles indica el motivo y el audio pasa sin cambios.
 - Detecta notas de E1 a G6. Los armónicos que suelen superar los 4 kHz conservan su altura original. El vibrato y los armónicos irregulares dificultan el seguimiento, por lo que algunas notas pueden quedar sin ajustar. Las notas de piano sí se pueden corregir.
 - En los pasajes densos de coro, cuerda u órgano, puede seguir oyéndose la altura original junto con la corregida y dar la impresión de que la nota suena dos veces. En algunas grabaciones de órgano o coro, los batimientos también pueden aumentar.
-- La tonalidad elegida se aplica durante toda la reproducción. Los acordes ajenos a esa tonalidad y las grabaciones que ya usan otra afinación pueden sonar peor. Si los batimientos se acentúan o las notas suenan dobles, compara con el efecto desactivado.
+- Los acordes ajenos a la tonalidad detectada o elegida y las grabaciones que ya usan otra afinación pueden sonar peor. Si los batimientos se acentúan o las notas suenan dobles, compara con el efecto desactivado.
 
 Para usar este efecto con Python, JavaScript o AudioWorklet, consulta la [referencia de la API de la biblioteca DSP (en inglés)](/dsp/effects/just-intonation/#contract).
+
+## Mode Swap
+
+Con Mode Swap puedes escuchar una grabación en modo mayor convertida a una escala menor (natural, armónica o melódica) y una grabación en modo menor convertida a mayor. El efecto modifica ciertas notas un semitono y conserva la tónica y el ritmo.
+
+### Guía de escucha
+
+- Prueba con una melodía clara en do mayor. Pon **Input Mode** en **Major** y **Key** en **C**. Cambia **Minor Scale** mientras escuchas el mismo pasaje y fíjate en qué les ocurre a mi, la y si, según la tabla.
+- Con **Melodic**, la frase sol–la–si–la–sol debería sonar como sol–la–si–la♭–sol. El primer la se alcanza desde abajo y se mantiene. El segundo se alcanza desde arriba y baja a la♭.
+- Para un pasaje en do menor, selecciona **Minor** y pon **Key** en **C**. Si aparecen mi♭, la♭ y si♭, suben a mi, la y si. Los la y si que ya están en la grabación conservan su altura.
+- Si no conoces la tonalidad, empieza con **Auto** y un pasaje en el que la tonalidad se mantenga estable. La estimación tarda en estabilizarse y puede seguir con retraso los cambios de tonalidad. Si el efecto modifica las notas equivocadas, indica el modo y la tónica manualmente.
+
+### Parámetros
+
+- **Input Mode** indica el modo de la grabación. **Auto** (predeterminado) estima la tónica y el modo y conserva la altura original de las notas hasta determinar la tonalidad. **Major** convierte a la escala menor elegida y **Minor** convierte a mayor.
+- **Key** indica la tónica de la grabación, de **C** a **B**. Está disponible en **Major** y **Minor**.
+- **Minor Scale** elige la escala de salida cuando la grabación está en modo mayor, también cuando **Auto** detecta una tonalidad mayor. Cuando **Input Mode** está en **Minor**, el control queda desactivado y conserva la selección.
+
+| **Minor Scale** | Grados que bajan un semitono | Cómo suenan mi, la y si en do mayor |
+|---|---|---|
+| **Natural** (menor natural, predeterminada) | Tercero, sexto y séptimo | Mi♭, la♭, si♭ |
+| **Harmonic** (menor armónica) | Tercero y sexto | Mi♭, la♭, si |
+| **Melodic** (menor melódica) | El tercero siempre. El sexto y el séptimo al llegar desde una nota superior. | Mi♭, la, si al ascender. Mi♭, la♭, si♭ al descender. |
+
+La línea de estado bajo los controles muestra en milisegundos el retardo que añade el efecto (**Latency**). En **Auto** también muestra la tonalidad detectada en la grabación original, por ejemplo, **C Major** (do mayor) o **A Minor** (la menor). Hasta que se detecta la tonalidad, aparece una raya (—).
+
+### Compatibilidad y límites
+
+- En grabaciones con muchas notas superpuestas, parte del sonido a la altura original puede seguir oyéndose junto al sonido modificado. Un acompañamiento denso o la repetición de una nota pueden dificultar la detección de la dirección en **Melodic**. Para usar una escala fija, prueba **Natural** o **Harmonic**.
+- El efecto admite frecuencias de procesamiento de 44,1, 48, 88,2, 96, 176,4, 192, 352,8 y 384 kHz. En **Channel**, elige **Stereo** para audio mono o el primer par estéreo, o selecciona otro par disponible, como **3+4**. Si el efecto no está disponible, aparece el motivo debajo de los controles y el audio pasa sin cambios.
+- El efecto añade aproximadamente un cuarto de segundo de retardo. La exportación de audio termina al alcanzar la duración del archivo de entrada. Para conservar el final, añade al archivo de entrada un silencio de al menos la duración total del retardo de los efectos antes de exportar.
 
 ## Phaser
 
@@ -256,6 +292,34 @@ Rotary Speaker divide el sonido entre una bocina de agudos y un tambor de graves
 - **Doppler Depth** (0–100%): Cantidad de variación de tono producida por el retardo variable.
 - **Amplitude Depth** (0–100%): Cantidad de variación de volumen producida por la dirección del rotor virtual.
 - **Mix** (0–100%): Proporción entre la señal original y la señal rotatoria. Al 0% solo se oye la señal original.
+
+## Swing
+
+Swing detecta el pulso y ajusta cuándo suenan las notas entre un tiempo y el siguiente en toda la mezcla. Mantiene el inicio de cada tiempo y la altura de las notas. Puedes dar un toque de swing a un ritmo regular o suavizar el que ya tiene la grabación.
+
+Swing da prioridad a los tiempos y cambios de tempo del archivo MIDI. En los demás casos puede usar el pulso detectado por **Rhythm Analyzer**. Colócalo justo antes de Swing en el mismo bus y los mismos canales, mantén el intervalo de 40 a 240 BPM y desactiva **Metronome Click**. Si ninguna de las dos fuentes está disponible, Swing detecta el pulso por sí mismo.
+
+### Guía para mejorar el sonido
+
+Para dos golpes de charles por tiempo, prueba **Light Swing**. Solo ajusta **1/4** a **+5%** y deja los demás controles a cero. Escucha cómo se alternan un intervalo largo y otro corto. **Compound Swing** combina los tres ritmos. En **Push and Pull**, el valor negativo de **1/8** compensa parte del retraso de **1/4**.
+
+### Parámetros
+
+Cada control desplaza el sonido situado a mitad del ciclo entre el −12,5% y el +12,5% de su duración. Los valores positivos lo retrasan y los negativos lo adelantan. Pon los tres controles al **0%** para conservar el ritmo original.
+
+| Control | Ciclos por tiempo | Valor predeterminado | Retraso al +10% y 120 BPM |
+|---|---:|---:|---:|
+| **1/4** | 1 | +12,5% | 50 ms |
+| **1/8** | 2 | 0% | 25 ms |
+| **1/16** | 4 | 0% | 12,5 ms |
+
+La tabla muestra el retraso en el punto medio al usar cada control por separado. Al combinarlos, **1/16** desplaza primero las subdivisiones más cortas. Luego **1/8** y finalmente **1/4** desplazan grupos de sonidos cada vez más amplios. El inicio de cada tiempo se mantiene fijo.
+
+### Compatibilidad y límites
+
+- Si el pulso es poco claro o el tempo cambia de golpe, Swing puede perder el compás. Los acordes sostenidos también pueden fluctuar. Si te molesta, acerca los controles al 0%.
+- Incluso al **0%** en los tres controles, Swing añade 280 ms de retardo. Desactívalo si el sonido va por detrás de la imagen. EffeTune conserva la duración original al exportar archivos de audio. Para que no se corten las últimas notas, añade un segundo de silencio al final del archivo original antes de procesarlo.
+- Swing admite 44,1, 48, 88,2, 96, 176,4 y 192 kHz. Con otras frecuencias de muestreo, la aplicación deja pasar el audio sin cambios. Prueba con 48 kHz.
 
 ## Tremolo
 

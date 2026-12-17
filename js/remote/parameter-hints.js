@@ -192,6 +192,18 @@ export const PARAMETER_HINTS = Object.freeze({
         mn: { format: 'text', label: 'Measurement Name', description: 'Display name of the measurement in ms (at most 160 characters).' },
         dl: { control: 'number', label: 'Delay', min: 0, max: 20, step: 0.01, unit: 'ms', scale: 'linear' }
     }),
+    RoomTuningReverbPlugin: Object.freeze({
+        cm: { format: 'internal', label: 'Channel Mode', description: 'Fixed at "indep" and ignored when set.' },
+        lt: { format: 'internal', label: 'Latency', description: 'Fixed at "128" and ignored when set.' },
+        cr: { format: 'internal', label: 'Convolution Rate', description: 'Fixed at "auto" and ignored when set.' },
+        dc: { format: 'internal', label: 'Direct Cut', description: 'Always enabled and ignored when set.' },
+        co: { format: 'internal', label: 'Cut Offset', description: 'Fixed at 0 ms and ignored when set.' },
+        dt: { format: 'internal', label: 'Decay', description: 'Fixed at 100% and ignored when set.' },
+        tr: { format: 'internal', label: 'Trim', description: 'Fixed at 100% and ignored when set.' },
+        ir: { format: 'ir-id', label: 'Impulse Response', description: 'ID of a previously generated Room Tuning impulse response (24 lowercase hex characters). An empty or malformed ID clears the response.' },
+        roomName: { format: 'text', label: 'Room Name', description: 'Display name for the room that produced the saved response. Send with ir. Omit to use an empty name.' },
+        roomLayout: { control: 'select', label: 'Layout', options: [{ value: 'current', label: 'Current' }, { value: 'plan', label: 'Plan' }], description: 'Layout used to generate the saved response. Send with ir. Defaults to Current. To generate a new response, use the Room Tuning Reverb controls in the app.' }
+    }),
     SFZNotePlayerPlugin: Object.freeze({
         sp0: { ...SOUNDFONT_PRESET_HINT, label: 'Preset', description: 'SF2 preset for detected notes: bank * 128 + program, with program numbered 0–127. Choose a bank/program present in the loaded collection; -1 selects its first playable preset. Does not affect SFZ instruments.' },
         sf: { format: 'sfz-id', label: 'SFZ', description: 'Id (24 lowercase hex characters) of an instrument in the app\'s SFZ library, or an empty string for none.' },
@@ -219,6 +231,9 @@ export const PARAMETER_HINTS = Object.freeze({
     }),
     SpeakerDistortionCorrectionPlugin: Object.freeze({
         fl: { control: 'select', label: 'Filter Length', options: [{ value: 'Short', label: 'Short' }, { value: 'Long', label: 'Long' }] }
+    }),
+    SpeakerVirtualizerPlugin: Object.freeze({
+        fd: { format: 'internal', label: 'Filter Delay', description: 'Derived from the processing sample rate and ignored when set.' }
     }),
     SpectrogramPlugin: Object.freeze({
         pt: { control: 'number', label: 'Points', min: 8, max: 14, step: 1, unit: 'log2 FFT size', scale: 'linear', integer: true, description: 'FFT size exponent: the analysis uses 2^pt points (256 to 16384).' },

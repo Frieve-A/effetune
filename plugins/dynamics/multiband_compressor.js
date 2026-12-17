@@ -954,118 +954,13 @@ class MultibandCompressorPlugin extends PluginBase {
     return;
   }
 
-  _normalizeCrossoverFrequencies() {
-    let f1 = this.f1;
-    f1 = f1 < 20 ? 20 : (f1 > 500 ? 500 : f1);
-
-    let f2 = this.f2;
-    const minF2 = f1 > 100 ? f1 : 100;
-    f2 = f2 < minF2 ? minF2 : (f2 > 2000 ? 2000 : f2);
-
-    let f3 = this.f3;
-    const minF3 = f2 > 500 ? f2 : 500;
-    f3 = f3 < minF3 ? minF3 : (f3 > 8000 ? 8000 : f3);
-
-    let f4 = this.f4;
-    const minF4 = f3 > 1000 ? f3 : 1000;
-    f4 = f4 < minF4 ? minF4 : (f4 > 20000 ? 20000 : f4);
-
-    this.f1 = f1;
-    this.f2 = f2;
-    this.f3 = f3;
-    this.f4 = f4;
-  }
-
-  _syncCrossoverControls() {
-    if (typeof document === 'undefined') return;
-    const values = [this.f1, this.f2, this.f3, this.f4];
-    for (let i = 0; i < values.length; i++) {
-      const freqNum = i + 1;
-      const slider = document.getElementById(`${this.id}-${this.name}-freq${freqNum}-slider`);
-      const number = document.getElementById(`${this.id}-${this.name}-freq${freqNum}-number`);
-      if (slider) {
-        slider.value = values[i];
-        window.uiManager?.refreshRangeFillStyling?.(slider);
-      }
-      if (number) number.value = values[i];
-    }
-  }
-
-  // Element ids of one band control row. Shared by createUI() and
-  // _syncBandControls() so the two can never drift apart.
   _bandControlIds(bandIndex, label) {
-    // Create a parameter name from the label (e.g., "Threshold (dB):" -> "thresholddb")
-    // Include more of the label to ensure uniqueness
-    const paramName = label.toLowerCase().replace(/[^a-z0-9]/g, '');
-    return {
-      slider: `${this.id}-${this.name}-band${bandIndex+1}-${paramName}-slider`,
-      number: `${this.id}-${this.name}-band${bandIndex+1}-${paramName}-number`
-    };
-  }
-
-  // The per-band rows are hand-built and their values live in this.bands[i],
-  // which the modelKey sync of PluginBase cannot address, so they are pushed
-  // back into the DOM here.
-  _syncBandControls() {
-    if (typeof document === 'undefined') return;
-    const controls = [
-      ['Threshold (dB):', 't'],
-      ['Ratio:', 'r'],
-      ['Attack (ms):', 'a'],
-      ['Release (ms):', 'rl'],
-      ['Knee (dB):', 'k'],
-      ['Gain (dB):', 'g']
-    ];
-    // Tested per element, so one control being held still lets every other band track.
-    const heldByUser = el => this.isHeldByUser(el);
-    for (let i = 0; i < this.bands.length; i++) {
-      const band = this.bands[i];
-      if (!band) continue;
-      for (const [label, key] of controls) {
-        const ids = this._bandControlIds(i, label);
-        const slider = document.getElementById(ids.slider);
-        const number = document.getElementById(ids.number);
-        if (slider && !heldByUser(slider)) {
-          const min = Number(slider.dataset.rangeFineMin);
-          const max = Number(slider.dataset.rangeFineMax);
-          slider.value = min > 0
-            ? 100 * Math.log(band[key] / min) / Math.log(max / min)
-            : band[key];
-          window.uiManager?.refreshRangeFillStyling?.(slider);
-        }
-        if (number && !heldByUser(number)) number.value = band[key];
-      }
-    }
+    return MultibandDynamicsControls.bandControlIds(this, bandIndex, label);
   }
 
   setParameters(params) {
-    let graphNeedsUpdate = false;
-    let crossoverChanged = false;
+    let graphNeedsUpdate = MultibandDynamicsControls.updateCrossovers(this, params);
 
-    // Update crossover frequencies and normalize the full chain afterward.
-    if (params.f1 !== undefined) {
-      this.f1 = this.parseFiniteNumber(params.f1, 20, 500, this.f1);
-      crossoverChanged = true;
-    }
-    if (params.f2 !== undefined) {
-      this.f2 = this.parseFiniteNumber(params.f2, 100, 2000, this.f2);
-      crossoverChanged = true;
-    }
-    if (params.f3 !== undefined) {
-      this.f3 = this.parseFiniteNumber(params.f3, 500, 8000, this.f3);
-      crossoverChanged = true;
-    }
-    if (params.f4 !== undefined) {
-      this.f4 = this.parseFiniteNumber(params.f4, 1000, 20000, this.f4);
-      crossoverChanged = true;
-    }
-    if (crossoverChanged) {
-      this._normalizeCrossoverFrequencies();
-      this._syncCrossoverControls();
-      graphNeedsUpdate = true;
-    }
-
-    // Update band parameters if provided as an array
     if (Array.isArray(params.bands)) {
       params.bands.forEach((bandParams, i) => {
         if (i < 5) {
@@ -1594,7 +1489,7 @@ class MultibandCompressorPlugin extends PluginBase {
 
     // Automation playback and preset recall change the model without touching the
     // DOM, so the parts of the UI this plugin builds by hand are refreshed here.
-    this.registerUIRefresh(() => this._syncBandControls());
+    this.registerUIRefresh(() => MultibandDynamicsControls.syncBandControls(this));
 
     return container;
   }

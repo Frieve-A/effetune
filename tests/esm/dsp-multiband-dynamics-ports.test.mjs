@@ -29,7 +29,7 @@ const ports = [
     telemetryKind: 0,
     measurement: 'gainReductions',
     memberKeys: ['t', 'r', 'a', 'rl', 'k', 'g'],
-    jsEngineHash: '97930ab64357baa66ad2448055e04ab02e5b211334512d6f0ff27effdcd51455'
+    jsEngineHash: 'b563e7d32556d4e3894746be9ee943ea14e1020f5c440f7f7c9a2b71fd52a3a7'
   },
   {
     type: 'MultibandExpanderPlugin',
@@ -40,7 +40,7 @@ const ports = [
     telemetryKind: 1,
     measurement: 'gainBoosts',
     memberKeys: ['t', 'r', 'a', 'rl', 'k', 'g'],
-    jsEngineHash: 'f4cc5f91a95e8960f8f3dc7f5381daa38a3b8d827ed906bbecfad1465726eb9d'
+    jsEngineHash: '3b3e1bf853a66367ae45d0f5ae379a534fb881de79caf9b53899851204424484'
   },
   {
     type: 'MultibandTransientPlugin',

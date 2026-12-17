@@ -212,6 +212,32 @@ test('new measurement startup serializes audio initialization and device populat
   );
 });
 
+test('late frequency response setup cannot leave vibration measurement or stop its audio', async t => {
+  const manager = new UIManager();
+  const ready = Promise.withResolvers();
+  const app = {
+    initializeAudio: () => ready.promise,
+    populateAudioDevices: async () => {},
+    selectSavedAudioDevices: t.mock.fn()
+  };
+  const document = {
+    getElementById: () => null, querySelectorAll: () => [], querySelector: () => null,
+    body: { classList: { contains: () => false } }
+  };
+  const cleanup = t.mock.method(manager, 'cleanupAudioBeforeNavigation', () => {});
+  t.mock.method(manager, 'prepareConfigScreen', () => manager.showScreen('measurementConfigScreen'));
+  await withGlobals({ document, window: { app, scrollTo() {} } }, async () => {
+    manager.showScreen('newMeasurementScreen');
+    const opening = manager.startNewMeasurement();
+    manager.showScreen('vibrationSetupScreen');
+    ready.resolve();
+    await opening;
+    assert.equal(manager.currentScreen, 'vibrationSetupScreen');
+    assert.equal(cleanup.mock.callCount(), 0);
+    assert.equal(app.selectSavedAudioDevices.mock.callCount(), 0);
+  });
+});
+
 test('measurement setup failure restores every configuration control', () => {
   const appSource = readFileSync(
     new URL('../../features/measurement/app.js', import.meta.url),

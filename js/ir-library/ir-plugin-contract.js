@@ -267,3 +267,33 @@ export function maximumIrFramesForKernel({
   }
   return low;
 }
+
+export async function createIrKernelAsset(config, pcm, emit, analysisPoints) {
+  const { assetChannels, topology, processingChannels, headBlock, pathCount, inputCount } = config;
+  const shape = { assetChannels, topology, processingChannels, headBlock, pathCount, inputCount };
+  const maximumFrames = maximumIrFramesForKernel({ ...shape, sourceFrames: pcm.channels[0].length });
+  const prepared = await emit({
+    channels: pcm.channels,
+    sampleRate: pcm.sampleRate,
+    analysis: pcm.analysis,
+    options: { topology, assetChannels, paths: config.paths, maxFrames: maximumFrames, analysisPoints }
+  });
+  const footprintBytes = estimateIrKernelCommitFootprint({
+    ...shape, frames: prepared.frames, assetChannels: prepared.asset.channels
+  });
+  return {
+    prepared,
+    maximumFrames,
+    footprintBytes,
+    descriptor: {
+      payload: prepared.payload,
+      formatTag: prepared.asset.formatTag,
+      headBlock,
+      rateDivider: config.rateDivider,
+      pathCount,
+      inputCount,
+      processingChannels,
+      footprintBytes
+    }
+  };
+}

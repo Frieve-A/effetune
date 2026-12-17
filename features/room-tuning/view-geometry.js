@@ -217,6 +217,6 @@ export function rotateAxes(axes,axis,degrees) {
     return axes.map(v=>add(add(scale(v,c),scale(cross(axis,v),s)),scale(axis,dot(axis,v)*(1-c))));
 }
 export const screenDistance = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
-export const suitableForTilt = object => object.type === 'speaker' || ['panel', 'trap', 'diffuser', 'curtain', 'rug', 'exclusion'].includes(object.type);
+export const suitableForTilt = object => ['speaker', 'furniture', 'panel', 'trap', 'diffuser', 'curtain', 'rug', 'exclusion'].includes(object.type);
 export const circlePoint = (center, a, b, angle, radius) => add(center,
     add(scale(a, Math.cos(rad(angle)) * radius), scale(b, Math.sin(rad(angle)) * radius)));

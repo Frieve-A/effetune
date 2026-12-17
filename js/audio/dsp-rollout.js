@@ -76,10 +76,12 @@ export const SHIPPED_ENABLED_TYPES = Object.freeze([
     'DopplerDistortionPlugin',
     'FrequencyShifterPlugin',
     'JustIntonationPlugin',
+    'ModeSwapPlugin',
     'PhaserPlugin',
     'PitchShifterPlugin',
     'PitchShifterHQPlugin',
     'RotarySpeakerPlugin',
+    'SwingPlugin',
     'TremoloPlugin',
     'WowFlutterPlugin',
     'OscillatorPlugin',
@@ -97,6 +99,7 @@ export const SHIPPED_ENABLED_TYPES = Object.freeze([
     'DattorroPlateReverbPlugin',
     'FDNReverbPlugin',
     'IRReverbPlugin',
+    'RoomTuningReverbPlugin',
     'RSReverbPlugin',
     'BandwidthExtenderPlugin',
     'BassExtenderPlugin',
@@ -114,6 +117,7 @@ export const SHIPPED_ENABLED_TYPES = Object.freeze([
     'MultibandBalancePlugin',
     'PhaseSelectEqPlugin',
     'SpatialMapperPlugin',
+    'SpeakerVirtualizerPlugin',
     'StereoBlendPlugin'
 ]);
 

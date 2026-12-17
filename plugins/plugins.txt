@@ -101,10 +101,12 @@ modulation/chorus: Chorus | Modulation | ChorusPlugin
 modulation/doppler_distortion: Doppler Distortion | Modulation | DopplerDistortionPlugin
 modulation/frequency_shifter: Frequency Shifter | Modulation | FrequencyShifterPlugin
 modulation/just_intonation: Just Intonation | Modulation | JustIntonationPlugin
+modulation/mode_swap: Mode Swap | Modulation | ModeSwapPlugin
 modulation/phaser: Phaser | Modulation | PhaserPlugin
 modulation/pitch_shifter: Pitch Shifter | Modulation | PitchShifterPlugin
 modulation/pitch_shifter_hq: Pitch Shifter HQ | Modulation | PitchShifterHQPlugin
 modulation/rotary_speaker: Rotary Speaker | Modulation | RotarySpeakerPlugin
+modulation/swing: Swing | Modulation | SwingPlugin
 modulation/tremolo: Tremolo | Modulation | TremoloPlugin
 modulation/wow_flutter: Wow Flutter | Modulation | WowFlutterPlugin
 resonator/adaptive_prediction_effect: Adaptive Prediction | Resonator | AdaptivePredictionEffectPlugin | css
@@ -118,6 +120,7 @@ restoration/noise_reduction: Noise Reduction | Restoration | NoiseReductionPlugi
 reverb/dattorro_plate_reverb: Dattorro Plate Reverb | Reverb | DattorroPlateReverbPlugin
 reverb/fdn_reverb: FDN Reverb | Reverb | FDNReverbPlugin
 reverb/ir_reverb: IR Reverb | Reverb | IRReverbPlugin | css
+reverb/room_tuning_reverb: Room Tuning Reverb | Reverb | RoomTuningReverbPlugin
 reverb/rs_reverb: RS Reverb | Reverb | RSReverbPlugin
 saturation/bandwidth_extender: Bandwidth Extender | Saturation | BandwidthExtenderPlugin
 saturation/bass_extender: Bass Extender | Saturation | BassExtenderPlugin
@@ -135,6 +138,7 @@ spatial/ms_matrix: MS Matrix | Spatial | MSMatrixPlugin
 spatial/multiband_balance: Multiband Balance | Spatial | MultibandBalancePlugin | css
 spatial/phase_select_eq: Phase Select EQ | Spatial | PhaseSelectEqPlugin | css
 spatial/spatial_mapper: Spatial Mapper | Spatial | SpatialMapperPlugin | css
+spatial/speaker_virtualizer: Speaker Virtualizer | Spatial | SpeakerVirtualizerPlugin | css
 spatial/stereo_blend: Stereo Blend | Spatial | StereoBlendPlugin
 vst3/vst3_plugin: VST 3 | VST 3 | Vst3Plugin
 others/speaker_distortion_correction: Distortion Correction | Others | SpeakerDistortionCorrectionPlugin | css

@@ -1,6 +1,6 @@
 ---
 title: "स्पैशियल प्लगइन - क्रॉसफ़ीड, क्रॉसटॉक कैंसलेशन, स्टीरियो चौड़ाई और अपमिक्स - EffeTune"
-description: "Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper और Stereo Blend सहित spatial audio प्लगइन।"
+description: "Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper, Speaker Virtualizer और Stereo Blend सहित spatial audio प्लगइन।"
 lang: hi
 ---
 
@@ -16,6 +16,7 @@ lang: hi
 - [Multiband Balance](#multiband-balance) - 5-बैंड आवृत्ति-आधारित स्टीरियो संतुलन नियंत्रण
 - [Phase Select EQ](#phase-select-eq) - L/R phase difference और Balance से चुने गए frequency components को boost या cut करता है
 - [Spatial Mapper](#spatial-mapper) - ध्वनि को Direct, Diffuse और Residual में अलग करके हर component को channels में route करता है
+- [Speaker Virtualizer](#speaker-virtualizer) - हेडफ़ोन पर सामने रखे दो स्टीरियो स्पीकरों जैसा अनुभव देता है
 - [Stereo Blend](#stereo-blend) - polarity-swapped stereo से mono और enhanced stereo तक stereo width नियंत्रित करता है
 
 ## Crossfeed Filter
@@ -367,6 +368,28 @@ Route वाली output row उस bus channel को mapped result से ब
 - **Component Routing / Direct**: Direct grid चुनकर output gains सेट करता है।
 - **Component Routing / Diffuse**: Diffuse grid चुनकर output gains सेट करता है।
 - **Component Routing / Residual**: Residual grid चुनकर output gains सेट करता है।
+
+## Speaker Virtualizer
+
+अगर हेडफ़ोन या ईयरफ़ोन पर संगीत सुनते समय लगता है कि आवाज़ सिर के अंदर से आ रही है, तो Speaker Virtualizer आज़माएँ। यह सिर और कानों के कारण ध्वनि में होने वाले बदलावों के माप (HRTF) का इस्तेमाल करके सामने के हर स्पीकर से दोनों कानों तक आवाज़ पहुँचने का असर पैदा करता है। आपको खुद कोई माप लेने या अलग से डेटा डाउनलोड करने की ज़रूरत नहीं है। अगर आप सिर्फ़ बाएँ और दाएँ चैनल के बीच ज़्यादा अलगाव को कम करना चाहते हैं, तो [Crossfeed Filter](#crossfeed-filter) आज़माएँ। यह ऊँची फ़्रीक्वेंसी को कम करके और थोड़ी देरी देकर एक चैनल की आवाज़ दूसरे में मिलाता है।
+
+ऐसा गाना चलाएँ जिसमें गायक की आवाज़ बीच से सुनाई देती हो। पहले **Head** में **KU100** चुनें, **Speaker Angle** को 30° और **Room** को 0% पर रखें। Head के अलग-अलग विकल्प आज़माकर वह चुनें जिससे आवाज़ ठीक सामने एक ही जगह से आती लगे। अगर गूँज कम लगे तो **Room** को 10% पर आज़माएँ।
+
+### सेटिंग
+
+- **Head** — कृत्रिम सिर (KU100 या KEMAR) या किसी व्यक्ति (Subject 1 से 18) के माप चुनें। इससे आवाज़ का स्वर और उसकी दिशा का एहसास बदलता है।
+- **Speaker Angle** — ठीक सामने की दिशा से हर स्पीकर का कोण 20° से 60° तक, 10° के अंतर से चुनें। कोण बढ़ाने पर दोनों स्पीकरों की दूरी बढ़ती है।
+- **Head Size** — दोनों कानों तक आवाज़ पहुँचने के समय का अंतर बदलता है। 100% पर मापा गया अंतर बना रहता है। इसे बढ़ाने से आवाज़ और बाईं या दाईं ओर से आती लग सकती है।
+- **Tone Correction** — 0% पर ध्वनि के स्वर में कोई सुधार नहीं किया जाता। 100% के करीब जाने पर बीच से सुनाई देने वाली आवाज़ के फ़्रीक्वेंसी रिस्पॉन्स में बड़े उतार-चढ़ाव कम होते हैं।
+- **Room** — शुरुआती परावर्तन और कमरे की गूँज जोड़ता है। 0% पर सिर्फ़ सीधी आवाज़ सुनाई देती है।
+- **Room Decay** — गूँज कम होने का समय मिलीसेकंड में तय करता है। मान बढ़ाने पर गूँज देर तक रहती है। यह सेटिंग तभी उपलब्ध है जब Room का मान 0% से ज़्यादा हो।
+- **Strength** — मूल स्टीरियो आवाज़ (0%) और वर्चुअल स्पीकरों की आवाज़ (100%) के मिश्रण का अनुपात तय करता है।
+- **Output Gain** — शुरुआत 0 dB से करें। आवाज़ का स्तर अपने आप इस तरह समायोजित होता है कि वह इफ़ेक्ट बंद होने पर सुनाई देने वाले स्तर के करीब रहे। कुछ गानों में फिर भी अंतर सुनाई दे सकता है। अगर आवाज़ फटे तो यह मान घटाएँ।
+- **Latency** — कम मान पर प्रोसेसिंग में कम देरी होती है। आवाज़ रुक-रुक कर आए तो मान बढ़ाकर देखें। 0 सैंपल पर भी फ़िल्टर की वजह से एक तय देरी होती है।
+
+सेटिंग बदलने के बाद वर्चुअल स्पीकर तैयार होने तक इंतज़ार करें। सैंपल और मिलीसेकंड में दिखाई गई देरी में फ़िल्टर की तय देरी भी शामिल है। अगर इफ़ेक्ट बायपास हो रहा है, तो जाँचें कि आपने स्टीरियो चैनलों की जोड़ी चुनी है और सैंपल रेट 44.1, 48, 88.2, 96, 176.4 या 192 kHz है।
+
+माप का स्रोत — [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 
 ## Stereo Blend
 

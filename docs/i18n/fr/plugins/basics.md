@@ -197,7 +197,7 @@ Un outil de routage de canaux pour corriger des dispositions inhabituelles d'enc
 
 ## MultiChannel Panel
 
-Un panneau de contrôle complet pour gérer individuellement plusieurs canaux audio. Ce plugin offre un contrôle total sur le volume, la mise en sourdine, le solo et le délai pour jusqu'à 16 canaux, avec un indicateur de niveau visuel pour chaque canal.
+Ce panneau permet de régler le volume, la sourdine, le solo, le délai et la polarité de chacun des canaux audio, jusqu’à 16. Chaque canal a son propre indicateur de niveau.
 
 Faites défiler le contenu du panneau pour accéder aux canaux situés sous la zone visible.
 
@@ -207,6 +207,8 @@ Faites défiler le contenu du panneau pour accéder aux canaux situés sous la z
 * Pour créer un équilibre de volume personnalisé entre différents canaux
 * Lorsque vous devez appliquer un délai individuel à des canaux spécifiques
 * Pour surveiller les niveaux sur plusieurs canaux simultanément
+
+Dans EffeTune, vous pouvez [régler les niveaux, les délais et la polarité relative des enceintes à partir d’une mesure acoustique](../measurement.md#aligner-les-niveaux-et-les-temps-darrivée-des-enceintes).
 
 ### Fonctionnalités
 
@@ -226,6 +228,8 @@ Faites défiler le contenu du panneau pour accéder aux canaux situés sous la z
   * Lorsqu'un canal est en solo, seuls les canaux en solo sont audibles
   * Plusieurs canaux peuvent être mis en solo simultanément
 
+* **Ø** - Inverse la polarité du signal du canal. Ce bouton rectangulaire se trouve à droite de **M** et de **S**. Il est désactivé par défaut et se règle séparément pour chaque canal, y compris lorsqu’il fait partie d’un groupe lié.
+
 * **Volume** - Ajuste la sonorité des canaux individuels (-20dB à +10dB)
   * Contrôle précis via curseur ou saisie directe de valeur
   * Les canaux liés maintiennent le même volume
@@ -237,9 +241,7 @@ Faites défiler le contenu du panneau pour accéder aux canaux situés sous la z
 
 #### Liaison des canaux
 
-* **Link** - Connecte les canaux adjacents pour un contrôle synchronisé
-  * Les modifications sur un canal lié affectent tous les canaux connectés
-  * Maintient des réglages cohérents entre les groupes de canaux liés
+* **Link** - Synchronise la sourdine, le solo, le volume et le délai entre canaux adjacents
   * Utile pour les paires stéréo ou les groupes multicanaux
 
 ### Surveillance visuelle
@@ -256,6 +258,7 @@ Faites défiler le contenu du panneau pour accéder aux canaux situés sous la z
 
 * Équilibrage des systèmes de son surround
 * Ajustement du timing quand les enceintes sont à des distances différentes
+* Comparaison du son d’ensemble lorsqu’on inverse la polarité d’une enceinte
 * Coupure ou mise en solo temporaire d'enceintes individuelles pendant la configuration
 * Liaison de paires stéréo ou de groupes d'enceintes pour les régler plus facilement
 

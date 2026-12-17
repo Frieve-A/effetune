@@ -1,6 +1,6 @@
 ---
 title: "Android App Privacy Policy - EffeTune"
-description: "How the EffeTune Android app handles audio input, the camera, music files, settings, and network features."
+description: "How the EffeTune Android app handles audio input, the motion sensor, the camera, music files, settings, and network features."
 lang: en
 ---
 
@@ -17,7 +17,8 @@ This policy applies to the EffeTune app for Android (`com.frieve.effetune`). It 
 ## Summary
 
 - EffeTune plays and processes audio on your device. It has no accounts, advertising, or analytics, and it does not send your music, audio, settings, or other data to the EffeTune operator.
-- The microphone or another audio input is used only after you select an input device or start an acoustic measurement. Input audio is processed on your device in real time and is not recorded. It leaves your device only when you send EffeTune's sound to network speakers you have chosen. Only measurement results that you choose to keep are saved, on your device.
+- The microphone or another audio input is used only after you select an input device or start a measurement that uses the microphone. Input audio is processed on your device in real time and is not recorded. It leaves your device only when you send EffeTune's sound to network speakers you have chosen. Only measurement results that you choose to keep are saved, on your device.
+- The accelerometer is read only during a vibration measurement. EffeTune analyzes the readings on your device and stores the result only if you choose to save it.
 - The camera is used only while you scan a pairing QR code. The image is read on your device and is not saved or sent.
 - Network features that you configure or turn on, such as network music servers, playback on network speakers, library sharing, and remote control, exchange data directly between your device and the servers or devices you choose.
 - Ask ChatGPT, Ask Perplexity, and other external links open in your web browser only when you choose them.
@@ -30,9 +31,13 @@ When you open music files or add a folder to Music Library, Android asks which f
 
 ### Audio input and measurements
 
-EffeTune requests microphone access when you select an input device for live processing or start an acoustic measurement. Input from the microphone or a connected audio interface is processed through your effect pipeline in real time and played back on your device, and on any network speakers you have chosen to send sound to. It is not recorded or saved, except for measurement results that you choose to keep, such as frequency responses and impulse responses. Those results are stored on your device.
+EffeTune requests microphone access when you select an input device for live processing or start a measurement that uses the microphone. Input from the microphone or a connected audio interface is processed through your effect pipeline in real time and played back on your device, and on any network speakers you have chosen to send sound to. It is not recorded or saved, except for measurement results that you choose to keep, such as frequency responses and impulse responses. Those results are stored on your device.
 
 Live processing can continue when you switch to another app or turn off the screen. While input is in use, a notification remains visible. To stop input, set **Input Device** to **None (music file player only)** in **Audio Configuration**.
+
+### Vibration measurements
+
+EffeTune reads the accelerometer only while recording a vibration measurement. It analyzes the readings on your device. If you save the measurement, only the analyzed result is stored. EffeTune does not retain the raw sensor readings or send them or the results to the EffeTune operator or third parties. You can choose where to save or share an exported result.
 
 ### Camera
 
@@ -67,7 +72,8 @@ Documentation, support, and other external links also open in your web browser. 
 
 ## Android permissions
 
-- **Microphone** (`RECORD_AUDIO`): live input processing and acoustic measurement, after you choose them.
+- **Microphone** (`RECORD_AUDIO`): live input processing and measurements that use the microphone, after you choose them.
+- **High-rate motion sensor access** (`HIGH_SAMPLING_RATE_SENSORS`): reads the accelerometer at a higher rate during vibration measurements.
 - **Camera** (`CAMERA`): scanning pairing QR codes, after you choose to scan.
 - **Notifications** (`POST_NOTIFICATIONS`): the playback and processing notification with its controls.
 - **Foreground service** (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_MICROPHONE`): keeps playback and live input processing running while the app is in the background or the screen is off.

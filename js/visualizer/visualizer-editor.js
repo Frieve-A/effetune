@@ -70,7 +70,7 @@ const copyChanges = (source, base, target, skip = []) => {
         else if (JSON.stringify(value) !== JSON.stringify(base?.[key])) target[key] = structuredClone(value);
     }
 };
-const RANGE_ENDPOINTS = { notes: ['mn', 'mx'], guitar: ['fm', 'fx'], chroma: ['lo', 'hi'], 'rhythm-analyzer': ['mn', 'mx'] };
+const RANGE_ENDPOINTS = { notes: ['mn', 'mx'], 'live-staff': ['mn', 'mx'], guitar: ['fm', 'fx'], chroma: ['lo', 'hi'], 'rhythm-analyzer': ['mn', 'mx'] };
 // The Rhythm Analyzer keeps Max BPM >= 1.25 x Min BPM so the tempo search range stays
 // non-degenerate (see normalizeParams).
 const RANGE_MIN_RATIO = { 'rhythm-analyzer': 1.25 };
@@ -155,7 +155,8 @@ export class VisualizerEditor {
         view.stage.addEventListener('keydown', event => this.onStageKeyDown(event));
         document.addEventListener?.('keyup', event => {
             if (event.code === 'Space' || event.key === ' ') this.setHandTool(false);
-            if (this.open && !this.dragging && !event.target?.matches?.('.visualizer-field input[type="number"]')) this.view.commitPending();
+            if (this.open && !this.dragging && event.key.startsWith('Arrow') &&
+                !event.target?.matches?.('.visualizer-field input')) this.view.commitPending();
         });
         globalThis.addEventListener?.('blur', () => { this.setHandTool(false); this.endDrag(); });
         this.updateZoomControls();
@@ -290,7 +291,8 @@ export class VisualizerEditor {
         this.applyBulkEdit(rangeEndpoint);
         this.view.changed(continuing || !!this.dragging || !!this.inputActive);
         if (structural) this.render();
-        this.updateSelection();
+        // Inspector value changes leave the overlay geometry and selection intact.
+        if (!this.inputActive) this.updateSelection();
     }
     refresh() { this.render(); this.updateSelection(); }
     // With several items of one type selected, the panel edits the first one and its changes are copied to the others.
@@ -654,7 +656,7 @@ export class VisualizerEditor {
         const properties = this.group(this.root, this.t('visualizer.properties', 'Properties'));
         if (VISUAL_TYPES.includes(item.type) && !['midi', 'midi-event-list'].includes(item.type)) {
             const channels = [['', '1–2'], ['L', 'L'], ['R', 'R'], ...Array.from({ length: 7 }, (_, i) => [`${i * 2 + 3}${i * 2 + 4}`, `${i * 2 + 3}–${i * 2 + 4}`]), ...Array.from({ length: 16 }, (_, i) => [`${i + 1}`, `${i + 1}`])];
-            const midiMode = ['notes', 'drums', 'guitar'].includes(item.type) &&
+            const midiMode = ['notes', 'live-staff', 'drums', 'guitar'].includes(item.type) &&
                 item.params.preferMidi !== false && this.hasFileMidi();
             this.field(properties, this.t('visualizer.channel', 'Channel'), 'select', item.channel || '', value => { item.channel = value || null; this.changed(); }, { values: channels, disabled: midiMode });
         }
@@ -867,11 +869,12 @@ export class VisualizerEditor {
             return;
         }
         const analogMeter = item.type === 'analog-meter';
-        const supportsMidi = ['notes', 'drums', 'guitar', 'rhythm-analyzer'].includes(item.type);
+        const supportsMidi = ['notes', 'live-staff', 'drums', 'guitar', 'rhythm-analyzer'].includes(item.type);
         const midiMode = supportsMidi && params.preferMidi !== false && this.hasFileMidi();
         if (supportsMidi) this.field(parent, this.t('visualizer.param.preferMidi', 'Prefer MIDI'), 'checkbox',
             params.preferMidi !== false, value => { params.preferMidi = value; this.changed(true); });
         const rhythm = item.type === 'rhythm-analyzer';
+        const staff = item.type === 'live-staff';
         const guitar = item.type === 'guitar';
         const drums = item.type === 'drums';
         const lyrics = item.type === 'lyrics';
@@ -884,7 +887,7 @@ export class VisualizerEditor {
             this.changed((analogMeter && ['md', 'sc', 'de', 'dc'].includes(key)) || (item.type === 'stereo' && key === 'dm') || key === 'pk' || (guitar && key === 'ro') || key === 'lyricsView' || key === 'lyricsMotion' || key === 'lyricsPart' ||
                 (item.type === 'midi' && ['showControllers', 'knobStyle', 'flashChanges', 'keyboardColor', 'showKeyboard', 'showLevel'].includes(key)));
         };
-        const disabled = key => (midiMode && item.type === 'guitar' && ['th', 'cf'].includes(key)) ||
+        const disabled = key => (midiMode && (guitar || staff) && ['th', 'cf', 'pitchContour'].includes(key)) ||
             (analogMeter && params.md === 'Custom' && key !== 'md' && !(window.AnalogMeterPlugin?.isParameterActive(key, params) ?? true));
         const select = (key, label, values) => this.field(parent, this.t(`visualizer.param.${key}`, label), 'select', params[key], value => update(key, value), { values, disabled: disabled(key) });
         const orientation = () => select('orientation', 'Orientation', [
@@ -1093,11 +1096,24 @@ export class VisualizerEditor {
             check('showLevelValues', 'Level values');
             range('cf', 'Fall Time', 0, 5, 0.05, 's');
             peakControls();
-        } else if (item.type === 'notes') {
-            select('pr', 'Pitch Resolution', [['Semitone', this.t('visualizer.paramChoice.Semitone', '1/12 Octave')], ['High', this.t('visualizer.paramChoice.High', 'High')]]);
-            select('ly', 'Layout', [['Horizontal', this.t('visualizer.paramChoice.Horizontal', 'Horizontal')], ['Vertical', this.t('visualizer.paramChoice.Vertical', 'Vertical')]]);
+        } else if (item.type === 'notes' || staff) {
+            if (staff) {
+                select('staff', 'Staff', ['grand', 'continuous', 'treble', 'bass'].map(key => [key, this.t(`visualizer.staff.${key}`, key)]));
+                select('spelling', 'Accidentals', [['auto', this.t('visualizer.staff.auto', 'Automatic')],
+                    ['signature', this.t('visualizer.staff.signature', 'Key signature')], ['sharp', '♯'], ['flat', '♭']]);
+                range('th', 'Threshold', 0.1, 0.9, 0.05, '%', 100);
+                range('headSize', 'Notehead size', 60, 130, 5, '%');
+                range('trailWidth', 'Sustain line width', 0, 200, 5, '%');
+                check('pitchContour', 'Pitch contour');
+                check('chordLane', 'Scrolling chord names');
+                range('staffOpacity', 'Staff line opacity', 0, 100, 5, '%');
+                check('playhead', 'Playhead');
+            } else {
+                select('pr', 'Pitch Resolution', [['Semitone', this.t('visualizer.paramChoice.Semitone', '1/12 Octave')], ['High', this.t('visualizer.paramChoice.High', 'High')]]);
+                select('ly', 'Layout', [['Horizontal', this.t('visualizer.paramChoice.Horizontal', 'Horizontal')], ['Vertical', this.t('visualizer.paramChoice.Vertical', 'Vertical')]]);
+                check('ck', 'Chords & Key');
+            }
             check('vl', 'Volume');
-            check('ck', 'Chords & Key');
             range('ts', 'Time Span', 1, 10, 1, 's');
             const noteSliders = {};
             for (const [key, label] of [['mn', 'Lowest note'], ['mx', 'Highest note']]) {
@@ -1112,6 +1128,7 @@ export class VisualizerEditor {
                 }, { min: 21, max: 108, step: 1, unit: 'MIDI',
                     format: value => String(Math.round(value)), hint: value => midiNoteName(Math.round(value)) });
             }
+            if (staff) return;
             check('kb', 'Keyboard');
             // 100% is half the length of real piano keys; 200% is the real proportion.
             range('kl', 'Keyboard Length', 50, 200, 5, '%');
@@ -1265,7 +1282,7 @@ export class VisualizerEditor {
 
     palette(parent, palette, itemType = null, disabled = false, preferMidi = true, title = this.t('visualizer.palette', 'Palette')) {
         const group = title === null ? parent : this.group(parent, title);
-        const octave = itemType === 'notes' || itemType === 'guitar' || itemType === 'chroma';
+        const octave = itemType === 'notes' || itemType === 'live-staff' || itemType === 'guitar' || itemType === 'chroma';
         if (itemType) {
             const labels = {
                 solid: this.t('visualizer.solid', 'Solid'),

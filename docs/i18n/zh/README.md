@@ -191,7 +191,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 桌面应用首次启动时，窗口会最大化。之后启动时，会恢复上次的窗口大小、位置和最大化状态。
 
-首次启动时，简短的导览会介绍在哪里播放音乐、添加效果和调整声音。你可以随时通过设置菜单中的 **查看界面导览** 再次查看，也可以从桌面应用的 **帮助** 菜单或移动端的菜单按钮打开。
+首次启动时，简短的导览会介绍在哪里播放音乐、添加效果和调整声音。你可以随时通过设置菜单中的 **查看界面导览** 再次查看，也可以从桌面应用的 **帮助** 菜单或移动端的“更多”打开。
 
 ### 构建效果链
 
@@ -208,7 +208,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
    - 按住 Shift 点击 Section 效果，可展开/收起该分段内的所有效果
    - 按住 Shift 点击其他效果，可展开/收起除 Analyzer 分类外的所有效果
    - 按住 Ctrl 点击，可展开/收起所有效果
-   - 在移动端，打开 **效果** 选项卡，从菜单按钮中选择 **全部收起** 或 **全部展开**
+   - 在移动端，打开 **效果** 选项卡，从“更多”中选择 **全部收起** 或 **全部展开**
 6. 使用 **ON** 按钮旁通单个效果
 7. 点击 ? 按钮可在新标签页中打开详细文档
 8. 使用 × 按钮删除效果
@@ -234,7 +234,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 您可以欣赏基于当前播放音乐的可视化效果。
 
-可从电脑端页眉、移动端 **播放器** 选项卡或桌面应用的 **视图** 菜单打开 **Visualizer**。选择内置布局，或点击 **Edit** 自由排布音频图表、封面与曲目信息。修改会立即生效，并在下次启动时恢复；如需保存命名副本，请使用预设对话框。将鼠标移到画面上或轻点画面并选择 **⛶** 可铺满应用窗口。有关编辑、效果和显示选项，请参阅 [Visualizer 指南](visualizer.md)。
+可从电脑端页眉、移动端 **Visualizer** 选项卡或桌面应用的 **视图** 菜单打开 **Visualizer**。选择内置布局，或点击 **Edit** 自由排布音频图表、封面与曲目信息。修改会立即生效，并在下次启动时恢复；如需保存命名副本，请使用预设对话框。将鼠标移到画面上或轻点画面并选择 **⛶** 可铺满应用窗口。有关编辑、效果和显示选项，请参阅 [Visualizer 指南](visualizer.md)。
 
 ### 使用预设
 
@@ -397,6 +397,8 @@ Microsoft Store 版通过 Microsoft Store 获取更新。在 **设置 > 配置..
 
 用麦克风检查音响系统的频率响应、脉冲响应、失真和衰减，并生成可导入 EffeTune 的校正 EQ；请参阅[声学特性测量](measurement.md)和 [Pipeline Analyzer 指南](pipeline-analyzer.md)。
 
+用手机的运动传感器测量扬声器或搁板的振动，并比较安装隔振垫前后的结果。
+
 ### 房间声学调校
 
 实际挪动音箱或座位前，可用[房间声学调校](room-tuning.md)比较摆位与声学处理的效果。
@@ -550,10 +552,12 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Doppler Distortion | 模拟因扬声器振膜微动引起的自然动态音色变化 | [详情](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | 进行频率平移、环形调制或理发杆式频移 | [详情](plugins/modulation.md#frequency-shifter) |
 | Modulation | Just Intonation | 将练习录音和 MIDI 伴奏的音程调整得更接近纯律 | [详情](plugins/modulation.md#just-intonation) |
+| Modulation | Mode Swap | 对比同一录音在大调和小调下的听感 | [详情](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | 以经典或理发杆式扫频产生移动的峰和陷波 | [详情](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | 在不改变速度的情况下升高或降低音乐音高 | [详情](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 减少相位伪影，更细致地升高或降低音高 | [详情](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | 结合高音号角与低音鼓的独立旋转 | [详情](plugins/modulation.md#rotary-speaker) |
+| Modulation | Swing | 在保持音高的同时提前或推迟反拍 | [详情](plugins/modulation.md#swing) |
 | Modulation | Tremolo | 基于音量的调制效果 | [详情](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | 加入轻微磁带或唱片式音高摇摆，营造复古特性 | [详情](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | 学习音频预测，用于提取残差或生成不断变化的共鸣声 | [详情](plugins/resonator.md#adaptive-prediction) |
@@ -567,6 +571,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Reverb    | Dattorro Plate Reverb | 基于Dattorro算法的经典板式混响 | [详情](plugins/reverb.md#dattorro-plate-reverb) |
 | Reverb    | FDN Reverb | 反馈延迟网络混响，产生丰富密集的混响纹理 | [详情](plugins/reverb.md#fdn-reverb) |
 | Reverb    | IR Reverb | 使用导入房间和设备脉冲响应的卷积混响 | [详情](plugins/reverb.md#ir-reverb) |
+| Reverb    | Room Tuning Reverb | 试听已保存房间中主座位的预测混响 | [详情](plugins/reverb.md#room-tuning-reverb) |
 | Reverb    | RS Reverb | 具有自然扩散的随机散射混响 | [详情](plugins/reverb.md#rs-reverb) |
 | Saturation| Bandwidth Extender | 在检测或指定的截止频率以上生成高频内容 | [详情](plugins/saturation.md#bandwidth-extender) |
 | Saturation| Bass Extender | 从合适的低频内容生成低一个八度的低音 | [详情](plugins/saturation.md#bass-extender) |
@@ -584,6 +589,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Multiband Balance | 5 频段频率相关立体声平衡控制 | [详情](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | 按 L/R 相位差和 Balance 选择并提升或衰减频率成分 | [详情](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | 将声音分为 Direct、Diffuse 和 Residual，以便灵活进行多通道路由 | [详情](plugins/spatial.md#spatial-mapper) |
+| Spatial   | Speaker Virtualizer | 用耳机模拟前方一对立体声扬声器的听感 | [详情](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | 从极性互换的立体声经单声道到增强立体声，控制声场宽度 | [详情](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | （已安装的插件） | 在桌面版中使用原生音频驱动程序运行已安装的 VST 3 效果器和 VST 3 乐器。VST is a registered trademark of Steinberg Media Technologies GmbH. | [详情](vst3.md) |
 | Others    | Distortion Correction | 根据在 EffeTune 中对自己扬声器的测量结果降低扬声器失真 | [详情](plugins/others.md#distortion-correction) |

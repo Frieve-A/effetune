@@ -1,6 +1,6 @@
 import { applyMidiEvent, createMidiChannels, midiChannelPitch, midiBeatAt } from '../midi/smf-timeline.js';
 
-export const MIDI_VISUALIZER_TYPES = ['notes', 'drums', 'guitar', 'rhythm-analyzer', 'midi'];
+export const MIDI_VISUALIZER_TYPES = ['notes', 'live-staff', 'drums', 'guitar', 'rhythm-analyzer', 'midi'];
 // An open live input is a performance only while a note sounds or within the input
 // state's 10-second trail after one; a silent port leaves Prefer MIDI displays on audio.
 export const hasMidiPerformance = presentation => presentation?.hasMidi === true && (!presentation.live ||
@@ -44,7 +44,7 @@ export function inferMidiChord(notes) {
     return null;
 }
 
-/** One song-owned clock and state projection, shared by all four displays. */
+/** One song-owned clock and state projection, shared by the MIDI displays. */
 export class MidiVisualizerAdapter {
     reset(presentation) {
         // Checkpoint generations restart note projection without changing the song's beat history.

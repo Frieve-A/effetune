@@ -191,9 +191,10 @@ Build directories are created below the repository-root `out/dsp/` directory.
 Native hosts using `core/engine.h` can prepare slot 0 assets while the pipeline
 continues running. The supported effects are 5-Band FIR PEQ, Bass Management,
 Crosstalk Cancellation, FIR Crossover, Group Delay EQ, Group Delay PEQ,
-Headphone EQ, IR Reverb, Room EQ, SFZ Note Player, SoundFont Player, and
-Speaker Distortion Correction. The Engine remains single-owner. The host
-provides the synchronized handoff. The C ABI and legacy asset API are unchanged.
+Headphone EQ, IR Reverb, Room EQ, SFZ Note Player, SoundFont Player,
+Speaker Distortion Correction, and Speaker Virtualizer. The Engine remains
+single-owner. The host provides the synchronized handoff. The C ABI and
+legacy asset API are unchanged.
 
 1. On the Engine owner, between blocks, call
    `captureInstanceAssetSnapshot(instance, 0, snapshot)` for each new load or

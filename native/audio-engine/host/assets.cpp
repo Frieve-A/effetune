@@ -220,10 +220,10 @@ public:
     soundfont_ = settings.type == "SoundFontPlayerPlugin";
     sampler_ = soundfont_ || settings.type == "SFZNotePlayerPlugin";
     budget_ = p_.availableAssetBytes(id_, slot_);
-    constexpr std::string_view firTypes[]{"BassManagementPlugin", "FIRCrossoverPlugin",
-                                          "FiveBandFIRPEQPlugin", "GroupDelayEqPlugin",
-                                          "GroupDelayPEQPlugin",  "CrosstalkCancellationPlugin",
-                                          "HeadphoneEQPlugin",    "RoomEqPlugin"};
+    constexpr std::string_view firTypes[]{
+        "BassManagementPlugin", "FIRCrossoverPlugin",  "FiveBandFIRPEQPlugin",
+        "GroupDelayEqPlugin",   "GroupDelayPEQPlugin", "CrosstalkCancellationPlugin",
+        "HeadphoneEQPlugin",    "RoomEqPlugin",        "SpeakerVirtualizerPlugin"};
     dryCount_ = asset && !asset->replayEpoch && !slot_ && routed() &&
                         (p_.assetState(id_, slot_) & 255u) == ET_ASSET_STATE_ACTIVE &&
                         std::find(std::begin(firTypes), std::end(firTypes), settings.type) !=

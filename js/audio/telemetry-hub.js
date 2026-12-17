@@ -31,7 +31,8 @@ export const TelemetryFrameType = Object.freeze({
     TAP_SFZ_VOICES: 30,
     TAP_SFZ_SCRIPT_MESSAGE: 33,
     TAP_SFZ_KEYSWITCHES: 34,
-    TAP_SOUNDFONT_MIXER: 35
+    TAP_SOUNDFONT_MIXER: 35,
+    TAP_KEY_STATUS: 36
 });
 
 function defaultWarning(message) {

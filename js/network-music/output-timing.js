@@ -7,14 +7,16 @@ export const L0_MAX_MS = 6000;
 export const MAX_TRIM_MS = 2000;
 const MAX_SYNC_DELAY_MS = L0_MAX_MS + MAX_TRIM_MS;
 const DELAY_TRANSITION_FRAMES = 256;
-export const framesForMs = ms => Math.round(ms * SAMPLE_RATE / 1000);
-const msForFrames = frames => frames * 1000 / SAMPLE_RATE;
+export const framesForMs = (ms, rate = SAMPLE_RATE) => Math.round(ms * rate / 1000);
+const msForFrames = (frames, rate = SAMPLE_RATE) => frames * 1000 / rate;
 export const cappedDelay = ms => Math.max(0, Math.min(MAX_SYNC_DELAY_MS, ms));
 
 // Fixed-length interleaved delay line. The first `frames` frames of output are
 // silence, so trimmed audio is never sent ahead of real time.
 export class DelayLine {
-  constructor(frames) {
+  constructor(frames, sampleRate = SAMPLE_RATE, bitDepth = 16) {
+    this.sampleRate = sampleRate;
+    this.Samples = bitDepth === 24 ? Int32Array : Int16Array;
     this.buffer = null;
     this.frames = 0;
     this.appliedFrames = 0;
@@ -25,9 +27,9 @@ export class DelayLine {
     this.setDelay(frames);
   }
   setDelay(frames, smooth = false) {
-    const capacity = smooth ? framesForMs(MAX_SYNC_DELAY_MS) : frames;
+    const capacity = smooth ? framesForMs(MAX_SYNC_DELAY_MS, this.sampleRate) : frames;
     if (capacity !== this.capacity) {
-      const next = capacity ? new Int16Array((capacity + 1) * CHANNELS) : null;
+      const next = capacity ? new this.Samples((capacity + 1) * CHANNELS) : null;
       if (this.buffer && next) {
         const count = Math.min(capacity, this.capacity) * CHANNELS;
         const end = this.position;
@@ -61,7 +63,7 @@ export class DelayLine {
     }
     const buffer = this.buffer;
     if (!buffer) return input;
-    const output = this.frames || this.remaining ? new Int16Array(input.length) : input;
+    const output = this.frames || this.remaining ? new this.Samples(input.length) : input;
     const length = buffer.length;
     const delay = this.frames * CHANNELS;
     const previousDelay = this.appliedFrames * CHANNELS;
@@ -98,12 +100,12 @@ export function planOutputDelays({ includesLocal, localMs, localTrimMs, targets 
   let arrivalMs = 0;
   for (const target of targets.values()) {
     const requested = goal - target.fallbackMs + target.trimMs;
-    target.frames = framesForMs(cappedDelay(requested));
+    target.frames = framesForMs(cappedDelay(requested), target.delay?.sampleRate);
     const applied = target.delay?.appliedFrames;
     target.state = requested > MAX_SYNC_DELAY_MS || localLimited ? 'limited' : target.known &&
       applied === target.frames && !target.delay.remaining && target.delay.nextFrames === null && (!includesLocal || localMs !== null) ? 'synced' : 'unmeasured';
     measured &&= target.state === 'synced';
-    if (target.known && Number.isFinite(applied)) arrivalMs = Math.max(arrivalMs, target.fallbackMs + msForFrames(applied));
+    if (target.known && Number.isFinite(applied)) arrivalMs = Math.max(arrivalMs, target.fallbackMs + msForFrames(applied, target.delay.sampleRate));
   }
   return { goal, localDelayMs: cappedDelay(requestedLocalMs), targets, measured, arrivalMs: measured ? arrivalMs : null };
 }
@@ -113,7 +115,7 @@ export function packetSourceTiming(message, route, now) {
   if (!route || route.revision !== routeRevision || (routeRevisionEnd !== undefined && routeRevisionEnd !== routeRevision) ||
       !Number.isFinite(contextFrame) || contextFrame < 0 || !Number.isFinite(contextSampleRate) ||
       contextSampleRate < 8000 || contextSampleRate > 384000 ||
-      !Number.isFinite(contextFrameStep) || Math.abs(contextFrameStep - contextSampleRate / SAMPLE_RATE) > 0.01) return null;
+      !Number.isFinite(contextFrameStep) || Math.abs(contextFrameStep - contextSampleRate / (message.sampleRate ?? SAMPLE_RATE)) > 0.01) return null;
   const firstFrameTimeMs = route.frameTimeMs + (contextFrame - route.contextFrame) * 1000 / contextSampleRate;
   if (Math.abs(now - route.frameTimeMs) > FEEDBACK_FRESHNESS_MS || firstFrameTimeMs > now + route.clockUncertaintyMs ||
       now - firstFrameTimeMs > FEEDBACK_FRESHNESS_MS) return null;

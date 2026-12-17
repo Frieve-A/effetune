@@ -101,13 +101,13 @@ test('gateway PCM renders in order and reports consumed frames from each connect
   async function startWithBlocks(values) {
     const feed = once(stream, 'connected', { signal: t.signal }).then(() => {
       for (const [index, value] of values.entries()) {
-        const block = new Int16Array(BLOCK_FRAMES * 2);
+        const block = new (stream.bitDepth === 24 ? Int32Array : Int16Array)(BLOCK_FRAMES * 2);
         for (let sample = 0; sample < block.length; sample += 2) {
           block[sample] = value;
           block[sample + 1] = -value / 2;
         }
         stream.write(block, [{ offset: 0, frames: BLOCK_FRAMES, firstFrameTimeMs: now - 20,
-          frameDurationMs: 1000 / LIVE_SAMPLE_RATE, revision: index + 1, delayFrames: 0, uncertaintyMs: 0 }]);
+          frameDurationMs: 1000 / stream.sampleRate, revision: index + 1, delayFrames: 0, uncertaintyMs: 0 }]);
       }
     });
     const [started] = await Promise.all([live.start(entry), feed]);
@@ -163,5 +163,14 @@ test('gateway PCM renders in order and reports consumed frames from each connect
   assert.notEqual(secondReport.connectionId, report.connectionId);
   assert.equal(secondReport.routeRevision, 1);
   assert.equal(await gateway.requestLiveFeedback({ sessionId: token, connectionId: report.connectionId }), null);
+  await stopAndCheck();
+
+  stream.sampleRate = 192000;
+  stream.bitDepth = 24;
+  await startWithBlocks(Array(12).fill(257));
+  const hires = [new Float32Array(512), new Float32Array(512)];
+  processor.process([], [hires]);
+  assert.ok(Math.abs(hires[0][400] - 257 / 8388608) < 1e-10);
+  assert.ok(Math.abs((await live.position()).positionFrames - 2048) < 0.1);
   await stopAndCheck();
 });

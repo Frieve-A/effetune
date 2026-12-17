@@ -8,31 +8,41 @@ namespace {
 unsigned outputCapacity(unsigned inputRate, unsigned maxFrames) {
   if (inputRate < 8000 || inputRate > 384000 || !maxFrames || maxFrames > 32768)
     throw std::invalid_argument("Invalid network output format");
-  return static_cast<unsigned>(
-             std::ceil(double(maxFrames) * NetworkPacket::sampleRate / inputRate)) +
-         2;
+  return static_cast<unsigned>(std::ceil(double(maxFrames) * 192000 / inputRate)) + 2;
 }
-std::int16_t quantize(float value) noexcept {
+template <typename T> T quantize(float value) noexcept {
   if (!std::isfinite(value))
     return 0;
   const double sample = std::clamp(value, -1.f, 1.f);
-  return static_cast<std::int16_t>(std::floor(sample * (sample < 0 ? 32768. : 32767.) + 0.5));
+  if constexpr (sizeof(T) == 2)
+    return static_cast<T>(std::floor(sample * (sample < 0 ? 32768. : 32767.) + 0.5));
+  return static_cast<T>(std::min(std::floor(sample * 8388608. + 0.5), 8388607.));
 }
 } // namespace
 
 NetworkSender::NetworkSender(unsigned sampleRate, unsigned maxFrames)
     : sampleRate_(sampleRate), maxFrames_(maxFrames),
-      maxConverted_(outputCapacity(sampleRate, maxFrames)),
-      converter_(2, sampleRate, NetworkPacket::sampleRate), input_(2 * maxFrames_),
-      converted_(2 * maxConverted_) {}
+      maxConverted_(outputCapacity(sampleRate, maxFrames)), input_(2 * maxFrames_),
+      converted_(2 * maxConverted_) {
+  // Switching formats on the audio thread must never allocate or build a filter.
+  for (std::size_t i = 0; i < rates.size(); ++i)
+    if (rates[i] != sampleRate)
+      converters_[i].emplace(2, sampleRate, rates[i]);
+}
 
-void NetworkSender::setAttached(bool attached) noexcept {
+void NetworkSender::setAttached(bool attached, unsigned rate, unsigned bits) noexcept {
+  auto it = std::find(rates.begin(), rates.end(), rate);
+  if (it == rates.end())
+    it = rates.begin();
+  outputRate_ = *it;
+  bits_ = bits == 24 ? 24 : 16;
+  auto &converter = converters_[it - rates.begin()];
+  converter_ = converter ? &*converter : nullptr;
   attached_ = attached;
   sending_ = false;
   ++epoch_;
   sourceFrame_ = fill_ = outstanding_ = 0;
   credits_.fill({});
-  converter_.reset();
 }
 
 void NetworkSender::stopSending() noexcept {
@@ -60,16 +70,28 @@ void NetworkSender::render(const float *left, const float *right, unsigned frame
   }
   if (!sending_) {
     sending_ = true;
-    converter_.reset();
-    nextContextFrame_ = static_cast<double>(contextFrame) - converter_.delayInputFrames();
+    if (converter_)
+      converter_->reset();
+    nextContextFrame_ =
+        static_cast<double>(contextFrame) - (converter_ ? converter_->delayInputFrames() : 0.);
     origin_ = contextFrame;
   }
-  std::copy_n(left, frames, input_.data());
-  std::copy_n(right ? right : left, frames, input_.data() + maxFrames_);
-  const auto result = converter_.process(input_.data(), maxFrames_, frames, converted_.data(),
-                                         maxConverted_, maxConverted_);
-  const double step = converter_.inputPerOutput();
-  for (std::size_t i = 0; i < result.produced; ++i, nextContextFrame_ += step) {
+  if (!right)
+    right = left;
+  std::size_t count = frames;
+  double step = 1;
+  if (converter_) {
+    std::copy_n(left, frames, input_.data());
+    std::copy_n(right, frames, input_.data() + maxFrames_);
+    count = converter_
+                ->process(input_.data(), maxFrames_, frames, converted_.data(), maxConverted_,
+                          maxConverted_)
+                .produced;
+    step = converter_->inputPerOutput();
+    left = converted_.data();
+    right = left + maxConverted_;
+  }
+  for (std::size_t i = 0; i < count; ++i, nextContextFrame_ += step) {
     if (nextContextFrame_ < static_cast<double>(origin_))
       continue;
     const auto cursor = write_.load(std::memory_order_relaxed);
@@ -84,11 +106,18 @@ void NetworkSender::render(const float *left, const float *right, unsigned frame
       packet.contextFrame = nextContextFrame_;
       packet.contextFrameStep = step;
       packet.contextSampleRate = sampleRate_;
+      packet.sampleRate = outputRate_;
+      packet.bitDepth = bits_;
       packet.routeRevision = revision;
     }
     packet.routeRevisionEnd = revision;
-    packet.pcm[2 * fill_] = quantize(converted_[i]);
-    packet.pcm[2 * fill_ + 1] = quantize(converted_[maxConverted_ + i]);
+    if (bits_ == 24) {
+      packet.pcm24[2 * fill_] = quantize<std::int32_t>(left[i]);
+      packet.pcm24[2 * fill_ + 1] = quantize<std::int32_t>(right[i]);
+    } else {
+      packet.pcm[2 * fill_] = quantize<std::int16_t>(left[i]);
+      packet.pcm[2 * fill_ + 1] = quantize<std::int16_t>(right[i]);
+    }
     if (++fill_ == NetworkPacket::frames) {
       for (auto &item : credits_)
         if (!item.used) {

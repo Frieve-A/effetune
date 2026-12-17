@@ -7,7 +7,9 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
 import java.net.URL;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -42,7 +44,6 @@ final class LivePcmInput {
         connection.setRequestProperty("Accept", NetworkStreamServer.PCM);
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(10000);
-        engine.setLiveInput(true);
     }
 
     void start() { reader = READERS.submit(this::receive); }
@@ -54,19 +55,34 @@ final class LivePcmInput {
             if (connection.getResponseCode() != 200 || !NetworkStreamServer.PCM.equals(connection.getContentType())
                     || connectionId == null || !connectionId.matches("[0-9a-f]{32}"))
                 throw new IOException("Invalid live PCM response");
+            String format = connection.getHeaderField("X-EffeTune-Live-Format");
+            if (format == null) format = "44100/16";
+            if (!format.matches("(44100|48000|88200|96000|176400|192000)/(16|24)"))
+                throw new IOException("Invalid live PCM format");
+            int stride = format.endsWith("/24") ? 8 : 4;
+            int rate = Integer.parseInt(format.split("/")[0]);
+            // Only control may switch the native graph. A close can win while the HTTP reader waits.
+            FutureTask<Void> configure = new FutureTask<>(() -> {
+                if (!closed) engine.setLiveInput(rate);
+                return null;
+            });
+            if (!control.post(configure)) return;
+            configure.get();
+            if (closed) return;
             try (InputStream stream = connection.getInputStream()) {
-                byte[] bytes = new byte[4096 * 4];
+                byte[] bytes = new byte[4096 * stride];
+                java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
                 float[] pcm = new float[4096 * 2];
                 int carry = 0;
                 boolean announced = false;
                 while (!closed) {
                     int n = stream.read(bytes, carry, bytes.length - carry);
                     if (n < 0) break;
-                    int size = n + carry, frames = size / 4;
+                    int size = n + carry, frames = size / stride;
                     for (int i = 0; i < frames * 2; i++)
-                        pcm[i] = ((bytes[2 * i] & 255) | bytes[2 * i + 1] << 8) / 32768f;
-                    carry = size % 4;
-                    System.arraycopy(bytes, frames * 4, bytes, 0, carry);
+                        pcm[i] = stride == 8 ? buffer.getInt(i * 4) / 8388608f : buffer.getShort(i * 2) / 32768f;
+                    carry = size % stride;
+                    System.arraycopy(bytes, frames * stride, bytes, 0, carry);
                     if (frames == 0) continue;
                     int credit = 0;
                     while (!closed && (credit = write(pcm, frames)) == 0) Thread.sleep(4);
@@ -77,7 +93,7 @@ final class LivePcmInput {
                     }
                 }
             }
-        } catch (IOException | InterruptedException | RuntimeException error) {
+        } catch (IOException | InterruptedException | ExecutionException | RuntimeException error) {
             if (!closed) Log.d("EffeTuneNetwork", "Live PCM reader ended", error);
         } finally {
             connection.disconnect();
@@ -100,7 +116,7 @@ final class LivePcmInput {
         synchronized (this) { closed = true; }
         if (reader != null) reader.cancel(true);
         connection.disconnect();
-        engine.setLiveInput(false);
+        engine.setLiveInput(0);
         reply(null);
     }
 }

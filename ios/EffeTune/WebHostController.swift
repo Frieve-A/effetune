@@ -37,6 +37,7 @@ final class WebHostController: UIViewController, WKNavigationDelegate, WKUIDeleg
     lazy var services = IOSServices(presenter: self, emit: { [weak self] in self?.emit($0, $1) })
     private lazy var audio = AudioSession(emit: { [weak self] in self?.emit($0, $1) })
     private lazy var measurement = IOSMeasurementHost(emit: { [weak self] in self?.emit($0, $1) })
+    private var motion: IOSMotionCapture?
     private lazy var nativeEngine = IOSAudioEngineHost(audio: audio, catalog: { [weak self] in self?.audioUnits.catalog() ?? [:] }, emit: { [weak self] in self?.emit($0, $1) })
     private lazy var midi = MidiHost(emit: { [weak self] in self?.emit($0, $1) })
     private lazy var output = IOSNetworkOutput(emit: { [weak self] in self?.emit($0, $1) })
@@ -44,6 +45,8 @@ final class WebHostController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private lazy var audioUnits = AudioUnits(presenter: self, emit: { [weak self] in self?.emit($0, $1) })
     override func viewDidLoad() {
         super.viewDidLoad()
+        NotificationCenter.default.addObserver(self, selector: #selector(stopMotion),
+                                               name: UIApplication.didEnterBackgroundNotification, object: nil)
         view.backgroundColor = .black
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
@@ -163,14 +166,31 @@ final class WebHostController: UIViewController, WKNavigationDelegate, WKUIDeleg
                                     arguments: ["event": event, "data": data], in: nil, in: .page, completionHandler: nil)
     }
 
+    @objc private func stopMotion() { motion = nil }
+
     fileprivate func handle(_ command: String, _ payload: [String: Any]) async throws -> Any {
         if command.hasPrefix("engine.") {
             let path = browser.url?.path
             guard path == "/effetune.html" || path == "/features/effetune_bench.html" else { throw HostError.invalid }
             return try await nativeEngine.handle(command, payload, benchmark: path == "/features/effetune_bench.html")
         }
-        if command.hasPrefix("measurement.") {
+        if command.hasPrefix("measurement.") || command.hasPrefix("motion.") {
             guard browser.url?.path == "/features/measurement/measurement.html" else { throw HostError.invalid }
+            if command.hasPrefix("motion.") {
+                guard payload.isEmpty else { throw HostError.invalid }
+                switch command {
+                case "motion.start":
+                    stopMotion()
+                    guard UIApplication.shared.applicationState == .active else { throw HostError.unavailable }
+                    motion = try IOSMotionCapture()
+                case "motion.read":
+                    guard let motion else { throw HostError.unavailable }
+                    return ["samples": try motion.read()]
+                case "motion.stop": stopMotion()
+                default: throw HostError.invalid
+                }
+                return [String: Any]()
+            }
             return try await measurement.handle(String(command.dropFirst("measurement.".count)), payload)
         }
         if command.hasPrefix("midi.") { return try midi.handle(command, payload) }
@@ -245,6 +265,7 @@ final class WebHostController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        stopMotion()
         IOSPlaybackStages.shared.reset()
         nativeEngine.reset()
         measurement.reset()
@@ -258,6 +279,7 @@ final class WebHostController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        stopMotion()
         IOSPlaybackStages.shared.reset()
         updateSharedFilesButton()
         nativeEngine.reset()

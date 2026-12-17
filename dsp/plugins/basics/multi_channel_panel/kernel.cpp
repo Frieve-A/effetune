@@ -98,7 +98,8 @@ public:
       double volume_db = static_cast<double>(params_.volume[channel]);
       if (!std::isfinite(volume_db))
         volume_db = 0.0;
-      const double target_gain = std::pow(10.0, volume_db / 20.0);
+      const double gain = std::pow(10.0, volume_db / 20.0);
+      const double target_gain = params_.invertPolarity[channel] != 0.0F ? -gain : gain;
       double delay_ms = static_cast<double>(params_.delay[channel]);
       if (!std::isfinite(delay_ms))
         delay_ms = 0.0;

@@ -95,6 +95,16 @@ void testNetworkSender() {
   for (unsigned i = 0; i < 16; ++i)
     render(false);
   require(!sender->pop(packet), "Paused or receiving session still sent PCM");
+
+  sender = std::make_unique<NetworkSender>(192000, 128);
+  sender->setAttached(true, 192000, 24);
+  left.fill(-1.f / 8388608);
+  right.fill(8388607.f / 8388608);
+  for (unsigned i = 0; i < 16; ++i)
+    render(true);
+  require(sender->pop(packet) && packet.sampleRate == 192000 && packet.bitDepth == 24 &&
+              packet.contextFrameStep == 1 && packet.pcm24[0] == -1 && packet.pcm24[1] == 8388607,
+          "Native 192 kHz PCM24 precision");
 }
 
 void testLoopbackSilence() {

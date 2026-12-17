@@ -59,10 +59,11 @@
             if (!window.__previewBefore) window.__previewBefore = before;
             if (!window.__previewUi) {
                 window.__previewUi = plugin.createUI();
+                // Keep the keyboard inside its display so its touch styles apply.
+                Object.assign(window.__previewUi.style, { position: 'fixed', left: '8px', top: '80px',
+                    bottom: '24px', width: '300px', overflowY: 'auto', zIndex: '2147483647' });
                 document.body.appendChild(window.__previewUi);
-                document.body.appendChild(plugin.canvas);
-                Object.assign(plugin.canvas.style, { position: 'fixed', left: '8px', top: '80px',
-                    width: '300px', height: '120px', zIndex: '2147483647' });
+                plugin.canvas.scrollIntoView({ block: 'center', behavior: 'instant' });
             }
             const canvas = plugin.canvas, rect = canvas.getBoundingClientRect();
             const { keys, edge, gutter } = plugin._graphLayout();
@@ -77,7 +78,7 @@
             check(window.__previewPlugin._previewMidi === -1, 'SFZ preview did not release');
             checkHistory(before, state, 'Preview changed canonical history/assets');
             check(!Object.hasOwn(window.__previewPlugin.getParameters(), 'pm'), 'Preview leaked into serialized state');
-            window.__previewPlugin.canvas.remove(); window.__previewUi.remove();
+            window.__previewUi.remove();
             delete window.__previewUi; delete window.__previewBefore;
             return { done: true };
         },

@@ -1,0 +1,31 @@
+{
+  "defaults": {
+    "channels": 2,
+    "params": { "cm": "indep", "lt": "128", "cr": "auto", "dw": 0, "de": false }
+  },
+  "cases": [
+    {
+      "id": "stereo-48000-full",
+      "stimulus": "imp",
+      "frames": 4096,
+      "sampleRate": 48000,
+      "blockSize": 63,
+      "asset": {
+        "slot": 0, "format": 1, "channels": 2, "frames": 1536, "topology": 2, "headBlock": 128, "rateDivider": 1,
+        "ir": { "kind": "sparse-decay-v1", "seed": 13211, "tapCount": 31 }
+      }
+    },
+    {
+      "id": "stereo-96000-half-mix",
+      "stimulus": "noise",
+      "frames": 4096,
+      "sampleRate": 96000,
+      "blockSize": 17,
+      "params": { "dw": -15, "de": true, "pd": 4 },
+      "asset": {
+        "slot": 0, "format": 1, "channels": 2, "frames": 768, "topology": 2, "headBlock": 128, "rateDivider": 2,
+        "ir": { "kind": "sparse-decay-v1", "seed": 13212, "tapCount": 23 }
+      }
+    }
+  ]
+}

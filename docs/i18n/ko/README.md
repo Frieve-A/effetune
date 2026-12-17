@@ -190,7 +190,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 데스크톱 앱은 처음 실행할 때 창이 최대화된 상태로 열립니다. 이후에는 이전 창 크기와 위치, 최대화 상태를 복원합니다.
 
-처음 실행하면 음악 재생, 이펙트 추가, 소리 조절에 필요한 화면 위치를 간단히 안내합니다. 설정 메뉴의 **화면 안내 보기**를 선택하면 언제든 다시 볼 수 있으며, 데스크톱 앱의 **도움말** 메뉴나 모바일의 메뉴 버튼에서도 열 수 있습니다.
+처음 실행하면 음악 재생, 이펙트 추가, 소리 조절에 필요한 화면 위치를 간단히 안내합니다. 설정 메뉴의 **화면 안내 보기**를 선택하면 언제든 다시 볼 수 있으며, 데스크톱 앱의 **도움말** 메뉴나 모바일의 ‘더 보기’에서도 열 수 있습니다.
 
 ### 이펙트 체인 구성하기
 
@@ -207,7 +207,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
    - Section 이펙트에서 Shift+클릭하면 해당 섹션 안의 모든 이펙트를 펼치거나 접습니다
    - 다른 이펙트에서 Shift+클릭하면 Analyzer 카테고리를 제외한 모든 이펙트를 일괄 펼치거나 접습니다
    - Ctrl+클릭하면 모든 이펙트를 일괄 펼치거나 접습니다
-   - 모바일에서는 **이펙트** 탭을 열고 메뉴 버튼에서 **모두 접기** 또는 **모두 펼치기**를 선택합니다
+   - 모바일에서는 **이펙트** 탭을 열고 ‘더 보기’에서 **모두 접기** 또는 **모두 펼치기**를 선택합니다
 6. **ON** 버튼으로 개별 이펙트를 바이패스합니다
 7. ? 버튼을 클릭하면 상세 문서를 새 탭에서 엽니다
 8. × 버튼으로 이펙트를 제거합니다
@@ -233,7 +233,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 재생 중인 음악에 맞춰 시각화를 즐길 수 있습니다.
 
-PC 헤더, 모바일 **플레이어** 탭 또는 데스크톱 앱 **보기** 메뉴에서 **Visualizer**를 엽니다. 기본 제공 레이아웃을 고르거나 **Edit**을 눌러 오디오 그래프, 앨범 아트, 곡 정보를 배치할 수 있습니다. 변경 사항은 즉시 적용되고 다음 실행 시에도 복원되며, 이름을 붙여 보관하려면 프리셋 대화상자에서 저장합니다. 화면 위에 마우스를 올리거나 탭한 뒤 **⛶**를 선택하면 앱 창을 가득 채웁니다. 편집, 효과, 표시 옵션은 [Visualizer 가이드](visualizer.md)를 참조하세요.
+PC 헤더, 모바일 **Visualizer** 탭 또는 데스크톱 앱 **보기** 메뉴에서 **Visualizer**를 엽니다. 기본 제공 레이아웃을 고르거나 **Edit**을 눌러 오디오 그래프, 앨범 아트, 곡 정보를 배치할 수 있습니다. 변경 사항은 즉시 적용되고 다음 실행 시에도 복원되며, 이름을 붙여 보관하려면 프리셋 대화상자에서 저장합니다. 화면 위에 마우스를 올리거나 탭한 뒤 **⛶**를 선택하면 앱 창을 가득 채웁니다. 편집, 효과, 표시 옵션은 [Visualizer 가이드](visualizer.md)를 참조하세요.
 
 ### 프리셋 사용하기
 
@@ -396,6 +396,8 @@ Microsoft Store 버전은 Microsoft Store를 통해 업데이트됩니다. **설
 
 마이크로 오디오 시스템의 주파수 응답, 임펄스 응답, 왜곡, 감쇠를 확인하고 EffeTune으로 가져올 수 있는 보정 EQ를 만들 수 있습니다. 자세한 내용은 [음향 특성 측정](measurement.md)과 [Pipeline Analyzer 가이드](pipeline-analyzer.md)를 참조하세요.
 
+휴대전화의 동작 센서로 스피커나 선반의 진동을 측정하고 방진 패드를 설치하기 전후의 결과를 비교할 수 있습니다.
+
 ### 룸 튜닝
 
 스피커나 좌석을 옮기기 전에 [룸 튜닝](room-tuning.md)으로 배치와 흡음재의 효과를 비교할 수 있습니다.
@@ -552,10 +554,12 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Doppler Distortion | 미세한 스피커 콘 움직임으로 인한 자연스럽고 동적인 사운드 변화를 시뮬레이션 | [세부 정보](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | 주파수 이동, 링 모듈레이션 또는 바버폴 시프트를 적용 | [세부 정보](plugins/modulation.md#frequency-shifter) |
 | Modulation | Just Intonation | 연습용 녹음이나 MIDI 반주의 음정을 순정률에 가깝게 조정 | [세부 정보](plugins/modulation.md#just-intonation) |
+| Modulation | Mode Swap | 같은 녹음을 장조와 단조로 바꾸어 들어 보기 | [세부 정보](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | 클래식 또는 바버폴 스윕으로 움직이는 피크와 노치를 생성 | [세부 정보](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | 템포를 바꾸지 않고 음악의 피치를 올리거나 내림 | [세부 정보](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 위상 아티팩트를 줄이면서 피치를 올리거나 내림 | [세부 정보](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | 혼과 드럼의 독립적인 회전을 결합 | [세부 정보](plugins/modulation.md#rotary-speaker) |
+| Modulation | Swing | 음높이를 유지하면서 뒷박을 앞당기거나 늦춤 | [세부 정보](plugins/modulation.md#swing) |
 | Modulation | Tremolo | 볼륨 기반 모듈레이션 이펙트 | [세부 정보](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | 테이프나 레코드 같은 은은한 피치 흔들림으로 빈티지한 느낌 추가 | [세부 정보](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | 오디오 예측을 학습하여 잔차를 추출하거나 변화하는 공명음을 만듭니다 | [세부 정보](plugins/resonator.md#adaptive-prediction) |
@@ -569,6 +573,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Reverb | Dattorro Plate Reverb | Dattorro 알고리즘 기반 클래식 플레이트 리버브 | [세부 정보](plugins/reverb.md#dattorro-plate-reverb) |
 | Reverb | FDN Reverb | 풍부하고 조밀한 리버브 질감을 만드는 Feedback Delay Network 리버브 | [세부 정보](plugins/reverb.md#fdn-reverb) |
 | Reverb | IR Reverb | 가져온 공간·장비 임펄스 응답을 사용하는 컨볼루션 리버브 | [세부 정보](plugins/reverb.md#ir-reverb) |
+| Reverb | Room Tuning Reverb | 저장한 방의 주 청취석에서 예상되는 잔향을 음악에 추가 | [세부 정보](plugins/reverb.md#room-tuning-reverb) |
 | Reverb | RS Reverb | 자연스러운 확산을 갖춘 랜덤 스캐터링 리버브 | [세부 정보](plugins/reverb.md#rs-reverb) |
 | Saturation | Bandwidth Extender | 감지하거나 지정한 컷오프 위에 고주파 성분 생성 | [세부 정보](plugins/saturation.md#bandwidth-extender) |
 | Saturation | Bass Extender | 적합한 저역 성분에서 한 옥타브 낮은 베이스를 생성 | [세부 정보](plugins/saturation.md#bass-extender) |
@@ -586,6 +591,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial | Multiband Balance | 5밴드 주파수 의존 스테레오 밸런스 제어 | [세부 정보](plugins/spatial.md#multiband-balance) |
 | Spatial | Phase Select EQ | L/R 위상차와 Balance로 선택한 주파수 성분을 부스트 또는 컷 | [세부 정보](plugins/spatial.md#phase-select-eq) |
 | Spatial | Spatial Mapper | Direct, Diffuse, Residual 소리를 분리해 유연하게 멀티채널로 라우팅 | [세부 정보](plugins/spatial.md#spatial-mapper) |
+| Spatial | Speaker Virtualizer | 헤드폰으로 정면에 놓인 스테레오 스피커 한 쌍의 소리를 재현 | [세부 정보](plugins/spatial.md#speaker-virtualizer) |
 | Spatial | Stereo Blend | 극성이 바뀐 스테레오에서 모노를 거쳐 확장 스테레오까지 스테레오 폭 제어 | [세부 정보](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (설치된 플러그인) | 데스크톱 앱에서 네이티브 오디오 드라이버로 설치된 VST 3 이펙트와 VST 3 악기를 실행합니다. VST is a registered trademark of Steinberg Media Technologies GmbH. | [세부 정보](vst3.md) |
 | Others | Distortion Correction | EffeTune에서 측정한 내 스피커의 결과로 스피커 왜곡을 줄임 | [세부 정보](plugins/others.md#distortion-correction) |

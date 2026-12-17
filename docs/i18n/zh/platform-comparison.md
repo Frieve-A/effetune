@@ -32,6 +32,7 @@ features:
   url-presets: 按网站切换预设
   system-audio: 采集 Windows 系统音频
   app-audio: 采集 Mac 上单个应用的音频
+  dpad: 使用键盘方向键或遥控器方向键操作菜单和控件
   pipeline: 串联多个效果器
   multichannel: 多声道处理与输出
   fir-room-eq: 在 Room EQ 中使用实测响应进行校正
@@ -41,6 +42,8 @@ features:
   resampling-quality: 重采样质量
   exclusive: WASAPI 独占模式输出
   acoustic: 使用麦克风测量扬声器
+  room-tuning: 房间声学调校
+  vibration: 使用手机测量振动
   benchmark-native: 在应用中测试原生 DSP 的性能
   offline: 批量处理音频文件
   presets: 备份和恢复应用预设
@@ -58,6 +61,7 @@ notes:
   fir-room-eq: 浏览器扩展可以导入测量结果。使用 DSP 库时，需要提供预先准备好的校正脉冲响应。
   visualizer: 浏览器扩展可实时显示音频图像，但不显示曲目信息和封面。
   audio-unit: 在 iOS 上，请安装提供所需 AUv3 效果器或乐器的 App。每个插件都可使用单声道或立体声。
+  vibration: 记录振动需要有运动传感器的手机。手机浏览器的检测下限比 Android 版应用更高。电脑可以播放测试音，并比较导入的测量结果。
   offline: 在 Android 版和 iOS 原生开发版中批量处理文件时，请让应用保持在前台。DSP 库提供了用于批处理的 Python 命令行工具。
   receive: 在 iOS 上，请允许 EffeTune 访问本地网络。要让控制器自动发现设备，需要使用签名时已获组播权限的应用版本。如果控制器支持手动添加，也可以输入设备描述 URL。
   airplay: 发现网络设备需要 Bonjour 或 Avahi。在 iOS 上，可以在系统的音频输出菜单中选择 AirPlay 扬声器来播放声音。iOS 版无法接收 AirPlay 音频。
@@ -71,6 +75,10 @@ effect_notes:
   measurement: 使用浏览器扩展时需导入测量结果。使用 DSP 库时需提供预先准备好的校正数据。
   distortion: 要在浏览器扩展中使用 Distortion Correction，请导入兼容的扬声器失真测量结果。
   just-intonation: 处理采样率须为 48 或 96 kHz。在应用中，选择默认的 Stereo 路由（也可用于单声道输出）或一对立体声声道。选择 All 或单个声道时会旁路此效果器。DSP 库可处理单声道或立体声音频。对于多声道音频，请选择一对立体声声道。
+  mode-swap: 使用单声道或一对立体声通道，处理采样率设为 44.1、48、88.2、96、176.4、192、352.8 或 384 kHz。
+  swing: 将处理采样率设为 44.1、48、88.2、96、176.4 或 192 kHz。
+  room-tuning-reverb: 请选择一对立体声通道。浏览器扩展可以播放已保存的混响，但无法生成混响。请恢复同时包含预设及其脉冲响应（IR）的备份。
+  speaker-virtualizer: 使用一对立体声通道，处理采样率设为 44.1、48、88.2、96、176.4 或 192 kHz。
   bass-extender: 处理采样率可设为 44.1、48、88.2、96、176.4 或 192 kHz。在应用中，选择默认的 Stereo 路由（也支持单声道输出）或一对立体声声道。使用 DSP 库时，请提供一个或两个输入声道。
   soundfont-note: 浏览器扩展无法应用已选定音色库的预设，也不支持常规 SF2/SF3 播放所需的采样流式加载。
   hosted-au: iOS 版可以加载单声道或立体声的 AUv3 效果器和乐器。

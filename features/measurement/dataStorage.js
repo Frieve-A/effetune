@@ -7,7 +7,9 @@ import { getSettingsStorage } from '../../js/settings-storage.js';
 import {
     collectPointIrKeyIds,
     collectStoredIrKeyIds,
-    isMultiChannelMeasurement
+    isMultiChannelMeasurement,
+    measurementKind,
+    validateVibrationMeasurement
 } from './measurement-model.js';
 import { SUPPORTED_OUTPUT_CHANNEL_COUNTS } from './audio-utils/output-routing.js';
 import { validateHarmonicAnalysis } from '../../js/utils/measurement-dsp/analysis.js';
@@ -93,7 +95,7 @@ export function decodeSpeakerModel(value) {
 
 // Decodes an exported speakerModel; an unusable model is dropped so the measurement itself still loads.
 function withImportedSpeakerModel(measurement) {
-    if (measurement.speakerModel === undefined) return measurement;
+    if (measurementKind(measurement) !== 'distortion') return measurement;
     const { speakerModel, ...rest } = measurement;
     try {
         const model = decodeSpeakerModel(speakerModel);
@@ -114,7 +116,7 @@ function normalizeMeasurement(measurement) {
 // Stored measurement in the portable form shared by JSON export and user-data backup.
 function portableMeasurement(measurement) {
     const portable = normalizeMeasurement(measurement);
-    if (portable.speakerModel) portable.speakerModel = encodeSpeakerModel(portable.speakerModel);
+    if (measurementKind(portable) === 'distortion') portable.speakerModel = encodeSpeakerModel(portable.speakerModel);
     return portable;
 }
 
@@ -194,6 +196,7 @@ function hasValidCalibration(calibration) {
 }
 
 function hasValidImportedScalars(data) {
+    if (measurementKind(data) === 'vibration' && !validateVibrationMeasurement(data)) return false;
     const optionalStrings = [
         'timestamp', 'audioInput', 'inputChannel', 'audioOutput', 'outputChannel'
     ];
@@ -638,6 +641,11 @@ export class DataStorage {
         delete storedMeasurement._deletedPointIds;
         delete storedMeasurement._originalPoints;
         delete storedMeasurement._editSnapshot;
+        const kind = measurementKind(storedMeasurement);
+        if (kind === 'vibration' && (!validateVibrationMeasurement(storedMeasurement) || records.length)) {
+            console.error('Invalid vibration measurement');
+            return false;
+        }
         try {
             const db = await this.openDatabase();
             const needsIrStore = records.length > 0 || deletedPointIds.length > 0;
@@ -662,7 +670,7 @@ export class DataStorage {
             return true;
         } catch (error) {
             console.error('Error saving measurement record:', error);
-            if (this.indexedDbUnavailable && !storedMeasurement.speakerModel &&
+            if (this.indexedDbUnavailable && kind !== 'distortion' &&
                 options.requireImpulseResponses !== true && options.appendOnly !== true) {
                 return this.saveMetadataFallback(measurement);
             }
@@ -1340,7 +1348,7 @@ export class DataStorage {
         }
         
         const exported = portableMeasurement(structuredClone(measurement));
-        if (includeImpulseResponses) {
+        if (includeImpulseResponses && measurementKind(measurement) !== 'vibration') {
             let records;
             try {
                 records = await this.getImpulseResponses(id, { strict: true });

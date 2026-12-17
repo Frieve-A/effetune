@@ -1,12 +1,15 @@
 import { vec,add,sub,scale,dot,norm,unit,distance,cross,clip,measure,surfaceFrame,containsPointOnFace,resolveGeometry } from './geometry.js';
-import { activeObjects, worldPose, boxCorners, objectFaces } from './placement.js';
+import { activeObjects, worldPose, furnitureParts, boxCorners, objectFaces } from './placement.js';
 import { boxSolid } from './templates.js';
 import { OCTAVES,MATERIALS,displacesAir,materialBands,faceMaterial,interpolateBand } from './materials.js';
 import { modeSample,SOUND_SPEED } from './modal.js';
 
+function solidObjects(project,layout) {
+    return activeObjects(project,layout).filter(o=>displacesAir(o,project[layout][o.id]));
+}
 export function modeKey(project,layout,mobile=false) {
-    return JSON.stringify([project.room.solids,activeObjects(project,layout).filter(displacesAir)
-        .map(o=>[o.id,o.width,o.depth,o.height,project[layout][o.id]]),mobile]);
+    return JSON.stringify([project.room.solids,solidObjects(project,layout)
+        .map(o=>[o.id,o.subtype,o.width,o.depth,o.height,project[layout][o.id]]),mobile]);
 }
 const baseGeometryCache=new WeakMap();
 export function baseGeometry(project) {
@@ -15,19 +18,24 @@ export function baseGeometry(project) {
     return baseGeometryCache.get(project.room).geometry;
 }
 export function acousticSolids(project,layout) {
-    const objects=activeObjects(project,layout).filter(displacesAir);
+    const objects=solidObjects(project,layout);
     if(!objects.length) return project.room.solids;
     const geometry=baseGeometry(project);
     const solids=project.room.solids.slice();
     for(const o of objects) {
         const pose=worldPose(project,o,project[layout][o.id],geometry,layout);
         if(!pose) continue;
-        const solid=boxSolid(o.id,'solid',o.width,o.depth,o.height,boxCorners(pose,o)[0]);
         // Convert the editor's world-space frame to Z-Y-X Euler angles.
         const [x,y,z]=pose.axes;
-        solid.rotation=vec(Math.atan2(y.z,z.z)*180/Math.PI,Math.asin(Math.max(-1,Math.min(1,-x.z)))*180/Math.PI,
+        const rotation=vec(Math.atan2(y.z,z.z)*180/Math.PI,Math.asin(Math.max(-1,Math.min(1,-x.z)))*180/Math.PI,
             Math.atan2(x.y,x.x)*180/Math.PI);
-        solids.push(solid);
+        const parts=furnitureParts(o,pose);
+        if(!parts.length)parts.push({...o,pose});
+        parts.forEach((part,i)=>{
+            const id=i?o.id+'#'+i:o.id;
+            const solid=boxSolid(id,'solid',part.width,part.depth,part.height,boxCorners(part.pose,part)[0]);
+            solids.push({...solid,rotation,objectId:o.id});
+        });
     }
     return solids;
 }
@@ -102,10 +110,10 @@ export function effectiveArea(parts,factor=1) {
 function surfacePatch(scene,face,p) {
     const regions=scene.regions?.get(face)||surfaceRegions(scene,face);
     const patch=regions.find(r=>r.object && containsPointOnFace(r,p))?.object;
-    const object=patch||scene.objects.find(o=>o.id===face.solidId);
+    const object=patch||scene.objects.find(o=>o.id===face.objectId);
     const base=object?materialBands(object):MATERIALS[faceMaterial(scene.room,face)];
     return {bands:scene.calibration?.absorption?base.map((v,i)=>calibratedAlpha(v,scene.calibration.absorption[i])):base,
-        scatter:object?.type==='diffuser'?0.6:object?.subtype==='bookshelf'?0.55:0,treated:!!patch?.placement};
+        scatter:object?.type==='diffuser'?0.6:object?.subtype==='bookshelf'?0.55:object?.subtype==='hybrid'?0.28:0,treated:!!patch?.placement};
 }
 const convexCache=new WeakMap();
 function visible(faces,a,b) {
@@ -237,7 +245,7 @@ export function decay(scene,table,calibration) {
         }
     }
     geometry.faces.forEach((face,index)=>{
-        const o=objects.find(o=>o.id===face.solidId);
+        const o=objects.find(o=>o.id===face.objectId);
         accumulate(face.area,o?materialBands(o):MATERIALS[faceMaterial(room,face)],integral[index],!o&&Math.abs(face.normal.z)<0.5);
     });
     const patchEnergy=(pts,area)=>{

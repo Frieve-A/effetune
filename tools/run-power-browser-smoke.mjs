@@ -1005,6 +1005,7 @@ async function loadSmokeSpecs() {
     powerSpec,
     cueRegionSpec,
     irReverbSpec,
+    swingResumeSpec,
     g726ResumeSpec,
     sbcResumeSpec,
     gsmResumeSpec,
@@ -1017,6 +1018,7 @@ async function loadSmokeSpecs() {
     import('../tests/browser/power-policy-smoke.spec.mjs'),
     import('../tests/browser/cue-region-smoke.spec.mjs'),
     import('../tests/browser/ir-reverb-wasm-smoke.spec.mjs'),
+    import('../tests/browser/swing-resume-wasm-smoke.spec.mjs'),
     import('../tests/browser/g726-resume-wasm-smoke.spec.mjs'),
     import('../tests/browser/bluetooth-sbc-resume-wasm-smoke.spec.mjs'),
     import('../tests/browser/gsm-full-rate-resume-wasm-smoke.spec.mjs'),
@@ -1035,6 +1037,11 @@ async function loadSmokeSpecs() {
   if (typeof irReverbSpec.runIrReverbWasmBrowserSmoke !== 'function') {
     throw new TypeError(
       'ir-reverb-wasm-smoke.spec.mjs must export runIrReverbWasmBrowserSmoke().'
+    );
+  }
+  if (typeof swingResumeSpec.runSwingResumeWasmBrowserSmoke !== 'function') {
+    throw new TypeError(
+      'swing-resume-wasm-smoke.spec.mjs must export runSwingResumeWasmBrowserSmoke().'
     );
   }
   if (typeof g726ResumeSpec.runG726ResumeWasmBrowserSmoke !== 'function') {
@@ -1078,6 +1085,7 @@ async function loadSmokeSpecs() {
     powerSpec.runPowerPolicyBrowserSmoke,
     cueRegionSpec.runCueRegionBrowserSmoke,
     irReverbSpec.runIrReverbWasmBrowserSmoke,
+    swingResumeSpec.runSwingResumeWasmBrowserSmoke,
     g726ResumeSpec.runG726ResumeWasmBrowserSmoke,
     sbcResumeSpec.runBluetoothSbcResumeWasmBrowserSmoke,
     gsmResumeSpec.runGsmFullRateResumeWasmBrowserSmoke,

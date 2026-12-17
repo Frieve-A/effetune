@@ -18,10 +18,10 @@ import {
 } from '../../tools/verify-dsp-library-goldens.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const GOLDEN_CASE_COUNT = 1061;
-const EFFECT_COUNT = 114;
-const WORKLET_GOLDEN_CASE_COUNT = 116;
-const NON_IDENTITY_EFFECT_COUNT = 105;
+const GOLDEN_CASE_COUNT = 1071;
+const EFFECT_COUNT = 116;
+const WORKLET_GOLDEN_CASE_COUNT = 118;
+const NON_IDENTITY_EFFECT_COUNT = 107;
 
 test('MCP acceptance preserves eight-channel aggregates and defaults only their extended slots', async () => {
   const { cases } = await discoverFrozenGoldenCases(repoRoot);
@@ -466,8 +466,8 @@ test('frozen DSP library acceptance inventory stays complete', async () => {
   // Cassette Artifacts adds five Mode cases, including three event cases and nine events.
   // Fifteen Band PEQ Master Gain adds one event case and two events.
   // Channel Divider adds one event case with two crossover changes.
-  assert.equal(inventory.eventCases, 172);
-  assert.equal(inventory.eventCount, 584);
+  assert.equal(inventory.eventCases, 173);
+  assert.equal(inventory.eventCount, 586);
   assert.deepEqual(inventory.sampleRates, [
     8000,
     32000,

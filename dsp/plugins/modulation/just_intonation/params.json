@@ -4,6 +4,6 @@
   "parityReference": "production-native-promoted-v1",
   "fields": [
     { "name": "key", "key": "ky", "kind": "enum", "values": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], "step": 1, "default": "C", "automation": true },
-    { "name": "mode", "key": "md", "kind": "enum", "values": ["Major", "Minor"], "step": 1, "default": "Major", "automation": true }
+    { "name": "mode", "key": "md", "kind": "enum", "values": ["Major", "Minor", "Auto"], "step": 1, "default": "Auto", "automation": true }
   ]
 }

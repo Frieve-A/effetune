@@ -2,7 +2,7 @@ import { objectTypes, objectValid, placementValid, solidValid, sourceFaceIds, un
 import { VisualizerHistory } from '../../js/visualizer/visualizer-history.js';
 import { resolveGeometry, solidFaces, add, sub, scale, dot, distance, mix, rotationAxes, volumeInAir } from './geometry.js';
 import { applyWallDistances, attachPlacement, attachmentTargets, axesFor, canDisable, deg, detachPlacement, freePlacement, isActive, mainSeat, rad,
-    nearestEdgeU, objectFaces, objectWallDistances, supportFrame, translatePlacement, worldPose } from './placement.js';
+    nearestEdgeU, objectFaces, objectWallDistances, preserveFloorContact, rotatesAtBase, supportFrame, translatePlacement, worldPose } from './placement.js';
 import { appendSolid, makeRoom, newId, point } from './templates.js';
 import { WEIGHT_PRESETS } from './prediction.js';
 
@@ -119,8 +119,15 @@ const dimensions = {
     speaker: [0.25, 0.3, 0.48], subwoofer: [0.4, 0.45, 0.45], seat: [0.38, 0.38, 0.12],
     sofa: [1.85, 0.86, 0.85], furniture: [0.8, 0.5, 1], bookshelf: [0.85, 0.35, 1.8],
     table: [1.2, 0.65, 0.45], cabinet: [0.8, 0.45, 1.1], curtain: [1.3, 0.04, 1.8], rug: [1.6, 0.02, 2.1],
+    desk:[1.4,.72,.74], chair:[.48,.5,.9], bench:[1.25,.4,.46], bed:[1.45,2,.75],
+    rack:[.6,.48,.76], tvStand:[1.6,.44,.5], stand:[.3,.34,.65], tv:[1.24,.05,.71],
+    partition:[1.1,.055,1.7], cushion:[.55,.55,.16], blind:[1.4,.045,1.6], tatami:[.91,.055,1.82],
+    reflector:[.8,.035,1.5], hybrid:[.6,.11,1.2], freestanding:[.9,.12,1.65], skyline:[.6,.17,.6],
     panel: DEFAULT_PANEL_DIMENSIONS, trap: [0.42, 0.3, 1], diffuser: [0.65, 0.12, 0.65], exclusion: [1, 0.02, 1]
 };
+export function objectDimensions(type,subtype) {
+    return dimensions[subtype] || dimensions[type];
+}
 export { objectTypes };
 export function mountKind(type, subtype) {
     if (type === 'trap') return ['corner', 'trihedral'].includes(subtype) ? 'corner' :
@@ -139,7 +146,7 @@ export function addObject(project, layout, type, subtype = type) {
     const inward = distance => frontY - distance;
     const cy = inward(d * 0.68), speakerOffset = Math.min(0.48, d / 5);
     const speakerY = inward(speakerOffset);
-    const [width, depth, height] = dimensions[subtype] || dimensions[type];
+    const [width, depth, height] = objectDimensions(type,subtype);
     const existingPair = project.objects.filter(o => o.type === 'speaker');
     const pairId = type === 'speaker' ? existingPair[0]?.pairId || newId('pair') : undefined;
     const ids = [];
@@ -160,6 +167,9 @@ export function addObject(project, layout, type, subtype = type) {
             mobility: movable ? (project.room.type === 'dedicated' ? 'free' : 'limited') : 'fixed',
             varyHeight: false, minHeight: 0, maxHeight: max.z - min.z };
         let placement = freePlacement((min.x + max.x) / 2, (min.y + max.y) / 2);
+        if (subtype === 'tv') placement=freePlacement(cx,inward(.12),.65,180);
+        if (subtype === 'tvStand') placement=freePlacement(cx,inward(depth/2+.05),0,180);
+        if (subtype === 'reflector') placement=freePlacement(cx-w*.36,placement.y,0,-70);
         if (channel) {
             Object.assign(object, { channel, pairId, aim: 'seat' });
             placement = freePlacement(cx + (channel === 'L' ? -1 : 1) * w * 0.24, speakerY, 0.65);
@@ -172,7 +182,7 @@ export function addObject(project, layout, type, subtype = type) {
             if (type === 'seat' && project.objects.some(o => o.type === 'seat' && project[layout][o.id])) placement.x += 0.55;
         }
         const kind = mountKind(type, subtype);
-        if (kind !== 'free') {
+        if (kind !== 'free' && !['freestanding','reflector'].includes(subtype)) {
             const geometry = roomGeometry(project.room);
             const targets = attachmentTargets(geometry, kind);
             const floor = type === 'rug' || type === 'exclusion';
@@ -244,7 +254,7 @@ export function mirrorSpeaker(project,layout,object) {
     }
 }
 
-export function updateObject(project, layout, id, patch) {
+export function updateObject(project, layout, id, patch, freeResizePlacement) {
     const object = project.objects.find(o => o.id === id);
     if (!object) return;
     const partner = pairPartner(project, layout, object);
@@ -291,6 +301,16 @@ export function updateObject(project, layout, id, patch) {
                 const {height,...other}=patch;
                 patch=other;
             }else layouts.forEach((name,i)=>{project[name][id]={...project[name][id],u:starts[i]};});
+        }
+    }
+    const previousCurrent=project.current[id], previousPlan=project.plan[id];
+    if(freeResizePlacement) setObjectPlacement(project,layout,id,freeResizePlacement);
+    if(rotatesAtBase(object) && ['width','depth','height'].some(key=>Object.hasOwn(patch,key) && patch[key]!==object[key])) {
+        const geometry=roomGeometry(project.room), updated={...object,...patch};
+        for(const [name,previous] of [['current',previousCurrent],['plan',previousPlan]]) {
+            if(previous?.kind==='free') {
+                project[name][id]=preserveFloorContact(object,previous,geometry,updated,project[name][id]);
+            }
         }
     }
     Object.assign(object, patch);

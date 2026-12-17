@@ -138,10 +138,12 @@ test('rollout enables only shipped kernels with matching generated layouts', () 
     'DopplerDistortionPlugin',
     'FrequencyShifterPlugin',
     'JustIntonationPlugin',
+    'ModeSwapPlugin',
     'PhaserPlugin',
     'PitchShifterPlugin',
     'PitchShifterHQPlugin',
     'RotarySpeakerPlugin',
+    'SwingPlugin',
     'TremoloPlugin',
     'WowFlutterPlugin',
     'OscillatorPlugin',
@@ -159,6 +161,7 @@ test('rollout enables only shipped kernels with matching generated layouts', () 
     'DattorroPlateReverbPlugin',
     'FDNReverbPlugin',
     'IRReverbPlugin',
+    'RoomTuningReverbPlugin',
     'RSReverbPlugin',
     'BandwidthExtenderPlugin',
     'BassExtenderPlugin',
@@ -176,6 +179,7 @@ test('rollout enables only shipped kernels with matching generated layouts', () 
     'MultibandBalancePlugin',
     'PhaseSelectEqPlugin',
     'SpatialMapperPlugin',
+    'SpeakerVirtualizerPlugin',
     'StereoBlendPlugin'
   ]);
   assert.equal(Object.isFrozen(SHIPPED_ENABLED_TYPES), true);

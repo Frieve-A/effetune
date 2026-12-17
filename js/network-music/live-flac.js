@@ -1,10 +1,8 @@
-const SAMPLE_RATE = 44100;
 const CHANNEL_COUNT = 2;
-const MAX_ENCODER_QUEUED_FRAMES = SAMPLE_RATE * 2;
 
-// Encodes 44.1 kHz / 16 bit / stereo interleaved PCM into an endless FLAC stream. The output is never finalized, so
+// Encodes stereo interleaved PCM into an endless FLAC stream. The output is never finalized, so
 // the STREAMINFO block keeps an unknown length; only the monotonically growing tail of the file reaches onData.
-export async function createLiveFlacEncoder({ onData, onError = () => {}, load }) {
+export async function createLiveFlacEncoder({ onData, onError = () => {}, load, sampleRate = 44100, bitDepth = 16 }) {
   const { Output, FlacOutputFormat, StreamTarget, AudioSampleSource, AudioSample } = await load();
   let sent = 0; let frames = 0; let closed = false; let processing = false; let queuedFrames = 0;
   const queue = [];
@@ -25,7 +23,7 @@ export async function createLiveFlacEncoder({ onData, onError = () => {}, load }
     while (queue.length) {
       if (closed) break;
       const { samples, timestamp } = queue.shift();
-      const sample = new AudioSample({ data: samples, format: 's16', numberOfChannels: CHANNEL_COUNT, sampleRate: SAMPLE_RATE, timestamp });
+      const sample = new AudioSample({ data: samples, format: bitDepth === 24 ? 's32' : 's16', numberOfChannels: CHANNEL_COUNT, sampleRate, timestamp });
       try { await source.add(sample); } catch (error) { if (!closed) onError(error); } finally {
         sample.close();
         queuedFrames -= samples.length / CHANNEL_COUNT;
@@ -38,8 +36,10 @@ export async function createLiveFlacEncoder({ onData, onError = () => {}, load }
     write(samples) {
       if (closed) return false;
       const count = samples.length / CHANNEL_COUNT;
-      if (queuedFrames + count > MAX_ENCODER_QUEUED_FRAMES) return false;
-      queue.push({ samples: samples.slice(), timestamp: frames / SAMPLE_RATE });
+      if (queuedFrames + count > sampleRate * 2) return false;
+      // The transport stores signed 24-bit integers. MediaBunny expects full-scale s32.
+      const data = bitDepth === 24 ? Int32Array.from(samples, value => value << 8) : samples.slice();
+      queue.push({ samples: data, timestamp: frames / sampleRate });
       frames += count;
       queuedFrames += count;
       void drain();

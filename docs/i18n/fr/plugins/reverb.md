@@ -1,6 +1,6 @@
 ---
 title: "Plugins Reverb - Réverbes à convolution, de salle, à plaque et de pièce - EffeTune"
-description: "Plugins de réverbération Dattorro Plate Reverb, FDN Reverb, IR Reverb et RS Reverb."
+description: "Plugins de réverbération Dattorro Plate Reverb, FDN Reverb, IR Reverb, Room Tuning Reverb et RS Reverb."
 lang: fr
 ---
 
@@ -13,6 +13,7 @@ Une collection de plugins qui ajoutent de l'espace et de l'atmosphère à votre 
 - [Dattorro Plate Reverb](#dattorro-plate-reverb) - Reverb à plaque classique basé sur l'algorithme Dattorro
 - [FDN Reverb](#fdn-reverb) - Reverb à réseau de délais à rétroaction avec matrice de diffusion avancée
 - [IR Reverb](#ir-reverb) - Réverbération à convolution avec une réponse impulsionnelle importée
+- [Room Tuning Reverb](#room-tuning-reverb) - Écouter la réverbération prévue à la place principale dans une pièce enregistrée
 - [RS Reverb](#rs-reverb) - Crée une ambiance et un espace naturels
 
 ## Dattorro Plate Reverb
@@ -322,6 +323,24 @@ Les fichiers IR importés sont conservés dans la **Bibliothèque de réponses i
 Les URL partagées et les préréglages identifient l'IR, mais n'incluent pas ses données audio. Si l'IR n'est pas disponible, aucun son wet n'est produit ; importez-la ou sélectionnez-la de nouveau, ou choisissez-en une autre. Le signal direct continue selon les réglages **Dry** et **Dry Level**.
 
 Pour du contenu librement disponible, commencez par la [bibliothèque OpenAIR](https://www.openair.hosted.york.ac.uk/) de l'Université d'York, les [téléchargements EchoThief](https://www.echothief.com/downloads/) ou les IR publiées individuellement sur [Freesound](https://freesound.org/). « Gratuit » ne veut pas dire sans restriction : OpenAIR indique la licence sur la page de chaque contenu, et les fichiers Freesound peuvent être sous CC0, CC BY ou CC BY-NC. Vérifiez la page de téléchargement concernée, conservez l'auteur, la source et la licence avec le fichier, mentionnez l'auteur lorsque c'est requis et assurez-vous que l'usage commercial ou la redistribution que vous prévoyez est autorisé. EffeTune ne stocke ni ne vérifie les informations de licence.
+
+## Room Tuning Reverb
+
+Avant de déplacer le canapé, essayez le nouvel emplacement avec un morceau familier. L’effet ajoute les réflexions et la réverbération prévues à la place principale pour les deux enceintes principales. Les canaux restent séparés. La simulation ne reproduit donc pas le trajet de chaque enceinte vers les deux oreilles. Elle exclut le caisson de graves.
+
+### Comparer deux aménagements
+
+1. Dans les réglages, ouvrez [Réglage acoustique de la pièce](../room-tuning.md), choisissez **Projet d’aménagement** et avancez le canapé. Les changements sont enregistrés automatiquement.
+2. Dans l’effet, choisissez la pièce sous **Room**, puis **Current** (état actuel) sous **Layout**. La réverbération de chaque aménagement est générée automatiquement à la première sélection. La mention **Active** au bas de l’effet indique celui que vous écoutez.
+3. Écoutez un court passage où les notes graves se détachent bien. Passez à **Plan** (projet) et repérez les notes qui résonnent plus longtemps. Une fois les deux réverbérations prêtes, vous pouvez passer instantanément de l’une à l’autre tant que vous gardez la même pièce sous **Room**.
+
+Après avoir modifié la pièce, vérifiez le champ **Room**. Si aucune pièce n’est sélectionnée, choisissez-la à nouveau pour générer automatiquement la réverbération. Si la même pièce est toujours sélectionnée, choisissez l’aménagement à actualiser et cliquez sur **Update** pour appliquer les changements enregistrés. En cas d’échec, cliquez sur **Update** pour relancer la génération.
+
+- **Wet Level** — Le réglage par défaut de 0 dB conserve le niveau de la réponse impulsionnelle générée. Montez le niveau pour accentuer les réflexions. Baissez-le si elles masquent la musique.
+- **Dry / Dry Level** — Activez **Dry** pour garder le son original. Augmentez **Dry Level** pour le faire ressortir ou désactivez **Dry** pour isoler la réverbération.
+- **Pre Delay** — Augmentez ce délai pour espacer le son original et les premières réflexions. Commencez à 0 ms pour conserver le délai prévu.
+
+Le préréglage fait référence à une réponse impulsionnelle (IR) générée. Sur un autre appareil ou dans l’extension du navigateur, restaurez une sauvegarde contenant les deux. Si l’IR manque, restaurez-la ou générez-la à nouveau dans l’application. L’extension permet uniquement de lire la réverbération enregistrée.
 
 ## RS Reverb
 

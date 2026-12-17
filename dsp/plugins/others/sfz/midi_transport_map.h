@@ -55,6 +55,22 @@ public:
   [[nodiscard]] bool available() const noexcept { return count_ != 0; }
   [[nodiscard]] double minimumBpm() const noexcept { return minimum_bpm_; }
 
+  // SMF tempo points advance in both song seconds and quarter notes.
+  [[nodiscard]] double secondsAtPpq(double ppq) const noexcept {
+    if (!count_)
+      return 0.;
+    std::uint32_t low = 0, high = count_;
+    while (low < high) {
+      const auto middle = low + (high - low) / 2;
+      if (points_[middle].ppq <= ppq)
+        low = middle + 1;
+      else
+        high = middle;
+    }
+    const auto &point = points_[low ? low - 1 : 0];
+    return point.seconds + (ppq - point.ppq) * 60. / point.bpm;
+  }
+
   [[nodiscard]] HostTransport at(const MidiTransportMapping &mapping, std::uint64_t frame,
                                  double sampleRate) const noexcept {
     HostTransport result{};

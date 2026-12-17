@@ -423,7 +423,7 @@
   "button:leaveWithoutSaving": "Salir sin guardar",
   "button:stay": "Quedarme",
   "title:stopMeasurement": "¿Detener la medición?",
-  "message:stopMeasurement": "La medición sigue en marcha. Si sales ahora, se descartan las señales de prueba grabadas hasta el momento.",
+  "message:stopMeasurement": "La medición sigue en marcha. Si sales ahora, se perderán los datos recogidos hasta el momento.",
   "button:stopAndLeave": "Detener y salir",
   "label:resultTitle": "Resultado:",
   "label:resultName": "Nombre:",
@@ -658,7 +658,7 @@
 "button:copyPEQ": "Copiar ajustes de PEQ de EffeTune al portapapeles", // Button to copy PEQ settings
 "button:exportTxt": "Exportar parámetros de corrección (TXT)", // Button to export txt
 "button:exportCSV": "Exportar parámetros de corrección (CSV)", // Button to export CSV
-"help:exportOptions": "Los ajustes de corrección de frecuencia copiados se pueden pegar en el Pipeline de Efectos de EffeTune con Ctrl+V.", // Help text for export options
+"help:exportOptions": "Pulsa Ctrl+V (⌘V en Mac) en el Pipeline de Efectos de EffeTune para pegar los ajustes copiados.", // Help text for export options
 "message:correctionUnavailablePipeline": "Esta medición ya incluye el procesamiento del Pipeline de Efectos, por lo que no se puede usar para crear ajustes de corrección.",
 "title:measurementDetails": "Detalles de la medición", // Title for measurement details section
 "label:onset": "Inicio de la respuesta",
@@ -805,9 +805,54 @@
 "button:copyRoomEq": "Copiar ajustes de Room EQ",
 "message:roomEqCopied": "Los ajustes de Room EQ se copiaron al portapapeles. Pégalos en el Pipeline de Efectos de EffeTune con Ctrl+V.",
 "error:roomEqCopyFailed": "No se pudieron copiar los ajustes de Room EQ. Comprueba el acceso al portapapeles e inténtalo de nuevo.",
+"button:copyMultiChannelPanel": "Copiar ajustes de MultiChannel Panel",
+"message:multiChannelPanelCopied": "Los ajustes de MultiChannel Panel se copiaron al portapapeles. Pégalos en el panel Effect Pipeline de EffeTune con Ctrl+V (⌘V en Mac).",
+"message:multiChannelPanelNoDelay": "Los ajustes se copiaron sin retardos porque faltan los tiempos de llegada. Para incluir los retardos, vuelve a medir en la aplicación de escritorio. Si tu navegador permite elegir la salida predeterminada del sistema, configura la salida deseada como predeterminada del sistema y repite la medición con la salida predeterminada.",
+"message:multiChannelPanelInverted": "Los ajustes copiados invierten la polaridad de {channels}.",
+"message:multiChannelPanelClamped": "Algunos ajustes se limitaron al rango del panel (nivel mínimo de −20 dB y retardo máximo de 30 ms).",
+"error:channelLevelsUnavailable": "Faltan datos para comparar los niveles de los canales. Revisa el rango de frecuencias de cada canal o vuelve a medir.",
+"error:multiChannelPanelCopyFailed": "No se pudieron copiar los ajustes de MultiChannel Panel. Comprueba el acceso al portapapeles e inténtalo de nuevo.",
 "button:redoChannel": "Repetir canal",
 "label:redoChannel": "Canal:",
 "label:calibrationAssignMode": "Asignación de calibración:",
 "option:calibrationCommon": "Común",
-"option:calibrationPerChannel": "Por canal"
+"option:calibrationPerChannel": "Por canal",
+
+// Vibration measurement
+"title:vibration": "Vibración",
+"message:vibrationChoice": "Mide con el móvil la vibración de un altavoz o un estante. Compara las mediciones antes y después de colocar bases aislantes.",
+"button:measureVibration": "Medir vibración",
+"title:vibrationPlayback": "Reproducir los tonos de prueba",
+"message:vibrationPlayback": "Empieza con el volumen bajo y mantenlo por debajo del nivel al que sueles escuchar. Los tonos no pasan por los efectos. Elige un canal que pueda reproducir graves.",
+"option:vibrationChannel": "Elige un canal",
+"button:vibrationPlay": "Reproducir tonos de prueba",
+"title:vibrationRecord": "Registrar la vibración",
+"message:vibrationRecord": "Reproduce los tonos en este dispositivo o en otro. Usa altavoces externos y evita el altavoz del móvil. Coloca el móvil en una superficie plana y mantén la posición, la orientación y el volumen en ambas mediciones.",
+"title:vibrationPhone": "Medir con un móvil",
+"message:vibrationPhone": "Para medir vibraciones más pequeñas, abre Medición acústica en la app de EffeTune para Android y elige Nueva medición → Vibración. También puedes escanear este código para medir en el navegador del móvil, que es menos sensible.",
+"message:vibrationCountdown": "Deja el móvil quieto. El registro comienza en {seconds} s.",
+"message:vibrationProgress": "Registrando la vibración… Quedan {seconds} s.",
+"error:vibrationPlayback": "No se pudieron reproducir los tonos. Comprueba el dispositivo y el canal de salida y vuelve a intentarlo.",
+"error:vibrationSensor": "Este dispositivo no pudo registrar la vibración. Permite el acceso a los sensores de movimiento o prueba con otro móvil.",
+"error:vibrationHidden": "El registro se detuvo porque la página dejó de estar visible. Déjala abierta y vuelve a intentarlo.",
+"error:vibrationTiming": "No se pudo determinar en qué momento sonaron los tonos. Sube un poco el volumen y vuelve a medir.",
+"message:vibrationComplete": "Guarda esta medición para compararla con otra más adelante.",
+"message:leaveVibrationUnsaved": "La medición de vibración de {age} sigue sin guardarse. Si sales ahora, la perderás.",
+"analysis:vibrationCompare": "Comparar con",
+"analysis:vibrationLevel": "Vibración (dB)",
+"analysis:vibrationDifference": "Cambio (dB)",
+"analysis:vibrationNow": "Actual",
+"analysis:vibrationOther": "De referencia",
+"analysis:vibrationLimit": "Límite de detección",
+"analysis:vibrationBelow": "Por debajo del límite de detección",
+"analysis:vibrationUnchanged": "Sin cambio",
+"analysis:vibrationNote": "0 dB = 1 m/s². Los valores no están calibrados. ▼ marca el límite de detección cuando la vibración es demasiado débil para medirla. Los huecos indican lecturas poco fiables.",
+"analysis:vibrationDeltaNote": "Valor actual menos valor de referencia. ▼ y ▲ indican la reducción o el aumento mínimos. ○ indica que el cambio está dentro de la incertidumbre de la medición.",
+"analysis:vibrationSummary": "Bajan {lower} · Suben {higher} · Sin cambio {same}",
+"analysis:vibrationBands": "Baja en {bands}",
+"analysis:vibrationCaution": "Puede que las mediciones no sean comparables. Usa el mismo dispositivo y la misma app o navegador, y comprueba que sonaron los tonos.",
+"analysis:vibrationWeak": "Solo se pudieron medir unas pocas frecuencias. Prueba a subir un poco el volumen o cambiar de sitio el móvil.",
+"analysis:vibrationCheck": "Comprueba que se reprodujeron los tonos de prueba.",
+"analysis:vibrationAndroidTip": "La app para Android detecta vibraciones más pequeñas.",
+"analysis:vibrationBrowser": "Navegador web"
 }

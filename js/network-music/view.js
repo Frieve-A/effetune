@@ -779,6 +779,7 @@ export class NetworkMusicView {
           artist: item.artistObjectId ? `<button type="button" class="library-link library-artist-link">${escapeHtml(item.artist || '')}</button>` : escapeHtml(item.artist || ''),
           album: item.albumObjectId ? `<button type="button" class="library-link library-album-link">${escapeHtml(item.album || '')}</button>` : escapeHtml(item.album || '')
         });
+        if (isMobileLayout()) this.setLibraryArtwork(row.querySelector('.library-track-artwork'), item.artwork);
         for (const type of ['artist', 'album']) row.querySelector(`.library-${type}-link`)?.addEventListener('click', () => {
           if (generation === this.libraryRenderToken) void this.run(() => this.openLibraryContainer({ id: item[`${type}ObjectId`], title: item[type], upnpClass: ENTITY_CLASSES[type], isContainer: true, artwork: item.artwork }));
         });

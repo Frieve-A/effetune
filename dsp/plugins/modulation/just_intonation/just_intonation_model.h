@@ -16,7 +16,6 @@ namespace effetune::plugins::modulation::just_intonation {
 inline constexpr std::uint32_t kNotePartials = 64u;
 inline constexpr std::uint32_t kClusterMembers = 9u;
 inline constexpr double kFrequencyLimit = 8000.0;
-inline constexpr double kMinMode = 0.1;
 inline constexpr double kLn2 = 0.69314718055994530942;
 using Complex = std::complex<double>;
 
@@ -225,6 +224,7 @@ fitFrequencies(const std::array<FitLane, kNotePartials> &lanes,
   std::array<double, kNotePartials> used{};
   std::array<double, kNotePartials> harmonicSquared{};
   FrequencyFit out;
+  double highestMeasuredK2 = 0.0;
   double maxWeight = tiny;
   for (std::uint32_t j = 0; j < count; ++j)
     maxWeight = std::max(maxWeight, lanes[j].total);
@@ -237,6 +237,7 @@ fitFrequencies(const std::array<FitLane, kNotePartials> &lanes,
     if (lanes[j].total > 1.0e-9 * maxWeight) {
       const auto weight = std::sqrt(lanes[j].total);
       const auto offset = lanes[j].weighted / std::max(lanes[j].total, tiny);
+      highestMeasuredK2 = k2;
       used[j] = weight;
       out.offsets[j] = offset;
       total += weight;
@@ -276,8 +277,11 @@ fitFrequencies(const std::array<FitLane, kNotePartials> &lanes,
     const auto weight = weights[j] * harmonicSquared[j];
     commonWeight += weight;
     commonOffset += weight * (deviations[j] - out.offsets[j]);
+    // Extrapolating curvature from a few low partials can shift masked upper
+    // partials by octaves when the fit switches between constant and curved.
     if (used[j] == 0.0)
-      out.offsets[j] = usable > 0u ? origin + slope * harmonicSquared[j] : prior[j];
+      out.offsets[j] =
+          usable > 0u ? origin + slope * std::min(harmonicSquared[j], highestMeasuredK2) : prior[j];
   }
   out.common = commonWeight > 0.0 ? commonOffset / commonWeight : previousCommon;
   return out;
@@ -323,13 +327,8 @@ inline void sweepGram(ClusterMatrix &matrix, ClusterMatrix &basis, std::uint32_t
   }
 }
 
-struct GramModes {
-  ClusterMatrix basis{};
-  std::array<double, kClusterMembers> values{};
-};
-
-[[nodiscard]] inline GramModes diagonalizeGram(const ClusterMatrix &gram,
-                                               std::uint32_t size) noexcept {
+[[nodiscard]] inline ClusterMatrix gramBasis(const ClusterMatrix &gram,
+                                             std::uint32_t size) noexcept {
   auto work = gram;
   ClusterMatrix basis{};
   for (std::uint32_t i = 0; i < size; ++i)
@@ -353,45 +352,21 @@ struct GramModes {
     }
     order[index] = i;
   }
-  GramModes out;
+  ClusterMatrix out{};
   for (std::uint32_t i = 0; i < size; ++i) {
-    out.values[i] = work[order[i]][order[i]].real();
     for (std::uint32_t j = 0; j < size; ++j)
-      out.basis[j][i] = basis[j][order[i]];
+      out[j][i] = basis[j][order[i]];
   }
   return out;
 }
 
 class GramSolve final {
 public:
-  void prepare(ClusterMatrix gram, std::uint32_t size, bool restart) noexcept {
+  void prepare(const ClusterMatrix &gram, std::uint32_t size, bool restart,
+               double centerHz) noexcept {
     size_ = size;
-    bool checkModes = restart;
-    for (std::uint32_t i = 0; i < size && !checkModes; ++i) {
-      double offDiagonal = 0.0;
-      for (std::uint32_t j = 0; j < size; ++j) {
-        if (i != j)
-          offDiagonal += std::sqrt(std::norm(gram[i][j]));
-      }
-      checkModes = offDiagonal > 1.0;
-    }
-    if (checkModes) {
-      const auto modes = diagonalizeGram(gram, size);
-      if (restart)
-        basis_ = modes.basis;
-      for (std::uint32_t column = 0; column < size; ++column) {
-        const auto eigenvalue = modes.values[column];
-        if (eigenvalue >= 0.0)
-          continue;
-        // An invalid mode represents no coupled information. Unit gain
-        // restores the uncoupled response without suppressing valid modes.
-        for (std::uint32_t row = 0; row < size; ++row) {
-          for (std::uint32_t col = 0; col < size; ++col)
-            gram[row][col] +=
-                (1.0 - eigenvalue) * modes.basis[row][column] * std::conj(modes.basis[col][column]);
-        }
-      }
-    }
+    if (restart)
+      basis_ = gramBasis(gram, size);
     ClusterMatrix product{};
     ClusterMatrix rotated{};
     for (std::uint32_t i = 0; i < size; ++i) {
@@ -407,8 +382,17 @@ public:
       }
     }
     sweepGram(rotated, basis_, size);
-    for (std::uint32_t i = 0; i < size; ++i)
-      diagonal_[i] = std::max(rotated[i][i].real(), kMinMode);
+    // With a fixed analysis bandwidth, even distinct bass notes can share
+    // a weak difference mode. Retain more of it at low frequencies while
+    // still tapering the inverse to zero for nearly coincident partials.
+    const double knee = std::clamp(centerHz * 0.001, 0.32, 0.7);
+    for (std::uint32_t i = 0; i < size; ++i) {
+      const double value = rotated[i][i].real();
+      if (value >= knee)
+        gain_[i] = 1.0 / value;
+      else
+        gain_[i] = value <= 0.0 ? 0.0 : value * (3.0 - 2.0 * value / knee) / (knee * knee);
+    }
   }
 
   [[nodiscard]] ClusterVector solve(const ClusterVector &rhs) const noexcept {
@@ -416,7 +400,7 @@ public:
     for (std::uint32_t i = 0; i < size_; ++i) {
       for (std::uint32_t j = 0; j < size_; ++j)
         intermediate[i] += std::conj(basis_[j][i]) * rhs[j];
-      intermediate[i] /= diagonal_[i];
+      intermediate[i] *= gain_[i];
     }
     ClusterVector result{};
     for (std::uint32_t j = 0; j < size_; ++j) {
@@ -428,7 +412,7 @@ public:
 
 private:
   ClusterMatrix basis_{};
-  std::array<double, kClusterMembers> diagonal_{};
+  std::array<double, kClusterMembers> gain_{};
   std::uint32_t size_ = 0u;
 };
 

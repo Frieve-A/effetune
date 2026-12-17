@@ -121,8 +121,8 @@ void testDescriptorsAndChannelCountFrames() {
   TOPOLOGY_CHECK(matrix != nullptr && matrix->paramsHash == 0x07080f45u);
   TOPOLOGY_CHECK(matrix != nullptr && matrix->paramsFloatCount == 0u);
   TOPOLOGY_CHECK(matrix != nullptr && matrix->paramsByteCapacity == 3076u);
-  TOPOLOGY_CHECK(panel != nullptr && panel->paramsHash == 0x9d3d18b9u);
-  TOPOLOGY_CHECK(panel != nullptr && panel->paramsFloatCount == 79u);
+  TOPOLOGY_CHECK(panel != nullptr && panel->paramsHash == 0xd3e936c3u);
+  TOPOLOGY_CHECK(panel != nullptr && panel->paramsFloatCount == 95u);
   TOPOLOGY_CHECK(panel != nullptr && panel->paramsByteCapacity == 0u);
 
   KernelHarness divider_harness(divider, 48000.0F, 8u, 16u);

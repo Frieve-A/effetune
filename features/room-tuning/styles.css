@@ -10,7 +10,7 @@ body { --rt-touch-target:0px; margin: 0; height: 100dvh; display: flex; flex-dir
     #split { background:linear-gradient(var(--et-border-subtle),var(--et-border-subtle)) center / 100% 1px no-repeat }
 }
 button, select, input { font: inherit; color: inherit }
-button, select, dialog input[type=text] { border: 1px solid var(--et-surface-32); border-radius: 4px; padding-inline: 9px; background: var(--et-control-gradient); box-shadow: var(--et-control-shadow); }
+button, select, .item-search, dialog input[type=text] { border: 1px solid var(--et-surface-32); border-radius: 4px; padding-inline: 9px; background: var(--et-control-gradient); box-shadow: var(--et-control-shadow); }
 dialog input[type=text] { min-height:var(--et-control-height-compact) }
 button, select { min-width:var(--rt-touch-target); min-height:max(var(--et-control-height-compact),var(--rt-touch-target)); touch-action:manipulation }
 .rt-viewport, button, select { -webkit-touch-callout:none }
@@ -39,8 +39,11 @@ nav,.toolbar { padding:7px }
 .pipeline-toolbar-group button,#edit-menu { display:grid; place-items:center; width:24px; padding:0; color:var(--et-accent) }
 .pipeline-toolbar-group button:disabled { opacity:.5; cursor:not-allowed }
 .toolbar.editing-room .object-commands { display:none }
-nav { border-bottom:1px solid var(--et-border-subtle) }
-nav button { padding-inline:6px; flex:1 }
+nav { border-bottom:1px solid var(--et-border-subtle); align-items:stretch; flex:none; flex-wrap:nowrap; overflow-x:auto }
+nav button { padding-inline:6px; flex:1; white-space:nowrap }
+nav.two-lines button { flex:1 0 var(--rt-touch-target); min-width:min-content; line-height:1.4; min-height:max(2lh + 8px,var(--rt-touch-target)) }
+nav.two-lines .tab-end,nav.two-lines [aria-hidden]:only-child { display:block }
+#graph-tabs.two-lines button:not(:has(.tab-end)) { white-space:normal; text-wrap:balance }
 .pane-body { padding:3px 10px 12px; overflow:auto }
 .actions { margin-block:7px }
 #editor { display:flex; flex-direction:column; gap:5px; min-height:0; min-width:0 }
@@ -113,6 +116,10 @@ body.layout-mobile .parameter-caption { flex-basis:100%; height:auto }
 .pane-body.plugin-parameter-ui .parameter-row > input[type=range],dialog .parameter-row > input[type=range] { flex:1 1 50px; min-width:40px }
 .parameter-row > select { min-width:var(--rt-touch-target); max-width:65% }
 .pane-body.plugin-parameter-ui .parameter-row > input[type=number] { width:65px }
+.item-search { width:100%; min-height:var(--rt-touch-target); padding:5px 9px; margin-bottom:5px }
+.item-search::placeholder { color:var(--et-text-muted) }
+.layout-mobile .parameter-row > .item-picker { width:100%; max-width:100% }
+.item-add-actions { justify-content:flex-end }
 .object-list { display:grid; gap:3px; max-height:min(28vh,14rem); overflow:auto }
 .object-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px }
 .object-row.is-off { opacity:.65 }

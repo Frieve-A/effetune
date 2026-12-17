@@ -27,7 +27,7 @@ This type can intentionally generate output from zero input at an active setting
 | `noiseReduction` | `noise_reduction` | string / 1 | `"Dolby B"` | Not declared in catalog | `Off`, `Dolby B`, `Dolby C` |
 | `bias` | `bias` | number / 1 | `0` | dB | -6 … 6 |
 | `recordLevel` | `record_level` | number / 1 | `9` | dB | -12 … 18 |
-| `wowFlutter` | `wow_flutter` | number / 1 | `0.2` | % | 0 … 1 |
+| `wowFlutter` | `wow_flutter` | number / 1 | `0.2` | % | 0 … 3 |
 | `hiss` | `hiss` | number / 1 | `-60.5` | dB re 250 nWb/m | -92 … -42 |
 | `dropouts` | `dropouts` | number / 1 | `2` | events/min | 0 … 20 |
 | `azimuth` | `azimuth` | number / 1 | `2` | arcmin | -6 … 6 |
@@ -85,7 +85,7 @@ Compact cassette speed is fixed, so there is no Speed control.
 - **Noise Reduction** (Off, Dolby B or Dolby C) - Chooses the Dolby system for the active encoding and decoding stages. Encoding boosts quiet parts of the signal, especially treble; decoding reduces them. Dolby C acts more strongly than Dolby B. Off bypasses both Dolby stages and leaves any cassette artifacts active.
 - **Bias** (-6.0 to +6.0 dB) - Changes treble and distortion. Start at 0 dB. Small positive values sound cleaner and darker; small negative values sound brighter and rougher. Extreme negative settings become distorted without continuing to brighten.
 - **Record Level** (-12.0 to +18.0 dB) - Sets tape drive and the signal level relative to the Dolby reference. Start at +9 dB. With cassette artifacts active, raise it for denser compression and saturation or lower it for cleaner dynamics. In Dolby-only modes it changes the amount of level-dependent processing. Use the same value when combining encoding and decoding in separate instances.
-- **Wow/Flutter** (0 to 1%) - Controls pitch instability. 0% is steady, the 0.200% default gives audible cassette movement on sustained notes, and higher values create a worn-deck warble.
+- **Wow/Flutter** (0 to 3%) - Controls pitch instability. 0% is steady, the 0.200% default gives audible cassette movement on sustained notes, and higher values create a worn-deck warble.
 - **Hiss** (-92.0 to -42.0 dB re 250 nWb/m) - Controls tape hiss and signal-related modulation noise. Raise it for a noisier tape or set it to the minimum to switch the noise layer off. The status line shows the resulting background level for the current settings.
 - **Dropouts** (0 to 20 events/min) - Sets how often brief signal dips occur. 0 disables them, 2 events/min gives occasional wear, and higher values sound increasingly damaged.
 - **Azimuth** (-6.0 to +6.0 arcmin) - Simulates head misalignment. Move away from 0 to soften treble and change the left/right timing; the sign selects which channel leads.

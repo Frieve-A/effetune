@@ -165,7 +165,7 @@ Ao exportar uma playlist, ative **Caminhos relativos** se quiser mover o arquivo
 
 ## Música na sua rede
 
-Use **Library** para explorar este dispositivo ou um servidor detectado e o seletor de dispositivos no topo da janela para escolher onde ouvir. Trocar a biblioteca muda apenas a navegação e a busca. Adicionar pastas, refazer a varredura e outras tarefas locais ficam disponíveis com **Este dispositivo** selecionado.
+Use **Library** para explorar este dispositivo ou um servidor detectado. Escolha o dispositivo de reprodução no topo da janela no PC ou em **Mais** no celular. Trocar a biblioteca muda apenas a navegação e a busca. Adicionar pastas, refazer a varredura e outras tarefas locais ficam disponíveis com **Este dispositivo** selecionado.
 
 Ao explorar a biblioteca de outro EffeTune, use **Tracks**, **Albums**, **Artists**, **Genres**, **Subfolders**, **Files**, **Folders**, **Recently Added** e **Playlists** como no seu dispositivo. Busque na biblioteca selecionada, ordene suas listas e abra um álbum, artista ou gênero para ver as faixas. Em **Folders**, use **Tree** para navegar pela estrutura de pastas ou **Flat** para listar todas as faixas da pasta selecionada. Só aparecem músicas compartilhadas. Você pode explorar e reproduzir as playlists remotas; para editá-las, use o dispositivo de origem.
 

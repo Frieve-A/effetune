@@ -11,6 +11,26 @@ const notice = 'THIRD_PARTY_NOTICES.txt';
 const scanTimeoutMs = 15_000;
 const expectedNotice = new URL(`../native/audio-engine/${notice}`, import.meta.url);
 
+function verifyLinuxRequirements(executable, architecture) {
+  const result = spawnSync('readelf', ['--wide', '--notes', '--version-info', executable], {
+    encoding: 'utf8', timeout: scanTimeoutMs, env: { ...process.env, LC_ALL: 'C' },
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, `readelf failed for ${executable}: ${result.stderr}`);
+  if (architecture === 'x64') {
+    // Even the optimized engine must reach its own unsupported-CPU check.
+    assert.ok(!/x86 ISA needed:[^\r\n;]*x86-64-v\d+/.test(result.stdout),
+      `${executable} requires more than baseline x86-64 at load time`);
+  }
+  const versions = [...result.stdout.matchAll(/Name: GLIBC_([\d.]+)/g)].map(match => match[1]);
+  assert.ok(versions.length, `No glibc version requirements found in ${executable}`);
+  const { compare } = new Intl.Collator('en', { numeric: true });
+  const required = versions.sort(compare).at(-1);
+  const limit = '2.39';
+  assert.ok(compare(required, limit) <= 0,
+    `${executable} requires GLIBC_${required}, exceeding the AppImage limit of GLIBC_${limit}`);
+}
+
 async function verifyNullSession(executable, allowUnsupportedCpu) {
   await withAudioEngine(executable, ['--backend', 'null'], async session => {
     const hello = await session.readFrame();
@@ -90,6 +110,9 @@ export async function verifyAudioEngineResources(resources, platform, architectu
     }
   }
   if (platform !== process.platform || architecture !== process.arch) return;
+  if (platform === 'linux') {
+    for (const name of names) verifyLinuxRequirements(join(directory, name), architecture);
+  }
   await verifyNullSession(join(directory, baseline), false);
   verifyHostScan(join(directory, host), directory);
   if (v3) {

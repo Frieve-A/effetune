@@ -1,0 +1,47 @@
+{
+  "formatVersion": 1,
+  "type": "RoomTuningReverbPlugin",
+  "id": "stereo-96000-half-mix",
+  "stimulus": "noise",
+  "sampleRate": 96000,
+  "channels": 2,
+  "frameCount": 4096,
+  "blockSize": 17,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 1,
+  "seed": "0xeffe7a5f",
+  "params": {
+    "cm": "indep",
+    "lt": "128",
+    "cr": "auto",
+    "dw": -15,
+    "de": true,
+    "dl": 0,
+    "pd": 4
+  },
+  "events": [],
+  "asset": {
+    "slot": 0,
+    "format": 1,
+    "channels": 2,
+    "frames": 768,
+    "topology": 2,
+    "headBlock": 128,
+    "rateDivider": 2,
+    "ir": {
+      "kind": "sparse-decay-v1",
+      "seed": 13212,
+      "tapCount": 23
+    }
+  },
+  "tolerance": {
+    "abs": 0.0002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "native-ir-direct-double-v3",
+  "referenceHash": "774ded205afffa4abe9af33a297fd97a7065cb439183a44cdad3007e4a7a6ff1",
+  "outputFloats": 8192,
+  "byteLength": 32768,
+  "binary": "case-002.f32"
+}

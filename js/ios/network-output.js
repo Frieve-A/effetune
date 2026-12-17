@@ -1,6 +1,7 @@
+import { CastPcmConverter } from '../ui/audio-player/live-pcm-core.js';
 import { bytesToBase64 } from '../android/bridge.js';
 import { supportsProtocol } from '../network-music/upnp/host-core.js';
-import { FEEDBACK_FRESHNESS_MS } from '../network-music/live-protocol.js';
+import { FEEDBACK_FRESHNESS_MS, dlnaFormat, networkFormat, processingRate } from '../network-music/live-protocol.js';
 import { DelayLine, L0_MS, framesForMs, observeCastLatency, packetSourceTiming, planOutputDelays } from '../network-music/output-timing.js';
 import { createLiveFlacEncoder } from '../network-music/live-flac.js';
 import { didl, didlItem, service } from '../network-music/upnp/protocol.js';
@@ -25,6 +26,8 @@ export class IOSNetworkOutput {
       const value = JSON.parse(win.localStorage.getItem(STORAGE));
       if (value && Array.isArray(value.targets)) this.configuration = this.normalize(value);
     } catch { /* Storage may be unavailable. */ }
+    this.contextRate = 44100;
+    this.format = networkFormat(this.configuration, this.contextRate);
     this.detachState = bridge.on('ios-stream-state', ({ id, generation, state, pcm }) => {
       const session = this.sessions.get(id);
       if (!session || session.generation !== generation || session.state === 'unreachable') return;
@@ -62,7 +65,7 @@ export class IOSNetworkOutput {
   }
 
   normalize(value) {
-    return { enabled: value.enabled === true, localEnabled: value.localEnabled !== false, localTrimMs: trim(value.localTrimMs, -2000),
+    return { ...dlnaFormat(value), enabled: value.enabled === true, localEnabled: value.localEnabled !== false, localTrimMs: trim(value.localTrimMs, -2000),
       targets: value.targets.filter(row => ['upnp', 'cast'].includes(row?.type) && typeof row.id === 'string').slice(0, 128)
         .map(({ id, name, type, enabled, trimMs }) => ({ id, name: String(name ?? id), type, enabled: enabled === true, trimMs: trim(trimMs) })) };
   }
@@ -231,6 +234,12 @@ export class IOSNetworkOutput {
 
   reconcile(retryId, failures = 0) {
     if (this.closed) return;
+    const format = networkFormat(this.configuration, this.contextRate);
+    if (format.sampleRate !== this.format.sampleRate || format.bitDepth !== this.format.bitDepth) {
+      this.format = format;
+      for (const id of this.sessions.keys()) this.stop(id);
+      this.sendFormat();
+    }
     const devices = this.devices();
     const wanted = new Map();
     if (this.active && this.configuration.enabled) for (const target of this.configuration.targets) {
@@ -245,8 +254,9 @@ export class IOSNetworkOutput {
     for (const [id, { target, device }] of wanted) {
       if (this.sessions.has(id)) continue;
       if (this.sessions.size >= 16) break;
+      const output = target.type === 'cast' ? dlnaFormat({}) : format;
       const session = { generation: crypto.randomUUID(), address: device.address, type: target.type, trimMs: target.trimMs,
-        delay: new DelayLine(framesForMs(target.trimMs)), state: 'connecting', encoders: new Map(), history: [],
+        delay: new DelayLine(framesForMs(target.trimMs, output.sampleRate), output.sampleRate, output.bitDepth), state: 'connecting', encoders: new Map(), history: [],
         failures: id === retryId ? failures : 0, latencySamples: [], latencyMs: null };
       this.sessions.set(id, session);
       const current = () => this.sessions.get(id) === session && session.state !== 'unreachable';
@@ -257,14 +267,16 @@ export class IOSNetworkOutput {
             const manager = service(device, 'ConnectionManager');
             const info = manager ? await this.direct.invoke(manager, 'GetProtocolInfo', {}, current).catch(() => null) : null;
             if (!current()) return;
-            mime = ['audio/flac', 'audio/x-flac', 'audio/wav'].find(type => !info?.Sink || supportsProtocol(info.Sink, 'http-get:*:' + type + ':*'));
+            const types = ['audio/flac', 'audio/x-flac'];
+            if (format.sampleRate === 44100 && format.bitDepth === 16) types.push('audio/wav');
+            mime = types.find(type => !info?.Sink || supportsProtocol(info.Sink, 'http-get:*:' + type + ':*'));
             if (!mime) { session.note = 'format'; throw new Error('No compatible lossless sink'); }
           }
-          const uri = await this.bridge.request('stream.open', { id, generation: session.generation, peer: device.address, mime });
+          const uri = await this.bridge.request('stream.open', { id, generation: session.generation, peer: device.address, mime, ...output });
           if (!current()) return;
           if (target.type !== 'cast') {
             const endpoint = service(device, 'AVTransport');
-            const metadata = didl([didlItem({ id: 'live', title: 'EffeTune', uri, streamKind: 'live-pcm-v1', protocolInfo: 'http-get:*:' + mime + ':DLNA.ORG_OP=00;DLNA.ORG_FLAGS=01700000000000000000000000000000' })]);
+            const metadata = didl([didlItem({ id: 'live', title: 'EffeTune', uri, ...output, streamKind: 'live-pcm-v1', protocolInfo: 'http-get:*:' + mime + ':DLNA.ORG_OP=00;DLNA.ORG_FLAGS=01700000000000000000000000000000' })]);
             await this.direct.invoke(endpoint, 'SetAVTransportURI', { InstanceID: 0, CurrentURI: uri, CurrentURIMetaData: metadata }, current);
             if (!current()) return;
             await this.direct.invoke(endpoint, 'Play', { InstanceID: 0, Speed: 1 }, current);
@@ -310,7 +322,7 @@ export class IOSNetworkOutput {
       void this.bridge.request('stream.flac', { id, generation, connection }).catch(() => {});
     };
     try {
-      const encoder = await createLiveFlacEncoder({ load: () => import('../vendor/offline-audio-encoders.mjs'), onError: fail,
+      const encoder = await createLiveFlacEncoder({ ...this.format, load: () => import('../vendor/offline-audio-encoders.mjs'), onError: fail,
         onData: bytes => {
           if (!current()) return;
           if (entry.pendingBytes + bytes.length > 512 * 1024) { fail(new Error('Live FLAC transport is full')); return; }
@@ -325,7 +337,7 @@ export class IOSNetworkOutput {
   }
 
   async sendPacket(data) {
-    const samples = new Int16Array(data.data);
+    const samples = this.format.bitDepth === 24 ? new Int32Array(data.data) : new Int16Array(data.data);
     const now = performance.now();
     const timing = packetSourceTiming(data, this.route, now);
     const packets = [];
@@ -333,7 +345,9 @@ export class IOSNetworkOutput {
     for (const [id, session] of this.sessions) {
       if (session.state !== 'playing') continue;
       const moving = session.delay.remaining > 0;
-      const pcm = session.delay.process(samples);
+      if (session.type === 'cast') session.converter ??= new CastPcmConverter(this.format.sampleRate, this.format.bitDepth);
+      const pcm = session.delay.process(session.converter ? session.converter.process(samples) : samples);
+      if (!pcm.length) continue;
       settled ||= moving && !session.delay.remaining;
       for (const entry of session.encoders.values()) {
         if (entry.encoder && !entry.encoder.write(pcm)) entry.fail(new Error('Live FLAC encoder is full'));
@@ -346,18 +360,29 @@ export class IOSNetworkOutput {
       ageMs: timing ? now - timing.firstFrameTimeMs : 0 });
   }
 
+  sendFormat() {
+    this.port?.postMessage({ type: 'setNetworkOutputPort', attached: true, ...this.format });
+  }
+
   async rendererReady() {
     if (this.configuration.enabled && !this.castTimer) void this.refreshCast().catch(error => console.debug('Cast discovery failed', error));
     this.port?.close();
     const { port1, port2 } = new MessageChannel();
     this.port = port1;
     port1.onmessage = async ({ data }) => {
-      if (data?.type !== 'pcm' || data.data?.byteLength !== 8192) return;
+      if (data?.type !== 'pcm') return;
       try {
+        if (this.configuration.sampleRate === 0 && this.contextRate !== processingRate(data.contextSampleRate)) {
+          this.contextRate = processingRate(data.contextSampleRate);
+          this.reconcile();
+        }
+        if ((data.sampleRate ?? 44100) !== this.format.sampleRate || (data.bitDepth ?? 16) !== this.format.bitDepth ||
+            data.data?.byteLength !== (this.format.bitDepth === 24 ? 16384 : 8192)) return;
         await this.sendPacket(data);
       } catch (error) { console.debug('iOS network PCM delivery failed', error); }
       finally { port1.postMessage({ type: 'pcm-ack', sourceEpoch: data.sourceEpoch, sourceFrame: data.sourceFrame }); }
     };
+    if (this.format.sampleRate !== 44100 || this.format.bitDepth !== 16) this.sendFormat();
     this.win.postMessage({ type: 'effetune-network-output-v1-port' }, this.win.location.origin, [port2]);
     return this.status();
   }

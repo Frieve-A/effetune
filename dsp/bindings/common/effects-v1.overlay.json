@@ -929,6 +929,26 @@
       }
     },
     {
+      "type": "ModeSwap",
+      "internalType": "ModeSwapPlugin",
+      "sampleRates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000,
+        352800,
+        384000
+      ],
+      "latency": {
+        "kind": "sampleRateDependent",
+        "dependsOn": [
+          "sampleRate"
+        ]
+      }
+    },
+    {
       "type": "Phaser",
       "internalType": "PhaserPlugin",
       "parameters": {
@@ -961,6 +981,24 @@
     {
       "type": "RotarySpeaker",
       "internalType": "RotarySpeakerPlugin"
+    },
+    {
+      "type": "Swing",
+      "internalType": "SwingPlugin",
+      "sampleRates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000
+      ],
+      "latency": {
+        "kind": "sampleRateDependent",
+        "dependsOn": [
+          "sampleRate"
+        ]
+      }
     },
     {
       "type": "Tremolo",
@@ -1388,7 +1426,7 @@
     }
   ],
   "contractDigests": {
-    "publicCatalogSha256": "1b834a6363cf53e83bcb94b15efd90290a255e8934016ad84e10a4ff62e7e680",
-    "privateLayoutSha256": "a63f2e84cad05695463824d0b02b6a0e6db110f1a25a4aaa91748dff7154f15e"
+    "publicCatalogSha256": "271e33c09e0996858f74966bfa184fa86743957e4faad7cb139ea18432c92491",
+    "privateLayoutSha256": "84f051eb8e618e3ecd8eb2a371d14955206f69828dfa0162aa51a4dd743db18e"
   }
 }

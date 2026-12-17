@@ -2,10 +2,11 @@
 
 These developer tools maintain the frozen T48M export and ordered production
 reference. They have no research-directory imports and perform no training or
-model selection. Python needs NumPy, Numba, SciPy; checkpoint/table export also
-needs PyTorch, native audio evaluation needs SoundFile, and dev scoring needs
-mir_eval. Run `python -B tools/rhythm-analyzer/test_reference.py` for the focused
-arithmetic checks.
+model selection. Python needs NumPy, Numba and SciPy. Checkpoint and table export
+also needs PyTorch. Native audio evaluation and the gate diagnostic test use
+SoundFile. Only dev scoring needs mir_eval. Run
+`python -B tools/rhythm-analyzer/test_reference.py` for the focused arithmetic
+and timing checks.
 
 `export.py --checkpoint <trusted-checkpoint> --out <output-directory>
 --window-device cuda --clang-format <compatible-clang-format>` regenerates the
@@ -47,15 +48,19 @@ dev excerpts with resumable per-excerpt results. The JSON manifest contains an
 int16 at 24 kHz, divided by 32767. The scorer uses the frozen five-second trim,
 F70 and continuity definitions, track means within each dataset and equal
 dataset means. A new reference revision requires a fresh output directory.
-Evaluation saves scores and beat events only; use `reference.py` for detailed
+Scoring uses `t0 + 1.25 * dt` as the time origin for shown predictions (`tick`)
+and all predictions (`forward`), and `t0` for confirmed beats (`analysis`). The
+decoder cutoff at the end of the excerpt uses the original activation grid.
+Evaluation saves scores and raw beat frames. Use `reference.py` for detailed
 activation and ring checkpoints.
 
 `run_native.py --driver <rhythm-eval> --lists <private-frozen-lists> --out
 <private-run> --sample-rate 48000 --budget-seconds 480` produces `tick`,
-`analysis`, and full `forward` outputs for the external frozen scorer. It reads
-the source excerpt with SoundFile, averages the first two channels, uses the
-same default SciPy `resample_poly` host preprocessing, and feeds one second of
-zero flush. The native driver's `stream` command must use the production kernel
+`analysis`, and full `forward` outputs for the external frozen scorer using
+the event times reported by the native driver. It reads the source excerpt
+with SoundFile, averages the first two channels, uses the same default SciPy
+`resample_poly` host preprocessing, and feeds one second of zero flush. The
+native driver's `stream` command must use the production kernel
 descriptor, parameters, 128-sample process calls, denormal noise handling,
 silence/reset policy and telemetry/event observer. It must report actual
 quantum-end availability, including production FIR/staging once. The external scorer adds only initial
@@ -70,7 +75,6 @@ headers with the same generation/tick count as one grid tick. Dropouts and
 unlocked share use the frozen annotation span (half the median beat interval
 before/after the first/last reference beat), EOF cutoff and `dt` duration;
 initial file-to-host resampling support is applied only by the external scorer.
-The focused gate-diagnostic test also requires SoundFile.
 
 Keep manifests, audio, detailed numerical checkpoints and all per-excerpt
 outputs private and untracked. Public provenance is restricted to dataset

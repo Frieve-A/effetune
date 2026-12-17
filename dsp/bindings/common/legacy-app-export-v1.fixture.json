@@ -309,6 +309,18 @@
           }
         },
         {
+          "name": "MultiChannel Panel",
+          "enabled": true,
+          "parameters": {
+            "m": [false, false, false, false, false, false, false, false],
+            "s": [false, false, false, false, false, false, false, false],
+            "p": [true, false, false, false, false, false, false, true],
+            "v": [0, 0, 0, 0, 0, 0, 0, 0],
+            "d": [0, 0, 0, 0, 0, 0, 0, 0],
+            "l": [false, false, false, false, false, false, false]
+          }
+        },
+        {
           "name": "Modal Resonator",
           "enabled": true,
           "parameters": {
@@ -459,7 +471,21 @@
           "solo": [false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false],
           "volume": [0, -3, 1.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
           "delay": [0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-          "link": [true, false, false, false, false, false, false, false, false, false, false, false, false, false, false]
+          "link": [true, false, false, false, false, false, false, false, false, false, false, false, false, false, false],
+          "invertPolarity": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]
+        }
+      },
+      {
+        "type": "MultiChannelPanel",
+        "enabled": true,
+        "channel": "stereo",
+        "parameters": {
+          "mute": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false],
+          "solo": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false],
+          "volume": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          "delay": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          "link": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false],
+          "invertPolarity": [true, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false]
         }
       },
       {

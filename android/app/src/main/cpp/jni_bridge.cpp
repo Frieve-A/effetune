@@ -112,8 +112,8 @@ JNIEXPORT jint JNICALL JNI_METHOD(inputSessionId)(JNIEnv *env, jclass,
   return checked(env, jint{0}, [&] { return engine(handle).inputSessionId(); });
 }
 JNIEXPORT jint JNICALL JNI_METHOD(networkOutput)(JNIEnv *env, jclass, jlong handle,
-                                                  jboolean attached, jboolean paused) {
-  return checked(env, jint{-1}, [&] { return engine(handle).setNetworkOutput(attached, paused); });
+                                                  jboolean attached, jboolean paused, jint rate, jint bits) {
+  return checked(env, jint{-1}, [&] { return engine(handle).setNetworkOutput(attached, paused, rate, bits); });
 }
 JNIEXPORT jint JNICALL JNI_METHOD(networkLocalDelay)(JNIEnv *env, jclass, jlong handle, jint request,
                                                      jboolean active, jdouble ms, jboolean local) {
@@ -123,8 +123,8 @@ JNIEXPORT jint JNICALL JNI_METHOD(networkReceive)(JNIEnv *env, jclass, jlong han
                                                   jlong generation) {
   return checked(env, jint{-1}, [&] { return engine(handle).setNetworkReceiveSession(active, generation); });
 }
-JNIEXPORT void JNICALL JNI_METHOD(liveInput)(JNIEnv *env, jclass, jlong handle, jboolean enabled) {
-  checked(env, false, [&] { engine(handle).setLiveInput(enabled); return true; });
+JNIEXPORT void JNICALL JNI_METHOD(liveInput)(JNIEnv *env, jclass, jlong handle, jint rate) {
+  checked(env, false, [&] { engine(handle).setLiveInput(rate); return true; });
 }
 JNIEXPORT void JNICALL JNI_METHOD(liveActivate)(JNIEnv *env, jclass, jlong handle, jlong generation) {
   checked(env, false, [&] { engine(handle).activateLiveInput(generation); return true; });
@@ -147,7 +147,7 @@ JNIEXPORT jdouble JNICALL JNI_METHOD(livePosition)(JNIEnv *env, jclass, jlong ha
 JNIEXPORT jint JNICALL JNI_METHOD(networkAck)(JNIEnv *env, jclass, jlong handle, jlong epoch, jlong frame) {
   return checked(env, jint{-1}, [&] { return engine(handle).acknowledgeNetwork(epoch, frame); });
 }
-JNIEXPORT jboolean JNICALL JNI_METHOD(networkPacket)(JNIEnv *env, jclass, jlong handle, jshortArray pcm,
+JNIEXPORT jboolean JNICALL JNI_METHOD(networkPacket)(JNIEnv *env, jclass, jlong handle, jintArray pcm,
                                                      jlongArray indices, jdoubleArray timing) {
   return checked(env, jboolean{JNI_FALSE}, [&]() -> jboolean {
     effetune::audio::NetworkPacket p;
@@ -159,7 +159,9 @@ JNIEXPORT jboolean JNICALL JNI_METHOD(networkPacket)(JNIEnv *env, jclass, jlong 
                                static_cast<jlong>(p.routeRevision), static_cast<jlong>(p.routeRevisionEnd)};
     const jdouble clock[] = {p.contextFrame, p.contextFrameStep, double(p.contextSampleRate),
                              double(engine(handle).networkFrame())};
-    env->SetShortArrayRegion(pcm, 0, p.pcm.size(), p.pcm.data());
+    if (p.bitDepth == 16)
+      std::copy(p.pcm.begin(), p.pcm.end(), p.pcm24.begin());
+    env->SetIntArrayRegion(pcm, 0, p.pcm24.size(), p.pcm24.data());
     env->SetLongArrayRegion(indices, 0, 4, positions);
     env->SetDoubleArrayRegion(timing, 0, 4, clock);
     return JNI_TRUE;

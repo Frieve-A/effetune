@@ -29,14 +29,11 @@ export class MobileMenu {
         if (!this.button) {
             this.button = document.createElement('button');
             this.button.type = 'button';
-            this.button.className = 'header-button mobile-menu-button';
-            const menuLabel = this.translate('menu.settings', 'Menu');
-            this.button.title = menuLabel;
-            this.button.setAttribute('aria-label', menuLabel);
-            this.button.innerHTML = MENU_ICON;
+            this.button.className = 'mobile-bottom-button mobile-menu-button';
+            this.button.setAttribute('aria-haspopup', 'menu');
+            this.button.setAttribute('aria-expanded', 'false');
+            this.button.innerHTML = `<span class="mobile-bottom-button-icon">${MENU_ICON}</span><span class="mobile-bottom-button-label"></span>`;
             this.button.addEventListener('click', event => this.toggle(event.detail === 0));
-            const titleContainer = document.querySelector('.title-container');
-            titleContainer?.appendChild(this.button);
         }
 
         if (!this.backdrop) {
@@ -56,6 +53,20 @@ export class MobileMenu {
                 event.preventDefault();
                 this.close();
             });
+            const output = document.getElementById('networkOutputButton');
+            if (output) {
+                this.devices = document.createElement('div');
+                this.devices.className = 'mobile-device-controls';
+                const target = document.querySelector('.network-playback-target');
+                if (target) this.devices.appendChild(target);
+                this.devices.appendChild(output);
+                this.panel.appendChild(this.devices);
+            }
+            const browser = document.getElementById('browserButton');
+            if (browser) {
+                this.browserAction = this.createLocalizedAction('dialog.config.browser.title', 'Browser', () => browser.click());
+                this.panel.appendChild(this.browserAction);
+            }
             // PowerStateView owns this label because it changes between the
             // processing and input-only recovery actions.
             const resumeAudio = this.createAction(
@@ -143,9 +154,11 @@ export class MobileMenu {
     }
 
     updateLabels() {
-        const menuLabel = this.translate('menu.settings', 'Menu');
+        const menuLabel = this.translate('library.action.more', 'More');
         if (this.button) {
             this.button.title = menuLabel;
+            const label = this.button.querySelector('.mobile-bottom-button-label');
+            if (label) label.textContent = menuLabel;
             this.button.setAttribute?.('aria-label', menuLabel);
         }
         this.localizedActions.forEach(({ button, key, fallback, values }) => {
@@ -187,6 +200,8 @@ export class MobileMenu {
         this.effectsActions.forEach(button => {
             button.hidden = !showEffectsActions;
         });
+        if (this.browserAction) this.browserAction.hidden = document.getElementById('browserButton').hidden;
+        this.button.setAttribute('aria-expanded', 'true');
         this.panel.inert = false;
         this.panel.classList.add('mobile-open');
         this.backdrop.classList.add('mobile-open');
@@ -198,6 +213,7 @@ export class MobileMenu {
 
     close() {
         const restoreFocus = this.panel?.contains?.(document.activeElement);
+        this.button?.setAttribute('aria-expanded', 'false');
         this.panel?.classList.remove('mobile-open');
         if (this.panel) this.panel.inert = true;
         this.backdrop?.classList.remove('mobile-open');
@@ -206,6 +222,11 @@ export class MobileMenu {
 
     removeElements() {
         this.close();
+        if (this.devices) {
+            document.getElementById('openMusicButton').before(...this.devices.children);
+            this.devices = null;
+        }
+        this.browserAction = null;
         this.restoreSharedSettingsElements();
         this.button?.remove();
         this.panel?.remove();

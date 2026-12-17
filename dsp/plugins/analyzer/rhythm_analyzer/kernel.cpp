@@ -5,6 +5,7 @@
 #include "effetune/dsp/denormal_noise.h"
 #include "rd6_clock.h"
 #include "rd6_engine.h"
+#include "rhythm_analysis_view.h"
 #include "rhythm_d.h"
 #if defined(ET_RHYTHM_EVALUATION)
 #include "evaluation.h"
@@ -70,6 +71,7 @@ public:
     hostRate_ =
         std::isfinite(info.sampleRate) && info.sampleRate > 0.0f ? info.sampleRate : 48000.0;
     analysisRate_ = rhythm_d::RateRule::analysisRate(hostRate_);
+    analysis_.prepare(hostRate_, info.maxFrames);
     if (!lanes_)
       lanes_ = std::make_unique<rhythm_d::Detector>();
     lanes_->sink = {this, &RhythmAnalyzerKernel::laneEvent, nullptr, nullptr};
@@ -106,12 +108,16 @@ public:
     reset();
   }
   bool preparedSuccessfully() const noexcept override { return ready_; }
+  const RhythmAnalysisView *rhythmAnalysisView() const noexcept override {
+    return analysis_.available ? &analysis_ : nullptr;
+  }
   void setInstanceSalt(std::uint32_t salt) noexcept override {
     instanceSalt_ = salt;
     if (drums_)
       drums_->setInstanceSalt(salt);
   }
   void reset() noexcept override {
+    analysis_.clear();
     if (++generation_ == 0u)
       ++generation_;
     input_ = analysed_ = 0u;
@@ -155,6 +161,10 @@ public:
     if (channels_ != 0u && channels_ != channels)
       reset();
     channels_ = channels;
+    if (beat_ && !clickOn_ && minimum_ == 40. && maximum_ == 240.)
+      analysis_.begin(info.timeSeconds, input_, frames, channels, generation_);
+    else
+      analysis_.clear();
     for (std::uint32_t i = 0u; i < frames; ++i) {
       const double left = std::isfinite(audio[i]) ? audio[i] : 0.0;
       const double right = channels == 1u                     ? left
@@ -452,6 +462,8 @@ private:
   }
   static void beatEvent(void *context, const rhythm_a3::BeatEvent &beat) noexcept {
     auto &self = *static_cast<RhythmAnalyzerKernel *>(context);
+    // Keep actual sample availability separate from the visual block timestamp.
+    self.analysis_.push(beat, self.input_ + 1);
 #if defined(ET_RHYTHM_EVALUATION)
     if (self.observer_.forward)
       self.observer_.forward(self.observer_.context, beat);
@@ -496,6 +508,7 @@ private:
   std::unique_ptr<rhythm_d::Detector> lanes_;
   std::unique_ptr<drum::Detector> drums_;
   std::unique_ptr<rhythm_a3::Rd6Engine> beat_;
+  RhythmAnalysisView analysis_;
   std::unique_ptr<Queues> queues_;
   double hostRate_ = 48000.0, minimum_ = 0.0, maximum_ = 0.0, time_ = 0.0;
   double clickA_ = 0.0, clickB_ = 0.0, clickStart_ = 0.0, clickY1_ = 0.0, clickY2_ = 0.0;

@@ -63,6 +63,21 @@ struct FftTables {
   return tables;
 }
 
+// One contiguous butterfly group of the radix-2 transform.
+inline void fftButterflies(double *re, double *im, std::uint32_t len, std::uint32_t i,
+                           const FftTables &tables) noexcept {
+  const std::uint32_t halfLen = len / 2u, step = 4096u / len;
+  for (std::uint32_t k = 0u; k < halfLen; ++k) {
+    const double wr = tables.twiddleRe[k * step], wi = tables.twiddleIm[k * step];
+    const std::uint32_t a = i + k, b = a + halfLen;
+    const double xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+    re[b] = re[a] - xr;
+    im[b] = im[a] - xi;
+    re[a] += xr;
+    im[a] += xi;
+  }
+}
+
 // In-place radix-2 complex FFT of m points (m a power of two, 2 <= m <= 2048), twiddles e^{-2 pi i
 // idx / 4096}.
 inline void complexFft(double *re, double *im, std::uint32_t m) noexcept {
@@ -80,19 +95,9 @@ inline void complexFft(double *re, double *im, std::uint32_t m) noexcept {
       im[j] = ti;
     }
   }
-  for (std::uint32_t len = 2u; len <= m; len <<= 1u) {
-    const std::uint32_t halfLen = len / 2u, step = 4096u / len;
+  for (std::uint32_t len = 2u; len <= m; len <<= 1u)
     for (std::uint32_t i = 0u; i < m; i += len)
-      for (std::uint32_t k = 0u; k < halfLen; ++k) {
-        const double wr = tables.twiddleRe[k * step], wi = tables.twiddleIm[k * step];
-        const std::uint32_t a = i + k, b = a + halfLen;
-        const double xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
-        re[b] = re[a] - xr;
-        im[b] = im[a] - xi;
-        re[a] += xr;
-        im[a] += xi;
-      }
-  }
+      fftButterflies(re, im, len, i, tables);
 }
 
 struct Bin {

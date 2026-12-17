@@ -7,7 +7,7 @@ permalink: /dsp/effects/
 ---
 # Effects
 
-Browse all 114 semantic types registered in the v1 binding catalog. The list remains readable without JavaScript.
+Browse all 116 semantic types registered in the v1 binding catalog. The list remains readable without JavaScript.
 
 <label for="effect-filter">Filter effects</label>
 <input id="effect-filter" type="search" placeholder="Name, type, category, seeded, or asset" data-dsp-effect-filter>
@@ -33,7 +33,7 @@ Browse all 114 semantic types registered in the v1 binding catalog. The list rem
 - [DC Offset](/dsp/effects/dc-offset/) (`DCOffset`) — Adds a controllable constant offset to the signal. <span data-effect-tags="basics  "></span>
 - [FIR Crossover](/dsp/effects/fir-crossover/) (`FIRCrossover`) — Applies an externally prepared FIR crossover impulse response. <span data-effect-tags="basics seeded asset"></span>
 - [Matrix](/dsp/effects/matrix/) (`Matrix`) — Mixes input channels into output channels using an explicit routing matrix. <span data-effect-tags="basics  "></span>
-- [Multi Channel Panel](/dsp/effects/multi-channel-panel/) (`MultiChannelPanel`) — Applies per-channel gain, mute, solo, and delay controls to multichannel audio. <span data-effect-tags="basics  "></span>
+- [Multi Channel Panel](/dsp/effects/multi-channel-panel/) (`MultiChannelPanel`) — Applies per-channel gain, mute, solo, delay, and polarity inversion to multichannel audio. <span data-effect-tags="basics  "></span>
 - [Mute](/dsp/effects/mute/) (`Mute`) — Silences the selected channels. <span data-effect-tags="basics  "></span>
 - [Polarity Inversion](/dsp/effects/polarity-inversion/) (`PolarityInversion`) — Inverts the polarity of the selected channels. <span data-effect-tags="basics  "></span>
 - [Stereo Balance](/dsp/effects/stereo-balance/) (`StereoBalance`) — Adjusts the relative level of the left and right channels. <span data-effect-tags="basics  "></span>
@@ -109,11 +109,13 @@ Browse all 114 semantic types registered in the v1 binding catalog. The list rem
 - [Chorus](/dsp/effects/chorus/) (`Chorus`) — Creates Chorus, Stereo Chorus, Ensemble, Flanger, or Vibrato effects with interpolated moving delay voices. <span data-effect-tags="modulation  "></span>
 - [Doppler Distortion](/dsp/effects/doppler-distortion/) (`DopplerDistortion`) — Modulates delay to model pitch movement caused by changing distance. <span data-effect-tags="modulation  "></span>
 - [Frequency Shifter](/dsp/effects/frequency-shifter/) (`FrequencyShifter`) — Provides Frequency Shifter, Ring Modulator, or Barber-pole Frequency Shifter processing with analytic-signal translation or direct multiplication. <span data-effect-tags="modulation  "></span>
-- [Just Intonation](/dsp/effects/just-intonation/) (`JustIntonation`) — Retunes notes in audio toward just intonation for a selected key and mode. <span data-effect-tags="modulation  "></span>
+- [Just Intonation](/dsp/effects/just-intonation/) (`JustIntonation`) — Retunes notes toward just intonation in the detected or selected key. <span data-effect-tags="modulation  "></span>
+- [Mode Swap](/dsp/effects/mode-swap/) (`ModeSwap`) — Converts major to the selected minor scale or minor to major while keeping the tonic. <span data-effect-tags="modulation  "></span>
 - [Phaser](/dsp/effects/phaser/) (`Phaser`) — Creates moving peaks and notches as a classic Phaser or Barber-pole Phaser with all-pass sweeps. <span data-effect-tags="modulation  "></span>
 - [Pitch Shifter](/dsp/effects/pitch-shifter/) (`PitchShifter`) — Shifts pitch while retaining the input duration. <span data-effect-tags="modulation  "></span>
 - [Pitch Shifter HQ](/dsp/effects/pitch-shifter-hq/) (`PitchShifterHQ`) — Changes pitch in semitones and cents while preserving playback duration. <span data-effect-tags="modulation  "></span>
 - [Rotary Speaker](/dsp/effects/rotary-speaker/) (`RotarySpeaker`) — Creates rotary motion by varying the amplitudes of crossover-separated horn and drum paths and applying Doppler shifts. <span data-effect-tags="modulation  "></span>
+- [Swing](/dsp/effects/swing/) (`Swing`) — Moves offbeats earlier or later while preserving pitch. <span data-effect-tags="modulation  "></span>
 - [Tremolo](/dsp/effects/tremolo/) (`Tremolo`) — Modulates amplitude periodically at a configurable rate and depth. <span data-effect-tags="modulation seeded "></span>
 - [Wow Flutter](/dsp/effects/wow-flutter/) (`WowFlutter`) — Applies slow and fast pitch variation associated with imperfect mechanical playback. <span data-effect-tags="modulation seeded "></span>
 

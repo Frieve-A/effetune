@@ -213,7 +213,8 @@ public:
                         weight(bins * .382854));
   }
 
-  bool run(Stage kind, std::uint32_t begin, std::uint32_t end, float *features) noexcept {
+  bool run(Stage kind, std::uint32_t begin, std::uint32_t end, float *features,
+           bool fullSpectrum = false) noexcept {
     switch (kind) {
     case Stage::Pack:
       if (begin == 0u)
@@ -225,7 +226,8 @@ public:
       return transform_->step() >= 0;
     case Stage::Spectrum:
       if constexpr (RetuneOnly)
-        end = std::min(end, spectrum_limit_);
+        if (!fullSpectrum)
+          end = std::min(end, spectrum_limit_);
       for (auto i = begin; i < end; ++i) {
         const auto re = output_.get()[i == fft_size_ / 2u ? 1u : 2u * i];
         const auto im = i > 0u && i < fft_size_ / 2u ? output_.get()[2u * i + 1u] : 0.0F;

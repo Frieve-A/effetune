@@ -164,7 +164,8 @@ export function libraryTrackCells(item, {
   title, selectLabel, moreLabel, selected = false, nowPlaying = false, fileRow = false,
   favorite = '', status = '', artist = escapeHtml(item.artist || item.albumArtist || ''), album = escapeHtml(item.album || '')
 }) {
-  return `<span class="library-paged-select-cell" role="gridcell"><input class="library-paged-select" type="checkbox" aria-label="${escapeHtml(selectLabel)}"${selected ? ' checked' : ''}></span>
+  return `${isMobileLayout() ? '<span class="library-track-artwork" aria-hidden="true"></span>' : ''}
+    <span class="library-paged-select-cell" role="gridcell"><input class="library-paged-select" type="checkbox" aria-label="${escapeHtml(selectLabel)}"${selected ? ' checked' : ''}></span>
     <span class="library-paged-favorite-cell" role="gridcell">${favorite}</span>
     ${fileRow ? '' : `<span class="library-track-number-cell" role="gridcell">${escapeHtml(item.trackNo ?? '')}</span>`}
     <span class="library-track-title" role="gridcell"${fileRow ? ` title="${escapeHtml(title)}"` : ''}><span class="library-now-playing-indicator" aria-hidden="true" ${nowPlaying ? '' : 'hidden'}>♪</span><span class="library-track-title-text">${escapeHtml(title)}</span>${status}</span>

@@ -31,27 +31,27 @@ public final class NativeEngine implements AutoCloseable {
      *  source and input underruns, and the output hardware rate (0 when the OS does not report it). */
     public int[] observeOutput() { return observeOutput(handle); }
     public int getInputSessionId() { return inputSessionId(handle); }
-    int setNetworkOutput(boolean attached, boolean paused) { return networkOutput(handle, attached, paused); }
+    int setNetworkOutput(boolean attached, boolean paused, int rate, int bits) { return networkOutput(handle, attached, paused, rate, bits); }
     int setNetworkLocalDelay(int request, boolean active, double ms, boolean local) {
         return networkLocalDelay(handle, request, active, ms, local);
     }
     int setNetworkReceiveSession(boolean active, long generation) { return networkReceive(handle, active, generation); }
-    void setLiveInput(boolean enabled) { liveInput(handle, enabled); }
+    void setLiveInput(int rate) { liveInput(handle, rate); }
     void activateLiveInput(long generation) { liveActivate(handle, generation); }
     int writeLivePcm(float[] pcm, int frames) { return liveWrite(handle, pcm, frames); }
     double livePosition() { return livePosition(handle); }
-    private static native void liveInput(long handle, boolean enabled);
+    private static native void liveInput(long handle, int rate);
     private static native void liveActivate(long handle, long generation);
     private static native int liveWrite(long handle, float[] pcm, int frames);
     private static native double livePosition(long handle);
     int acknowledgeNetwork(long epoch, long frame) { return networkAck(handle, epoch, frame); }
-    boolean popNetworkPacket(short[] pcm, long[] indices, double[] timing) { return networkPacket(handle, pcm, indices, timing); }
+    boolean popNetworkPacket(int[] pcm, long[] indices, double[] timing) { return networkPacket(handle, pcm, indices, timing); }
     String readNetworkReports(boolean force) { return networkReports(handle, force); }
-    private static native int networkOutput(long handle, boolean attached, boolean paused);
+    private static native int networkOutput(long handle, boolean attached, boolean paused, int rate, int bits);
     private static native int networkLocalDelay(long handle, int request, boolean active, double ms, boolean local);
     private static native int networkReceive(long handle, boolean active, long generation);
     private static native int networkAck(long handle, long epoch, long frame);
-    private static native boolean networkPacket(long handle, short[] pcm, long[] indices, double[] timing);
+    private static native boolean networkPacket(long handle, int[] pcm, long[] indices, double[] timing);
     private static native String networkReports(long handle, boolean force);
     public void stop() { stop(handle); }
     public void prepareResume() { prepareResume(handle); }

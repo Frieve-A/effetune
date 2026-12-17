@@ -114,6 +114,12 @@ export function getPluginExecutionUnsupportedReason(pluginOrCapabilities, {
     return null;
 }
 
+export function getPluginFormatUnsupportedReason(plugin, { sampleRate, channelCount }, channel = plugin.channel) {
+    const channelMode = getPluginExecutionChannelMode(channel, channelCount);
+    if (!channelMode) return 'unsupportedChannelMode';
+    return getPluginExecutionUnsupportedReason(plugin, { sampleRate, channelMode });
+}
+
 export function attachPluginExecutionCapabilities(plugin, payload) {
     const capabilities = getPluginExecutionCapabilities(plugin);
     if (capabilities && payload && typeof payload === 'object') {

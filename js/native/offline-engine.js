@@ -4,6 +4,7 @@ import { NativeControlClient, waitForEvent } from './engine-connection.js';
 import { describeEnginePipeline, packRecords } from './engine-endpoint.js';
 import { isPluginHostType, pluginHostFormatsLabel } from './plugin-host-formats.js';
 import { encodeDspPipelineDescriptor } from '../audio/dsp-pipeline-descriptor.js';
+import { getPluginFormatUnsupportedReason } from '../audio/plugin-execution-capabilities.js';
 import { packInstrumentMessage } from './instrument-transport.js';
 import { sampleStreamSupply } from '../sfz/sample-stream-supply.js';
 import { isIOSOfflineAudioUnit } from '../ios/plugin-host.js';
@@ -61,14 +62,30 @@ export function predictPluginHostSkipped(plugins, Hosted = globalThis.window?.Ho
 
 // Worklet-format plugin data and the assets of the active plugins for one job, after the
 // hosted state bodies are refreshed (plan 2.9). A streamed asset keeps its page provider factory.
-export async function collectEngineJob(pipeline, active, audioManager, { timeoutMs = 10000 } = {}) {
+export async function collectEngineJob(pipeline, active, audioManager, {
+    timeoutMs = 10000, format, isCurrent
+} = {}) {
     await globalThis.window?.HostedPlugin?.refreshStateBodies(pipeline);
     const assets = [];
+    const context = format ? { sampleRate: format.sampleRate, outputChannelCount: format.channelCount } : {};
     for (const plugin of active) {
+        if (format && getPluginFormatUnsupportedReason(plugin, format)) continue;
+        if (format && plugin.offlineDspAssetFromOriginal) {
+            const { assets: prepared } = await plugin.createOfflineDspState({ ...context, isCurrent });
+            for (const [slot, descriptor] of prepared) assets.push({ pluginId: plugin.id, slot, ...descriptor });
+            continue;
+        }
         const slots = [...(plugin.getWasmAssets?.().keys?.() ?? [])];
+        const required = typeof plugin.isOfflineDspAssetRequired === 'function'
+            ? plugin.isOfflineDspAssetRequired(context) : plugin.offlineDspAssetRequired;
+        if (required === true && !slots.includes(0)) slots.push(0);
         if (!slots.length) continue;
         const effective = await audioManager.waitForEffectiveActiveWasmAssets(plugin, slots, { timeoutMs });
-        if (!effective?.ready) throw new Error(`Assets of ${plugin.name} are not ready`);
+        if (!effective?.ready) {
+            const error = new Error(`Assets of ${plugin.name} are not ready`);
+            error.userMessageKey = plugin.offlineDspAssetErrorMessageKey;
+            throw error;
+        }
         for (const slot of slots) {
             const { sampleProviderFactory, ...descriptor } = effective.assets.get(slot);
             assets.push({ pluginId: plugin.id, slot, ...Object.fromEntries(

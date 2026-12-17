@@ -1,4 +1,4 @@
-import { byId, actions, button, check, element, infoTip, label, objectName, select } from './controls.js';
+import { byId, actions, button, check, element, infoTip, label, objectName, select, setTabs } from './controls.js';
 import { graphData, modeLabel, nearestDecayMode, RoomGraph, selectableModes } from './graphs.js';
 import { faceName } from './inspectors.js';
 import { measuredSeries, overlaySeries, usesMeasuredResponse } from './measurement.js';
@@ -145,8 +145,7 @@ export class Dashboard {
         if(sources.length && !sources.includes(this.source))this.source='combined';
         const tabs=['response',...(seats.length>1?['seatGraph']:[]),'reflectionGraph','reverb','decay'];
         if(!tabs.includes(this.kind))this.kind='response';
-        const renderTabs=byId('graph-tabs');
-        renderTabs.replaceChildren(...tabs.map(k=>button(k,()=>this.display(k),{className:k===this.kind?'active':''})));
+        setTabs(byId('graph-tabs'),tabs.map(k=>button(k,()=>this.display(k),{className:k===this.kind?'active':''})));
         const controls=byId('graph-controls');
         const restoreModeFocus=this.modePicker===document.activeElement;
         const overlayFocus=this.overlayPicker===document.activeElement?'measurement':

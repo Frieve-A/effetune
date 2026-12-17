@@ -2390,7 +2390,7 @@ export class UIManager {
 
     async showLibraryView(options = {}, context = {}) {
         this.browserView?.hide();
-        this.visualizerOpenRevision = (this.visualizerOpenRevision || 0) + 1;
+        this.cancelPendingVisualizerOpen();
         if ((this.miniPlayerMode || this.miniPlayerTargetMode) && !await this.setMiniPlayerMode(false)) return false;
         const ensureOptions = { skipRecoveryWait: options.skipRecoveryWait === true };
         if (context.insideRecoveryQueue === true) ensureOptions.insideRecoveryQueue = true;
@@ -2463,7 +2463,7 @@ export class UIManager {
     }
 
     showEffectPipelineView(options = {}) {
-        this.visualizerOpenRevision = (this.visualizerOpenRevision || 0) + 1;
+        this.cancelPendingVisualizerOpen();
         if (this.miniPlayerMode || this.miniPlayerTargetMode) {
             return this.setMiniPlayerMode(false).then(restored =>
                 restored ? this.showEffectPipelineView(options) : false);
@@ -2482,8 +2482,13 @@ export class UIManager {
         return true;
     }
 
+    cancelPendingVisualizerOpen() {
+        this.visualizerOpenRevision = (this.visualizerOpenRevision || 0) + 1;
+    }
+
     async showVisualizerView() {
-        const revision = this.visualizerOpenRevision = (this.visualizerOpenRevision || 0) + 1;
+        this.cancelPendingVisualizerOpen();
+        const revision = this.visualizerOpenRevision;
         if (this.isDoubleBlindActive()) {
             this.showTransientMessage('visualizer.dbtUnavailable');
             return false;
@@ -2539,7 +2544,7 @@ export class UIManager {
     }
 
     hideVisualizerView(options = {}) {
-        this.visualizerOpenRevision = (this.visualizerOpenRevision || 0) + 1;
+        this.cancelPendingVisualizerOpen();
         this.visualizerView?.hide(options);
         this.updateViewSwitchButtons('effects');
     }
@@ -2553,7 +2558,7 @@ export class UIManager {
         const capture = this.browserView.input?.select();
         const show = async () => {
             if ((this.miniPlayerMode || this.miniPlayerTargetMode) && !await this.setMiniPlayerMode(false)) return false;
-            this.visualizerOpenRevision = (this.visualizerOpenRevision || 0) + 1;
+            this.cancelPendingVisualizerOpen();
             this.visualizerView?.hide();
             this.hideLibraryView({ restoreFocus: false });
             this.updateViewSwitchButtons('browser');
@@ -2614,6 +2619,8 @@ export class UIManager {
 
     updateEffectPipelineVisibility() {
         if (this.isDoubleBlindActive() && document.body?.classList.contains('view-visualizer')) this.hideVisualizerView();
+        const mobileVisualizer = this.mobileNav?.getViewButton?.('visualizer');
+        if (mobileVisualizer) mobileVisualizer.disabled = this.isDoubleBlindActive();
         if (this.visualizerButton) this.visualizerButton.disabled = this.isDoubleBlindActive();
         this.visualizerView?.updateVisibility();
         this.reportVisualizerFeedAllowed();

@@ -1,4 +1,4 @@
-"""Focused checks for half rounding, ordered inference, FFT and streaming state."""
+"""Focused checks for numerical and timing behavior of the rhythm reference."""
 import unittest
 
 import numpy as np
@@ -6,6 +6,7 @@ import numpy as np
 import export as E
 import numeric as N
 from decoder import Decoder
+from evaluate import event_times
 from rate import decimate
 
 
@@ -98,6 +99,16 @@ class ReferenceTests(unittest.TestCase):
         events = decoder.analysis_events.copy()
         decoder.flush()
         self.assertEqual(decoder.analysis_events, events)
+
+    def test_evaluation_offsets_shown_and_hidden_predictions(self):
+        forward = np.array([[0, 1, 47, 1], [45.5, 43, 47, 0], [91, 89, 47, 1]], np.float64)
+        analysis = np.array([[0, 95, 47], [91, 185, 47]], np.float64)
+
+        tick_times, forward_times, analysis_times = event_times(forward, analysis)
+
+        np.testing.assert_allclose(tick_times, np.array([64, 23360]) / 24000, rtol=0, atol=1e-15)
+        np.testing.assert_allclose(forward_times, np.array([64, 11712, 23360]) / 24000, rtol=0, atol=1e-15)
+        np.testing.assert_allclose(analysis_times, np.array([-256, 23040]) / 24000, rtol=0, atol=1e-15)
 
     def test_fir_grid_delay_and_prefix_availability(self):
         for factor in (2, 4, 8):

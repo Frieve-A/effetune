@@ -1028,6 +1028,7 @@ for (const [name, className, ratioMin] of [
       return element;
     };
     documentRef.getElementById = id => elements.find(element => element.id === id) || null;
+    vm.runInContext(fs.readFileSync(new URL('../../plugins/multiband-dynamics-controls.js', import.meta.url), 'utf8'), context);
     const source = fs.readFileSync(new URL('../../plugins/dynamics/multiband_' + name + '.js', import.meta.url), 'utf8');
     vm.runInContext(source, context);
     const plugin = new context.window[className]();
@@ -1037,6 +1038,20 @@ for (const [name, className, ratioMin] of [
     const original = JSON.stringify(plugin.getParameters());
     plugin.createUI();
     assert.equal(JSON.stringify(plugin.getParameters()), original);
+    for (const [params, expected] of [
+      [{ f1: 900, f2: 100, f3: 6000, f4: 1000 }, [500, 500, 6000, 6000]],
+      [{ f2: 2500, f4: 21000 }, [500, 2000, 6000, 20000]],
+      [JSON.parse(original), [100, 500, 2000, 8000]]
+    ]) {
+      plugin.setParameters(params);
+      expected.forEach((frequency, index) => {
+        assert.equal(plugin['f' + (index + 1)], frequency);
+        for (const suffix of ['number', 'slider']) {
+          const id = plugin.id + '-' + plugin.name + '-freq' + (index + 1) + '-' + suffix;
+          assert.equal(Number(documentRef.getElementById(id).value), frequency);
+        }
+      });
+    }
     for (let band = 0; band < 5; band++) {
       for (const [label, key, min, max, step] of [
         ['Ratio:', 'r', ratioMin, 20, 0.01],

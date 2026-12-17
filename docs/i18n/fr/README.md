@@ -191,7 +191,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 Au premier lancement, la fenêtre de l’application de bureau s’ouvre agrandie. Aux lancements suivants, l’application rétablit sa taille, sa position et son état d’agrandissement précédents.
 
-Au premier lancement, une courte visite vous montre où écouter de la musique, ajouter des effets et ajuster le son. Vous pouvez la revoir à tout moment avec **Découvrir l’application** dans le menu des paramètres, dans le menu **Aide** de l’application de bureau ou via le bouton de menu sur mobile.
+Au premier lancement, une courte visite vous montre où écouter de la musique, ajouter des effets et ajuster le son. Vous pouvez la revoir à tout moment avec **Découvrir l’application** dans le menu des paramètres, dans le menu **Aide** de l’application de bureau ou via le bouton Plus sur mobile.
 
 ### Construction de votre chaîne d'effets
 
@@ -208,7 +208,7 @@ Au premier lancement, une courte visite vous montre où écouter de la musique, 
    - Maj+Clic sur un effet Section pour développer/réduire tous les effets dans cette section
    - Maj+Clic sur d'autres effets pour développer/réduire tous les effets sauf la catégorie Analyzer
    - Ctrl+Clic pour développer/réduire tous les effets
-   - Sur mobile, ouvrez l'onglet **Effets**, touchez le bouton de menu et choisissez **Tout replier** ou **Tout déplier**
+   - Sur mobile, ouvrez l'onglet **Effets**, touchez le bouton Plus et choisissez **Tout replier** ou **Tout déplier**
 6. Utilisez le bouton ON pour contourner les effets individuels
 7. Cliquez sur le bouton ? pour ouvrir sa documentation détaillée dans un nouvel onglet
 8. Supprimez les effets en utilisant le bouton ×
@@ -234,7 +234,7 @@ Vous pouvez organiser les fichiers musicaux stockés sur votre appareil dans une
 
 Vous pouvez profiter de visualisations basées sur la musique en cours de lecture.
 
-Ouvrez **Visualizer** depuis l’en-tête sur ordinateur, l’onglet mobile **Lecteur** ou le menu **Affichage** de l’application de bureau. Choisissez une disposition intégrée ou sélectionnez **Edit** pour disposer graphiques audio, pochette et informations du morceau. Les modifications s’appliquent immédiatement et sont retrouvées au prochain lancement ; pour en garder une copie nommée, utilisez la boîte de dialogue des préréglages. Survolez ou touchez l’affichage, puis sélectionnez **⛶** pour remplir la fenêtre de l’application. Consultez le [guide Visualizer](visualizer.md) pour l’édition, les effets et les options d’affichage.
+Ouvrez **Visualizer** depuis l’en-tête sur ordinateur, l’onglet mobile **Visualizer** ou le menu **Affichage** de l’application de bureau. Choisissez une disposition intégrée ou sélectionnez **Edit** pour disposer graphiques audio, pochette et informations du morceau. Les modifications s’appliquent immédiatement et sont retrouvées au prochain lancement ; pour en garder une copie nommée, utilisez la boîte de dialogue des préréglages. Survolez ou touchez l’affichage, puis sélectionnez **⛶** pour remplir la fenêtre de l’application. Consultez le [guide Visualizer](visualizer.md) pour l’édition, les effets et les options d’affichage.
 
 ### Utilisation des préréglages
 
@@ -397,6 +397,8 @@ La version Microsoft Store reçoit ses mises à jour via Microsoft Store. Dans *
 
 Mesurez votre système audio avec un microphone pour examiner sa réponse en fréquence, sa réponse impulsionnelle, sa distorsion et sa décroissance, et créez un EQ de correction importable dans EffeTune ; consultez [Mesure acoustique](measurement.md) et le [guide de Pipeline Analyzer](pipeline-analyzer.md).
 
+Utilisez le capteur de mouvement de votre téléphone pour mesurer les vibrations d’une enceinte ou d’une étagère avant et après la pose de patins isolants.
+
 ### Réglage acoustique de la pièce
 
 Avant de déplacer les enceintes ou les sièges, comparez les placements et les traitements avec le [réglage acoustique de la pièce](room-tuning.md).
@@ -549,10 +551,12 @@ Si cette option est disponible, joignez le fichier de diagnostic en suivant les 
 | Modulation | Doppler Distortion | Simule les changements naturels et dynamiques du son causés par de subtiles oscillations du cône de haut-parleur | [Détails](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | Translate les fréquences, applique une modulation en anneau ou un décalage barber-pole | [Détails](plugins/modulation.md#frequency-shifter) |
 | Modulation | Just Intonation | Rapproche les enregistrements de travail et les accompagnements MIDI de l’intonation juste | [Détails](plugins/modulation.md#just-intonation) |
+| Modulation | Mode Swap | Permet d’écouter le même enregistrement en majeur et en mineur | [Détails](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | Crée des pics et creux mobiles par balayage classique ou barber-pole | [Détails](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | Monte ou baisse la hauteur de la musique sans changer le tempo | [Détails](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | Monte ou baisse la hauteur avec moins d'artefacts de phase pour une écoute attentive | [Détails](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | Combine les mouvements indépendants de la trompe et du tambour | [Détails](plugins/modulation.md#rotary-speaker) |
+| Modulation | Swing | Avance ou retarde les contretemps en préservant la hauteur des notes | [Détails](plugins/modulation.md#swing) |
 | Modulation | Tremolo | Effet de modulation basé sur le volume | [Détails](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | Ajoute un léger flottement de hauteur façon bande ou disque pour une couleur vintage | [Détails](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | Apprend à prédire le son pour extraire le résidu ou créer une résonance évolutive | [Détails](plugins/resonator.md#adaptive-prediction) |
@@ -566,6 +570,7 @@ Si cette option est disponible, joignez le fichier de diagnostic en suivant les 
 | Reverb    | Dattorro Plate Reverb | Reverb à plaque classique basé sur l'algorithme Dattorro | [Détails](plugins/reverb.md#dattorro-plate-reverb) |
 | Reverb    | FDN Reverb | Réverbération à réseau de délais avec rétroaction produisant des textures riches et denses | [Détails](plugins/reverb.md#fdn-reverb) |
 | Reverb    | IR Reverb | Réverbération à convolution avec des réponses impulsionnelles de salles et d'équipements | [Détails](plugins/reverb.md#ir-reverb) |
+| Reverb    | Room Tuning Reverb | Écouter la réverbération prévue à la place principale dans une pièce enregistrée | [Détails](plugins/reverb.md#room-tuning-reverb) |
 | Reverb    | RS Reverb | Réverbération à dispersion aléatoire avec diffusion naturelle | [Détails](plugins/reverb.md#rs-reverb) |
 | Saturation| Bandwidth Extender | Génère du contenu haute fréquence au-dessus d'une coupure détectée ou spécifiée | [Détails](plugins/saturation.md#bandwidth-extender) |
 | Saturation| Bass Extender | Génère des graves une octave sous un contenu adapté | [Détails](plugins/saturation.md#bass-extender) |
@@ -583,6 +588,7 @@ Si cette option est disponible, joignez le fichier de diagnostic en suivant les 
 | Spatial   | Multiband Balance | Contrôle de l'équilibre stéréo dépendant de la fréquence sur 5 bandes | [Détails](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | Accentue ou atténue les composantes fréquentielles selon la différence de phase G/D et Balance | [Détails](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Sépare le son Direct, Diffuse et Residual pour un routage multicanal flexible | [Détails](plugins/spatial.md#spatial-mapper) |
+| Spatial   | Speaker Virtualizer | Simule au casque deux enceintes stéréo placées devant vous | [Détails](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | Contrôle la largeur stéréo, de la stéréo à polarité inversée à la stéréo élargie en passant par le mono | [Détails](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (plug-ins installés) | Utilise les effets VST 3 et les instruments VST 3 installés avec un pilote audio natif dans l’application de bureau. VST is a registered trademark of Steinberg Media Technologies GmbH. | [Détails](vst3.md) |
 | Others    | Distortion Correction | Réduit la distorsion de vos propres enceintes à partir d’une mesure réalisée dans EffeTune | [Détails](plugins/others.md#distortion-correction) |

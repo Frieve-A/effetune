@@ -72,10 +72,15 @@ final class NetworkStreamServer implements AutoCloseable {
         private boolean raw;
         private MediaCodec prepared;
         private FlacEncoder encoder;
+        private PcmResampler castConverter;
         volatile int feedbackLatency = -1;
         volatile long feedbackAt, feedbackRevision;
 
-        Stream(InetAddress target, String mime) throws Exception {
+        final int rate, bits;
+
+        Stream(InetAddress target, String mime, int rate, int bits) throws Exception {
+            this.rate = rate;
+            this.bits = bits;
             contentType = mime;
             try (DatagramSocket route = new DatagramSocket()) {
                 route.connect(target, 9);
@@ -90,7 +95,7 @@ final class NetworkStreamServer implements AutoCloseable {
         }
 
         void prepareFlac(String mime) throws NetworkOutput.Failure {
-            MediaCodec codec = FlacEncoder.open();
+            MediaCodec codec = FlacEncoder.open(rate, bits);
             synchronized (this) {
                 if (closed) codec.release();
                 else { prepared = codec; contentType = mime; }
@@ -115,7 +120,7 @@ final class NetworkStreamServer implements AutoCloseable {
                 frames = RATE * 2;
                 channel.writeAndFlush(Unpooled.wrappedBuffer(new byte[(int) frames * 4]));
             } else if (!pcm) {
-                encoder = new FlacEncoder(prepared, bytes -> {
+                encoder = new FlacEncoder(prepared, rate, bits, bytes -> {
                     if (channel.isActive() && channel.isWritable()) channel.writeAndFlush(Unpooled.wrappedBuffer(bytes));
                     else if (channel.isActive()) channel.close();
                 }, error -> {
@@ -139,11 +144,22 @@ final class NetworkStreamServer implements AutoCloseable {
             });
         }
 
-        synchronized void write(short[] data, int count, double tapMs, long revision, int delay) {
+        synchronized void write(int[] data, int count, double tapMs, long revision, int delay) {
             if (client == null || !client.isActive()) return;
             if (!client.isWritable()) { failure = "offline"; disconnect(); return; }
-            byte[] bytes = new byte[count * 4];
-            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(data, 0, count * 2);
+            if ("audio/wav".equals(contentType) && (rate != RATE || bits != 16)) {
+                writeCast(data, count);
+                return;
+            }
+            byte[] bytes = new byte[count * (bits == 24 ? 8 : 4)];
+            ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            if (bits == 16) {
+                for (int i = 0; i < count * 2; i++) buffer.putShort((short) data[i]);
+            } else if (raw) {
+                buffer.asIntBuffer().put(data, 0, count * 2);
+            } else {
+                for (int i = 0; i < count * 2; i++) buffer.putFloat(data[i] / 8388608f);
+            }
             if (raw) {
                 timeline.addLast(new Segment(frames, count, tapMs, revision, delay));
                 if (timeline.size() > 512) timeline.removeFirst();
@@ -152,6 +168,26 @@ final class NetworkStreamServer implements AutoCloseable {
             frames += count;
             if (encoder == null) client.writeAndFlush(Unpooled.wrappedBuffer(bytes));
             else if (!encoder.write(bytes)) { failure = "offline"; disconnect(); }
+        }
+
+        // The Cast WAV header and playback clock stay at 44.1 kHz / 16 bit even with a high-resolution DLNA tap.
+        private void writeCast(int[] data, int count) {
+            if (castConverter == null) castConverter = new PcmResampler(rate, RATE);
+            float[] input = new float[2048];
+            for (int start = 0; start < count; start += 1024) {
+                int n = Math.min(1024, count - start);
+                for (int i = 0; i < n * 2; i++) input[i] = data[2 * start + i] / (bits == 24 ? 8388608f : 32768f);
+                float[] output = castConverter.process(input, n, false);
+                if (output.length == 0) continue;
+                ByteBuffer bytes = ByteBuffer.allocate(output.length * 2).order(ByteOrder.LITTLE_ENDIAN);
+                for (float value : output) {
+                    int sample = Math.round(value * 32768);
+                    bytes.putShort((short) (sample < -32768 ? -32768 : sample > 32767 ? 32767 : sample));
+                }
+                writtenAt = SystemClock.elapsedRealtime();
+                frames += output.length / 2;
+                client.writeAndFlush(Unpooled.wrappedBuffer(bytes.array()));
+            }
         }
 
         synchronized JSONObject feedback(JSONObject msg, InetAddress ip) {
@@ -179,7 +215,7 @@ final class NetworkStreamServer implements AutoCloseable {
             for (Segment packet : timeline) {
                 long offset = frame - packet.start();
                 if (offset < 0 || offset >= packet.count() || !Double.isFinite(packet.tapMs())) continue;
-                double latency = (now + probeAt) * 0.5 - packet.tapMs() - (offset + packet.delay()) * 1000.0 / RATE;
+                double latency = (now + probeAt) * 0.5 - packet.tapMs() - (offset + packet.delay()) * 1000.0 / rate;
                 if (latency < -175 || latency > 9000) break;
                 int measured = (int) Math.round(Math.max(0, latency)) + suffix;
                 if (feedbackRevision != packet.revision() || Math.abs(measured - feedbackLatency) >= 25 || feedbackLatency < 0)
@@ -192,6 +228,7 @@ final class NetworkStreamServer implements AutoCloseable {
         }
 
         private void disconnect() {
+            if (castConverter != null) { castConverter.close(); castConverter = null; }
             if (encoder != null) { encoder.close(); encoder = null; }
             Channel previous = client;
             client = null;
@@ -236,6 +273,10 @@ final class NetworkStreamServer implements AutoCloseable {
             if (!HttpMethod.GET.equals(req.method()) && !HttpMethod.HEAD.equals(req.method())) { finish(ctx, 405, null); return; }
             boolean pcm = !"audio/wav".equals(stream.contentType) && PCM.equals(req.headers().get("Accept"));
             HttpResponse response = new DefaultHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK);
+            if (pcm && (stream.rate != RATE || stream.bits != 16)) {
+                if (!"variable".equals(req.headers().get("X-EffeTune-Live-Format"))) { finish(ctx, 406, null); return; }
+                response.headers().set("X-EffeTune-Live-Format", stream.rate + "/" + stream.bits);
+            }
             response.headers().set("Content-Type", pcm ? PCM : stream.contentType).set("Connection", "close")
                     .set("Cache-Control", "no-cache").set("transferMode.dlna.org", "Streaming")
                     .set("contentFeatures.dlna.org", FEATURES);

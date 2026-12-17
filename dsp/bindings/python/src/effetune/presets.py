@@ -494,6 +494,7 @@ def _prepare_legacy_parameters_v1(
             members={
                 "m": "mute",
                 "s": "solo",
+                "p": "invertPolarity",
                 "v": "volume",
                 "d": "delay",
                 "l": "link",
@@ -812,8 +813,12 @@ def import_legacy_preset(source: Any) -> tuple[dict[str, Any], LegacyImportRepor
             raise ValidationError(f"legacy {effect_type} enabled must be a boolean")
         channel_key = "channel" if envelope == "pipeline" else "ch"
         channel = _legacy_channel(node.get(channel_key))
-        # The app bypasses Just Intonation on explicit All and individual channels.
-        if effect_type == "JustIntonation" and channel != "stereo" and channel not in _LEGACY_STEREO_PAIRS_V1:
+        # The app bypasses these effects on explicit All and individual channels.
+        if (
+            effect_type in {"JustIntonation", "ModeSwap"}
+            and channel != "stereo"
+            and channel not in _LEGACY_STEREO_PAIRS_V1
+        ):
             enabled = False
         if envelope == "pipeline":
             allowed = {

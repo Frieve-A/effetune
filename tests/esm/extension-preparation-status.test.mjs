@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 import { createPipelineModels } from '../../extension/model.js';
 import {
   capturePreparationStatuses, observePreparationStatus,
@@ -16,10 +17,11 @@ const effects = [
   ['eq/group_delay_peq', 'GroupDelayPEQPlugin'],
   ['eq/room_eq', 'RoomEqPlugin'],
   ['spatial/crosstalk_cancellation', 'CrosstalkCancellationPlugin'],
+  ['spatial/speaker_virtualizer', 'SpeakerVirtualizerPlugin'],
   ['basics/fir_crossover', 'FIRCrossoverPlugin']
 ];
 
-function loadPlugin(file, className) {
+async function loadPlugin(file, className) {
   class PluginBase {
     constructor(name) {
       Object.assign(this, { name, id: 1, enabled: true, channel: null, inputBus: null, outputBus: null });
@@ -37,13 +39,17 @@ function loadPlugin(file, className) {
     PluginBase, window: {}, console, setTimeout: () => 1, clearTimeout() {},
     Float32Array, ArrayBuffer, Map, Set
   };
-  vm.runInNewContext(`${firAssetEqSource}\n${fs.readFileSync(new URL(`../../plugins/${file}.js`, import.meta.url), 'utf8')}\nthis.Plugin = ${className};`, context);
+  const filename = fileURLToPath(new URL(`../../plugins/${file}.js`, import.meta.url));
+  vm.runInNewContext(`${firAssetEqSource}\n${fs.readFileSync(filename, 'utf8')}\nthis.Plugin = ${className};`, context, {
+    filename, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER
+  });
+  await context.Plugin.loadDefinition?.();
   return context.Plugin;
 }
 
 for (const [file, className] of effects) {
   test(`${className} accepts extension-prepared completion and restores its editor status`, async () => {
-    const Plugin = loadPlugin(file, className);
+    const Plugin = await loadPlugin(file, className);
     const host = new Plugin();
     const editor = new Plugin();
     editor._statusElement = { textContent: '', dataset: {} };

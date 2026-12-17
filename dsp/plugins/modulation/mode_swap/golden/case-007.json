@@ -1,0 +1,43 @@
+{
+  "formatVersion": 1,
+  "type": "ModeSwapPlugin",
+  "id": "melodic-scale-switches-44k",
+  "stimulus": "sin1k",
+  "sampleRate": 44100,
+  "channels": 2,
+  "frameCount": 38401,
+  "blockSize": 128,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 6,
+  "seed": "0xeffe7a58",
+  "params": {
+    "im": "Major",
+    "ky": "C",
+    "ms": "Melodic"
+  },
+  "events": [
+    {
+      "frame": 10501,
+      "params": {
+        "ms": "Harmonic"
+      }
+    },
+    {
+      "frame": 19103,
+      "params": {
+        "ms": "Melodic"
+      }
+    }
+  ],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:1e557f8ef5355a0fe4e10fa25ffdd05fbc42223a45ad6592574941a357003140",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type ModeSwapPlugin --promote-production-native",
+  "outputFloats": 76802,
+  "byteLength": 307208,
+  "binary": "case-007.f32"
+}

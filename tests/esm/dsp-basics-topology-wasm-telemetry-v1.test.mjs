@@ -112,16 +112,18 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
       assert.notEqual(panel, 0);
       assert.equal(binding.instanceSetTap(panel, 1010), 0);
       const panelPacker = DSP_PARAM_PACKERS.get('MultiChannelPanelPlugin');
-      assert.equal(panelPacker.hash, 0x9d3d18b9);
+      assert.equal(panelPacker.hash, 0xd3e936c3);
       assert.equal(binding.instanceSetParams(panel, panelPacker.pack({
         m: [false, true],
         s: [false, false],
         v: [0, 0],
         d: [0, 0],
-        l: [false, false]
+        l: [false, false],
+        p: [true, false]
       }), panelPacker.hash), 0);
 
       processBlocks(panel, [0.25, -0.75]);
+      assert.equal(binding.getArenaViews().combined[0], -0.25);
       frame = readSingleFrame(binding, packet, 36);
       checkOuterFrame(frame, {
         frameType: TelemetryFrameType.TAP_MULTI_CHANNEL_LEVELS,

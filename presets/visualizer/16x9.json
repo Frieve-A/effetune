@@ -7285,5 +7285,513 @@
         ]
       }
     ]
+  },
+  "Nocturne": {
+    "aspect": "16:9",
+    "graphScale": 1,
+    "background": {
+      "color": "#101921",
+      "image": null,
+      "effects": []
+    },
+    "items": [
+      {
+        "id": "nocturne-title",
+        "type": "title",
+        "rect": {
+          "x": 0.055,
+          "y": 0.06,
+          "w": 0.57,
+          "h": 0.08
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#fff4dd"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#fff4dd"
+        },
+        "params": {},
+        "style": {
+          "fontSize": 36,
+          "fontFamily": "system-ui",
+          "bold": true,
+          "italic": false,
+          "align": "left",
+          "verticalAlign": "middle"
+        },
+        "effects": []
+      },
+      {
+        "id": "nocturne-artist",
+        "type": "artist",
+        "rect": {
+          "x": 0.055,
+          "y": 0.145,
+          "w": 0.57,
+          "h": 0.05
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#a1b4c4"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#a1b4c4"
+        },
+        "params": {},
+        "style": {
+          "fontSize": 22,
+          "fontFamily": "system-ui",
+          "bold": false,
+          "italic": false,
+          "align": "left",
+          "verticalAlign": "middle"
+        },
+        "effects": []
+      },
+      {
+        "id": "nocturne-chord",
+        "type": "chord",
+        "rect": {
+          "x": 0.65,
+          "y": 0.055,
+          "w": 0.295,
+          "h": 0.09
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#ffcc88"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#ffcc88"
+        },
+        "params": {},
+        "style": {
+          "fontSize": 52,
+          "fontFamily": "system-ui",
+          "bold": true,
+          "italic": false,
+          "align": "right",
+          "verticalAlign": "middle"
+        },
+        "effects": []
+      },
+      {
+        "id": "nocturne-key",
+        "type": "key",
+        "rect": {
+          "x": 0.705,
+          "y": 0.15,
+          "w": 0.24,
+          "h": 0.045
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#acc5d3"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#acc5d3"
+        },
+        "params": {},
+        "style": {
+          "fontSize": 22,
+          "fontFamily": "system-ui",
+          "bold": false,
+          "italic": false,
+          "align": "right",
+          "verticalAlign": "middle"
+        },
+        "effects": []
+      },
+      {
+        "id": "nocturne-live-staff",
+        "type": "live-staff",
+        "rect": {
+          "x": 0.04,
+          "y": 0.225,
+          "w": 0.92,
+          "h": 0.64
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#ffb973"
+            },
+            {
+              "pos": 0.43,
+              "color": "#ffdf9a"
+            },
+            {
+              "pos": 0.55,
+              "color": "#8ce8cf"
+            },
+            {
+              "pos": 1,
+              "color": "#86c8ff"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "gradient",
+          "color": "#91ebd5",
+          "mapping": "range",
+          "direction": "frequency"
+        },
+        "params": {
+          "preferMidi": true,
+          "staff": "grand",
+          "spelling": "signature",
+          "ts": 4,
+          "mn": 28,
+          "mx": 91,
+          "th": 0.5,
+          "headSize": 100,
+          "trailWidth": 100,
+          "pitchContour": false,
+          "chordLane": false,
+          "staffOpacity": 45,
+          "vl": false,
+          "playhead": true
+        },
+        "style": {},
+        "effects": []
+      },
+      {
+        "id": "nocturne-seek-bar",
+        "type": "seek-bar",
+        "rect": {
+          "x": 0.055,
+          "y": 0.9,
+          "w": 0.89,
+          "h": 0.036
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#91ebd5"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#91ebd5"
+        },
+        "params": {
+          "thickness": 3,
+          "rounding": true,
+          "trackColor": "#a1b4c4",
+          "trackOpacity": 0.25,
+          "showThumb": true,
+          "thumbSize": 8,
+          "thumbColor": "#fff4dd",
+          "thumbShape": "circle",
+          "thumbBorderWidth": 0,
+          "thumbBorderColor": "#182331"
+        },
+        "style": {},
+        "effects": []
+      }
+    ]
+  },
+  "Nocturne Paper": {
+    "aspect": "16:9",
+    "graphScale": 1,
+    "background": {
+      "color": "#ffffff",
+      "image": null,
+      "effects": [],
+      "themeColors": {
+        "text-primary": "#000000"
+      }
+    },
+    "items": [
+      {
+        "id": "nocturne-paper-title",
+        "type": "title",
+        "rect": {
+          "x": 0.055,
+          "y": 0.06,
+          "w": 0.57,
+          "h": 0.08
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#000000"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#000000"
+        },
+        "params": {},
+        "style": {
+          "fontSize": 36,
+          "fontFamily": "system-ui",
+          "bold": true,
+          "italic": false,
+          "align": "left",
+          "verticalAlign": "middle"
+        },
+        "effects": []
+      },
+      {
+        "id": "nocturne-paper-artist",
+        "type": "artist",
+        "rect": {
+          "x": 0.055,
+          "y": 0.145,
+          "w": 0.57,
+          "h": 0.05
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#000000"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#000000"
+        },
+        "params": {},
+        "style": {
+          "fontSize": 22,
+          "fontFamily": "system-ui",
+          "bold": false,
+          "italic": false,
+          "align": "left",
+          "verticalAlign": "middle"
+        },
+        "effects": []
+      },
+      {
+        "id": "nocturne-paper-chord",
+        "type": "chord",
+        "rect": {
+          "x": 0.65,
+          "y": 0.055,
+          "w": 0.295,
+          "h": 0.09
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#000000"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#000000"
+        },
+        "params": {},
+        "style": {
+          "fontSize": 52,
+          "fontFamily": "system-ui",
+          "bold": true,
+          "italic": false,
+          "align": "right",
+          "verticalAlign": "middle"
+        },
+        "effects": []
+      },
+      {
+        "id": "nocturne-paper-key",
+        "type": "key",
+        "rect": {
+          "x": 0.705,
+          "y": 0.15,
+          "w": 0.24,
+          "h": 0.045
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#000000"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#000000"
+        },
+        "params": {},
+        "style": {
+          "fontSize": 22,
+          "fontFamily": "system-ui",
+          "bold": false,
+          "italic": false,
+          "align": "right",
+          "verticalAlign": "middle"
+        },
+        "effects": []
+      },
+      {
+        "id": "nocturne-paper-live-staff",
+        "type": "live-staff",
+        "rect": {
+          "x": 0.04,
+          "y": 0.225,
+          "w": 0.92,
+          "h": 0.64
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#000000"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#000000",
+          "mapping": "range"
+        },
+        "params": {
+          "preferMidi": true,
+          "staff": "grand",
+          "spelling": "signature",
+          "ts": 4,
+          "mn": 28,
+          "mx": 91,
+          "th": 0.5,
+          "headSize": 100,
+          "trailWidth": 100,
+          "pitchContour": false,
+          "chordLane": false,
+          "staffOpacity": 100,
+          "vl": false,
+          "playhead": true
+        },
+        "style": {},
+        "effects": []
+      },
+      {
+        "id": "nocturne-paper-seek-bar",
+        "type": "seek-bar",
+        "rect": {
+          "x": 0.055,
+          "y": 0.9,
+          "w": 0.89,
+          "h": 0.036
+        },
+        "channel": null,
+        "flipX": false,
+        "flipY": false,
+        "palette": {
+          "stops": [
+            {
+              "pos": 0,
+              "color": "#000000"
+            }
+          ],
+          "motion": {
+            "mode": "none",
+            "speed": 0.25
+          },
+          "mode": "solid",
+          "color": "#000000"
+        },
+        "params": {
+          "thickness": 3,
+          "rounding": true,
+          "trackColor": "#000000",
+          "trackOpacity": 0.25,
+          "showThumb": true,
+          "thumbSize": 8,
+          "thumbColor": "#000000",
+          "thumbShape": "circle",
+          "thumbBorderWidth": 0,
+          "thumbBorderColor": "#000000"
+        },
+        "style": {},
+        "effects": []
+      }
+    ]
   }
 }

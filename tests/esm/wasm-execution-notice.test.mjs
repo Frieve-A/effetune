@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import { createWasmExecutionNotice, updateWasmExecutionNotice } from '../../js/ui/pipeline/wasm-execution-notice.js';
+import { createFakeDocument } from '../helpers/fake-dom.mjs';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 
 class WasmPlugin {
@@ -16,11 +19,46 @@ function withNoticeGlobals(window, callback) {
 }
 
 function send(plugin, state, reason = null, overrides = {}) {
-  updateWasmExecutionNotice(plugin, {
-    validated: true, pluginId: plugin.id, pluginType: plugin.constructor.name,
+  const message = {
+    type: 'dspExecutionState', validated: true, pluginId: plugin.id, pluginType: plugin.constructor.name,
     state, reason, ...overrides
-  });
+  };
+  updateWasmExecutionNotice(plugin, message);
+  plugin.onMessage?.(message);
 }
+
+test('Swing shows one localized native warning, restores rate guidance and clears on recovery', async () => {
+  const window = { audioPreferences: { audioDriver: 'wasapi', useWasmDsp: false } };
+  const document = createFakeDocument();
+  class PluginBase {
+    registerProcessor() {}
+    createParameterControl() { return document.createElement('input'); }
+  }
+  const source = readFileSync(new URL('../../plugins/modulation/swing.js', import.meta.url), 'utf8');
+  vm.runInNewContext(source, { window, document, PluginBase });
+  await withGlobals({ window, document }, () => {
+    const plugin = new window.SwingPlugin();
+    plugin.id = 1;
+    const status = plugin.createUI().lastElementChild;
+    send(plugin, 'bypassed', 'nativeUnavailable');
+    const notice = createWasmExecutionNotice(plugin);
+    assert.match(notice.textContent, /native audio engine/i);
+    assert.doesNotMatch(notice.textContent, /WebAssembly/);
+    assert.equal(status.hidden, true);
+    window.uiManager = { t: key => key === 'status.nativeEffectUnavailable' ? '再起動してください。' : key };
+    const rebuilt = createWasmExecutionNotice(plugin);
+    assert.equal(rebuilt.textContent, '再起動してください。');
+    send(plugin, 'bypassed', 'unsupportedSampleRate');
+    assert.equal(rebuilt.hidden, true);
+    assert.match(status.textContent, /48 kHz/);
+    send(plugin, 'bypassed', 'wasmUnavailable');
+    assert.match(rebuilt.textContent, /WebAssembly/);
+    assert.equal(status.hidden, true);
+    send(plugin, 'active');
+    assert.equal(rebuilt.hidden, true);
+    assert.equal(status.hidden, true);
+  });
+});
 
 test('WASM notice preserves validated state across UI rebuilds and clears on recovery', async () => {
   await withNoticeGlobals({}, () => {

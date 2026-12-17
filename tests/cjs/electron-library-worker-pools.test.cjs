@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { EventEmitter } = require('node:events');
+const { EventEmitter, getEventListeners } = require('node:events');
 const path = require('node:path');
 const test = require('node:test');
 const { ArtworkWorkerPool, MAX_ARTWORK_QUEUE } = require('../../electron/library-artwork-worker-pool.cjs');
@@ -178,6 +178,30 @@ for (const spec of poolTypes) {
     assert.equal(workers.length, 0);
   });
 
+  test(`${spec.name} close detaches queued abort listeners and waits for termination`, async t => {
+    const { pool, request, workers } = harness(t, spec);
+    const { signal } = new AbortController();
+    const pending = ['a', 'b', 'c'].map(name =>
+      assert.rejects(request(name, signal), { code: spec.closedCode }));
+    const gate = Promise.withResolvers();
+    let guard;
+    const timeout = new Promise((_, reject) => {
+      guard = setTimeout(() => reject(new Error('Pool close did not settle')), 5000);
+    });
+    t.after(() => clearTimeout(guard));
+    workers[0].terminate = () => gate.promise;
+    let closed = false;
+    const closing = pool.close().then(() => { closed = true; });
+    try {
+      await Promise.race([Promise.all(pending), timeout]);
+      assert.equal(getEventListeners(signal, 'abort').length, 0);
+      assert.equal(closed, false);
+    } finally {
+      gate.resolve();
+      await Promise.race([closing, timeout]);
+    }
+  });
+
   test(`${spec.name} queue limits reject overload and closing settles every accepted request`, async t => {
     const { pool, request, workers } = harness(t, spec);
     const pending = Array.from({ length: spec.queueLimit + 2 }, (_, index) =>
@@ -186,7 +210,7 @@ for (const spec of poolTypes) {
     assert.equal(workers.length, 2);
     await pool.close();
     await Promise.all(pending);
-    assert.ok(workers.every(worker => worker.terminations > 0));
+    assert.ok(workers.every(worker => worker.terminations === 1));
     const terminations = workers.map(worker => worker.terminations);
     await pool.close();
     assert.deepEqual(workers.map(worker => worker.terminations), terminations);

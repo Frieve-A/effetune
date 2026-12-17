@@ -52,9 +52,9 @@ test('production schemas expose the audited automation population', async () => 
     .filter(([, parameters]) => parameters.length === 0)
     .map(([type]) => type);
 
-  assert.equal(entries.length, 118);
-  assert.equal(entries.filter(([, parameters]) => parameters.length !== 0).length, 97);
-  assert.equal(entries.reduce((count, [, parameters]) => count + parameters.length, 0), 1041);
+  assert.equal(entries.length, 122);
+  assert.equal(entries.filter(([, parameters]) => parameters.length !== 0).length, 101);
+  assert.equal(entries.reduce((count, [, parameters]) => count + parameters.length, 0), 1069);
   for (const effect of specs) {
     const expectedLeaves = [];
     let packedOffset = 0;
@@ -86,7 +86,7 @@ test('production schemas expose the audited automation population', async () => 
   }
   assert.equal(
     createHash('sha256').update(JSON.stringify(catalog.effects)).digest('hex'),
-    '1b459559b0bbe6b752887cf70d323ef5cbf3d484dce16d677f06f92f4a70dec1'
+    'e29edcea882c6c8477a2650f47b75f04d6ee39d04f6bf7a5e2499da4fa3d384d'
   );
   assert.deepEqual(privateEffects, [
     'AnalogMeterPlugin', 'BassManagementPlugin', 'ChromaSpiralPlugin', 'FIRCrossoverPlugin', 'FiveBandFIRPEQPlugin', 'GroupDelayEqPlugin',
@@ -120,8 +120,10 @@ test('production schemas expose the audited automation population', async () => 
       GroupDelayPEQPlugin: ['latencyMode', 'filterDelaySamples'],
       HeadphoneEQPlugin: ['latencyMode', 'filterDelaySamples'],
       IRReverbPlugin: ['channelMode', 'latency', 'convRate'],
+      RoomTuningReverbPlugin: ['channelMode', 'latency', 'convRate'],
       CrosstalkCancellationPlugin: ['latencyMode', 'filterDelaySamples'],
-      RoomEqPlugin: ['latencyMode', 'filterDelaySamples']
+      RoomEqPlugin: ['latencyMode', 'filterDelaySamples'],
+      SpeakerVirtualizerPlugin: ['latencyMode', 'filterDelaySamples']
     },
     changesCompensatedLatency: {
       BrickwallLimiterPlugin: ['lookahead', 'oversampling'],

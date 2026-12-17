@@ -8,6 +8,7 @@ import {
   EffectError,
   ValidationError,
   createChain,
+  createModeSwap,
   importLegacyPreset,
   parsePreset
 } from '../dist/index.js';
@@ -18,6 +19,31 @@ const fixtureUrl = new URL('../../common/legacy-app-export-v1.fixture.json', imp
 function readFixture() {
   return JSON.parse(readFileSync(fixtureUrl, 'utf8'));
 }
+
+test('Mode Swap legacy import retains the settings and preserves channel bypass', () => {
+  const effect = createModeSwap({ inputMode: 'Minor', key: 'F#' });
+  assert.equal(effect.type, 'ModeSwap');
+  for (const [channel, expectedChannel, enabled] of [
+    [undefined, 'stereo', true],
+    ['34', '34', true],
+    ['A', 'all', false],
+    ['L', 'left', false]
+  ]) {
+    const { chain: [entry] } = importLegacyPreset({
+      pipeline: [{ name: 'Mode Swap', channel, parameters: { im: 'Minor', ky: 'F#' } }]
+    });
+    assert.deepEqual(entry, {
+      id: 'ModeSwap#1', type: 'ModeSwap', channel: expectedChannel, enabled,
+      parameters: { inputMode: 'Minor', key: 'F#', minorScale: 'Natural' }
+    });
+  }
+  const updated = importLegacyPreset({
+    plugins: [{ nm: 'Mode Swap', im: 'Major', ky: 'F#', ms: 'Melodic', ch: '34' }]
+  });
+  assert.deepEqual(updated.chain[0].parameters, { inputMode: 'Major', key: 'F#', minorScale: 'Melodic' });
+  assert.deepEqual(parsePreset(JSON.stringify(updated)), updated);
+  assert.equal(createModeSwap({ minorScale: 'Harmonic' }).parameters.minorScale, 'Harmonic');
+});
 
 test('semantic presets are strict and do not guess legacy formats', async () => {
   assert.throws(() => parsePreset({ plugins: [] }), ValidationError);

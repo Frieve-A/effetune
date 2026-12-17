@@ -22,6 +22,20 @@ Avant de déplacer les enceintes ou les sièges, comparez les placements et les 
 Réglez **Nombre de canaux du périphérique de sortie** selon la configuration de votre périphérique : **6** pour 5.1 ou **8** pour 7.1. Les choix de canal de sortie et de bande passante par canal restent dans cette plage. Les signaux de test et les mesures utilisent toujours ce nombre de canaux : gardez donc **6** même pour mesurer uniquement Ch 3 (centre) et Ch 4 (caisson de basses) sur un périphérique 5.1.
 Pour un système multicanal, sélectionnez **Tous les canaux** pour mesurer toutes les sorties ensemble, ou les éléments individuels de **Canal de sortie** pour les mesurer un par un. Dans **Paramètres avancés**, choisissez **Désactivé**, **Identique pour tous les canaux** ou **Par canal** pour la bande passante du balayage. Avec **Par canal**, utilisez **Canal à configurer** pour régler la plage de fréquences de chaque canal de sortie sélectionné. Pendant le réglage du niveau, le **Mode de canal** démarre sur **Rotation automatique** ; choisissez un canal de signal de test ou **Manuel** si nécessaire.
 
+### Aligner les niveaux et les temps d’arrivée des enceintes
+
+Pour aligner les niveaux et les temps d’arrivée au point d’écoute, cochez séparément les sorties à aligner dans **Canal de sortie**, puis mesurez-les en une seule fois. Pour un caisson de basses, choisissez **Par canal** dans **Bande passante du balayage** et limitez le balayage à la plage qu’il reproduit. Si vous devez refaire la mesure, reprenez tous les canaux sélectionnés pour comparer les temps d’arrivée dans les mêmes conditions.
+
+Dans les résultats, ouvrez **Correction** et cliquez sur **Copier les réglages MultiChannel Panel**. Cliquez dans une zone vide d’**Effect Pipeline**, puis collez les réglages avec Ctrl+V (⌘V sur Mac). Placez le nouveau **MultiChannel Panel** après les effets de routage, comme Bass Management. Si vous remplacez un alignement précédent, supprimez le MultiChannel Panel qui servait à cet alignement. Le canal le moins fort sert de référence pour atténuer les autres. Les sons qui arrivent plus tôt sont retardés en se calant sur celui qui arrive en dernier.
+
+Pour calculer les délais, il faut au moins un point de mesure contenant les temps d’arrivée de tous les canaux sélectionnés. En l’absence de ces données, les réglages sont copiés sans les délais. Pour obtenir les délais, refaites la mesure dans l’application de bureau. Si le navigateur propose la sortie système par défaut dans **Périphérique de sortie audio**, vous pouvez aussi définir le périphérique souhaité comme sortie audio par défaut du système d’exploitation, puis choisir cette option avant de refaire la mesure.
+
+Lors de la copie, l’application compare aussi la polarité des canaux. Elle prend pour référence le premier canal à large bande dont la réponse impulsionnelle enregistrée est exploitable à chaque point de mesure. La comparaison porte sur les 2 ms qui suivent l’arrivée du son de chaque canal, dans la bande de 500 Hz à 4 kHz. Les réglages inversent la polarité d’un canal uniquement si la corrélation est inférieure ou égale à −0,8 à chaque point. Un seul point de mesure suffit. Les caissons de basses et les canaux pour lesquels la forme d’onde manque ou ne permet pas de trancher gardent leur polarité d’origine.
+
+Si les réglages copiés inversent la polarité de certains canaux, la notification les indique. Vous pouvez vérifier ou modifier la polarité de chaque canal avec **Ø** dans **MultiChannel Panel**. Le câblage, la conception des enceintes et l’acoustique de la pièce peuvent influer sur le résultat.
+
+Vous pouvez importer un fichier WAV de réponse impulsionnelle multicanal ou un fichier de mesure JSON qui conserve les temps d’arrivée. Pour vérifier l’alignement, consultez [Mesurer avec le Pipeline d’effets](#mesurer-avec-le-pipeline-deffets).
+
 ## Importer une réponse impulsionnelle
 
 Si vous disposez déjà d’un fichier WAV de réponse impulsionnelle, choisissez **Importer** et sélectionnez-le. EffeTune enregistre chaque canal du WAV comme un résultat de mesure utilisable dans **Room EQ** et les autres fonctions basées sur les mesures.
@@ -71,6 +85,23 @@ Pour obtenir un résultat précis, le microphone ne doit entendre que le signal 
 
 **Utiliser le résultat.** Ajoutez Distortion Correction à la fin du Pipeline d’effets et choisissez la mesure enregistrée dans sa liste **Measurement**. Ou cliquez sur **Copier les réglages de Distortion Correction**, cliquez dans une zone vide du Pipeline d’effets et collez (Ctrl+V).
 
+## Mesurer les vibrations
+
+Le capteur de mouvement d’un téléphone permet de repérer les fréquences auxquelles une surface vibre. Posez le téléphone sur une enceinte pour mesurer les vibrations de son coffret, ou sur une étagère pour savoir ce qui lui est transmis. Pour vérifier l’effet de patins isolants ou d’un matériau amortissant, mesurez avant et après leur installation.
+
+1. Posez le téléphone à plat, de façon stable, et désactivez les notifications qui le font vibrer. Faites les deux mesures avec le même téléphone, la même application ou le même navigateur, au même endroit, dans la même orientation, avec ou sans coque dans les deux cas et au même volume.
+2. Ouvrez **Mesure acoustique**, puis choisissez **+ Nouvelle mesure** et **Mesurer les vibrations**. L’enregistrement fonctionne dans l’application Android ou iOS et dans le [navigateur du téléphone via HTTPS](https://effetune.frieve.com/features/measurement/measurement.html#vibration). L’application Android peut mesurer des vibrations plus faibles que le navigateur.
+3. Dans **Lire les signaux de test**, sélectionnez un appareil dans **Périphérique de sortie audio** sur Android ou lorsque le menu est affiché. Sur iOS, touchez **Choisir la sortie**. Sélectionnez un canal capable de reproduire les graves. Le test utilise 26 fréquences entre 20 et 395 Hz. Il démarre à 395 Hz, descend par paliers, puis remonte. Démarrez à faible volume et restez en dessous de votre niveau d’écoute habituel, même si les sons les plus graves sont difficiles à entendre. Les signaux ne passent par aucun effet.
+
+   Utilisez des enceintes externes pour la mesure, car le haut-parleur intégré au téléphone fait vibrer directement le capteur. Reliez le téléphone à un équipement audio externe ou lancez les signaux dans EffeTune sur l’ordinateur et enregistrez sur le téléphone. Scannez le QR code affiché sur l’ordinateur pour ouvrir la page web de mesure sur le téléphone.
+4. Lancez les signaux, puis démarrez l’enregistrement sur le téléphone. L’enregistrement dure environ 94 secondes. Laissez-le immobile jusqu’à la fin et enregistrez le résultat. Si vous avez lancé les signaux sur un autre appareil, arrêtez-les sur cet appareil quand l’enregistrement est terminé.
+
+Pendant l’enregistrement, le graphique **Vibrations (dB)** montre en direct l’évolution du niveau global de vibration. Comme dans les résultats, 0 dB correspond à 1 m/s². Une hausse soudaine peut signaler un choc sur le téléphone ou une vibration de la surface causée par autre chose.
+
+La plage mesurable dépend de la sensibilité du capteur du téléphone, surtout aux fréquences les plus élevées.
+
+Exportez les résultats au format JSON dans **Détails de la mesure**. Importez les fichiers dans **Mesure acoustique** sur votre ordinateur pour les consulter et les comparer.
+
 ## Lire et exporter les résultats
 
 Les résultats d’une mesure de réponse en fréquence sont répartis en cinq onglets, et ceux d’une mesure de distorsion des enceintes en six : **Distorsion**, **Diagnostic**, **Sons purs**, **Harmoniques**, **Niveau et bruit** et **Détails de la mesure**. La réponse en fréquence peut représenter la moyenne de plusieurs points ou sorties ; les onglets impulsion, distorsion et Waterfall analysent un seul point et une seule sortie enregistrés. En quittant une moyenne, vous retrouvez la dernière sélection individuelle valide, ou le premier enregistrement disponible. Le retour à la réponse en fréquence rétablit sa sélection. Une mesure effectuée avec toutes les sorties actives représente leur réponse combinée.
@@ -93,6 +124,17 @@ Les nouvelles mesures utilisent un balayage sinusoïdal exponentiel (ESS). Comme
 **Écart d’horloge entre les périphériques de sortie et d’entrée.** Lorsque la lecture et l’enregistrement utilisent des périphériques audio différents, leurs horloges peuvent tourner à des vitesses très légèrement différentes ; l’enregistrement est alors un tout petit peu plus long ou plus court que ce qui a été joué. Lorsque la **Moyenne synchrone** vaut 2 ou plus, EffeTune mesure cet écart à partir de l’espacement des balayages répétés et rééchantillonne l’enregistrement sur la cadence de lecture avant l’analyse. Une [mesure de la distorsion des enceintes](#mesurer-la-distorsion-des-enceintes) fait de même avec son signal de test répété. Avec un seul balayage, il n’y a rien à comparer : l’écart ne peut pas être mesuré et n’est pas corrigé.
 
 Pour examiner la réponse en fréquence, la phase, le retard de groupe, la réponse impulsionnelle, la distorsion et la décroissance du pipeline actif, y compris jusqu’à quatre sorties sélectionnées et, si vous le souhaitez, des réponses d’enceintes enregistrées, consultez le [guide de Pipeline Analyzer](pipeline-analyzer.md). Pour confirmer le résultat au microphone, utilisez la section « Mesurer avec le Pipeline d’effets ».
+
+### Interpréter les résultats de vibration
+
+Dans le graphique **Vibrations**, l’axe vertical indique le niveau en dB à chaque fréquence. 0 dB correspond à 1 m/s². Les valeurs ne sont pas étalonnées. Comparez les mesures réalisées dans les mêmes conditions.
+
+- Les points reliés correspondent aux vibrations mesurées. Le trait fin indique le seuil de détection à chaque fréquence.
+- Le symbole ▼ sur le seuil indique une vibration trop faible pour être mesurée. Une interruption du tracé indique une lecture peu fiable.
+
+Dans **Comparer avec**, sélectionnez la mesure effectuée avant le changement. Le graphique du bas soustrait sa valeur de la valeur actuelle. Une valeur négative correspond à une baisse des vibrations. ▼ et ▲ indiquent la baisse ou la hausse minimale lorsque l’une des lectures se trouve sous le seuil. ○ signifie **Pas de changement** au-delà de l’incertitude des mesures. Le résumé compte les fréquences en baisse, en hausse ou sans changement et indique où les vibrations ont diminué.
+
+**Pas de changement** tient compte du bruit et des variations au cours de chaque mesure. Reposer le téléphone peut créer un écart plus important. Pour en avoir une idée, faites deux mesures dans les mêmes conditions en soulevant puis en reposant le téléphone entre les deux.
 
 ### Lire le diagnostic de distorsion
 

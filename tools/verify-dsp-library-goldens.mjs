@@ -15,10 +15,11 @@ const DEFAULT_SUMMARY = path.join(
   '.tmp',
   'dsp-library-goldens-summary.json'
 );
+const GOLDEN_CASE_COUNT = 1071;
 const EXPECTED_BACKENDS = Object.freeze({
-  'python-native': 1061,
-  'javascript-baseline': 1061,
-  'javascript-simd': 1061
+  'python-native': GOLDEN_CASE_COUNT,
+  'javascript-baseline': GOLDEN_CASE_COUNT,
+  'javascript-simd': GOLDEN_CASE_COUNT
 });
 const SOUND_FONT_FIXTURE = path.join(
   REPOSITORY_ROOT,
@@ -28,12 +29,12 @@ const SOUND_FONT_FIXTURE = path.join(
   'soundfont-sine-v1.etsf'
 );
 const EXPECTED_WORKLET_GOLDEN = Object.freeze({
-  'chromium-audioworklet-baseline': 116,
-  'chromium-audioworklet-simd': 116
+  'chromium-audioworklet-baseline': 118,
+  'chromium-audioworklet-simd': 118
 });
 const EXPECTED_WORKLET_NONIDENTITY = Object.freeze({
-  'chromium-audioworklet-nonidentity-baseline': 105,
-  'chromium-audioworklet-nonidentity-simd': 105
+  'chromium-audioworklet-nonidentity-baseline': 107,
+  'chromium-audioworklet-nonidentity-simd': 107
 });
 const PYTHON_STATE_CONTRACTS = Object.freeze([
   'sameSeed',
@@ -1456,10 +1457,10 @@ export async function runAcceptance(options = {}) {
     backends: [],
     status: 'failed'
   };
-  if (inventorySummary.effects !== 114 ||
-      inventorySummary.total !== 1061 ||
+  if (inventorySummary.effects !== 116 ||
+      inventorySummary.total !== GOLDEN_CASE_COUNT ||
       inventorySummary.assetCases !== 35 ||
-      inventorySummary.eventCases !== 172) {
+      inventorySummary.eventCases !== 173) {
     throw new Error(
       `Frozen inventory mismatch: ${JSON.stringify(inventorySummary)}`
     );

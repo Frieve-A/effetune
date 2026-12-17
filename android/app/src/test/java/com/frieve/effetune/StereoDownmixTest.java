@@ -7,6 +7,14 @@ import java.nio.ByteOrder;
 import org.junit.Test;
 
 public final class StereoDownmixTest {
+    @Test public void packed24BitPcmPreservesSignAndLowBits() {
+        StereoDownmix mix = new StereoDownmix(2, 0);
+        ByteBuffer input = ByteBuffer.wrap(new byte[]{1, 0, 0, 1, 0, -128}).order(ByteOrder.LITTLE_ENDIAN);
+        float[] output = new float[2];
+        mix.frame(input, 0, AudioFormat.ENCODING_PCM_24BIT_PACKED, output, 0);
+        assertArrayEquals(new float[]{1 / 8388608f, -8388607 / 8388608f}, output, 0);
+    }
+
     @Test public void centerAndSurroundRemainAudibleOnTheirSpeakerSides() {
         StereoDownmix mix = new StereoDownmix(6, AudioFormat.CHANNEL_OUT_5POINT1);
         ByteBuffer input = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);

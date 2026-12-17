@@ -16,12 +16,9 @@ const SOURCE_TYPES = Object.freeze({
         parse: 'parseDspStereoFieldTelemetryFrame' },
     'level-meter': { type: 'LevelMeterPlugin', frameType: TelemetryFrameType.TAP_LEVEL,
         parse: 'parseDspLevelTelemetryFrame' },
-    notes: { type: 'NoteSpectrogramPlugin', frameType: 24,
-        parse: 'parseTelemetryFrame' },
-    ...Object.fromEntries(NOTE_TEXT_TYPES.map(type => [type, { type: 'NoteSpectrogramPlugin', frameType: 24,
-        parse: 'parseTelemetryFrame' }])),
-    guitar: { type: 'NoteSpectrogramPlugin', frameType: 24,
-        parse: 'parseTelemetryFrame' },
+    ...Object.fromEntries(['notes', 'live-staff', 'guitar', ...NOTE_TEXT_TYPES].map(type => [type, {
+        type: 'NoteSpectrogramPlugin', frameType: 24, parse: 'parseTelemetryFrame'
+    }])),
     drums: { type: 'RhythmAnalyzerPlugin', frameType: 28, parse: 'parseTelemetryFrame' },
     chroma: { type: 'ChromaSpiralPlugin', frameType: TelemetryFrameType.TAP_SPECTRUM },
     phase: { type: 'PhaseSelectEqPlugin', frameType: 20 },
@@ -94,7 +91,8 @@ function analysisSettings(type, input = {}) {
         te: input.te ?? 'Rising', ho: input.ho ?? 0.0001
     }, gainDb: 0 };
     return { params: { mn: input.mn ?? 28, mx: input.mx ?? 91,
-        ck: NOTE_TEXT_TYPES.includes(type) || input.ck === true }, gainDb: 0 };
+        ck: type === 'live-staff' ? input.chordLane === true || ['auto', 'signature'].includes(input.spelling)
+            : NOTE_TEXT_TYPES.includes(type) || input.ck === true }, gainDb: 0 };
 }
 
 const sourceKey = (type, channel, params, gainDb) =>
@@ -154,15 +152,21 @@ export class VisualizerSources {
             }
             const definition = SOURCE_TYPES[item?.type];
             if (!definition) continue;
+            let midiStaff = false;
             if (this.midiPerformance && MIDI_VISUALIZER_TYPES.includes(item.type) && item.params?.preferMidi !== false) {
                 this.midiItems.set(item.id, item);
-                // Rhythm keeps its audio analysis; MIDI supplies only its displayed clock.
-                if (item.type !== 'rhythm-analyzer') continue;
+                // MIDI supplies the notes or clock, but the local key and rhythm still come from audio.
+                midiStaff = item.type === 'live-staff';
+                if (!midiStaff && item.type !== 'rhythm-analyzer') continue;
             }
             const channel = item.channel ?? null;
             const { params, gainDb } = analysisSettings(item.type, item.params);
+            if (midiStaff && !params.ck) continue;
             const key = sourceKey(item.type, channel, params, gainDb);
-            wanted.set(key, { definition, channel, params, gainDb });
+            // Automatic spelling can follow a matching detector without starting one for MIDI alone.
+            if (!midiStaff || item.params.chordLane || item.params.spelling === 'signature') {
+                wanted.set(key, { definition, channel, params, gainDb });
+            }
             itemKeys.set(item.id, key);
         }
         const needsModulator = type => usesAudioModulation(layout?.background?.effects, type) ||
@@ -174,6 +178,8 @@ export class VisualizerSources {
             if (this.modulatorKeys[modulator] !== key) this.modulators[modulator] = createModulator();
             this.modulatorKeys[modulator] = key;
         }
+        // Display edits can remap item IDs without changing the audio taps.
+        const analysisChanged = wanted.size !== this.sources.size || [...wanted.keys()].some(key => !this.sources.has(key));
         // Reuse the beat tracker for a mode-only edit. Simultaneous band and drum
         // views still have distinct sources so each receives its selected mode.
         for (const [key, settings] of wanted) {
@@ -204,7 +210,8 @@ export class VisualizerSources {
         }
         for (const source of this.sources.values()) source.itemIds.clear();
         for (const [itemId, key] of itemKeys) this.sources.get(key)?.itemIds.add(itemId);
-        this._publish();
+        if (analysisChanged) this._publish();
+        else this._syncMidiMixerMetering();
     }
 
     subscribeItem(itemId, callback) {
@@ -227,7 +234,7 @@ export class VisualizerSources {
 
     _subscribe(source) {
         const tapId = source.tapId;
-        // Notes, Key, Chord and Guitar can share the same detector; keep both telemetry streams
+        // Pitch displays can share the same detector; keep both telemetry streams
         // on that source's identity so delayed chords match its pitch history.
         const frameTypes = source.definition.type === 'NoteSpectrogramPlugin'
             ? [32, source.definition.frameType] : [source.definition.frameType];

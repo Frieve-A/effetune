@@ -193,7 +193,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 The desktop app opens maximized on first launch. On subsequent launches, it restores the window's previous size, position, and maximized state.
 
-On your first launch, a short tour shows you where to play music, add effects, and adjust your sound. You can reopen it anytime with **Take the tour** in the settings menu, the desktop app's **Help** menu, or the menu button on mobile.
+On your first launch, a short tour shows you where to play music, add effects, and adjust your sound. You can reopen it anytime with **Take the tour** in the settings menu, the desktop app's **Help** menu, or **More** on mobile.
 
 ### Building Your Effect Chain
 
@@ -210,7 +210,7 @@ On your first launch, a short tour shows you where to play music, add effects, a
    - Shift+click on a Section effect to collapse/expand all effects within that section
    - Shift+click on other effects to collapse/expand all effects except for the Analyzer category
    - Ctrl+click to collapse/expand all effects
-   - On mobile, open the Effects tab and choose **Collapse all** or **Expand all** from the menu button
+   - On mobile, open the Effects tab and choose **Collapse all** or **Expand all** from **More**
 6. Use the ON button to bypass individual effects
 7. Click the ? button to open its detailed documentation in a new tab
 8. Remove effects using the × button
@@ -236,7 +236,7 @@ You can organize the music files stored on your device in a library.
 
 You can enjoy visualizations based on the music that is playing.
 
-Open **Visualizer** from the PC header, the mobile **Player** tab, or the desktop **View** menu. Choose a built-in layout or select **Edit** to arrange audio graphs, artwork, and track information. Changes take effect immediately and return at the next launch; use the preset dialog to save a named copy. Hover over or tap the display and select **⛶** to fill the app window. See the [Visualizer guide](docs/visualizer.md) for editing, effects, and display options.
+Open **Visualizer** from the PC header, the mobile **Visualizer** tab, or the desktop **View** menu. Choose a built-in layout or select **Edit** to arrange audio graphs, artwork, and track information. Changes take effect immediately and return at the next launch; use the preset dialog to save a named copy. Hover over or tap the display and select **⛶** to fill the app window. See the [Visualizer guide](docs/visualizer.md) for editing, effects, and display options.
 
 ### Using Presets
 
@@ -401,6 +401,8 @@ The Microsoft Store edition receives updates through Microsoft Store. In **Setti
 
 Measure your audio system with a microphone to inspect frequency response, impulse response, distortion, and decay, and create a correction EQ that can be imported into EffeTune; see [Acoustic Measurement](docs/measurement.md) and the [Pipeline Analyzer guide](docs/pipeline-analyzer.md).
 
+Use a phone’s motion sensor to measure vibration on a speaker or shelf and compare results before and after adding isolation.
+
 ### Room Tuning
 
 Compare speaker and seat positions and acoustic treatments before moving them with [Room Tuning](docs/room-tuning.md).
@@ -553,10 +555,12 @@ When available, attach the diagnostic information file described in the FAQ.
 | Modulation | Doppler Distortion | Simulates natural, dynamic changes in sound caused by subtle speaker cone movements | [Details](docs/plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | Translates frequencies, applies ring modulation, or creates a barber-pole shift | [Details](docs/plugins/modulation.md#frequency-shifter) |
 | Modulation | Just Intonation | Retunes practice recordings and MIDI accompaniments toward just intonation | [Details](docs/plugins/modulation.md#just-intonation) |
+| Modulation | Mode Swap | Lets you hear the same recording in major and minor | [Details](docs/plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | Creates moving peaks and notches with classic or barber-pole sweeps | [Details](docs/plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | Raises or lowers music pitch without changing tempo | [Details](docs/plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | Raises or lowers pitch with fewer phase artifacts for careful listening | [Details](docs/plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | Combines independent horn and drum motion for a rotary-speaker effect | [Details](docs/plugins/modulation.md#rotary-speaker) |
+| Modulation | Swing | Moves offbeats earlier or later while preserving pitch | [Details](docs/plugins/modulation.md#swing) |
 | Modulation | Tremolo | Volume-based modulation effect | [Details](docs/plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | Adds subtle tape or record-style pitch wavering for vintage character | [Details](docs/plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | Learns audio predictions to extract residuals or create evolving resonance | [Details](docs/plugins/resonator.md#adaptive-prediction) |
@@ -570,6 +574,7 @@ When available, attach the diagnostic information file described in the FAQ.
 | Reverb    | Dattorro Plate Reverb | Classic plate reverb based on Dattorro algorithm | [Details](docs/plugins/reverb.md#dattorro-plate-reverb) |
 | Reverb    | FDN Reverb | Feedback Delay Network reverb with rich, dense reverb textures | [Details](docs/plugins/reverb.md#fdn-reverb) |
 | Reverb    | IR Reverb | Convolution reverb using imported room and equipment impulse responses | [Details](docs/plugins/reverb.md#ir-reverb) |
+| Reverb    | Room Tuning Reverb | Hear the predicted reverb at the main seat in a saved room | [Details](docs/plugins/reverb.md#room-tuning-reverb) |
 | Reverb    | RS Reverb | Random scattering reverb with natural diffusion | [Details](docs/plugins/reverb.md#rs-reverb) |
 | Saturation| Bandwidth Extender | Generates high-frequency content above a detected or specified cutoff | [Details](docs/plugins/saturation.md#bandwidth-extender) |
 | Saturation| Bass Extender | Generates low bass one octave below suitable bass content | [Details](docs/plugins/saturation.md#bass-extender) |
@@ -587,6 +592,7 @@ When available, attach the diagnostic information file described in the FAQ.
 | Spatial   | Multiband Balance | 5-band frequency-dependent stereo balance control | [Details](docs/plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | Boosts or cuts frequency components selected by L/R phase difference and Balance | [Details](docs/plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Separates direct, diffuse, and residual sound for flexible multichannel routing | [Details](docs/plugins/spatial.md#spatial-mapper) |
+| Spatial   | Speaker Virtualizer | Simulates a pair of stereo speakers in front of you over headphones | [Details](docs/plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | Controls stereo width from polarity-swapped stereo through mono to enhanced stereo | [Details](docs/plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (your installed plug-ins) | Runs your installed VST 3 effects and instruments with a native audio driver in the desktop app. VST is a registered trademark of Steinberg Media Technologies GmbH. | [Details](docs/vst3.md) |
 | Others    | Distortion Correction | Reduces the distortion of your own speakers using a measurement made in EffeTune | [Details](docs/plugins/others.md#distortion-correction) |

@@ -33,16 +33,11 @@ test('desktop view switch buttons match neighboring header icon button size', ()
   assert.match(desktopSubtitleContainerRule, /height:\s*var\(--et-control-height-navigation\);/);
 });
 
-test('mobile header shows Visualizer beside the overflow menu and reserves space for both', () => {
+test('mobile layout removes the desktop header while retaining notifications', () => {
   const css = readCss('../../css/effetune-mobile.css');
-
-  assert.match(getRule(css, 'body.layout-mobile h1'), /padding-inline-end:\s*calc\(2 \* var\(--et-mobile-control-height\) \+ 16px\);/);
-  const headerButtonsRule = getRule(css, 'body.layout-mobile .header-buttons');
-  assert.match(headerButtonsRule, /display:\s*flex;/);
-  assert.match(headerButtonsRule, /inset-inline-end:\s*calc\(var\(--et-mobile-control-height\) \+ 8px\);/);
-  assert.match(getRule(css, 'body.layout-mobile .header-buttons .effect-pipeline-button'), /display:\s*none !important;/);
-  assert.match(getRule(css, 'body.layout-mobile .header-buttons .open-library-button'), /display:\s*none !important;/);
-  assert.match(getRule(css, 'body.layout-mobile .header-buttons .settings-menu-container'), /display:\s*none !important;/);
+  assert.match(getRule(css, 'body.layout-mobile .title-container'), /height:\s*0;/);
+  assert.match(getRule(css, 'body.layout-mobile .header-buttons'), /display:\s*none;/);
+  assert.match(getRule(css, 'body.layout-mobile .message-display'), /line-height:/);
 });
 
 test('desktop library view keeps the effect layout width as its sizing basis', () => {

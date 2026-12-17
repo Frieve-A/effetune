@@ -38,6 +38,7 @@ bool MidiScheduler::configureInput(unsigned generation, bool enabled,
   if (generation < transport_.generation)
     return false;
   live_ = true;
+  effectAnchorCount_ = 0;
   transport_.generation = generation;
   reset();
   transport_.playing = enabled;
@@ -68,6 +69,18 @@ bool MidiScheduler::enqueue(unsigned generation, std::span<const LiveEvent> even
 bool MidiScheduler::configure(Transport &next) noexcept {
   if (next.generation < transport_.generation || !(next.speed > 0))
     return false;
+  // Natural end may resend the entire score. Keep the delayed effect clock
+  // only while the song's timing is unchanged, independent of its note data.
+  const auto samePoint = [](const et_midi_transport_point &a, const et_midi_transport_point &b) {
+    return a.seconds == b.seconds && a.ppq == b.ppq && a.bpm == b.bpm &&
+           a.bar_start_ppq == b.bar_start_ppq && a.numerator == b.numerator &&
+           a.denominator == b.denominator;
+  };
+  const bool continuingDrain =
+      next.draining && (!next.hasTimeline || (next.duration == transport_.duration &&
+                                              std::equal(next.points.begin(), next.points.end(),
+                                                         transport_.points.begin(),
+                                                         transport_.points.end(), samePoint)));
   if (!next.hasTimeline) {
     next.events.swap(transport_.events);
     next.points.swap(transport_.points);
@@ -92,6 +105,10 @@ bool MidiScheduler::configure(Transport &next) noexcept {
   transport_.preserveRelease = next.preserveRelease;
   transport_.draining = next.draining;
   live_ = false;
+  if (!continuingDrain) {
+    effectAnchorCount_ = 0;
+    recordEffectAnchor();
+  }
   reset();
   return true;
 }
@@ -131,6 +148,45 @@ bool MidiScheduler::installMap(Engine &engine, unsigned instance) const {
                                             static_cast<unsigned>(transport_.points.size())) ==
          ET_OK;
 }
+void MidiScheduler::prepareEffectTransport(Engine &engine, unsigned instance) const {
+  // A continuing drain keeps the map and the cycle already in progress.
+  if (transport_.draining && effectAnchorCount_)
+    return;
+  if (!installMap(engine, instance))
+    engine.setInstanceMidiTransportMap(instance, nullptr, 0);
+}
+void MidiScheduler::recordEffectAnchor() noexcept {
+  if (live_ || !transport_.playing || transport_.points.empty())
+    return;
+  // Speed changes can arrive faster than the audio passes through upstream
+  // effects. Keep the newest anchors first without allocating on the callback.
+  if (!effectAnchorCount_ || effectAnchors_[0].frame != transport_.anchor) {
+    effectAnchorCount_ = std::min(effectAnchorCount_ + 1, effectAnchors_.size());
+    std::copy_backward(effectAnchors_.begin(), effectAnchors_.begin() + effectAnchorCount_ - 1,
+                       effectAnchors_.begin() + effectAnchorCount_);
+  }
+  effectAnchors_[0] = {transport_.anchor, transport_.position, transport_.speed};
+}
+void MidiScheduler::renderEffectTransport(Engine &engine, unsigned instance, std::uint64_t frame,
+                                          unsigned frames, unsigned rate,
+                                          unsigned inputLatency) const noexcept {
+  const auto end = pausing_ || paused() ? pausePosition_ : transport_.duration;
+  for (std::size_t i = 0; i < effectAnchorCount_; ++i) {
+    const auto &anchor = effectAnchors_[i];
+    const auto start = anchor.frame + inputLatency;
+    if (start >= frame + frames)
+      continue;
+    const auto offset = start > frame ? start - frame : 0;
+    const auto seconds = anchor.position + (frame + offset - start) * anchor.speed / rate;
+    if (seconds < end) {
+      engine.setInstanceMidiTransport(instance, offset, seconds, anchor.speed, end,
+                                      ET_MIDI_TRANSPORT_ENABLED | ET_MIDI_TRANSPORT_PLAYING);
+      return;
+    }
+    break;
+  }
+  engine.setInstanceMidiTransport(instance, 0, 0, 1, 0, 0);
+}
 void MidiScheduler::resumeInput(unsigned instance) noexcept {
   auto &s = states_[(instance & 0xffffu) - 1];
   if (live_ && s.instance == instance && s.initialized)
@@ -169,8 +225,10 @@ bool MidiScheduler::prepare(Engine &engine, std::span<const Instrument> targets)
     if (mapped)
       s.initialized = s.restoring = true;
   }
-  if (!ok)
+  if (!ok) {
+    effectAnchorCount_ = 0;
     transport_.preparing = transport_.playing = false;
+  }
   return ok;
 }
 bool MidiScheduler::restore(Engine &engine, const Instrument &target, State &s, std::uint64_t frame,
@@ -229,6 +287,8 @@ bool MidiScheduler::start(unsigned generation, std::uint64_t anchor) noexcept {
   transport_.playing = true;
   transport_.preparing = false;
   transport_.anchor = anchor;
+  effectAnchorCount_ = 0;
+  recordEffectAnchor();
   return true;
 }
 void MidiScheduler::speed(double value, std::uint64_t frame, unsigned rate) noexcept {
@@ -238,6 +298,7 @@ void MidiScheduler::speed(double value, std::uint64_t frame, unsigned rate) noex
     transport_.position += (frame - transport_.anchor) * transport_.speed / rate;
   transport_.anchor = frame;
   transport_.speed = value;
+  recordEffectAnchor();
 }
 double MidiScheduler::position(std::uint64_t frame, unsigned rate) const noexcept {
   return std::min(transport_.duration,

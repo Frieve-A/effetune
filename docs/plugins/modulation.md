@@ -16,10 +16,12 @@ A collection of plugins that add movement and variation to your music through mo
 - [Doppler Distortion](#doppler-distortion) - Simulates the natural, dynamic shifts in sound from subtle speaker cone movement
 - [Frequency Shifter](#frequency-shifter) - Translates frequencies, applies ring modulation, or creates a barber-pole shift
 - [Just Intonation](#just-intonation) - Retunes practice recordings and MIDI accompaniments toward just intonation
+- [Mode Swap](#mode-swap) - Lets you hear the same recording in major and minor
 - [Phaser](#phaser) - Creates moving peaks and notches with classic or barber-pole sweeps
 - [Pitch Shifter](#pitch-shifter) - Changes the pitch of your music without affecting playback speed
 - [Pitch Shifter HQ](#pitch-shifter-hq) - Changes pitch with fewer phase artifacts when sound quality matters more than latency or CPU use
 - [Rotary Speaker](#rotary-speaker) - Combines independent horn and drum motion for a rotary-speaker effect
+- [Swing](#swing) - Moves offbeats earlier or later while preserving pitch
 - [Tremolo](#tremolo) - Creates rhythmic volume variations for a pulsing, dynamic sound
 - [Wow Flutter](#wow-flutter) - Recreates the gentle pitch variations of vinyl records and tape players
 
@@ -150,14 +152,17 @@ Just Intonation adjusts the pitch of notes in practice recordings and rendered M
 
 ### Sound Enhancement Guide
 
-- Match **Key** and **Mode** to the music. For a C major accompaniment, select **C** and **Major**. For A minor, select **A** and **Minor**.
+- If you don't know the key or the music changes key, try **Auto** under **Mode**. Detection can lag behind a key change. If the tuning sounds off, set the key manually.
+- For a C major accompaniment, set **Mode** to **Major** and **Key** to **C**. For A minor, choose **Minor** and **A**.
 - For MIDI practice, load a SoundFont in [**SoundFont Player**](others.md#soundfont-player) with **SoundFont Library…**, then place **Just Intonation** after it in the **Effect Pipeline**.
 - Compare the effect on and off while listening to a held chord with clear, steady notes, such as a brass chord. Listen for a change in the beating between notes.
 
 ### Parameters
 
-- **Key** sets the tonic. Choose the home note of the key, from **C** through **B**. Changing it changes which notes are raised or lowered.
-- **Mode** selects **Major** or **Minor** and changes the tuning of the note a minor seventh above the tonic. The default settings are **C** and **Major**.
+- **Mode** — **Auto** (default) detects the tonic and whether the music is in major or minor. Notes keep their original pitch until a key is detected. Choosing **Major** or **Minor** fixes the mode and changes the tuning of the note a minor seventh above the tonic.
+- **Key** sets the tonic from **C** (default) through **B** in **Major** or **Minor**. Changing it changes which notes are raised or lowered. This control is disabled in **Auto**.
+
+The status line below the controls shows the delay added by the effect (**Latency**) in milliseconds. In **Auto**, it also shows the detected input key, such as **C Major** or **A Minor**. A dash means the key is still unknown.
 
 ### Compatibility and Limits
 
@@ -166,9 +171,40 @@ Just Intonation adjusts the pitch of notes in practice recordings and rendered M
 - The effect adds about 124–125 ms of delay. If it is bypassed, the status below the controls explains why and the audio passes through unchanged.
 - Note detection covers E1 through G6. Harmonics whose frequencies generally stay above 4 kHz keep their original pitch. Vibrato and sounds with irregular harmonics are harder to track, so some notes may stay unchanged. Piano can still be corrected.
 - In dense choir, string, or organ passages, some of the original pitch can remain audible alongside the adjusted note. Some organ and choir recordings can also beat more after processing.
-- The selected key and mode govern the tuning throughout playback. Chords outside that key and recordings already tuned differently can sound worse. Compare with the effect off if the beating becomes stronger or notes sound doubled.
+- Chords outside the detected or selected key and recordings already tuned differently can sound worse. Compare with the effect off if the beating becomes stronger or notes sound doubled.
 
 For use in Python, JavaScript, or AudioWorklet, see the [DSP Library API reference](/dsp/effects/just-intonation/#contract).
+
+## Mode Swap
+
+Mode Swap lets you hear a major-key recording in natural, harmonic, or melodic minor, or hear a minor-key recording in major. It keeps the same home note and shifts selected pitches by a semitone while preserving the rhythm.
+
+### Listening Guide
+
+- Try a clear melody in C major. Set **Input Mode** to **Major** and **Key** to **C**, then switch **Minor Scale** while listening to the same passage. Use the table below to listen for what happens to E, A, and B.
+- With **Melodic**, listen to a phrase like G–A–B–A–G. The intended result is G–A–B–A♭–G. The first A is approached from below and stays A. The second is approached from above and becomes A♭.
+- For a passage in C minor, select **Minor** and set **Key** to **C**. E♭, A♭, and B♭ are raised to E, A, and B where present. Any A or B already in the recording keeps its pitch.
+- If you don't know the key, start with **Auto** and a passage that stays in one key. The estimate takes time to settle and can lag behind key changes. If the effect shifts the wrong notes, try setting the input mode and key manually.
+
+### Parameters
+
+- **Input Mode** selects the mode of the recording. **Auto** (default) estimates the input key and mode. The audio keeps its original pitches while the key is undetermined. **Major** converts to the selected minor scale, and **Minor** converts to major.
+- **Key** sets the recording's home note from **C** to **B** and is available in **Major** and **Minor**.
+- **Minor Scale** selects the output scale for major input, including when **Auto** detects a major key. With **Input Mode** set to **Minor**, the control is disabled and retains its selection.
+
+| **Minor Scale** | Notes lowered by a semitone | What you hear for E, A, and B in C major |
+|---|---|---|
+| **Natural** (default) | Third, sixth, and seventh | E♭, A♭, B♭ |
+| **Harmonic** | Third and sixth | E♭, A♭, B |
+| **Melodic** | Third always. Sixth and seventh when approached from above. | E♭, A, B ascending. E♭, A♭, B♭ descending. |
+
+The status line below the controls shows the delay added by the effect (**Latency**) in milliseconds. In **Auto**, it also shows the detected key before conversion, such as **C Major** or **A Minor**. A dash means the key is still unknown.
+
+### Compatibility and Limits
+
+- In dense recordings, some of an original pitch may remain audible alongside the shifted note. Dense accompaniment or repeated notes can make direction harder to estimate in **Melodic**. Try **Natural** or **Harmonic** for a fixed scale.
+- Use a processing rate of 44.1, 48, 88.2, 96, 176.4, 192, 352.8, or 384 kHz. For **Channel**, select **Stereo** for mono or the first stereo pair, or choose an available pair such as **3+4**. If the effect is unavailable, the message below its controls explains why and the audio passes through unchanged.
+- The effect adds about a quarter of a second of delay. Audio file export ends at the input file's length. To keep the ending, add silence to the end of the input file before exporting. Allow at least the total delay of the effects in use.
 
 ## Phaser
 
@@ -262,6 +298,34 @@ Rotary Speaker splits the sound between a high-frequency horn and low-frequency 
 - **Doppler Depth** (0–100%) — sets moving-delay pitch motion.
 - **Amplitude Depth** (0–100%) — sets level modulation from virtual rotor orientation.
 - **Mix** (0–100%) — blends dry and rotary sound; 0% is transparent dry.
+
+## Swing
+
+Swing follows the beat and changes the timing of the whole mix between beats. The beats stay in place and the pitch stays steady. Use it to add swing to an even rhythm or soften the swing already in a recording.
+
+Swing follows the beat positions and tempo changes in a MIDI file first. Otherwise, it can share the beat detected by **Rhythm Analyzer**. Place it directly before Swing on the same bus and channels, keep the range at 40–240 BPM and turn **Metronome Click** off. If neither source is available, Swing detects the beat itself.
+
+### Sound Enhancement Guide
+
+For two evenly spaced hi-hat hits per beat, try **Light Swing**. It sets **1/4** to **+5%** and leaves the other sliders at zero. Listen for a longer gap followed by a shorter one. Try **Compound Swing** to combine all three rhythms or **Push and Pull** to hear how a negative **1/8** setting offsets some of the **1/4** swing.
+
+### Parameters
+
+Each slider shifts the midpoint of its cycle by −12.5% to +12.5% of the cycle’s length. Positive values delay the sound and negative values bring it forward. Set all three to **0%** to keep the original rhythm.
+
+| Slider | Cycles per beat | Default | Delay at +10% and 120 BPM |
+|---|---:|---:|---:|
+| **1/4** | 1 | +12.5% | 50 ms |
+| **1/8** | 2 | 0% | 25 ms |
+| **1/16** | 4 | 0% | 12.5 ms |
+
+The table shows the delay at each midpoint with only that slider active. When you combine sliders, **1/16** shifts the shortest subdivisions first. **1/8** then moves those sounds together, followed by **1/4**. The start of each beat stays in place.
+
+### Compatibility and Limits
+
+- If the beat is unclear or the tempo changes abruptly, Swing can follow the wrong pulse. Sustained chords may waver. Reduce the sliders toward zero if either sounds distracting.
+- Swing adds 280 ms of delay even at **0%** on all three sliders. Turn it off if the sound falls behind the video. EffeTune exports audio files at their original length. To avoid cutting off the last notes, add one second of silence to the end of the source file before processing.
+- Swing supports 44.1, 48, 88.2, 96, 176.4 and 192 kHz. At other processing rates the app passes the audio through unchanged. Try 48 kHz.
 
 ## Tremolo
 

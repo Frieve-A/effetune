@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { checkRoomWasm } from '../../scripts/build-room-wasm.mjs';
+import { collides } from '../../features/room-tuning/placement.js';
 import { makeRoom,boxSolid,appendSolid } from '../../features/room-tuning/templates.js';
 import { createProject,addObject,updateObject } from '../../features/room-tuning/model.js';
 import { vec,resolveGeometry,containsAir,add,distance,dot,sub,scale,surfaceFrame } from '../../features/room-tuning/geometry.js';
@@ -239,6 +240,43 @@ test('displacing furniture produces the same volume as a solid and defines indep
     p.plan[id].y+=0.4;assert.notEqual(modeKey(p,'current'),modeKey(p,'plan'));
 });
 
+test('a table blocks rays and objects at the top and legs but leaves the space underneath open',()=>{
+    const p=createProject(),[id]=addObject(p,'current','furniture','table');
+    const item=sceneObjects(p,'current').find(o=>o.id===id);
+    const {x,y}=item.pose;
+    const solids=acousticSolids(p,'current'),geometry=resolveGeometry(solids);
+    near(geometry.volume,50-1.2*.65*.04-4*.055**2*.41);
+    const scene={geometry,room:p.room,objects:[item]};
+    const audible=(dx,z)=>reflectedPaths(scene,{center:vec(x+dx,y-1,z),radiation:'omni'},
+        {center:vec(x+dx,y+1,z)},1).directPower[0]>0;
+    assert.ok(audible(0,.22));
+    assert.ok(!audible(0,.43));
+    assert.ok(!audible(.43*item.width,.22));
+    const probe={...item,id:'probe',width:.1,depth:.1,height:.12};
+    assert.equal(collides(item,probe,geometry),false);
+    probe.pose={...item.pose,z:.35};
+    assert.equal(collides(item,probe,geometry),true);
+    const key=modeKey(p,'current');
+    updateObject(p,'current',id,{subtype:'cabinet'});
+    assert.notEqual(modeKey(p,'current'),key);
+    assert.ok(!containsAir(acousticSolids(p,'current'),vec(x,y,.22)));
+});
+
+test('a freestanding reflector redirects first reflections as it turns',()=>{
+    const p=createProject(),[id]=addObject(p,'current','panel','reflector');
+    const paths=yaw=>{
+        const placement=p.current[id];
+        assert.equal(placement.kind,'free');
+        Object.assign(placement,{x:2,y:2.5,yaw});
+        const {x,y}=placement;
+        const scene={geometry:resolveGeometry(acousticSolids(p,'current')),room:p.room,objects:sceneObjects(p,'current')};
+        return reflectedPaths(scene,{center:vec(x-.5,y-1,.8),radiation:'omni'},
+            {center:vec(x+.5,y-1,.8)},1).paths.filter(path=>path.faceId.startsWith(id+'/'));
+    };
+    assert.equal(paths(0).length,1);
+    assert.equal(paths(45).length,0);
+});
+
 test('image geometry, occlusion and Eyring time agree with independent constructions',()=>{
     const p=createProject(),objects=sceneObjects(p,'current'),g=resolveGeometry(p.room.solids);
     const s=objects.find(o=>o.channel==='L'),seat=objects.find(o=>o.type==='seat');
@@ -448,7 +486,7 @@ test('a dedicated gable room gets feasible stereo candidates and a cumulative tr
     assert.deepEqual(steps.at(-1).physical,exactPrediction(p).physical);
 });
 
-test('a recommendation only adds treatments above the target, including when placement is fixed',async()=>{
+test('recommendations consider treatments even within the reverb target unless additions are disabled',async()=>{
     const p=createProject(),options={mobile:true,recommendation:true},full=solveModes(p.room.solids,options);
     const tables=new Map([[modeKey(p,'plan',true),full]]);
     for(const object of p.objects) object.mobility='fixed';
@@ -468,11 +506,34 @@ test('a recommendation only adds treatments above the target, including when pla
     p.calibration={absorption:Array(6).fill(2)};
     const {rt60,targetMin,targetMax}=predictRoom(p,'plan',full).physical;
     assert.ok(rt60>=targetMin && rt60<=targetMax,`RT60 ${rt60} should be within ${targetMin}–${targetMax}`);
+    const fixed=await optimizeRoom(p,tables,options);
+    assert.equal(fixed.candidates.length,0);
+    assert.ok(fixed.treatments.some(t=>t.object.type==='panel' && t.physical.reflectionDb<t.beforePhysical.reflectionDb));
+    assert.ok(fixed.treatments.some(t=>t.object.type==='trap'));
+    assert.ok(fixed.treatments.every(t=>t.gain>0));
     for(const object of p.objects.filter(o=>o.type==='speaker')) object.mobility='limited';
     const normal=await optimizeRoom(p,tables,options);
     assert.ok(normal.candidates.length>0);
-    assert.equal(normal.treatments.length,0);
+    assert.ok(normal.treatments.length>0);
+    assert.equal(normal.treatments[0].beforeScore,normal.candidates[0].score);
     assert.equal(normal.absorptionShortfall,0);
+});
+
+test('a short decay favors reflectors and diffusers without worsening the displayed shortfall',async()=>{
+    const p=createProject(),options={mobile:true};
+    const tables=new Map([[modeKey(p,'plan',true),solveModes(p.room.solids,options)]]);
+    const [id]=addObject(p,'current','panel');
+    p.objects.find(o=>o.id===id).mobility='fixed';
+    p.room.materials['room/wall1']='carpet';
+    p.calibration={absorption:Array(6).fill(2),damping:1};
+    const {treatments}=await treatmentSearch(p,tables,options);
+    assert.ok(treatments.some(t=>t.object.subtype==='reflector' && t.placement.faces[0]==='room/wall1' &&
+        t.beforePhysical.rt60<t.beforePhysical.targetMin && t.physical.rt60>t.beforePhysical.rt60));
+    assert.ok(treatments.some(t=>t.object.type==='diffuser' && t.physical.reflectionDb<t.beforePhysical.reflectionDb));
+    for(const t of treatments) {
+        assert.notEqual(t.object.id,id);
+        assert.ok(t.gain>0 && displayDelta('rt60',t.beforePhysical.rt60,t.physical.rt60)>=0);
+    }
 });
 
 function nodeWorker() {

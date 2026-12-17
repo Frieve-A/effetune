@@ -958,7 +958,7 @@ test('Electron folder browsing enforces chain depth, path length, and response b
   }]);
 
   const budgetRootCount = 160;
-  const longSegments = Array.from({ length: 7 }, () => 'y'.repeat(500));
+  const longSegments = Array.from({ length: 7 }, () => '音'.repeat(200));
   await host.upsertTracks(Array.from({ length: budgetRootCount }, (_, index) => {
     const root = `Budget-${String(index).padStart(3, '0')}`;
     return createTrack(index + 2, {
@@ -970,7 +970,8 @@ test('Electron folder browsing enforces chain depth, path length, and response b
     folderId: 'folder_music', path: '', limit: 500
   });
   assert.ok(budgetPage.children.length > 0);
-  assert.ok(budgetPage.children.length < budgetRootCount);
+  const childBytes = Buffer.byteLength(JSON.stringify(budgetPage.children[0])) + 1;
+  assert.equal(budgetPage.children.length, Math.floor((512 * 1024 - 128) / childBytes));
   assert.ok(budgetPage.children.every(child => child.segments.length === 8));
   assert.equal(budgetPage.hasMore, true);
   assert.equal(budgetPage.cursor, budgetPage.children.at(-1).segments[0]);

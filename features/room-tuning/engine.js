@@ -148,11 +148,14 @@ export class RoomEngine {
         } catch(error) {if(error.name==='AbortError') return null;throw error;}
     }
     predict(project,layout='current',options={}) {return this.calculate('predict',project,layout,options);}
+    generateIr(project,layout='current',{mobile,onProgress}={}) {
+        return this.calculate('generateIr',copy(project),layout,{mobile,onProgress});
+    }
     async map(project,layout='current',options={}) {
         this.solidMap?.close();
         this.solidMap=null;
         const object=project.objects.find(o=>o.id===options.id);
-        if(options.kind!=='placement' || !object || !displacesAir(object)) return this.calculate('map',project,layout,options);
+        if(options.kind!=='placement' || !object || !displacesAir(object,project[layout][object.id])) return this.calculate('map',project,layout,options);
         if(options.dragging) return null;
         const worker=connection(this.factory);
         this.solidMap=worker;
@@ -191,7 +194,7 @@ export class RoomEngine {
                 const table=await this.interactive.send('copy',{key,project:snapshot,layout,options:{compact:type==='optimize'}});
                 await worker.send('install',{key,table},buffers(table));
             }
-            const configuration={mobile:!!options.mobile,recommendation:options.recommendation,reverbOnly:options.reverbOnly};
+            const configuration={mobile:!!options.mobile,recommendation:options.recommendation};
             const promise=worker.send(type,{project:snapshot,candidates:options.candidates,options:configuration},[],options.onProgress,
                 p=>this.interactive.send('predict',{project:p,layout:'plan',key:modeKey(p,'plan',!!options.mobile)}));
             state.id=promise.requestId;

@@ -569,51 +569,7 @@ class IRReverbPlugin extends PluginBase {
     }
 
     async _createPreparedAsset(runtime, workerClient, config, hostPrepared) {
-        const maximumFrames = runtime.maximumIrFramesForKernel({
-            sourceFrames: hostPrepared.frames,
-            assetChannels: config.assetChannels,
-            topology: config.topology,
-            processingChannels: config.processingChannels,
-            headBlock: config.headBlock,
-            pathCount: config.pathCount,
-            inputCount: config.inputCount
-        });
-        const prepared = await workerClient.emit({
-            channels: hostPrepared.channels,
-            sampleRate: hostPrepared.sampleRate,
-            analysis: hostPrepared.analysis,
-            options: {
-                topology: config.topology,
-                assetChannels: config.assetChannels,
-                paths: config.paths,
-                maxFrames: maximumFrames,
-                analysisPoints: 1600
-            }
-        });
-        const footprintBytes = runtime.estimateIrKernelCommitFootprint({
-            frames: prepared.frames,
-            assetChannels: prepared.asset.channels,
-            topology: config.topology,
-            processingChannels: config.processingChannels,
-            headBlock: config.headBlock,
-            pathCount: config.pathCount,
-            inputCount: config.inputCount
-        });
-        return {
-            prepared,
-            maximumFrames,
-            footprintBytes,
-            descriptor: {
-                payload: prepared.payload,
-                formatTag: prepared.asset.formatTag,
-                headBlock: config.headBlock,
-                rateDivider: config.rateDivider,
-                pathCount: config.pathCount,
-                inputCount: config.inputCount,
-                processingChannels: config.processingChannels,
-                footprintBytes
-            }
-        };
+        return runtime.createIrKernelAsset(config, hostPrepared, request => workerClient.emit(request), 1600);
     }
 
     async _emitAndStage(

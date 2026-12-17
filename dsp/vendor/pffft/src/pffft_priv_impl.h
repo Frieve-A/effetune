@@ -609,7 +609,7 @@ static ALWAYS_INLINE(void)
 }
 
 static ALWAYS_INLINE(int) radf4_ps_work_count(int ido, int l1) {
-  const int middle_per_group = ido > 2 ? (ido - 2) / 2 : 0;
+  const int middle_per_group = (ido - 1) / 2;
   const int final_count = ido >= 2 && (ido & 1) == 0 ? l1 : 0;
   return l1 + l1 * middle_per_group + final_count;
 }
@@ -619,7 +619,7 @@ static ALWAYS_INLINE(int)
                    const float *RESTRICT wa1, const float *RESTRICT wa2, const float *RESTRICT wa3,
                    int cursor, int work_budget) {
   const int l1ido = l1 * ido;
-  const int middle_per_group = ido > 2 ? (ido - 2) / 2 : 0;
+  const int middle_per_group = (ido - 1) / 2;
   const int middle_count = l1 * middle_per_group;
   const int final_count = ido >= 2 && (ido & 1) == 0 ? l1 : 0;
   const int total_work = radf4_ps_work_count(ido, l1);
@@ -693,7 +693,7 @@ static ALWAYS_INLINE(int)
                    const float *RESTRICT wa1, const float *RESTRICT wa2, const float *RESTRICT wa3,
                    int cursor, int work_budget) {
   const int l1ido = l1 * ido;
-  const int middle_per_group = ido > 2 ? (ido - 2) / 2 : 0;
+  const int middle_per_group = (ido - 1) / 2;
   const int middle_count = l1 * middle_per_group;
   const int total_work = radf4_ps_work_count(ido, l1);
   int end = cursor + work_budget;

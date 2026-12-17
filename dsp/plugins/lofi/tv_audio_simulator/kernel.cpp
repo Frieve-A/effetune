@@ -4,6 +4,7 @@
 // in plugins/lofi/tv_audio_simulator.js so that fixed-seed goldens hold across native,
 // WASM, and WASM+SIMD.
 #include "effetune/kernel.h"
+#include "../radio_coefficients.h"
 #include "TVAudioSimulatorPluginParams.h"
 #include "binary_io.h"
 #include "effetune/dsp/denormal_noise.h"
@@ -30,7 +31,6 @@ constexpr double kHalfPi = 0.5 * kPi;
 constexpr double kQuarterPi = 0.25 * kPi;
 constexpr double kTwoPi = 2.0 * kPi;
 constexpr double kInvTwoPi = 1.0 / kTwoPi;
-constexpr double kKaiserBeta100Db = 10.06126;
 constexpr double kDcCutHz = 5.0;
 constexpr std::uint32_t kMaximumBlockRatio = 10u;
 
@@ -220,26 +220,6 @@ void configureLowPass(BiquadF32 &filter, double frequency, double q, double samp
   };
 }
 
-double besselI0(double value) noexcept {
-  const double half = value * 0.5;
-  double sum = 1.0;
-  double term = 1.0;
-  for (int index = 1; index <= 24; ++index) {
-    term *= half / static_cast<double>(index);
-    const double addition = term * term;
-    sum += addition;
-    if (addition < sum * 1.0e-16) {
-      break;
-    }
-  }
-  return sum;
-}
-
-double normalizedSinc(double value) noexcept {
-  const double absolute = value < 0.0 ? -value : value;
-  return absolute < 1.0e-12 ? 1.0 : std::sin(kPi * value) / (kPi * value);
-}
-
 template <std::size_t Channels> class RationalResampler final {
 public:
   void configure(std::uint32_t input_rate, std::uint32_t output_rate, double pass_hz,
@@ -258,52 +238,10 @@ public:
     if (taps_per_phase_ < 2u) {
       taps_per_phase_ = 2u;
     }
-    coefficients_.assign(static_cast<std::size_t>(interpolation_) * taps_per_phase_, 0.0F);
+    radio::designCoefficients(coefficients_, input_rate, output_rate, pass_hz, interpolation_,
+                              taps_per_phase_);
     // Each ring holds two copies of its history so one phase reads it without wrapping.
     rings_.assign(Channels, std::vector<float>(2u * taps_per_phase_, 0.0F));
-    // The windowed-sinc -6 dB point must sit at the middle of the designed
-    // transition band, not at the audio pass edge. The family stop edge is the
-    // first image/fold boundary, lower_rate - pass_hz, so the midpoint is
-    // lower_rate / 2. Placing the sinc cutoff at pass_hz instead started the
-    // Kaiser transition droop far below the pass edge (about -3.3 dB at
-    // 38 kHz for the 53 kHz MPX/Core boundary), attenuating the stereo
-    // subchannel against the L+R main path.
-    const std::uint32_t lower_rate = input_rate < output_rate ? input_rate : output_rate;
-    const double stop_hz = static_cast<double>(lower_rate) - pass_hz;
-    const double cutoff = 0.5 * (pass_hz + stop_hz) / static_cast<double>(input_rate);
-    const double delay = 0.5 * static_cast<double>(taps_per_phase_ - 1u);
-    const double inverse_i0 = 1.0 / besselI0(kKaiserBeta100Db);
-    for (std::uint32_t phase = 0u; phase < interpolation_; ++phase) {
-      const double fraction = static_cast<double>(phase) / static_cast<double>(interpolation_);
-      double sum = 0.0;
-      for (std::uint32_t tap = 0u; tap < taps_per_phase_; ++tap) {
-        const double distance = fraction - delay + static_cast<double>(tap);
-        // The Kaiser window must follow the polyphase fraction exactly like
-        // the sinc does, so that every phase samples one continuous
-        // prototype. Anchoring the window to the tap grid made the phases'
-        // transition-band responses differ, which turned rational resamplers
-        // with L >= 2 into cyclostationary systems that modulate content near
-        // the output Nyquist down to low frequencies (measured -39 dB leakage
-        // of 90-96 kHz noise to 0-6 kHz in the 480k->192k L=2/M=5 decimator;
-        // -120 dB with the shifted window).
-        const double window_position = delay > 0.0 ? distance / delay : 0.0;
-        double radicand = 1.0 - window_position * window_position;
-        if (radicand < 0.0) {
-          radicand = 0.0;
-        }
-        const double window = besselI0(kKaiserBeta100Db * std::sqrt(radicand)) * inverse_i0;
-        const double coefficient = 2.0 * cutoff * normalizedSinc(2.0 * cutoff * distance) * window;
-        coefficients_[static_cast<std::size_t>(phase) * taps_per_phase_ + tap] =
-            static_cast<float>(coefficient);
-        sum += coefficient;
-      }
-      if (sum != 0.0) {
-        const float inverse_sum = static_cast<float>(1.0 / sum);
-        for (std::uint32_t tap = 0u; tap < taps_per_phase_; ++tap) {
-          coefficients_[static_cast<std::size_t>(phase) * taps_per_phase_ + tap] *= inverse_sum;
-        }
-      }
-    }
     reset();
   }
 

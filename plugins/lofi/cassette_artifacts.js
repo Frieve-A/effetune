@@ -68,7 +68,7 @@ const CASSETTE_ARTIFACTS_SYSTEM_PRESETS = Object.freeze([
 // quasi-peak = 95.45th percentile; documented in w4-measurements.md of the
 // local development ledger, not in the repository), and W_REF carries the
 // ledger's 0.040 %
-// [B]. Base delay 3.5 ms and the delay ring were sized from measured
+// [B]. Base delay 10 ms and the delay ring were sized from measured
 // wf = 1.000 % trajectories (max |deviation| 2.861 ms over six rates x five
 // seeds x 60 s), the ring per host rate because every term it has to hold
 // scales with the rate; the RNG is split into independent per-family streams
@@ -627,55 +627,15 @@ const CASSETTE_ARTIFACTS_CALIBRATION = {
         CAPSTAN_SPEED_PER_PERCENT: 0.00905396,
         HUB_SPEED_PER_PERCENT: 0.00543237,
         FLUTTER_SPEED_PER_PERCENT: 0.00633777,
-        // Base transport delay and ring. Measured max |delay deviation| at
-        // wf = 1.000 % — the top of the control — is 2.861 ms (44.1-192 kHz
-        // x 5 seeds x 60 s, w4-solve.mjs; the 0.42 Hz hub term owns 2.05 ms
-        // of it — cassette wow is lower and larger than open-reel, which is
-        // why the open-reel 5 ms / 4096 pair was not copied). 3.5 ms leaves
-        // 0.55 ms (about 17 flutter sigma) above the measured peak, so the
-        // deviation clamp stays a safety net that normal settings never hit.
-        //
-        // The RING columns size the delay line. Every term the line has to
-        // hold — the base delay, the deepest wow excursion, the azimuth lag —
-        // is proportional to the host rate, so ONE ring length is a fixed
-        // length in seconds at exactly one rate. It used to be a bare 2048,
-        // sized for 192 kHz; at 352.8 and 384 kHz that left the deviation
-        // clamp acting as a ceiling on wow (flat-topping the 0.42 Hz hub
-        // term from wf ≈ 0.62 % up) instead of as a safety net. The ring is
-        // therefore chosen per rate from these columns — see the ring block
-        // in the processor for the arithmetic.
-        //
-        //   PEAK_DEVIATION_SECONDS  the measured peak above, in seconds, so
-        //                           the sizing scales with the rate the same
-        //                           way the trajectory does. It is the peak
-        //                           at the TOP of the wf control, which is
-        //                           what a length fixed at configuration
-        //                           time has to budget for.
-        //   RING_MARGIN_SAMPLES     the cubic interpolator's reach plus the
-        //                           floor(): the deepest tap is
-        //                           readFloor - 1 = position - base -
-        //                           deviation - azLag - 2 and has to stay
-        //                           strictly behind the write pointer, so
-        //                           3 is the exact requirement and 4 leaves
-        //                           one sample of slack.
-        //   RING_MIN_LENGTH         the floor, and the reason every rate up
-        //                           to and including 192 kHz still picks
-        //                           2048 (the requirement there is 1236.9
-        //                           samples): the shipped goldens do not
-        //                           move. It also covers the dry tap's
-        //                           base + oversampler latency (683 samples
-        //                           at 192 kHz).
-        //   RING_MAX_LENGTH         the native kernel's fixed capacity. The
-        //                           requirement is 2469.8 samples at
-        //                           384 kHz, the highest rate the
-        //                           application offers, and only passes 4096
-        //                           above about 637 kHz — where the clamp
-        //                           would become a bound again.
-        BASE_SECONDS: 0.0035,
-        PEAK_DEVIATION_SECONDS: 0.002861,
+        // At 1%, the largest measured delay excursion was 2.861 ms
+        // (44.1-192 kHz, five seeds, 60 s). All three components scale
+        // linearly. Keep the base fixed across automation so the dry and
+        // wet taps stay aligned, with room for azimuth and interpolation.
+        BASE_SECONDS: 0.010,
+        PEAK_DEVIATION_SECONDS: 3 * 0.002861,
         RING_MARGIN_SAMPLES: 4,
         RING_MIN_LENGTH: 2048,
-        RING_MAX_LENGTH: 4096
+        RING_MAX_LENGTH: 8192
     }
 };
 
@@ -1053,7 +1013,7 @@ const CASSETTE_ARTIFACTS_REFERENCE_PROCESSOR = `
     // Required length, every term at the top of its control:
     //   base           round(BASE_SECONDS * fs)
     //   deepest wow    PEAK_DEVIATION_SECONDS * fs — the measured peak of
-    //                  the calibrated trajectory at wf = 1 %, the top of the
+    //                  the calibrated trajectory at wf = 3 %, the top of the
     //                  control (CAL.TRANSPORT). The ring is allocated when
     //                  the rate changes and wf moves under it, so the length
     //                  has to budget for the control's top, not for its
@@ -1063,8 +1023,7 @@ const CASSETTE_ARTIFACTS_REFERENCE_PROCESSOR = `
     //   margin         RING_MARGIN_SAMPLES (see the calibration table).
     // rounded up to a power of two — the ring is masked, not divided —
     // floored at RING_MIN_LENGTH and capped at the native kernel's
-    // RING_MAX_LENGTH. The floor is what holds every rate up to 192 kHz at
-    // exactly 2048, so DELAY_MASK there is bit-for-bit what it always was.
+    // RING_MAX_LENGTH, which covers rates through 384 kHz.
     //
     // The two-term deviation clamp further down stays exactly where it is:
     // sizing the ring for the CALIBRATED peak leaves the clamp as the safety
@@ -1956,7 +1915,7 @@ const CASSETTE_ARTIFACTS_REFERENCE_PROCESSOR = `
     // interpolator reads as far back as readFloor - 1, so the longest total
     // delay must stay inside DELAY_LENGTH. Both limits are safety nets now:
     // the ring is sized per rate (see the ring block above) to hold the
-    // calibrated wf = 1 % peak with the azimuth lag and this margin already
+    // calibrated wf = 3 % peak with the azimuth lag and this margin already
     // in it, so at every rate the application offers the first limit is the
     // binding one and neither ever engages on a calibrated trajectory. What
     // is left for them to catch is the flutter tail beyond the calibrated
@@ -3058,7 +3017,7 @@ class CassetteArtifactsPlugin extends PluginBase {
         this.md = 'All';     // md: Mode - selected encode, cassette and decode stages
         this.bs = 0;         // bs: Bias - Range: -6 to +6 dB (relative to the Type's recommended point)
         this.rl = 9;         // rl: Record Level - Range: -12 to +18 dB above 250 nWb/m at a 0 dBFS peak
-        this.wf = calibration.W_REF; // wf: Wow/Flutter - DIN 45507 weighted deviation at 4.76 cm/s - Range: 0 to 1 % (0 = off)
+        this.wf = calibration.W_REF; // wf: Wow/Flutter - DIN 45507 weighted deviation at 4.76 cm/s - Range: 0 to 3 % (0 = off)
         this.hs = Math.round(calibration.H_II * 10) / 10; // hs: Hiss - Type II / NR Off A-weighted floor - Range: -92 to -42 dB re 250 nWb/m (off at -92)
         this.dp = calibration.D_DEFAULT; // dp: Dropouts - Range: 0 to D_MAX events/min (0 = off)
         this.az = calibration.AZ_DEFAULT_ARCMIN; // az: Azimuth - Range: -6 to +6 arcmin (signed)
@@ -3124,7 +3083,7 @@ class CassetteArtifactsPlugin extends PluginBase {
             this.rl = this.parseFiniteNumber(params.rl, -12, 18, this.rl);
         }
         if (params.wf !== undefined) {
-            this.wf = this.parseFiniteNumber(params.wf, 0, 1, this.wf);
+            this.wf = this.parseFiniteNumber(params.wf, 0, 3, this.wf);
         }
         if (params.hs !== undefined) {
             this.hs = this.parseFiniteNumber(params.hs, CASSETTE_ARTIFACTS_HISS_OFF_DB, -42, this.hs);
@@ -3413,7 +3372,7 @@ class CassetteArtifactsPlugin extends PluginBase {
         container.appendChild(this.createParameterControl('Bias', -6, 6, 0.1, this.bs, this.setBs.bind(this), 'dB', 'bs'));
         container.appendChild(this.createParameterControl('Record Level', -12, 18, 0.1,
             this.rl, this.setRl.bind(this), 'dB', 'rl'));
-        container.appendChild(this.createParameterControl('Wow/Flutter', 0, 1, 0.001,
+        container.appendChild(this.createParameterControl('Wow/Flutter', 0, 3, 0.001,
             this.wf, this.setWf.bind(this), '%', 'wf'));
         // The unit is spelled out (RS-18): "dB" alone would read as a trim,
         // and the whole point of the W-A unit change is that this number is

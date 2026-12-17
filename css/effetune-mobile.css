@@ -28,7 +28,7 @@ body.layout-mobile {
     min-width: 0 !important;
     display: block;
     margin: 0;
-    padding: 0;
+    padding: env(safe-area-inset-top) 0 0;
     padding-bottom: calc(var(--et-bottom-nav-height) + env(safe-area-inset-bottom) + 8px);
     overflow-x: hidden;
     overflow-x: clip;
@@ -39,13 +39,26 @@ body.layout-mobile .app-version-footer {
     display: none;
 }
 
+/* Keep fixed notifications and the output popover independent of the desktop header. */
 body.layout-mobile .title-container {
-    margin-top: calc(env(safe-area-inset-top) + var(--et-mobile-page-padding));
-    margin-bottom: 8px;
-    min-height: 40px;
+    height: 0;
+    margin: 0;
 }
 
-body.layout-mobile .title-container,
+body.layout-mobile .title-container h1 {
+    font-size: 0;
+    line-height: 0;
+}
+
+body.layout-mobile .title-icon,
+body.layout-mobile .header-buttons {
+    display: none;
+}
+
+body.layout-mobile .message-display {
+    line-height: 1.4;
+}
+
 body.layout-mobile .main-container,
 body.layout-mobile .mobile-player-view {
     width: auto;
@@ -85,13 +98,6 @@ body.layout-mobile .plugin-parameter-ui {
     overflow-x: clip;
 }
 
-body.layout-mobile h1 {
-    font-size: 20px;
-    line-height: 32px;
-    /* Reserve room for the Visualizer and overflow header buttons. */
-    padding-inline-end: calc(2 * var(--et-mobile-control-height) + 16px);
-}
-
 body.layout-mobile .subtitle,
 body.layout-mobile .whats-this,
 body.layout-mobile .sidebar-button,
@@ -100,47 +106,26 @@ body.layout-mobile .column-control-button {
     display: none !important;
 }
 
-/* Keep the shared Visualizer button beside the mobile overflow menu. */
-body.layout-mobile .header-buttons {
+body.layout-mobile .mobile-device-controls:has(.network-playback-target, .network-output-button:not([hidden])) {
     display: flex;
-    inset-inline-end: calc(var(--et-mobile-control-height) + 8px);
-}
-
-body.layout-mobile .header-buttons .header-button {
-    width: var(--et-mobile-control-height);
-    height: var(--et-mobile-control-height);
-    min-width: var(--et-mobile-control-height);
-    min-height: var(--et-mobile-control-height);
-    padding: 0;
-    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
+    gap: 8px;
+    padding: 4px;
 }
 
-/* Other header actions use the mobile player, navigation, and overflow menu. */
-body.layout-mobile .header-buttons .open-music-button,
-body.layout-mobile .header-buttons .effect-pipeline-button,
-body.layout-mobile .header-buttons .open-library-button,
-body.layout-mobile .header-buttons .settings-menu-container {
-    display: none !important;
+body.layout-mobile .mobile-device-controls > .network-output-button:not([hidden]),
+body.layout-mobile .mobile-device-controls .network-refresh-button {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
 }
 
 body.layout-mobile .subtitle-container {
     margin-top: 4px;
 }
 
-body.layout-mobile .mobile-menu-button {
-    position: absolute;
-    inset-inline-end: 0;
-    top: 0;
-    width: var(--et-mobile-control-height);
-    height: var(--et-mobile-control-height);
-}
-
-body.layout-mobile .mobile-menu-button,
 body.layout-mobile .mobile-mini-button,
-body.layout-mobile .mobile-mini-open-music,
 body.layout-mobile .mobile-plugin-list-close {
     display: inline-flex;
     align-items: center;
@@ -153,12 +138,10 @@ body.layout-mobile .mobile-plugin-list-close {
     transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-body.layout-mobile .mobile-menu-button,
 body.layout-mobile .mobile-plugin-list-close {
     color: var(--et-accent);
 }
 
-body.layout-mobile .mobile-menu-button svg,
 body.layout-mobile .mobile-mini-button svg,
 body.layout-mobile .mobile-plugin-fab svg,
 body.layout-mobile .mobile-plugin-list-close svg {
@@ -167,16 +150,13 @@ body.layout-mobile .mobile-plugin-list-close svg {
 }
 
 body.layout-mobile .mobile-mini-button:focus-visible,
-body.layout-mobile .mobile-mini-open-music:focus-visible,
 body.layout-mobile .mobile-plugin-fab:focus-visible,
 body.layout-mobile .mobile-plugin-list-close:focus-visible {
     outline: 2px solid var(--et-accent);
     outline-offset: 2px;
 }
 
-body.layout-mobile .mobile-menu-button:active,
 body.layout-mobile .mobile-mini-button:active,
-body.layout-mobile .mobile-mini-open-music:active,
 body.layout-mobile .mobile-plugin-list-close:active,
 body.layout-mobile .mobile-bottom-button:active {
     background: var(--et-surface-38);
@@ -187,9 +167,7 @@ body.layout-mobile .mobile-plugin-fab:active {
     transform: translateY(1px);
 }
 
-body.layout-mobile .mobile-menu-button:disabled,
 body.layout-mobile .mobile-mini-button:disabled,
-body.layout-mobile .mobile-mini-open-music:disabled,
 body.layout-mobile .mobile-plugin-fab:disabled,
 body.layout-mobile .mobile-plugin-list-close:disabled,
 body.layout-mobile .mobile-bottom-button:disabled {
@@ -198,9 +176,7 @@ body.layout-mobile .mobile-bottom-button:disabled {
 }
 
 @media (hover: hover) {
-    body.layout-mobile .mobile-menu-button:hover:not(:disabled),
     body.layout-mobile .mobile-mini-button:hover:not(:disabled),
-    body.layout-mobile .mobile-mini-open-music:hover:not(:disabled),
     body.layout-mobile .mobile-plugin-list-close:hover:not(:disabled),
     body.layout-mobile .mobile-bottom-button:hover:not(:disabled) {
         background: var(--et-surface-31);
@@ -242,7 +218,7 @@ body.layout-mobile .mobile-overflow-menu {
     opacity: 0;
     translate: 0 -8px;
     pointer-events: none;
-    min-width: 190px;
+    width: min(360px, 100vw - 16px);
     max-height: calc(100svh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     overflow-y: auto;
     box-sizing: border-box;
@@ -315,6 +291,13 @@ body.layout-mobile.view-effects:has(> .double-blind-test) > .mobile-plugin-fab {
     display: none;
 }
 
+body.layout-mobile.view-browser #browserView {
+    bottom: calc(var(--et-bottom-nav-height) + env(safe-area-inset-bottom));
+}
+
+body.layout-mobile.view-browser .mobile-plugin-fab,
+body.layout-mobile.view-browser .mobile-mini-player,
+body.layout-mobile.view-browser .mobile-player-view,
 body.layout-mobile.view-effects .mobile-player-view {
     display: none;
 }
@@ -333,16 +316,12 @@ body.layout-mobile.view-effects:has(> .double-blind-test) {
     --et-mobile-fab-bottom-space: 0px;
 }
 
-/* The player fills the space between the header and bottom navigation and scrolls internally. */
+/* The player fills the space above the bottom navigation and scrolls internally. */
 body.layout-mobile.view-player {
     display: flex;
     flex-direction: column;
     height: 100svh;
     overflow-y: hidden;
-}
-
-body.layout-mobile.view-player > .title-container {
-    flex-shrink: 0;
 }
 
 body.layout-mobile .mobile-player-view {
@@ -432,6 +411,7 @@ body.layout-mobile .mobile-bottom-button {
     gap: 2px;
     min-width: 0;
     min-height: 48px;
+    padding-inline: 0;
     border: 0;
     border-right: 1px solid var(--et-surface-17);
     background: var(--et-surface-10);
@@ -462,7 +442,7 @@ body.layout-mobile .mobile-bottom-button-label {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: clamp(11px, 3.45vw, 12px);
     line-height: 14px;
 }
 
@@ -503,20 +483,12 @@ body.layout-mobile .mobile-mini-button {
     color: var(--et-text-primary);
 }
 
-body.layout-mobile .mobile-mini-open-music {
-    flex: 0 0 auto;
-    min-width: 112px;
-    height: 40px;
-    padding: 0 12px;
-    color: var(--et-text-primary);
-    font-size: 14px;
-    font-weight: 600;
-    white-space: nowrap;
+body.layout-mobile .mobile-mini-player[hidden] {
+    display: none;
 }
 
-body.layout-mobile .mobile-mini-button[hidden],
-body.layout-mobile .mobile-mini-open-music[hidden] {
-    display: none;
+body.layout-mobile:has(> .mobile-mini-player[hidden]) {
+    --et-mini-player-height: 0px;
 }
 
 body.layout-mobile .mobile-plugin-fab {
@@ -823,6 +795,10 @@ body.layout-mobile .pipeline-analyzer-header {
     flex-wrap: wrap;
     align-items: center;
     gap: 12px 6px;
+}
+
+body.layout-mobile .pipeline-item-header:has(+ .plugin-ui:not(.expanded)) {
+    padding-bottom: 10px;
 }
 
 body.layout-mobile .header-button,
@@ -1774,9 +1750,7 @@ body.layout-mobile .message-display:not(:empty) {
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-body.layout-mobile .mobile-menu-button,
 body.layout-mobile .mobile-mini-button,
-body.layout-mobile .mobile-mini-open-music,
 body.layout-mobile .mobile-plugin-list-close,
 body.layout-mobile .mobile-open-music {
     background: var(--et-control-gradient);
@@ -1784,9 +1758,7 @@ body.layout-mobile .mobile-open-music {
     box-shadow: var(--et-control-shadow);
 }
 
-body.layout-mobile .mobile-menu-button:active,
 body.layout-mobile .mobile-mini-button:active,
-body.layout-mobile .mobile-mini-open-music:active,
 body.layout-mobile .mobile-plugin-list-close:active,
 body.layout-mobile .mobile-bottom-button:active,
 body.layout-mobile .mobile-open-music:active {
@@ -1794,9 +1766,7 @@ body.layout-mobile .mobile-open-music:active {
 }
 
 @media (hover: hover) {
-    body.layout-mobile .mobile-menu-button:hover:not(:disabled),
     body.layout-mobile .mobile-mini-button:hover:not(:disabled),
-    body.layout-mobile .mobile-mini-open-music:hover:not(:disabled),
     body.layout-mobile .mobile-plugin-list-close:hover:not(:disabled),
     body.layout-mobile .mobile-bottom-button:hover:not(:disabled),
     body.layout-mobile .mobile-open-music:hover:not(:disabled) {

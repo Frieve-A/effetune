@@ -60,6 +60,16 @@
       false,
       false,
       false
+    ],
+    "p": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
     ]
   },
   "events": [
@@ -95,6 +105,16 @@
           0,
           0,
           0
+        ],
+        "p": [
+          true,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
         ]
       }
     }
@@ -103,7 +123,7 @@
     "abs": 0.00001,
     "policy": "per-sample"
   },
-  "jsEngineHash": "be765b3d5885d40608e198c8246ea87a37cb093b30bbb6feb04780b8582e8ab6",
+  "jsEngineHash": "6874bcfcb40c745c478b8c4cdd5adff8ab4298410157146a918e197820009a40",
   "outputFloats": 12288,
   "byteLength": 49152,
   "binary": "case-007.f32"

@@ -12,10 +12,11 @@ struct MultiChannelPanelPluginParams {
   float volume[16];
   float delay[16];
   float link[15];
-  static constexpr std::uint32_t kHash = 0x9d3d18b9u;
-  static constexpr std::uint32_t kFloatCount = 79u;
+  float invertPolarity[16];
+  static constexpr std::uint32_t kHash = 0xd3e936c3u;
+  static constexpr std::uint32_t kFloatCount = 95u;
 };
-static_assert(79u == 0u || sizeof(MultiChannelPanelPluginParams) == sizeof(float) * 79u);
+static_assert(95u == 0u || sizeof(MultiChannelPanelPluginParams) == sizeof(float) * 95u);
 
 } // namespace effetune::generated
 

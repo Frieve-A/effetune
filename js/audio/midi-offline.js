@@ -2,6 +2,7 @@ import { isPluginHostType } from '../native/plugin-host-formats.js';
 import { MidiFrameScheduler, validateMidiSchedule } from '../midi/smf-scheduler.js';
 import { sfzAssetTailSeconds } from '../sfz/asset.js';
 import { INFINITE_TAIL } from '../native/offline-engine.js';
+import { offlineChannelSelection } from './offline-graph-descriptor.js';
 
 export const MIDI_MAX_TAIL_SECONDS = 120;
 
@@ -32,20 +33,29 @@ export function prepareOfflineMidiSession(session, timeline, pipeline, sampleRat
     scheduler.configure({ timeline, position: 0, anchorFrame: 0, speed: 1, gain: 1,
         generation: 1, playing: false, preparing: true });
     session.binding.prepareMidiTransport?.(scheduler.transportPoints);
+    const transportEffects = [];
     const delays = new Map();
-    const busDelays = new Map([[0, 0]]);
+    const channels = session.outputChannelCount ?? 2;
+    const busDelays = Array.from({ length: 5 }, () => new Float64Array(channels));
     const dataEntry = midiDataEntry(timeline);
-    let tailSeconds = 0, bounded = true;
+    let tailSeconds = 0, maxDelay = 0, bounded = true;
     for (const plugin of pipeline) {
         if (!plugin.enabled || plugin.constructor.name === 'SectionPlugin') continue;
         const entry = session.entries.get(plugin);
         const params = entry?.offlineState?.parameters ?? plugin.getParameters({ sampleRate });
         const inputBus = params.inputBus ?? plugin.inputBus ?? 0;
         const outputBus = params.outputBus ?? plugin.outputBus ?? 0;
-        const inputDelay = busDelays.get(inputBus) ?? 0;
-        const latency = entry ? session.binding.instanceLatency(entry.instanceId) : 0;
-        busDelays.set(outputBus, Math.max(busDelays.get(outputBus) ?? 0, inputDelay + latency));
-        if (entry?.typeName === 'SoundFontPlayerPlugin') {
+        const { first, count } = offlineChannelSelection(params.channel ?? plugin.channel, channels);
+        if (first + count > channels) continue;
+        const inputDelay = Math.max(...busDelays[inputBus].subarray(first, first + count));
+        const latency = entry && !entry.disabled ? session.binding.instanceLatency(entry.instanceId) : 0;
+        maxDelay = Math.max(maxDelay, inputDelay + latency);
+        for (let channel = first; channel < first + count; channel++) {
+            busDelays[outputBus][channel] = Math.max(busDelays[outputBus][channel], inputDelay + latency);
+        }
+        if (entry?.typeName === 'SwingPlugin' && !entry.disabled) {
+            transportEffects.push({ instanceId: entry.instanceId, inputDelay });
+        } else if (entry?.typeName === 'SoundFontPlayerPlugin') {
             scheduler.register(plugin.id, entry.instanceId);
             session.binding.instanceSetSeed?.(entry.instanceId, 0x4d494449, 1);
             delays.set(plugin.id, inputDelay);
@@ -55,8 +65,8 @@ export function prepareOfflineMidiSession(session, timeline, pipeline, sampleRat
         if (tail === null) bounded = false;
         else tailSeconds += tail;
     }
-    return { scheduler, instruments, delays,
-        ...limitTail(bounded, tailSeconds + Math.max(0, ...busDelays.values()) / sampleRate + 1 / sampleRate) };
+    return { scheduler, instruments, delays, transportEffects,
+        ...limitTail(bounded, tailSeconds + maxDelay / sampleRate + 1 / sampleRate) };
 }
 
 // The highest Data Entry values each MIDI channel sends, which select SoundFont ranges.
@@ -170,6 +180,9 @@ export async function prepareOfflineMidiPlayback(midi, session, {
 }
 
 export function processOfflineMidiBlock(midi, session, offset, frames) {
+    for (const effect of midi.transportEffects) {
+        midi.scheduler.syncEffectTransport(session.binding, effect.instanceId, offset, frames, effect.inputDelay);
+    }
     for (const entry of midi.instruments) {
         if (!midi.scheduler.processInstance(session.binding, entry.plugin.id, offset, frames,
             midi.delays.get(entry.plugin.id) ?? 0)) {

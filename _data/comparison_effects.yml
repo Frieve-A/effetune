@@ -5,6 +5,10 @@ profiles:
   all: {'yes': [all]}
   dsp: {'yes': [wasm, desktop-native, extension, android, ios, library]}
   just-intonation: {limited: [wasm, desktop-native, extension, android, ios, library]}
+  mode-swap: {limited: [wasm, desktop-native, extension, android, ios, library]}
+  swing: {limited: [wasm, desktop-native, extension, android, ios, library]}
+  room-tuning-reverb: {limited: [wasm, desktop-native, extension, android, ios]}
+  speaker-virtualizer: {limited: [wasm, desktop-native, extension, android, ios]}
   bass-extender: {limited: [all]}
   soundfont-note: {'yes': [wasm, desktop-native, android, ios], limited: [extension]}
   js-capacity: {'yes': [all], limited: [js]}
@@ -104,10 +108,12 @@ groups:
     - {name: "Doppler Distortion", support: all}
     - {name: "Frequency Shifter", support: js-capacity}
     - {name: "Just Intonation", support: just-intonation}
+    - {name: "Mode Swap", support: mode-swap}
     - {name: "Phaser", support: js-capacity}
     - {name: "Pitch Shifter", support: all}
     - {name: "Pitch Shifter HQ", support: dsp}
     - {name: "Rotary Speaker", support: js-capacity}
+    - {name: "Swing", support: swing}
     - {name: "Tremolo", support: all}
     - {name: "Wow Flutter", support: all}
   "Resonator":
@@ -124,6 +130,7 @@ groups:
     - {name: "Dattorro Plate Reverb", support: all}
     - {name: "FDN Reverb", support: all}
     - {name: "IR Reverb", support: all}
+    - {name: "Room Tuning Reverb", support: room-tuning-reverb}
     - {name: "RS Reverb", support: all}
   "Saturation":
     - {name: "Bandwidth Extender", support: dsp}
@@ -143,6 +150,7 @@ groups:
     - {name: "Multiband Balance", support: all}
     - {name: "Phase Select EQ", support: dsp}
     - {name: "Spatial Mapper", support: dsp}
+    - {name: "Speaker Virtualizer", support: speaker-virtualizer}
     - {name: "Stereo Blend", support: all}
   "VST 3":
     - {name: "VST 3", support: hosted-vst3}

@@ -4,6 +4,38 @@ import { worstGaps } from '../../js/utils/measurement-dsp/recording-gaps.js';
 
 export const essFrequencyLimit = sampleRate => sampleRate * 0.49;
 
+export function measurementKind(measurement) {
+    if (measurement && Object.hasOwn(measurement, 'vibration')) return 'vibration';
+    return measurement?.speakerModel !== undefined ? 'distortion' : 'frequency';
+}
+
+export function validateVibrationMeasurement(measurement) {
+    const { vibration, points, speakerModel } = measurement;
+    if (!vibration || !Array.isArray(points) || points.length !== 0 || speakerModel !== undefined) return false;
+
+    const { frequencies, amplitudes, limits, states, source, sampleRate, repeatabilityDb, aligned } = vibration;
+    if (!Array.isArray(frequencies) || frequencies.length === 0 ||
+        ![amplitudes, limits, states].every(values => Array.isArray(values) && values.length === frequencies.length) ||
+        !['android', 'ios', 'browser'].includes(source) || !Number.isFinite(sampleRate) || sampleRate <= 0 ||
+        (repeatabilityDb !== null && (!Number.isFinite(repeatabilityDb) || repeatabilityDb < 0)) ||
+        typeof aligned !== 'boolean') return false;
+
+    let previousFrequency = 0;
+    for (let index = 0; index < frequencies.length; index += 1) {
+        const frequency = frequencies[index];
+        const amplitude = amplitudes[index];
+        const limit = limits[index];
+        const state = states[index];
+        if (!Number.isFinite(frequency) || frequency <= previousFrequency ||
+            !Number.isFinite(amplitude) || amplitude < 0 || !Number.isFinite(limit) || limit < 0 ||
+            !['measured', 'below', 'unavailable'].includes(state) ||
+            (state === 'measured' && (amplitude === 0 || limit === 0)) ||
+            (state === 'below' && aligned && limit === 0)) return false;
+        previousFrequency = frequency;
+    }
+    return true;
+}
+
 export function resolveSweepBand(config, channel, sampleRate, sweepLength,
     outputChannelCount = config?.outputChannelCount ?? INDIVIDUAL_CHANNELS.length) {
     const setting = config?.sweepBand;
@@ -122,6 +154,7 @@ export function isMultiChannelMeasurement(measurement) {
 }
 
 export function recalculateAverages(measurement) {
+    if (measurementKind(measurement) !== 'frequency') return measurement;
     const points = Array.isArray(measurement.points) ? measurement.points : [];
     if (!isMultiChannelMeasurement(measurement)) {
         measurement.averageFrequencyResponse = averageResponses(points.map(point => point.frequencyResponse));

@@ -14,6 +14,8 @@ import android.content.pm.ApplicationInfo;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.hardware.SensorManager;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
@@ -79,6 +81,9 @@ public final class MainActivity extends Activity {
     private int permissionRequestCode;
     private int pageGeneration;
     private boolean pageKeepScreenOn;
+    private boolean measurementPage;
+    private MotionCapture motion;
+    private VibrationPlayback vibration;
     private boolean playbackPreparing;
     private PermissionRequest cameraRequest;
     private boolean requestingCameraPermission;
@@ -123,6 +128,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        motion = new MotionCapture(getSystemService(SensorManager.class));
+        vibration = new VibrationPlayback(getSystemService(AudioManager.class),
+                () -> bridge.event("vibration-interrupted", new JSONObject()));
         WindowCompat.enableEdgeToEdge(getWindow());
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (view, insets) -> {
             int types = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime();
@@ -293,13 +301,15 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 if (bridge != null) bridge.closePage();
+                motion.stop();
+                vibration.stop(false);
                 pageKeepScreenOn = false;
                 updateKeepScreenOn();
                 pageGeneration++;
                 cancelPermissionRequest();
                 String path = Uri.parse(url).getPath();
-                boolean featurePage = "/assets/web/features/effetune_bench.html".equals(path)
-                        || "/assets/web/features/measurement/measurement.html".equals(path)
+                measurementPage = "/assets/web/features/measurement/measurement.html".equals(path);
+                boolean featurePage = measurementPage || "/assets/web/features/effetune_bench.html".equals(path)
                         || "/assets/web/features/room-tuning/room-tuning.html".equals(path);
                 Runnable navigation = () -> service.pageStarted(MainActivity.this, featurePage);
                 if (service == null) serviceReady.add(navigation); else navigation.run();
@@ -316,6 +326,8 @@ public final class MainActivity extends Activity {
             }
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 if (bridge != null) bridge.detach();
+                motion.stop();
+                vibration.stop(false);
                 pageKeepScreenOn = false;
                 pageGeneration++;
                 cancelPermissionRequest();
@@ -348,6 +360,27 @@ public final class MainActivity extends Activity {
         }
         String command = request.optString("command");
         JSONObject payload = request.optJSONObject("payload");
+        if (command.startsWith("vibration.")) {
+            if (!measurementPage || (!visible && !command.equals("vibration.stop"))) {
+                reply.complete(null, new AudioService.HostError("invalid", "Open vibration measurement to play the test tones."));
+            } else vibration.command(command, payload, reply);
+            return;
+        }
+        if (command.startsWith("motion.")) {
+            if (!measurementPage || payload.length() != 0) {
+                reply.complete(null, new AudioService.HostError("invalid", "Open vibration measurement to use the accelerometer."));
+            } else if (command.equals("motion.stop")) {
+                motion.stop();
+                reply.complete(new JSONObject(), null);
+            } else if (command.equals("motion.start") && visible && motion.start()) {
+                reply.complete(new JSONObject(), null);
+            } else {
+                JSONArray samples = command.equals("motion.read") ? motion.read() : null;
+                if (samples != null) reply.complete(AudioService.object("samples", samples), null);
+                else reply.complete(null, new AudioService.HostError("unavailable", "The accelerometer is unavailable. Try recording again."));
+            }
+            return;
+        }
         if (command.equals("window.keepScreenOn")) {
             pageKeepScreenOn = payload.optBoolean("enabled");
             updateKeepScreenOn();
@@ -760,12 +793,16 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop() {
         visible = false;
+        motion.stop();
+        vibration.stop(true);
         if (visualizerExpanded) showVisualizerFullscreen(false);
         if (service != null) service.setVisible(this, false);
         super.onStop();
     }
     @Override protected void onDestroy() {
         destroyed = true;
+        motion.stop();
+        vibration.close();
         cancelPermissionRequest();
         if (isFinishing()) cancelSharedImports();
         if (cameraRequest != null) {

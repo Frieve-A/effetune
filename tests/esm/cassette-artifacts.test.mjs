@@ -288,11 +288,11 @@ test('invalid enums fall back, numbers clamp, and sp is rejected', () => {
     assert.equal(plugin.sp, undefined);
 
     plugin.setParameters({
-        bs: 99, rl: 500, wf: 2, hs: -300, dp: 1e9, az: 99, dl: 50, og: -99, mx: 250
+        bs: 99, rl: 500, wf: 4, hs: -300, dp: 1e9, az: 99, dl: 50, og: -99, mx: 250
     });
     assert.equal(plugin.bs, 6);
     assert.equal(plugin.rl, 18);
-    assert.equal(plugin.wf, 1);
+    assert.equal(plugin.wf, 3);
     assert.equal(plugin.hs, HISS_OFF);
     assert.equal(plugin.dp, CAL.D_MAX);
     assert.equal(plugin.az, CAL.AZ_MAX_ARCMIN);
@@ -308,7 +308,7 @@ test('invalid enums fall back, numbers clamp, and sp is rejected', () => {
     plugin.setParameters({ bs: NaN, rl: Infinity, wf: 'noise', az: NaN, dl: 'hot' });
     assert.equal(plugin.bs, 6, 'non-finite values must keep the previous value');
     assert.equal(plugin.rl, -12);
-    assert.equal(plugin.wf, 1);
+    assert.equal(plugin.wf, 3);
     assert.equal(plugin.az, -CAL.AZ_MAX_ARCMIN);
     assert.equal(plugin.dl, -3);
 });
@@ -351,7 +351,7 @@ test('Dolby-only modes skip every cassette artifact and tape latency', () => {
     for (const md of ['Encode Only', 'Decode Only']) {
         const reference = runBlocks(defaultParams({ md }), signal, 2048);
         const extreme = runBlocks(defaultParams({
-            md, dg: 'Portable', tp: 'Type IV', bs: 6, wf: 1, hs: -42, dp: 20, az: -6
+            md, dg: 'Portable', tp: 'Type IV', bs: 6, wf: 3, hs: -42, dp: 20, az: -6
         }), signal, 2048);
         assert.deepEqual(reference.out, extreme.out, `${md} must ignore cassette controls`);
         assert.notEqual(reference.out[0][0], 0, `${md} must have no tape delay`);
@@ -471,7 +471,7 @@ test('output stays finite across the rate, channel and block matrix', () => {
         dp: 0, az: -CAL.AZ_MAX_ARCMIN, dl: -3, og: -24, mx: 1
     };
     const MAX_PARAMS = {
-        dg: 'Portable', tp: 'Type IV', nr: 'Dolby C', bs: 6, rl: 18, wf: 1, hs: -42,
+        dg: 'Portable', tp: 'Type IV', nr: 'Dolby C', bs: 6, rl: 18, wf: 3, hs: -42,
         dp: CAL.D_MAX, az: CAL.AZ_MAX_ARCMIN, dl: 3, og: 24, mx: 100
     };
     const tone = (n, ch) => 0.4 * Math.sin(2 * Math.PI * 997 * n / 48000 + ch);
@@ -1066,12 +1066,15 @@ test('the ideal-condition small-signal response sits on the frozen row', () => {
             og: 0, mx: 100, channelCount: 1, blockSize: BLOCK, sampleRate: SR
         });
         const tone = n => AMPLITUDE * Math.sin(2 * Math.PI * frequency * n / SR);
-        const { out } = runBlocks(p, tone, TOTAL, { __seededRandom: () => 0.42 });
+        // The frozen window contains fractional cycles. Keep its output
+        // phase aligned with the original 3.5 ms transport delay.
+        const shift = Math.round((CAL.TRANSPORT.BASE_SECONDS - 0.0035) * SR);
+        const { out } = runBlocks(p, tone, TOTAL + shift, { __seededRandom: () => 0.42 });
         let re = 0;
         let im = 0;
         for (let n = TOTAL / 2; n < TOTAL; n++) {
-            re += out[0][n] * Math.cos(2 * Math.PI * frequency * n / SR);
-            im += out[0][n] * Math.sin(2 * Math.PI * frequency * n / SR);
+            re += out[0][n + shift] * Math.cos(2 * Math.PI * frequency * n / SR);
+            im += out[0][n + shift] * Math.sin(2 * Math.PI * frequency * n / SR);
         }
         const gainDb = 20 * Math.log10(
             2 * Math.hypot(re, im) / (TOTAL / 2) / AMPLITUDE);
@@ -1585,7 +1588,7 @@ test('seeded renders are reproducible and block-split independent', () => {
 // ==== wet latency ==========================================================
 
 test('the aligned dry tap sits at the ledger latency at every rate', () => {
-    // Rate-by-rate wet latency ledger (w4-measurements.md §5):
+    // Rate-by-rate wet latency ledger:
     // base transport delay + 2x oversampler group delay (11 samples).
     //
     // W-D opened the azimuth up to +-6 arcmin plus a Grade-sized wobble, and
@@ -1593,7 +1596,7 @@ test('the aligned dry tap sits at the ledger latency at every rate', () => {
     // +-dt/2 split, so the pair's MEAN delay does not move, and a mono render
     // (which is what this measures) carries no lag at all. The case runs at
     // the worst legal settings to prove it.
-    const LATENCY_LEDGER = { 44100: 165, 48000: 179, 96000: 347, 192000: 683 };
+    const LATENCY_LEDGER = { 44100: 452, 48000: 491, 96000: 971, 192000: 1931 };
     for (const [rateKey, expected] of Object.entries(LATENCY_LEDGER)) {
         const sampleRate = Number(rateKey);
         const total = expected + 4096;
@@ -1607,7 +1610,7 @@ test('the aligned dry tap sits at the ledger latency at every rate', () => {
         const render = mx => runBlocks(
             defaultParams({
                 mx, sampleRate, channelCount: 1, blockSize: 512,
-                dg: 'Portable', az: CAL.AZ_MAX_ARCMIN, wf: 1
+                dg: 'Portable', az: CAL.AZ_MAX_ARCMIN, wf: 3
             }),
             makeSample, total, { __seededRandom: () => 0.42 }).out[0];
         const out100 = render(100);
@@ -1639,55 +1642,26 @@ const azMaxHalfDelaySamples = sampleRate => 0.5 * CAL.TRACK_CENTER_SPACING_M / C
     * ARCMIN_TO_RADIANS;
 
 test('the transport ring is sized per host rate and holds the calibrated wow peak', () => {
-    // R2-A. The ring has to hold the base delay, the deepest wow excursion, the
-    // azimuth lag and the cubic interpolator's reach, and every one of those is
-    // proportional to the host rate — so ONE ring length is a fixed length in
-    // seconds at exactly one rate. It used to be a bare 2048, sized for
-    // 192 kHz; at the 352.8 and 384 kHz the application offers
-    // (js/electron/audioIntegration.js) the capacity term of the deviation
-    // clamp then became a CEILING ON WOW rather than a safety net — from
-    // wf ≈ 0.62 % up at 384 kHz the 0.42 Hz hub term flat-topped every cycle,
-    // and the discontinuity in the delay's derivative at each clamp entry and
-    // exit is an audible step in pitch.
-    //
-    // Two things are checked, and the first one is a hard compatibility
-    // condition rather than a quality bar: every rate up to and including
-    // 192 kHz must still get exactly 2048, because DELAY_MASK enters every ring
-    // index and every shipped parity golden was generated against that mask.
     const T = CAL.TRANSPORT;
-    assert.equal(T.PEAK_DEVIATION_SECONDS, 0.002861,
-        'the ring is sized from the measured max |delay deviation| at wf = 1.000 %, '
-        + '2.861 ms (w4-solve.mjs, 44.1-192 kHz x 5 seeds x 60 s)');
-    assert.equal(T.RING_MIN_LENGTH, 2048,
-        'the floor is the length every shipped golden at 192 kHz and below was generated with');
-    assert.equal(T.RING_MAX_LENGTH, 4096,
-        'the cap is the native kernel\'s fixed ring capacity (kRingMaxLength in '
-        + 'dsp/plugins/lofi/cassette_artifacts/kernel.cpp)');
-
+    assert.equal(T.PEAK_DEVIATION_SECONDS, 3 * 0.002861);
+    assert.equal(T.RING_MAX_LENGTH, 8192);
     // The ring itself, read back out of the processor's own state rather than
     // recomputed: one 64-frame block is enough to create it.
     const ringLength = sampleRate => {
         const ctx = { __seededRandom: () => 0.42 };
         runBlocks(defaultParams({
             sampleRate, channelCount: 2, blockSize: 64, dg: 'Portable',
-            az: CAL.AZ_MAX_ARCMIN, wf: 1
+            az: CAL.AZ_MAX_ARCMIN, wf: 3
         }), () => 0, 64, ctx);
         return ctx.cassetteArtifacts.delayBuffers[0].length;
     };
 
-    for (const sampleRate of [44100, 48000, 88200, 96000, 176400, 192000]) {
-        assert.equal(ringLength(sampleRate), 2048,
-            `${sampleRate} Hz must keep the 2048-sample ring: the mask derived from it enters `
-            + 'every delay index, so any other length silently invalidates every parity golden');
-    }
-    for (const sampleRate of [352800, 384000]) {
-        assert.equal(ringLength(sampleRate), 4096,
-            `${sampleRate} Hz needs the larger ring: base + calibrated peak deviation + azimuth `
-            + 'lag + margin does not fit in 2048 there');
-    }
+    for (const rate of [44100, 48000, 88200, 96000]) assert.equal(ringLength(rate), 2048);
+    for (const rate of [176400, 192000]) assert.equal(ringLength(rate), 4096);
+    for (const rate of [352800, 384000]) assert.equal(ringLength(rate), 8192);
 
     // And the point of the sizing: at every rate the application offers, the
-    // deviation clamp must sit ABOVE the calibrated wf = 1 % peak, so it stays
+    // deviation clamp must sit ABOVE the calibrated wf = 3 % peak, so it stays
     // the safety net for the flutter tail instead of bounding the wow.
     for (const sampleRate of [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000]) {
         const length = ringLength(sampleRate);
@@ -1699,7 +1673,7 @@ test('the transport ring is sized per host rate and holds the calibrated wow pea
         const ringCapacityRoom = length - 3 - base - azimuthLag;
         const maxDeviation = Math.min(writePointerRoom, ringCapacityRoom);
         assert.ok(maxDeviation > peak,
-            `${sampleRate} Hz: the deviation clamp must stay above the calibrated wf = 1 % peak `
+            `${sampleRate} Hz: the deviation clamp must stay above the calibrated wf = 3 % peak `
             + `of ${peak.toFixed(1)} samples (ring ${length}, write-pointer room `
             + `${writePointerRoom.toFixed(1)}, capacity room ${ringCapacityRoom.toFixed(1)}, `
             + `clamp ${maxDeviation.toFixed(1)}); at or below the peak it is a ceiling on wow, `
@@ -1968,7 +1942,7 @@ test('the UI carries the radio groups, sliders and ARIA status, and states the s
     };
     expectRange('Bias (dB):', -6, 6, 0.1);
     expectRange('Record Level (dB):', -12, 18, 0.1);
-    expectRange('Wow/Flutter (%):', 0, 1, 0.001);
+    expectRange('Wow/Flutter (%):', 0, 3, 0.001);
     // RS-18: the unit is spelled out, because "dB" alone would read as a trim
     // and this number is the tape's own datasheet figure.
     expectRange('Hiss (dB re 250 nWb/m):', HISS_OFF, -42, 0.1);

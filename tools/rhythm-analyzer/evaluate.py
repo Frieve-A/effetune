@@ -11,14 +11,18 @@ from pathlib import Path
 import time
 import warnings
 
-import mir_eval.beat
 import numpy as np
 
 import numeric as N
 import reference as R
 
 
+FORWARD_ORIGIN = N.T0 + 1.25 * N.DT
+
+
 def score(beats, estimates, duration):
+    import mir_eval.beat
+
     ref = np.asarray(beats, np.float64)
     est = np.sort(np.asarray(estimates, np.float64))
     ref = ref[(ref >= 5.0) & (ref <= duration)]
@@ -28,6 +32,13 @@ def score(beats, estimates, duration):
         f70 = mir_eval.beat.f_measure(ref, est, f_measure_threshold=.07)
         _, cmlt, _, amlt = mir_eval.beat.continuity(ref, est)
     return {"F70": float(f70), "CMLt": float(cmlt), "AMLt": float(amlt)}
+
+
+def event_times(forward, analysis):
+    forward_times = FORWARD_ORIGIN + forward[:, 0] * N.DT
+    shown = forward[:, 3].astype(bool)
+    analysis_times = N.T0 + analysis[:, 0] * N.DT
+    return forward_times[shown], forward_times, analysis_times
 
 
 def revision():
@@ -101,13 +112,13 @@ def main():
             result = R.run(args.model, frontend, audio=audio, dp_precision=args.dp_precision, stop_tick=cutoff)
             compute_seconds = time.perf_counter() - compute_start
             forward, analysis = result["forward"], result["analysis"]
-            shown = forward[:, 3].astype(bool)
+            tick_times, forward_times, analysis_times = event_times(forward, analysis)
             row = {"index": index, "dataset": entry["dataset"], "ticks": len(result["activations"]),
                    "dp_precision": args.dp_precision, "reference_revision": code_revision,
                    "read_s": read_seconds, "compute_s": compute_seconds,
-                   "tick": score(entry["beats"], N.T0 + forward[shown, 0] * N.DT, entry["duration"]),
-                   "forward": score(entry["beats"], N.T0 + forward[:, 0] * N.DT, entry["duration"]),
-                   "analysis": score(entry["beats"], N.T0 + analysis[:, 0] * N.DT, entry["duration"])}
+                   "tick": score(entry["beats"], tick_times, entry["duration"]),
+                   "forward": score(entry["beats"], forward_times, entry["duration"]),
+                   "analysis": score(entry["beats"], analysis_times, entry["duration"])}
             # Detailed activation/ring checkpoints belong to reference.py;
             # evaluation retains only the events needed to reproduce scores.
             np.savez_compressed(result_path, forward=forward, analysis=analysis)

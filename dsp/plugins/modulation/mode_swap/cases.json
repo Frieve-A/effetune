@@ -1,0 +1,71 @@
+{
+  "cases": [
+    {
+      "id": "auto-delayed-stereo-impulse-48k",
+      "stimulus": "imp",
+      "sampleRate": 48000,
+      "channelMode": "stereo",
+      "frames": 15001,
+      "blockSize": 127,
+      "params": { "im": "Auto", "ky": "C" }
+    },
+    {
+      "id": "major-target-tone-mono-44k",
+      "stimulus": "sin1k",
+      "sampleRate": 44100,
+      "channelMode": "mono",
+      "frames": 23701,
+      "blockSize": 128,
+      "params": { "im": "Major", "ky": "C" }
+    },
+    {
+      "id": "minor-target-tone-stereo-48k",
+      "stimulus": "sin1k",
+      "sampleRate": 48000,
+      "channelMode": "stereo",
+      "frames": 25601,
+      "blockSize": 63,
+      "params": { "im": "Minor", "ky": "G#" }
+    },
+    {
+      "id": "major-target-tone-stereo-96k",
+      "stimulus": "sin1k",
+      "sampleRate": 96000,
+      "channelMode": "stereo",
+      "frames": 48101,
+      "blockSize": 128,
+      "params": { "im": "Major", "ky": "C" }
+    },
+    {
+      "id": "minor-target-tone-mono-352k",
+      "stimulus": "sin1k",
+      "sampleRate": 352800,
+      "channelMode": "mono",
+      "frames": 176401,
+      "blockSize": 127,
+      "params": { "im": "Minor", "ky": "G#" }
+    },
+    {
+      "id": "harmonic-leading-tone-48k",
+      "stimulus": "sin1k",
+      "sampleRate": 48000,
+      "channelMode": "mono",
+      "frames": 25601,
+      "blockSize": 37,
+      "params": { "im": "Major", "ky": "C", "ms": "Harmonic" }
+    },
+    {
+      "id": "melodic-scale-switches-44k",
+      "stimulus": "sin1k",
+      "sampleRate": 44100,
+      "channelMode": "stereo",
+      "frames": 38401,
+      "blockSize": 128,
+      "params": { "im": "Major", "ky": "C", "ms": "Melodic" },
+      "events": [
+        { "frame": 10501, "params": { "ms": "Harmonic" } },
+        { "frame": 19103, "params": { "ms": "Melodic" } }
+      ]
+    }
+  ]
+}

@@ -353,6 +353,30 @@ async function withPlaybackPropertyEditor(type, callback, { items = [createItem(
     });
 }
 
+test('Visualizer previews continuous slider input and commits only the final value once', async () => {
+    await withPlaybackPropertyEditor('playback-control', async ({ view, fields, saved }) => {
+        let applied = 0, overlays = 0;
+        view.sources.setLayout = () => applied++;
+        view.editor.updateSelection = () => overlays++;
+        const slider = fields.get('Fill opacity');
+        for (const value of [20, 30, 40, 50]) {
+            slider.value = String(value / 100);
+            await slider.dispatchEvent('input');
+            assert.equal(view.layout.items[0].params.fillOpacity, value / 100);
+        }
+        assert.equal(view.history.entries.length, 1);
+        assert.equal(applied, 0);
+        assert.equal(overlays, 0);
+        assert.equal(saved.length, 0);
+        await slider.dispatchEvent('change');
+        view.commitPending();
+        assert.equal(applied, 1);
+        assert.equal(view.history.entries.length, 2);
+        assert.equal(saved.length, 1);
+        assert.equal(saved[0].items[0].params.fillOpacity, .5);
+    });
+});
+
 test('Playback appearance and label edits persist and Undo restores the previous control settings', async () => {
     await withPlaybackPropertyEditor('playback-control', async ({ view, fields, saved, change }) => {
         await change('Appearance', 'raised');

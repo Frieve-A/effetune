@@ -196,7 +196,7 @@ Uma ferramenta de roteamento de canais para corrigir layouts incomuns de alto-fa
 
 ## MultiChannel Panel
 
-Um painel de controle abrangente para gerenciar múltiplos canais de áudio individualmente. Este plugin fornece controle completo sobre volume, silenciamento, solo e atraso para até 16 canais, com um medidor de nível visual para cada canal.
+Este painel permite ajustar o volume, o silenciamento, o solo, o atraso e a polaridade de até 16 canais de áudio, com um medidor de nível para cada canal.
 
 Role dentro do painel para acessar os canais que estão abaixo da área visível.
 
@@ -206,6 +206,8 @@ Role dentro do painel para acessar os canais que estão abaixo da área visível
 * Para criar um equilíbrio de volume personalizado entre diferentes canais
 * Quando precisar aplicar atraso individual em canais específicos
 * Para monitorar níveis em vários canais simultaneamente
+
+No EffeTune, você pode [ajustar os níveis, os atrasos e a polaridade relativa dos alto-falantes com base em uma medição acústica](../measurement.md#alinhar-os-níveis-e-os-tempos-de-chegada-dos-alto-falantes).
 
 ### Recursos
 
@@ -225,6 +227,8 @@ Role dentro do painel para acessar os canais que estão abaixo da área visível
   * Quando qualquer canal está em solo, apenas os canais em solo são reproduzidos
   * Múltiplos canais podem ser colocados em solo simultaneamente
 
+* **Ø** - Inverte a polaridade do sinal do canal. O botão retangular fica à direita de **M** e **S** e vem desativado. Você pode ajustá-lo em cada canal, mesmo com os canais vinculados.
+
 * **Volume** - Ajusta o volume de canais individuais (-20dB a +10dB)
   * Controle preciso com slider ou entrada direta de valor
   * Canais vinculados mantêm o mesmo volume
@@ -236,9 +240,7 @@ Role dentro do painel para acessar os canais que estão abaixo da área visível
 
 #### Vinculação de Canais
 
-* **Link** - Conecta canais adjacentes para controle sincronizado
-  * Alterações em um canal vinculado afetam todos os canais conectados
-  * Mantém configurações consistentes entre grupos de canais vinculados
+* **Link** - Sincroniza o silenciamento, o solo, o volume e o atraso entre canais vizinhos
   * Útil para pares estéreo ou grupos multicanal
 
 ### Monitoramento Visual
@@ -255,6 +257,7 @@ Role dentro do painel para acessar os canais que estão abaixo da área visível
 
 * Balanceamento de reprodução surround ou com vários alto-falantes
 * Igualar o tempo de chegada dos alto-falantes quando eles estão a distâncias diferentes
+* Comparar o som do conjunto ao inverter a polaridade de um alto-falante
 * Silenciar ou colocar alto-falantes individuais em solo temporariamente durante a configuração
 * Vincular pares estéreo ou grupos de alto-falantes para ajustes mais fáceis
 

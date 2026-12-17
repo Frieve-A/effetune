@@ -243,9 +243,14 @@ export class VisualizerView {
     warn(key, fallback, params = {}) { this.uiManager.showTransientMessage(this.t(key, fallback), true, params, 5000); }
     // Continuous edits (drags, slider input, arrow-key repeat) are recorded once when they end.
     changed(continuing = false) {
+        // The renderer previews the live values on its normal animation frame.
+        // Only a completed edit reconfigures analysis, saves and enters Undo.
+        if (continuing) {
+            this.historyPending = true;
+            return;
+        }
         this.applyLayout();
-        if (continuing) this.historyPending = true;
-        else this.recordHistory();
+        this.recordHistory();
     }
     applyLayout(persist = true) {
         this.hasLyrics = this.layout.items.some(item => item.type === 'lyrics');
@@ -260,7 +265,9 @@ export class VisualizerView {
         this.history.record(layoutSnapshot(this.layout));
         this.updateEditButtons();
     }
-    commitPending() { if (this.historyPending) this.recordHistory(); }
+    commitPending() {
+        if (this.historyPending) this.changed();
+    }
     stepHistory(direction) {
         this.commitPending();
         const snapshot = this.history[direction]();
@@ -292,7 +299,10 @@ export class VisualizerView {
         event.preventDefault();
         action();
     }
-    flush() { void this.store.flushCurrent().catch(error => { console.error('Visualizer save failed:', error); this.notice('visualizer.saveFailed', 'Your layout could not be saved. Check that browser storage is available and try again.'); }); }
+    flush() {
+        this.commitPending();
+        void this.store.flushCurrent().catch(error => { console.error('Visualizer save failed:', error); this.notice('visualizer.saveFailed', 'Your layout could not be saved. Check that browser storage is available and try again.'); });
+    }
     show() {
         this.noticeActive = false;
         if (this.uiManager.layoutMode?.isMobile && this.historyDepth === 0) {

@@ -70,7 +70,8 @@ test('the diagnosis tabs appear only for speaker distortion results and lay out 
         assert.deepEqual(await shownTabs(),
             ['distortion', 'diagnosis', 'diagnosisTones', 'diagnosisHarmonics', 'diagnosisLevel', 'details']);
         // One chart per row at the full card width, as tall as the acoustic graphs (48vh on the desktop, 300 px on mobile).
-        const charts = () => page.locator('.diagnosis-chart').evaluateAll(nodes => nodes.map(node => {
+        const chartSelector = '.diagnosis-cards .diagnosis-chart';
+        const charts = () => page.locator(chartSelector).evaluateAll(nodes => nodes.map(node => {
             const rect = node.getBoundingClientRect();
             const box = node.closest('.diagnosis-cards').getBoundingClientRect();
             return { left: rect.left - box.left, width: rect.width - box.width, height: rect.height,
@@ -80,8 +81,8 @@ test('the diagnosis tabs appear only for speaker distortion results and lay out 
         const expectCharts = async (height, label) => {
             // A layout-mode change animates the content width; measure the settled layout.
             await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)));
-            await page.waitForFunction(() => [...document.querySelectorAll('.diagnosis-chart')].every(node =>
-                node.getAttribute('viewBox') === `0 0 ${Math.round(node.clientWidth)} ${Math.round(node.clientHeight)}`));
+            await page.waitForFunction(selector => [...document.querySelectorAll(selector)].every(node =>
+                node.getAttribute('viewBox') === `0 0 ${Math.round(node.clientWidth)} ${Math.round(node.clientHeight)}`), chartSelector);
             for (const chart of await charts()) {
                 assert.deepEqual(chart, { left: 0, width: 0, height, drawn: true }, label);
             }

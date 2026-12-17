@@ -4,6 +4,45 @@ function copyError(code, cause) {
     return Object.assign(new Error(code, { cause }), { code });
 }
 
+const CSS_VARIABLE = /var\((--[\w-]+)\)/g;
+
+/**
+ * The chart as shown, `width` x `height` CSS px, rasterised at `dpr` for Copy image. Its colours and font
+ * are resolved from the page first: the image of an SVG sees neither the page's styles nor its fonts.
+ */
+async function rasterizeChart(svg, width, height, dpr) {
+    const style = getComputedStyle(svg);
+    const copy = svg.cloneNode(true);
+    copy.removeAttribute('style');
+    for (const [name, value] of [['xmlns', 'http://www.w3.org/2000/svg'], ['width', width], ['height', height], ['font-family', style.fontFamily]]) {
+        copy.setAttribute(name, value);
+    }
+    const markup = new XMLSerializer().serializeToString(copy)
+        .replace(CSS_VARIABLE, (_, name) => style.getPropertyValue(name).trim());
+    const image = new Image();
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
+}
+
+export function copySvgChart(svg, chart, width, height, title, subtitle) {
+    const dpr = exportScale(width, height);
+    const style = getComputedStyle(svg);
+    const resolve = value => value.replace(CSS_VARIABLE, (_, name) => style.getPropertyValue(name).trim());
+    const legend = (chart?.legend ?? []).map(entry => (entry.square
+        ? { text: entry.text, color: resolve(entry.style.fill), opacity: entry.style['fill-opacity'], fill: true }
+        : { text: entry.text, color: resolve(entry.style.stroke),
+            dash: entry.style['stroke-dasharray']?.split(' ').map(Number) ?? [] }));
+    // The image is handed over while the click is still being handled; the clipboard waits for it.
+    const image = rasterizeChart(svg, width, height, dpr).then(graph => composeGraphImage(graph,
+        { width, height, dpr, title, subtitle, legend }));
+    return copyGraphImage(image);
+}
+
 /** Scale of an exported graph of `width` x `height` CSS px: about 1600 px wide, at least 2x, at most 4096 px. */
 export function exportScale(width, height) {
     return Math.min(4096 / Math.max(width, height), Math.max(2, 1600 / width));

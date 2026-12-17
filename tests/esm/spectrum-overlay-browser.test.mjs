@@ -748,7 +748,7 @@ test('effect rows keep equal heights with wrapped labels and tabs retain the lar
     try {
       const scripts = await Promise.all([
         'plugins/theme-palette.js', 'plugins/plugin-base.js',
-        'plugins/graph-point-interaction.js',
+        'plugins/graph-point-interaction.js', 'plugins/multiband-dynamics-controls.js',
         ...layoutTargets.map(({ path }) => `plugins/${path}.js`)
       ].map(path => fs.readFile(path, 'utf8')));
 

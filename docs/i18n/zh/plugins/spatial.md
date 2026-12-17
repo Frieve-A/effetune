@@ -1,6 +1,6 @@
 ---
 title: "空间音频插件 - 交叉馈送、串扰消除、立体声宽度与上混 - EffeTune"
-description: "用于耳机和扬声器聆听的空间处理插件，包括 Crossfeed Filter、Crosstalk Cancellation、MS Matrix、Multiband Balance、Phase Select EQ、Spatial Mapper 和 Stereo Blend。"
+description: "用于耳机和扬声器聆听的空间处理插件，包括 Crossfeed Filter、Crosstalk Cancellation、MS Matrix、Multiband Balance、Phase Select EQ、Spatial Mapper、Speaker Virtualizer 和 Stereo Blend。"
 lang: zh
 ---
 
@@ -16,6 +16,7 @@ lang: zh
 - [Multiband Balance](#multiband-balance) - 5 频段频率相关立体声平衡控制
 - [Phase Select EQ](#phase-select-eq) - 按 L/R 相位差和 Balance 选择并提升或衰减频率成分
 - [Spatial Mapper](#spatial-mapper) - 将声音分为 Direct、Diffuse 和 Residual，并分别路由到各通道
+- [Speaker Virtualizer](#speaker-virtualizer) - 用耳机模拟前方一对立体声扬声器的听感
 - [Stereo Blend](#stereo-blend) - 从极性互换立体声、单声道到增强立体声的宽度控制
 
 ## Crossfeed Filter
@@ -367,6 +368,28 @@ Spatial Mapper 的频率分析会增加延迟。EffeTune 会把它计入 **总�
 - **Component Routing / Direct**：选择 Direct 网格并设置其输出增益。
 - **Component Routing / Diffuse**：选择 Diffuse 网格并设置其输出增益。
 - **Component Routing / Residual**：选择 Residual 网格并设置其输出增益。
+
+## Speaker Virtualizer
+
+戴耳机听音乐时，如果觉得声音来自脑内，可以试试 Speaker Virtualizer。它利用实测的头相关传递函数（HRTF），模拟前方左右两只扬声器的声音分别传到双耳的效果。无需自行测量或额外下载数据。如果只想减弱左右声道过度分离的感觉，也可以试试 [Crossfeed Filter](#crossfeed-filter)。它会衰减高频，稍加延迟后将声音混入另一声道。
+
+选一首人声居中的歌曲，先将 **Head** 设为 **KU100**、**Speaker Angle** 设为 30°、**Room** 设为 0%。切换不同的 Head，选出人声听起来稳定地位于正前方的那一项。如果声音太干，可以试着将 **Room** 调到 10%。
+
+### 参数
+
+- **Head** — 选择人工头（KU100、KEMAR）或真人（Subject 1–18）的测量数据。选择不同，音色和听到的声音方向也会随之变化。
+- **Speaker Angle** — 设置每只扬声器相对正前方的夹角，从 20° 到 60°，步进 10°。角度越大，左右扬声器间距越大。
+- **Head Size** — 调节声音到达双耳的时间差。100% 保留实测时间差。调高后时间差增大，声音听起来可能更靠两侧。
+- **Tone Correction** — 0% 时不校正音色。越接近 100%，居中声音的频率响应曲线起伏越平缓。
+- **Room** — 加入早期反射声和混响。0% 时只有直达声。
+- **Room Decay** — 设置混响衰减时间，单位为毫秒。值越大，余音越长。仅在 Room 大于 0% 时可调。
+- **Strength** — 调节原始立体声（0%）和虚拟扬声器声音（100%）的混合比例。
+- **Output Gain** — 建议先设为 0 dB。效果器会自动调整音量，使其接近旁通时的音量，但有些曲目仍可能存在音量差异。如果出现削波，请调低此值。
+- **Latency** — 值越小，处理延迟越短。播放卡顿时可尝试调高。即使设为 0 个采样点，滤波器仍会引入固定延迟。
+
+更改设置后，请等虚拟扬声器就绪再比较。以采样点数和毫秒显示的延迟包含滤波器的固定延迟。如果效果被旁通，请检查是否选用一对立体声通道，采样率是否为 44.1、48、88.2、96、176.4 或 192 kHz。
+
+测量数据来自 [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 
 ## Stereo Blend
 

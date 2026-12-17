@@ -1015,6 +1015,29 @@
             false,
             false
           ]
+        },
+        {
+          "name": "invertPolarity",
+          "type": "boolean",
+          "count": 16,
+          "default": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
         }
       ],
       "seeded": false,
@@ -1027,7 +1050,7 @@
       "assets": [],
       "displayName": "Multi Channel Panel",
       "category": "basics",
-      "summary": "Applies per-channel gain, mute, solo, and delay controls to multichannel audio.",
+      "summary": "Applies per-channel gain, mute, solo, delay, and polarity inversion to multichannel audio.",
       "sourceGenerating": false
     },
     {
@@ -4027,7 +4050,7 @@
           "default": 0.2,
           "unit": "%",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 3
         },
         {
           "name": "hiss",
@@ -6150,10 +6173,11 @@
           "name": "mode",
           "type": "string",
           "count": 1,
-          "default": "Major",
+          "default": "Auto",
           "values": [
             "Major",
-            "Minor"
+            "Minor",
+            "Auto"
           ]
         }
       ],
@@ -6172,7 +6196,77 @@
       "assets": [],
       "displayName": "Just Intonation",
       "category": "modulation",
-      "summary": "Retunes notes in audio toward just intonation for a selected key and mode.",
+      "summary": "Retunes notes toward just intonation in the detected or selected key.",
+      "sourceGenerating": false
+    },
+    {
+      "type": "ModeSwap",
+      "parameters": [
+        {
+          "name": "inputMode",
+          "type": "string",
+          "count": 1,
+          "default": "Auto",
+          "values": [
+            "Auto",
+            "Major",
+            "Minor"
+          ]
+        },
+        {
+          "name": "key",
+          "type": "string",
+          "count": 1,
+          "default": "C",
+          "values": [
+            "C",
+            "C#",
+            "D",
+            "D#",
+            "E",
+            "F",
+            "F#",
+            "G",
+            "G#",
+            "A",
+            "A#",
+            "B"
+          ]
+        },
+        {
+          "name": "minorScale",
+          "type": "string",
+          "count": 1,
+          "default": "Natural",
+          "values": [
+            "Natural",
+            "Harmonic",
+            "Melodic"
+          ]
+        }
+      ],
+      "seeded": false,
+      "sampleRates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000,
+        352800,
+        384000
+      ],
+      "telemetry": [],
+      "latency": {
+        "kind": "sampleRateDependent",
+        "dependsOn": [
+          "sampleRate"
+        ]
+      },
+      "assets": [],
+      "displayName": "Mode Swap",
+      "category": "modulation",
+      "summary": "Converts major to the selected minor scale or minor to major while keeping the tonic.",
       "sourceGenerating": false
     },
     {
@@ -6461,6 +6555,59 @@
       "displayName": "Rotary Speaker",
       "category": "modulation",
       "summary": "Creates rotary motion by varying the amplitudes of crossover-separated horn and drum paths and applying Doppler shifts.",
+      "sourceGenerating": false
+    },
+    {
+      "type": "Swing",
+      "parameters": [
+        {
+          "name": "quarterNote",
+          "type": "number",
+          "count": 1,
+          "default": 12.5,
+          "unit": "%",
+          "minimum": -12.5,
+          "maximum": 12.5
+        },
+        {
+          "name": "eighthNote",
+          "type": "number",
+          "count": 1,
+          "default": 0,
+          "unit": "%",
+          "minimum": -12.5,
+          "maximum": 12.5
+        },
+        {
+          "name": "sixteenthNote",
+          "type": "number",
+          "count": 1,
+          "default": 0,
+          "unit": "%",
+          "minimum": -12.5,
+          "maximum": 12.5
+        }
+      ],
+      "seeded": false,
+      "sampleRates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000
+      ],
+      "telemetry": [],
+      "latency": {
+        "kind": "sampleRateDependent",
+        "dependsOn": [
+          "sampleRate"
+        ]
+      },
+      "assets": [],
+      "displayName": "Swing",
+      "category": "modulation",
+      "summary": "Moves offbeats earlier or later while preserving pitch.",
       "sourceGenerating": false
     },
     {
@@ -10099,7 +10246,7 @@
     }
   ],
   "contractDigests": {
-    "publicCatalogSha256": "1b834a6363cf53e83bcb94b15efd90290a255e8934016ad84e10a4ff62e7e680",
-    "privateLayoutSha256": "a63f2e84cad05695463824d0b02b6a0e6db110f1a25a4aaa91748dff7154f15e"
+    "publicCatalogSha256": "271e33c09e0996858f74966bfa184fa86743957e4faad7cb139ea18432c92491",
+    "privateLayoutSha256": "84f051eb8e618e3ecd8eb2a371d14955206f69828dfa0162aa51a4dd743db18e"
   }
 }

@@ -28,7 +28,7 @@ final class MediaGateway implements Closeable {
     private static final String OPENHOME_PATH = "/openhome-media/";
     private static final String[] RESPONSE_HEADERS = {"Accept-Ranges", "Cache-Control", "ContentFeatures.dlna.org",
             "Content-Length", "Content-Range", "Content-Type", "ETag", "Last-Modified", "TransferMode.dlna.org",
-            "X-EffeTune-Live-Connection"};
+            "X-EffeTune-Live-Connection", "X-EffeTune-Live-Format"};
     // A local HTTP caller may itself be waiting on this relay while a redirect needs DNS.
     private final ThreadPoolExecutor redirects = new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(32), task -> new Thread(task, "EffeTune-media-DNS"));
@@ -166,6 +166,7 @@ final class MediaGateway implements Closeable {
             for (String key : new String[]{"Range", "Accept"})
                 if (req.headers().contains(key)) headers.put(key, req.headers().get(key));
             if (entry.live() && "GET".equals(method) && NetworkStreamServer.PCM.equals(headers.optString("Accept"))) {
+                headers.put("X-EffeTune-Live-Format", "variable");
                 Relay previous = liveConnections.put(token, this);
                 if (previous != null) previous.downstream.close();
                 if (targets.get(token) != entry) { finish(404); return; }

@@ -32,6 +32,7 @@ features:
   url-presets: Cambiar de preajuste según el sitio web
   system-audio: Capturar el audio del sistema en Windows
   app-audio: Capturar el audio de una aplicación de Mac
+  dpad: Navegar por los menús y controles con las flechas del teclado o del mando a distancia
   pipeline: Crear cadenas de efectos
   multichannel: Procesamiento y salida multicanal
   fir-room-eq: Corregir el sonido con Room EQ a partir de una medición
@@ -41,6 +42,8 @@ features:
   resampling-quality: Calidad de remuestreo
   exclusive: Salida WASAPI en modo exclusivo
   acoustic: Medir los altavoces con un micrófono
+  room-tuning: Ajuste acústico de la sala
+  vibration: Medir vibraciones con un móvil
   benchmark-native: Medir el rendimiento del DSP nativo en la aplicación
   offline: Procesar archivos de audio por lotes
   presets: Crear y restaurar copias de seguridad de los preajustes
@@ -57,6 +60,10 @@ effect_notes:
   measurement: Importa la medición en la extensión. Si usas la biblioteca DSP, proporciona los datos de corrección ya preparados.
   distortion: Para usar Distortion Correction en la extensión, importa una medición compatible de la distorsión del altavoz.
   just-intonation: Usa una frecuencia de procesamiento de 48 o 96 kHz. En la aplicación, elige la opción predeterminada Stereo (también funciona con salida mono) o un par estéreo. Si eliges All o un canal individual, se omite el efecto. En la biblioteca DSP, usa audio mono o estéreo, o selecciona un par estéreo si el audio tiene más de dos canales.
+  mode-swap: Usa audio mono o un par estéreo a 44,1, 48, 88,2, 96, 176,4, 192, 352,8 o 384 kHz.
+  swing: Selecciona una frecuencia de procesamiento de 44,1, 48, 88,2, 96, 176,4 o 192 kHz.
+  room-tuning-reverb: Selecciona un par estéreo. La extensión puede reproducir la reverberación guardada, pero no generarla. Restaura una copia de seguridad que incluya el preset y su respuesta al impulso (IR).
+  speaker-virtualizer: Usa un par estéreo a 44,1, 48, 88,2, 96, 176,4 o 192 kHz.
   bass-extender: Usa una frecuencia de muestreo de 44,1, 48, 88,2, 96, 176,4 o 192 kHz para el procesamiento. En la aplicación, elige la opción predeterminada Stereo (también funciona con salida mono) o un par estéreo. En la biblioteca DSP, usa uno o dos canales de entrada.
   soundfont-note: La extensión no puede aplicar un preset que tenga seleccionado un banco de instrumentos ni cargar por streaming las muestras necesarias para la reproducción habitual de SF2/SF3.
   hosted-au: La aplicación de iOS admite efectos e instrumentos AUv3 en mono o estéreo.
@@ -68,6 +75,7 @@ notes:
   fir-room-eq: La extensión permite importar mediciones. Con la biblioteca DSP debes proporcionar una respuesta al impulso preparada para la corrección.
   visualizer: La extensión visualiza el audio sin mostrar información de la pista ni la portada.
   audio-unit: En iOS, instala una aplicación que incluya el efecto o instrumento AUv3 que quieras usar. Cada complemento admite uno o dos canales.
+  vibration: Para registrar necesitas un móvil con sensor de movimiento. El navegador del móvil es menos sensible que la app para Android. El ordenador puede reproducir los tonos y comparar los resultados importados.
   offline: En Android y en la versión de iOS en desarrollo, mantén la aplicación en primer plano mientras se procesan los archivos. La biblioteca DSP incluye una herramienta de línea de comandos de Python para procesar archivos por lotes.
   receive: En iOS, permite el acceso a la red local. La detección automática requiere una versión firmada con permiso para usar multidifusión. Si el controlador es compatible, también puedes introducir manualmente la URL de descripción del dispositivo.
   airplay: La detección de dispositivos en la red requiere Bonjour o Avahi. En iOS, selecciona los altavoces AirPlay en el selector de salida del sistema para enviarles audio. La aplicación de iOS no recibe audio por AirPlay.

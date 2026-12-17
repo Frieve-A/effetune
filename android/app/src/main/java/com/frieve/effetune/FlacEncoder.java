@@ -20,12 +20,14 @@ final class FlacEncoder implements AutoCloseable {
     private boolean header;
     private long frames;
 
-    static MediaCodec open() throws NetworkOutput.Failure {
+    private final int rate, bits, stride;
+
+    static MediaCodec open(int rate, int bits) throws NetworkOutput.Failure {
         MediaCodec codec = null;
         try {
             codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_FLAC);
-            MediaFormat format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_FLAC, NetworkStreamServer.RATE, 2);
-            format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
+            MediaFormat format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_FLAC, rate, 2);
+            format.setInteger(MediaFormat.KEY_PCM_ENCODING, bits == 24 ? AudioFormat.ENCODING_PCM_FLOAT : AudioFormat.ENCODING_PCM_16BIT);
             format.setInteger(MediaFormat.KEY_FLAC_COMPRESSION_LEVEL, 5);
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             codec.start();
@@ -36,7 +38,8 @@ final class FlacEncoder implements AutoCloseable {
         }
     }
 
-    FlacEncoder(MediaCodec prepared, Consumer<byte[]> output, Consumer<Exception> failure) {
+    FlacEncoder(MediaCodec prepared, int rate, int bits, Consumer<byte[]> output, Consumer<Exception> failure) {
+        this.rate = rate; this.bits = bits; stride = bits == 24 ? 8 : 4;
         this.output = output; this.failure = failure;
         new Thread(() -> run(prepared), "EffeTune-FLAC").start();
     }
@@ -45,7 +48,7 @@ final class FlacEncoder implements AutoCloseable {
 
     private void run(MediaCodec codec) {
         try {
-            if (codec == null) codec = open();
+            if (codec == null) codec = open(rate, bits);
             while (!closed) {
                 byte[] pcm = queue.poll(50, TimeUnit.MILLISECONDS);
                 if (pcm != null) encode(codec, pcm);
@@ -71,11 +74,11 @@ final class FlacEncoder implements AutoCloseable {
             }
             ByteBuffer buffer = codec.getInputBuffer(slot);
             buffer.clear();
-            int bytes = Math.min(pcm.length - offset, Math.min(1152, buffer.remaining() / 4) * 4);
+            int bytes = Math.min(pcm.length - offset, Math.min(1152, buffer.remaining() / stride) * stride);
             if (bytes == 0) throw new IOException("Missing FLAC input buffer");
             buffer.put(pcm, offset, bytes);
-            codec.queueInputBuffer(slot, 0, bytes, frames * 1000000 / NetworkStreamServer.RATE, 0);
-            frames += bytes / 4; offset += bytes;
+            codec.queueInputBuffer(slot, 0, bytes, frames * 1000000 / rate, 0);
+            frames += bytes / stride; offset += bytes;
         }
     }
 
@@ -86,6 +89,9 @@ final class FlacEncoder implements AutoCloseable {
         if (!header) {
             if (data.length < 4 || data[0] != 'f' || data[1] != 'L' || data[2] != 'a' || data[3] != 'C')
                 throw new IOException("Missing FLAC stream header");
+            if (data.length < 26 || ((data[18] & 255) << 12 | (data[19] & 255) << 4 | (data[20] & 255) >> 4) != rate ||
+                    (((data[20] & 1) << 4) | ((data[21] & 255) >> 4)) + 1 != bits)
+                throw new IOException("Unexpected FLAC format");
             header = true;
         }
         output.accept(data);

@@ -61,6 +61,8 @@ export class MidiFrameScheduler {
         this.speed = 1;
         this.gain = 1;
         this.clockReceipt = {};
+        this.effectAnchors = [];
+        this.maxEffectDelay = 0;
     }
 
     configure({ timeline = this.timeline, position = 0, anchorFrame = 0, speed = 1,
@@ -68,7 +70,12 @@ export class MidiFrameScheduler {
         if (!Number.isInteger(generation) || generation < this.generation) return false;
         if (!Number.isFinite(position) || !Number.isFinite(anchorFrame) ||
             !Number.isFinite(speed) || speed <= 0 || !Number.isFinite(gain)) return false;
-        if (this.timeline !== timeline) this.transportPoints = midiTransportPoints(timeline);
+        // The drain message clones the outgoing song. Reinstalling its map would
+        // reset the clock while delayed audio from that song is still in flight.
+        if (this.timeline !== timeline && (mode !== 'drain' || !this.transportPoints)) {
+            this.transportPoints = midiTransportPoints(timeline);
+        }
+        if (mode !== 'drain') this.effectAnchors.length = 0;
         this.timeline = timeline;
         this.position = position;
         this.anchorFrame = anchorFrame;
@@ -83,6 +90,7 @@ export class MidiFrameScheduler {
         this.mode = mode;
         this.input = null;
         this.pauseRequest = null;
+        if (playing && this.transportPoints?.length) this.recordEffectAnchor();
         for (const state of this.instances.values()) {
             state.generation = -1;
             state.inputFrozen = state.inputResume = false;
@@ -234,6 +242,7 @@ export class MidiFrameScheduler {
         this.playing = true;
         this.preparing = false;
         this.anchorFrame = anchorFrame;
+        if (this.transportPoints?.length) this.recordEffectAnchor();
         return true;
     }
 
@@ -254,6 +263,7 @@ export class MidiFrameScheduler {
         const request = this.pauseRequest;
         for (const state of this.instances.values()) if (state.enabled && !state.paused) return null;
         this.position = request.position;
+        this.effectEnd = request.position;
         this.playing = false;
         this.preparing = false;
         this.mode = 'pause';
@@ -266,6 +276,7 @@ export class MidiFrameScheduler {
         this.position = position;
         this.anchorFrame = anchorFrame;
         this.speed = speed;
+        if (this.playing && this.transportPoints?.length) this.recordEffectAnchor();
         for (const state of this.instances.values()) state.retime = true;
         return true;
     }
@@ -335,6 +346,37 @@ export class MidiFrameScheduler {
     currentPosition(frame, delay = 0) {
         if (!this.playing || frame <= this.anchorFrame + delay) return this.position;
         return this.position + (frame - this.anchorFrame - delay) / this.sampleRate * this.speed;
+    }
+
+    // Keep prior rates until audio already in the pipeline reaches the last delayed effect.
+    recordEffectAnchor() {
+        const anchors = this.effectAnchors;
+        const oldest = this.anchorFrame - this.maxEffectDelay;
+        while (anchors.length && anchors.at(-1).frame >= this.anchorFrame) anchors.pop();
+        while (anchors.length > 1 && anchors[1].frame <= oldest) anchors.shift();
+        anchors.push({ frame: this.anchorFrame, position: this.position, speed: this.speed });
+        this.effectEnd = this.timeline.duration;
+    }
+
+    // Effects follow the input audio, without registering as MIDI event destinations.
+    // The anchor is relative to this block so playback may start partway through it.
+    syncEffectTransport(binding, instanceId, frame, frames, delay) {
+        if (delay > this.maxEffectDelay) this.maxEffectDelay = delay;
+        const sourceFrame = frame - delay;
+        const anchors = this.effectAnchors;
+        let index = anchors.length - 1;
+        while (index > 0 && anchors[index].frame >= sourceFrame + frames) index--;
+        const anchor = anchors[index];
+        const duration = this.pauseRequest?.position ?? (anchor ? this.effectEnd : 0);
+        const speed = anchor?.speed ?? 1;
+        const elapsed = anchor ? sourceFrame - anchor.frame : 0;
+        const position = anchor ? anchor.position + Math.max(0, elapsed) / this.sampleRate * speed : 0;
+        const playing = position < duration && this.transportPoints?.length;
+        const offset = playing && elapsed < 0 ? -elapsed : 0;
+        if (binding.instanceSetMidiTransport(instanceId, offset, position, speed, duration,
+            playing ? 3 : 0) !== 0) {
+            throw new Error('MIDI effect transport update failed');
+        }
     }
 
     send(binding, state, flags = 0) {

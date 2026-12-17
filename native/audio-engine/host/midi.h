@@ -45,6 +45,9 @@ public:
   void resumeInput(unsigned instance) noexcept;
   bool prepare(Engine &engine, std::span<const Instrument> targets);
   bool installMap(Engine &engine, unsigned instance) const;
+  void prepareEffectTransport(Engine &engine, unsigned instance) const;
+  void renderEffectTransport(Engine &engine, unsigned instance, std::uint64_t frame,
+                             unsigned frames, unsigned rate, unsigned inputLatency) const noexcept;
   void render(Engine &engine, std::span<const Instrument> targets, std::uint64_t frame,
               unsigned frames, unsigned rate) noexcept;
   bool start(unsigned generation, std::uint64_t anchor) noexcept;
@@ -98,6 +101,13 @@ private:
                    unsigned frames, unsigned rate) noexcept;
   State &state(const Instrument &instrument) noexcept;
   void reset() noexcept;
+  struct EffectAnchor {
+    std::uint64_t frame;
+    double position, speed;
+  };
+  void recordEffectAnchor() noexcept;
+  std::array<EffectAnchor, 64> effectAnchors_{};
+  std::size_t effectAnchorCount_ = 0;
   std::array<State, Engine::kMaxInstances> states_{};
   std::array<LiveEvent, 4096> liveEvents_;
   std::array<et_midi_event, 4096> batch_;

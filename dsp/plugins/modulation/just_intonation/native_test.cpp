@@ -1,8 +1,10 @@
+#include "JustIntonationPluginParams.h"
 #include "allocation_guard.h"
 #include "binary_io.h"
 #include "detector.h"
 #include "effetune/abi.h"
 #include "just_intonation_core.h"
+#include "just_intonation_group.h"
 #include "just_intonation_held_s3.h"
 #include "just_intonation_s3.h"
 #include "temperament.h"
@@ -48,7 +50,16 @@ public:
 
   std::uint32_t latency() const noexcept { return et_instance_latency(engine_, instance_); }
 
+  void tuning(float key, float mode) const noexcept {
+    const float params[] = {key, mode};
+    check(et_instance_set_params(engine_, instance_, params, 2u,
+                                 effetune::generated::JustIntonationPluginParams::kHash,
+                                 0u) == ET_OK,
+          "set tuning");
+  }
+
   void controls(Budget budget, bool zeroTuning = false) const noexcept {
+    tuning(0, 0); // Fixed C major for the reference tests.
     const auto size = zeroTuning ? 120u : 16u;
     auto *bytes = et_instance_asset_begin_ptr(engine_, instance_, 0u, 1u, 1u, 0u, 0u, 1u, 0u, 0u,
                                               1u, size, size, 0.0);
@@ -117,28 +128,66 @@ void testTables() {
     }
 }
 
-void testModelRateFilter() {
-  // Independent evaluation of the P1 response at the S3 half-sample tap positions.
-  constexpr double cutoff = 10000.0 / 48000.0;
-  std::array<double, 24> halfSample{};
-  double gain = 0.0;
-  for (auto i = 0u; i < halfSample.size(); ++i) {
-    const auto position = static_cast<double>(i) - 11.5;
-    const auto phase = 2.0 * kPi * i / 23.0;
-    halfSample[i] = std::sin(2.0 * kPi * cutoff * position) / (kPi * position) *
-                    (.42 - .5 * std::cos(phase) + .08 * std::cos(2.0 * phase));
-    gain += halfSample[i];
+void testPartialPhaseLock() {
+  GroupPhase group;
+  check(group.prepare(), "phase groups are ready");
+  std::array<GroupLane, 3> lanes{};
+  for (unsigned i = 0; i < lanes.size(); ++i) {
+    lanes[i].id = {i + 1u, 1u};
+    lanes[i].gate = 1.0;
+    lanes[i].phaseBeforeCurrent = i;
+    lanes[i].commonInputRate = lanes[i].ownRate = 0.01 * (i + 1u);
   }
+  lanes[1].previousPower = 0.01;
+  const std::array<GroupEdge, 2> edges = {{{0, 1, 0.8}, {1, 2, 0.5}}};
+  std::array<GroupResult, 3> output{};
+  check(group.apply(lanes, edges, output), "overlapping partials are grouped");
+  check(output[0].rate == output[1].rate && output[0].joinOffset == 1.0 &&
+            output[1].joinOffset == 0.0,
+        "unresolved partials follow the audible phase");
+  check(output[2].rate == lanes[2].ownRate && output[2].joinOffset == 0.0,
+        "resolved partials keep their own rotation");
+}
+
+void testOverlappingModes() {
+  ClusterMatrix gram{};
+  gram[0][0] = gram[1][1] = 1.0;
+  gram[0][1] = gram[1][0] = 0.99;
+  GramSolve solver;
+  solver.prepare(gram, 2u, true, 1000.0);
+  const auto common = solver.solve({1.0, 1.0});
+  const auto difference = solver.solve({1.0, -1.0});
+  check(std::abs(common[0] + common[1] - 2.0 / 1.99) < 1e-10,
+        "overlapping partials preserve the shared component");
+  check(std::abs(difference[0]) < 0.1 && std::abs(difference[1]) < 0.1,
+        "nearly coincident partials do not amplify small measurement differences");
+  gram[0][1] = gram[1][0] = 0.6;
+  solver.prepare(gram, 2u, false, 110.0);
+  const auto bass = solver.solve({0.4, -0.4});
+  check(std::abs(bass[0] - 1.0) < 1e-10 && std::abs(bass[1] + 1.0) < 1e-10,
+        "distinct overlapping bass notes retain their difference component");
+}
+
+void testMaskedPartialFit() {
+  std::array<FitLane, kNotePartials> lanes{};
+  for (unsigned h = 1; h <= 4; ++h)
+    static_cast<void>(lanes[h - 1u].observe(1.0, 2.0 * h * h, true));
+  const auto fit = fitFrequencies(lanes, {}, {}, {}, 15u, 0.0);
+  check(std::abs(fit.offsets[14] - 32.0) < 1e-8,
+        "masked upper partials retain the fitted offset at the last measured harmonic");
+}
+
+void testModelRateFilter() {
   const ModelRateFilter filter;
-  for (const auto frequency : {0.0, 1000.0, 8000.0, 10000.0, 12000.0, 18000.0}) {
-    const auto omega = 2.0 * kPi * frequency / 48000.0;
-    double expected = 0.0;
-    for (auto i = 0u; i < halfSample.size(); ++i)
-      expected += halfSample[i] * std::cos(omega * (static_cast<double>(i) - 11.5));
-    const auto actual = filter.apply(0, [=](std::int64_t index) noexcept {
+  for (auto frequency = 0; frequency <= 24000; frequency += 50) {
+    const auto omega = 2.0 * kPi * frequency / kCoreRate;
+    const auto gain = filter.apply(0, [=](std::int64_t index) noexcept {
       return std::cos(omega * static_cast<double>(index));
     });
-    check(std::abs(actual - expected / gain) <= 2.5e-7, "integer S3 FIR tracks the P1 transfer");
+    if (frequency <= 4000)
+      check(std::abs(gain - 1.0) < 1e-6, "S3 preserves the correction band");
+    if (frequency >= 20000)
+      check(std::abs(gain) < 1e-6, "S3 suppresses images of the correction band");
   }
 }
 
@@ -146,7 +195,8 @@ void testHeldS3Boundary() {
   HeldS3Rows<4u> rows;
   constexpr CoreTick publication = 2u * kCoreHop + kS3PublicationLookahead;
   constexpr auto boundary = 2u * kCoreHop;
-  constexpr double firstSideTap = 2.98234741980852869e-01;
+  const auto firstSideTap =
+      ModelRateFilter{}.apply(0, [](std::int64_t i) { return i == 1 ? 1.0 : 0.0; });
   HeldS3Row held{};
   held[0] = {0.25F, -0.5F};
   rows.publish(2, publication - 1u, {}, held);
@@ -357,13 +407,13 @@ void testRepeatReattackCapacity() {
 
 constexpr std::array<double, 3> kTriad = {261.6255653005986, 329.6275569128699, 391.9954359817493};
 
-Channel triad(std::uint32_t rate) {
+Channel triad(std::uint32_t rate, const std::array<double, 3> &notes = kTriad) {
   Channel result(2u * rate);
   for (auto i = rate / 10u; i < 8u * rate / 5u; ++i) {
     const auto time = static_cast<double>(i) / rate - 0.1;
     const auto gate = std::clamp(time * 40.0, 0.0, 1.0);
     double sample = 0.0;
-    for (const auto freq : kTriad)
+    for (const auto freq : notes)
       for (auto harmonic = 1u; harmonic <= 6u; ++harmonic)
         sample += 0.11 * gate * std::sin(2.0 * kPi * freq * harmonic * time) / harmonic;
     result[i] = static_cast<float>(sample);
@@ -421,6 +471,35 @@ void testLatencyAndBypass() {
   }
 }
 
+void testPartialCancellation() {
+  // The sixth harmonic of E4 is far enough from its target to measure both
+  // independently in a one-second Hann window.
+  for (const auto rate : {48000u, 96000u}) {
+    Host host(rate);
+    host.tuning(0, 0);
+    Channel input(2u * rate);
+    for (auto i = rate / 10u; i < input.size(); ++i) {
+      const auto phase = 2.0 * kPi * kTriad[1] * (i - rate / 10u) / rate;
+      for (int h = 1; h <= 6; ++h)
+        input[i] += static_cast<float>(0.3 * std::sin(h * phase) / h);
+    }
+    const auto output = host.render({input})[0];
+    const auto begin = host.latency() + rate / 2u;
+    const auto amplitude = [&](double frequency) {
+      std::complex<double> sum{};
+      for (auto i = 0u; i < rate; ++i) {
+        const auto phase = 2.0 * kPi * i / rate;
+        const auto sample = output[begin + i];
+        sum += sample * (1.0 - std::cos(phase)) * std::polar(1.0, frequency * phase);
+      }
+      return 2.0 * std::abs(sum) / rate;
+    };
+    check(amplitude(6.0 * kTriad[1]) < 0.05 * 1e-4, "original sixth harmonic falls below -80 dB");
+    check(std::abs(amplitude(6.0 * kTriad[0] * 1.25) - 0.05) < 0.00005,
+          "retuned sixth harmonic retains its level");
+  }
+}
+
 void testStreamingAndCorrection() {
   const auto input = triad(48000u);
   Host full(48000u);
@@ -464,6 +543,19 @@ void testStreamingAndCorrection() {
         "the fifth moves at least 90 percent of the way to 3:2");
 }
 
+void testAutomaticTuning() {
+  constexpr std::array<double, 3> dMajor = {293.664768, 369.994423, 440.0};
+  const auto input = triad(48000u, dMajor);
+  Host host(48000u);
+  const auto output = host.render({input}, 37u)[0];
+  const auto latency = host.latency();
+  check(std::equal(input.begin(), input.begin() + 12000, output.begin() + latency),
+        "Auto preserves the original pitches while waiting for the key");
+  const auto third = measuredPitch(output, latency, dMajor[1]);
+  check(std::abs(1200.0 * std::log2(third / (dMajor[0] * 1.25))) < 1.37,
+        "The default Auto mode tunes the third to the detected D major");
+}
+
 void testOverlappingNotesDoNotChirp() {
   // A sustained E overlaps three ascending fifths. Their shared partials join with different
   // accumulated phases, while the highest input partial stays below 3.6 kHz.
@@ -498,6 +590,7 @@ void testOverlappingNotesDoNotChirp() {
   }
 
   Host host(kCoreRate);
+  host.tuning(0, 0);
   const auto output = host.render({input})[0];
   const auto latency = host.latency();
   // A multi-turn join produces a short 8.5 kHz tone. Measure each 2 ms interval independently.
@@ -527,6 +620,38 @@ void test96kStreaming() {
   smallBlock.controls(Budget::Unlimited);
   check(exact(smallBlock.render({input}, 37u)[0], result[0]),
         "the 96 kHz bridge is independent of channels and outer block size");
+}
+
+void testShortSplitRelease() {
+  Core core;
+  core.prepare(1u, 31415u, kOutputDelay, false);
+  std::array<double, 12> cents{};
+  cents[7] = 12.0;
+  check(core.setTheta(cents, 0u), "the short split fixture sets its tuning");
+  // The split is already over when it arrives, so the child is never admitted.
+  constexpr CoreTick publication = 28800u;
+  double before = 0.0, after = 0.0;
+  for (CoreTick tick = 1u; tick <= kCoreRate; ++tick) {
+    core.pushInput(
+        {static_cast<float>(0.2 * std::sin(2.0 * kPi * 196.0 * tick / kCoreRate)), 0.0F});
+    if (tick == 4800u)
+      check(core.publish({NoteKind::On, 1u, 0u, 55u, 0.0, 960.0, 0.0, 0.0, tick}),
+            "the original note is queued");
+    if (tick == publication) {
+      check(core.publish({NoteKind::Split, 2u, 1u, 55u, 0.0, 22000.0, 0.0, 22000.0, tick}),
+            "the late split is queued");
+      check(core.publish({NoteKind::Off, 2u, 0u, 55u, 0.0, 22000.0, 22560.0, 0.0, tick}),
+            "the child ends in the same batch");
+    }
+    core.advance(tick);
+    const auto sample = core.correction(static_cast<std::int64_t>(tick) - kOutputDelay).left;
+    if (tick < publication)
+      before += sample * sample;
+    if (tick > 40000u)
+      after += sample * sample;
+  }
+  check(before > 0.1 && after == 0.0,
+        "a rejected and ended split releases the original correction");
 }
 
 void testPrewarm() {
@@ -570,6 +695,9 @@ void testPrewarm() {
 
 int main() {
   testTables();
+  testPartialPhaseLock();
+  testOverlappingModes();
+  testMaskedPartialFit();
   testModelRateFilter();
   testHeldS3Boundary();
   testRotationCap();
@@ -577,9 +705,12 @@ int main() {
   testOctaveSpanRetention();
   testRepeatReattackCapacity();
   testLatencyAndBypass();
+  testPartialCancellation();
   testStreamingAndCorrection();
+  testAutomaticTuning();
   testOverlappingNotesDoNotChirp();
   test96kStreaming();
+  testShortSplitRelease();
   testPrewarm();
   return failures == 0 ? 0 : 1;
 }

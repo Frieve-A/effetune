@@ -52,13 +52,15 @@
       "stimulus": "noise",
       "frames": 3072,
       "channels": 4,
+      "params": { "p": [false, true, false, false, false, false, false, false] },
       "events": [
         {
           "frame": 1024,
           "params": {
             "s": [true, false, false, false, false, false, false, false],
             "v": [6, -3, 0, 0, 0, 0, 0, 0],
-            "d": [5, 0, 0, 0, 0, 0, 0, 0]
+            "d": [5, 0, 0, 0, 0, 0, 0, 0],
+            "p": [true, false, false, false, false, false, false, false]
           }
         }
       ]

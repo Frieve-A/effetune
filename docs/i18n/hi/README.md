@@ -191,7 +191,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 डेस्कटॉप ऐप पहली बार अधिकतम आकार की विंडो में खुलता है। अगली बार खोलने पर विंडो का पिछला आकार और स्थान बहाल हो जाता है। अगर पिछली बार विंडो अधिकतम आकार में थी, तो वह उसी स्थिति में खुलती है।
 
-पहली बार ऐप खोलने पर एक छोटा परिचय दिखाता है कि संगीत कहाँ चलाएँ, इफ़ेक्ट कैसे जोड़ें और आवाज़ कैसे बदलें। इसे कभी भी फिर देखने के लिए सेटिंग्स मेनू में **ऐप का परिचय देखें** चुनें। डेस्कटॉप ऐप में यह **सहायता** मेनू से और मोबाइल पर मेनू बटन से भी खुलता है।
+पहली बार ऐप खोलने पर एक छोटा परिचय दिखाता है कि संगीत कहाँ चलाएँ, इफ़ेक्ट कैसे जोड़ें और आवाज़ कैसे बदलें। इसे कभी भी फिर देखने के लिए सेटिंग्स मेनू में **ऐप का परिचय देखें** चुनें। डेस्कटॉप ऐप में यह **सहायता** मेनू से और मोबाइल पर ‘अधिक’ बटन से भी खुलता है।
 
 ### अपनी Effect Chain बनाना
 
@@ -208,7 +208,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
    - Section इफेक्ट पर Shift+click करने से उस सेक्शन के सभी इफेक्ट्स खुलते/बंद होते हैं
    - दूसरे इफेक्ट्स पर Shift+click करने से Analyzer श्रेणी को छोड़कर सभी इफेक्ट्स खुलते/बंद होते हैं
    - Ctrl+click करने से सभी इफेक्ट्स खुलते/बंद होते हैं
-   - मोबाइल पर **इफ़ेक्ट** टैब खोलें और मेनू बटन से **सभी समेटें** या **सभी फैलाएँ** चुनें
+   - मोबाइल पर **इफ़ेक्ट** टैब खोलें और ‘अधिक’ बटन से **सभी समेटें** या **सभी फैलाएँ** चुनें
 6. किसी एक इफेक्ट को बायपास करने के लिए ON बटन इस्तेमाल करें
 7. विस्तृत दस्तावेज़ नए टैब में खोलने के लिए ? बटन क्लिक करें
 8. इफेक्ट हटाने के लिए × बटन इस्तेमाल करें
@@ -234,7 +234,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 आप बज रहे संगीत पर आधारित विज़ुअलाइज़ेशन का आनंद ले सकते हैं।
 
-कंप्यूटर के हेडर से, मोबाइल के **प्लेयर** टैब से या डेस्कटॉप ऐप के **देखें** मेनू से **Visualizer** खोलें। शामिल लेआउट चुनें या **Edit** से ऑडियो ग्राफ़, कवर आर्ट और ट्रैक जानकारी व्यवस्थित करें। बदलाव तुरंत लागू होते हैं और अगली बार लॉन्च करने पर भी बने रहते हैं; नाम वाली कॉपी सहेजने के लिए प्रीसेट डायलॉग का उपयोग करें। डिस्प्ले पर माउस ले जाकर या टैप करके **⛶** चुनें ताकि वह ऐप विंडो में भर जाए। संपादन, इफ़ेक्ट और डिस्प्ले विकल्पों के लिए [Visualizer गाइड](visualizer.md) देखें।
+कंप्यूटर के हेडर से, मोबाइल के **Visualizer** टैब से या डेस्कटॉप ऐप के **देखें** मेनू से **Visualizer** खोलें। शामिल लेआउट चुनें या **Edit** से ऑडियो ग्राफ़, कवर आर्ट और ट्रैक जानकारी व्यवस्थित करें। बदलाव तुरंत लागू होते हैं और अगली बार लॉन्च करने पर भी बने रहते हैं; नाम वाली कॉपी सहेजने के लिए प्रीसेट डायलॉग का उपयोग करें। डिस्प्ले पर माउस ले जाकर या टैप करके **⛶** चुनें ताकि वह ऐप विंडो में भर जाए। संपादन, इफ़ेक्ट और डिस्प्ले विकल्पों के लिए [Visualizer गाइड](visualizer.md) देखें।
 
 ### प्रीसेट्स का उपयोग
 
@@ -397,6 +397,8 @@ Microsoft Store संस्करण के अपडेट Microsoft Store स
 
 माइक्रोफ़ोन से अपने ऑडियो सिस्टम की फ़्रीक्वेंसी रिस्पॉन्स, इम्पल्स रिस्पॉन्स, विकृति और क्षय जाँचें, और ऐसा सुधार EQ बनाएँ जिसे EffeTune में आयात किया जा सके; [ध्वनिक मापन](measurement.md) और [Pipeline Analyzer गाइड](pipeline-analyzer.md) देखें।
 
+फ़ोन के गति सेंसर से स्पीकर या शेल्फ़ का कंपन मापें और आइसोलेशन पैड लगाने से पहले और बाद के परिणामों की तुलना करें।
+
 ### कमरे की ध्वनि का समायोजन
 
 स्पीकर या सीटें खिसकाने से पहले [कमरे की ध्वनि का समायोजन](room-tuning.md) में उनकी जगह और ध्वनि उपचार के विकल्पों की तुलना करें।
@@ -549,10 +551,12 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Doppler Distortion | subtle speaker cone movements से होने वाले natural, dynamic sound changes simulate करता है | [विवरण](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | frequencies को shift करता है, ring modulation या barber-pole shift लगाता है | [विवरण](plugins/modulation.md#frequency-shifter) |
 | Modulation | Just Intonation | अभ्यास की रिकॉर्डिंग और MIDI संगत के स्वरों को शुद्ध स्वरानुपात के करीब लाता है | [विवरण](plugins/modulation.md#just-intonation) |
+| Modulation | Mode Swap | एक ही रिकॉर्डिंग को मेजर और माइनर में सुनने देता है | [विवरण](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | classic या barber-pole sweep से moving peaks और notches बनाता है | [विवरण](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | tempo बदले बिना music pitch ऊपर या नीचे करता है | [विवरण](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | ध्यान से सुनने के लिए कम phase artifacts के साथ pitch ऊपर या नीचे करता है | [विवरण](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | horn और drum की स्वतंत्र rotation को जोड़ता है | [विवरण](plugins/modulation.md#rotary-speaker) |
+| Modulation | Swing | सुर की ऊँचाई बनाए रखते हुए दो बीट के बीच की ध्वनियों को पहले या बाद में सुनाता है | [विवरण](plugins/modulation.md#swing) |
 | Modulation | Tremolo | volume-based modulation effect | [विवरण](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | vintage character के लिए tape या record-style subtle pitch wavering जोड़ता है | [विवरण](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | ऑडियो का अनुमान लगाना सीखकर अवशेष निकालता है या बदलता हुआ अनुनाद बनाता है | [विवरण](plugins/resonator.md#adaptive-prediction) |
@@ -566,6 +570,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Reverb    | Dattorro Plate Reverb | Dattorro algorithm आधारित classic plate reverb | [विवरण](plugins/reverb.md#dattorro-plate-reverb) |
 | Reverb    | FDN Reverb | rich, dense reverb textures वाला Feedback Delay Network reverb | [विवरण](plugins/reverb.md#fdn-reverb) |
 | Reverb    | IR Reverb | इम्पोर्ट की गई room और equipment impulse responses वाला convolution reverb | [विवरण](plugins/reverb.md#ir-reverb) |
+| Reverb    | Room Tuning Reverb | सहेजे गए कमरे की मुख्य सीट पर अनुमानित गूँज सुनें | [विवरण](plugins/reverb.md#room-tuning-reverb) |
 | Reverb    | RS Reverb | natural diffusion वाला random scattering reverb | [विवरण](plugins/reverb.md#rs-reverb) |
 | Saturation| Bandwidth Extender | पहचाने गए या निर्धारित cutoff के ऊपर high-frequency content बनाता है | [विवरण](plugins/saturation.md#bandwidth-extender) |
 | Saturation| Bass Extender | उपयुक्त low-frequency content से एक octave नीचे bass बनाता है | [विवरण](plugins/saturation.md#bass-extender) |
@@ -583,6 +588,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Multiband Balance | 5-band frequency-dependent stereo balance control | [विवरण](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | L/R phase difference और Balance से चुने गए frequency components को boost या cut करता है | [विवरण](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Direct, Diffuse और Residual ध्वनि को अलग करके flexible multichannel routing करता है | [विवरण](plugins/spatial.md#spatial-mapper) |
+| Spatial   | Speaker Virtualizer | हेडफ़ोन पर सामने रखे दो स्टीरियो स्पीकरों जैसा अनुभव देता है | [विवरण](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | polarity-swapped stereo से mono होते हुए enhanced stereo तक stereo width control करता है | [विवरण](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (इंस्टॉल किए गए प्लग-इन) | डेस्कटॉप ऐप में नेटिव ऑडियो ड्राइवर के साथ इंस्टॉल किए गए VST 3 इफ़ेक्ट और VST 3 इंस्ट्रूमेंट चलाता है। VST is a registered trademark of Steinberg Media Technologies GmbH. | [विवरण](vst3.md) |
 | Others    | Distortion Correction | EffeTune में किए गए माप से आपके अपने स्पीकरों की विकृति घटाता है | [विवरण](plugins/others.md#distortion-correction) |

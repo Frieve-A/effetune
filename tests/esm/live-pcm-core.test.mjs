@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LivePcmCore, LIVE_PREROLL_FRAMES, LIVE_RING_FRAMES } from '../../js/ui/audio-player/live-pcm-core.js';
+import { CastPcmConverter, LivePcmCore, LIVE_PREROLL_FRAMES, LIVE_RING_FRAMES } from '../../js/ui/audio-player/live-pcm-core.js';
+
+test('a parallel Cast stream keeps its 44.1 kHz PCM16 clock across high-resolution blocks', () => {
+  const converter = new CastPcmConverter(192000, 24);
+  const input = new Int32Array(4096).fill(-4194304);
+  let frames = 0;
+  for (let i = 0; i < 375; i++) {
+    const block = converter.process(input);
+    frames += block.length / 2;
+    assert.equal(block.at(-1), -16384);
+  }
+  assert.ok(Math.abs(frames - 44100 * 4) <= 1);
+  assert.equal(input[0], -4194304);
+});
 
 function slab(startFrame, frameCount, value = frame => Math.sin(2*Math.PI*1000*frame/44100)) {
   const left = new Float32Array(frameCount), right = new Float32Array(frameCount);

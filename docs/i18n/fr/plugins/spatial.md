@@ -1,6 +1,6 @@
 ---
 title: "Plugins Spatial - Crossfeed, annulation de diaphonie, largeur stéréo et upmix - EffeTune"
-description: "Plugins audio spatiaux incluant Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper et Stereo Blend."
+description: "Plugins audio spatiaux incluant Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper, Speaker Virtualizer et Stereo Blend."
 lang: fr
 ---
 
@@ -16,6 +16,7 @@ Une collection de plugins qui améliorent le rendu de votre musique dans vos cas
 - [Multiband Balance](#multiband-balance) - Contrôle de balance stéréo dépendant de la fréquence à 5 bandes
 - [Phase Select EQ](#phase-select-eq) - Accentue ou atténue les composantes fréquentielles selon la différence de phase G/D et Balance
 - [Spatial Mapper](#spatial-mapper) - Sépare le son Direct, Diffuse et Residual et achemine chaque composante entre les canaux
+- [Speaker Virtualizer](#speaker-virtualizer) - Simule au casque deux enceintes stéréo placées devant vous
 - [Stereo Blend](#stereo-blend) - Contrôle la largeur stéréo de mono à stéréo élargie ou inversion de side
 
 ## Crossfeed Filter
@@ -367,6 +368,28 @@ Une ligne de sortie routée remplace le canal correspondant du bus par le résul
 - **Component Routing / Direct** : Sélectionne la grille Direct et règle ses gains de sortie.
 - **Component Routing / Diffuse** : Sélectionne la grille Diffuse et règle ses gains de sortie.
 - **Component Routing / Residual** : Sélectionne la grille Residual et règle ses gains de sortie.
+
+## Speaker Virtualizer
+
+Si la musique semble venir de l’intérieur de votre tête au casque ou avec des écouteurs, essayez Speaker Virtualizer. Il utilise des fonctions de transfert liées à la tête (HRTF) mesurées pour reproduire le trajet du son de chaque enceinte avant jusqu’aux deux oreilles. Aucune mesure ni aucun téléchargement supplémentaire ne sont nécessaires. Pour simplement atténuer une séparation stéréo excessive, [Crossfeed Filter](#crossfeed-filter) mélange à chaque canal une copie de l’autre, légèrement retardée et atténuée dans les aigus.
+
+Choisissez un morceau avec une voix au centre. Réglez **Head** sur **KU100**, **Speaker Angle** sur 30° et **Room** sur 0 %. Comparez les profils et gardez celui qui situe la voix bien en face de vous. Si le son est trop sec, essayez **Room** à 10 %.
+
+### Paramètres
+
+- **Head** — Sélectionne les mesures d’une tête artificielle (KU100 ou KEMAR) ou d’une personne (Subject 1 à 18). Ce choix modifie le timbre et la direction perçue.
+- **Speaker Angle** — Règle l’angle de chaque enceinte par rapport à l’axe frontal, de 20° à 60° par pas de 10°. Plus l’angle est grand, plus les enceintes sont écartées.
+- **Head Size** — Ajuste le décalage entre les instants où le son atteint chaque oreille. À 100 %, le décalage mesuré est conservé. En l’augmentant, les sons peuvent sembler venir davantage des côtés.
+- **Tone Correction** — À 0 %, le timbre reste sans correction. En approchant de 100 %, vous atténuez les grandes bosses et les creux de la réponse en fréquence des sons centrés.
+- **Room** — Ajoute des réflexions précoces et de la réverbération. À 0 %, seul le son direct est audible.
+- **Room Decay** — Règle le temps de décroissance de la réverbération en millisecondes. Augmentez-le pour prolonger la réverbération. Disponible si Room dépasse 0 %.
+- **Strength** — Dose le mélange entre le signal stéréo d’origine (0 %) et les enceintes virtuelles (100 %).
+- **Output Gain** — Commencez à 0 dB. Le volume se règle automatiquement pour rester proche de celui que vous entendez quand l’effet est désactivé. Un écart peut subsister selon le morceau. Baissez la valeur si le son sature.
+- **Latency** — Une valeur basse réduit le retard de traitement. Essayez une valeur plus élevée si le son se coupe. Le filtre ajoute un retard fixe même à 0 échantillon.
+
+Après chaque modification, attendez que les enceintes virtuelles soient prêtes. Le retard affiché en échantillons et en millisecondes inclut le retard fixe du filtre. Si l’effet est désactivé automatiquement, vérifiez que vous utilisez une paire stéréo à 44,1, 48, 88,2, 96, 176,4 ou 192 kHz.
+
+Mesures issues de [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 
 ## Stereo Blend
 

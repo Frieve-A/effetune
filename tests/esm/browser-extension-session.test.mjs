@@ -3,6 +3,8 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { matchUrlRule, validateRules } from '../../extension/url-rules.js';
+import { ExtensionIrLibraryHost } from '../../extension/ir-library.js';
+import { IrLibraryService } from '../../js/ir-library/service.js';
 import { AudioManager } from '../../js/audio-manager.js';
 import { AudioIOManager } from '../../js/audio/audio-io-manager.js';
 
@@ -75,8 +77,10 @@ async function hostHarness(loaded = {}, { startStatus = () => 'processing', fail
         createPipelineModels: async preset => preset.plugins,
         serializePipeline: models => models,
         getPresetPluginStates: preset => preset.plugins,
-        getDefaultIrLibraryService: async () => ({}),
-        ExtensionIrLibraryHost: class { constructor(service) { this.service = service; } }
+        getDefaultIrLibraryService: async () => new IrLibraryService({
+            list: () => [], remove: (_id, { canRemove }) => canRemove()
+        }),
+        ExtensionIrLibraryHost
     });
     vm.runInContext(hostSource, context);
     const run = (command, args = {}, clientId = 'editor') => context.enqueue(command, args, clientId);
@@ -226,6 +230,37 @@ test('host defaults, per-session edits and bypass keep settings writes serialize
     assert.equal(state.sessions[1].status, 'processing');
     assert.equal(state.sessions[1].plugins[0].nm, 'B');
     assert.equal(state.sessions[1].masterBypass, false);
+});
+
+test('IR deletion waits for pipeline publication while library reads stay available', { timeout: 3000 }, async () => {
+    const { context, run, audioSessions } = await hostHarness();
+    const { sessionId } = await run('start', { tabId: 1, url: 'https://test/', streamId: 'a' });
+    const ir = 'a'.repeat(24);
+    const channel = vm.runInContext('channel', context);
+    context.MODEL_COMMANDS.add('irLibrary');
+    const replies = new Map();
+    channel.postMessage = data => {
+        if (data.kind === 'response') replies.get(data.requestId)(data.result.value);
+    };
+    const request = method => new Promise(resolve => {
+        const requestId = replies.size + 1;
+        replies.set(requestId, resolve);
+        channel.onmessage({ data: { kind: 'request', command: 'irLibrary', clientId: 'editor',
+            requestId, args: { method, irId: ir } } });
+    });
+    const send = context.requestSession;
+    let deletion;
+    context.requestSession = async (session, command, args) => {
+        deletion = request('delete');
+        await request('list');
+        audioSessions[0].irIds = [ir];
+        return send(session, command, args);
+    };
+    await run('setPipeline', { sessionId, plugins: [{ nm: 'Room Tuning Reverb', ir }] });
+    assert.deepEqual(await deletion, { removed: false, reason: 'in-use' });
+    context.requestSession = send;
+    await run('stop', { sessionId });
+    assert.deepEqual(await request('delete'), { removed: true, reason: null });
 });
 
 test('queued telemetry subscriptions follow session lifetime through stop, failure and selection changes', async () => {

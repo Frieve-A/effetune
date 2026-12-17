@@ -172,6 +172,22 @@ test('source and ear validity use the complete acoustic air volume, including fu
     assert.ok(Number.isNaN(map.values[0]));assert.ok(Number.isFinite(map.values[3]));
 });
 
+test('thin solid layers retain the lowest resonance of an L-shaped room',()=>{
+    const solids=[boxSolid('room','air',2,3,2),boxSolid('wing','air',1,1.5,2,vec(2,0,0)),
+        boxSolid('lower','solid',.1,.1,.01,vec(.5,.5,.7)),boxSolid('upper','solid',.1,.1,.01,vec(.5,.5,.72))];
+    const modes=solveModes(solids,{step:.16,cutoff:135});
+    // Independent sparse eigensolve of the same finite-volume matrix (SciPy eigsh).
+    near(modes.frequencies[1],48.52681,.01);
+});
+
+test('a narrow gap behind a shelf stays connected to the air above and below it',()=>{
+    const shelf=boxSolid('shelf','solid',1,.5,.05,vec(.5,.03,.7));
+    shelf.rotation.z=.1;
+    const solids=[boxSolid('room','air',2,2,2),shelf];
+    const grid=makeGrid(solids,resolveGeometry(solids),.2);
+    assert.equal(grid.components,1);
+});
+
 test('an oblique sub-grid partition blocks flux and disconnected air volumes receive a geometry status',()=>{
     const p=createProject(),wall=boxSolid('wall','solid',7,0.02,2.5,vec(-1,3.3,0));
     wall.rotation.z=-15;

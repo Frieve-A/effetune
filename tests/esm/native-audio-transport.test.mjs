@@ -143,7 +143,7 @@ test('cold native analysis, measurement handoff and export use the offline DSP m
     contextManager:{audioContext:{sampleRate:48000},outputChannelCount:2}
   });
   const context = vm.createContext({window, Float32Array, Uint8Array, performance, console});
-  for (const file of ['plugin-base.js','modulation/just_intonation.js']) {
+  for (const file of ['plugin-base.js','key-mode-plugin.js','modulation/just_intonation.js']) {
     vm.runInContext(await readFile(new URL('../../plugins/' + file, import.meta.url),'utf8'), context);
   }
   window.JustIntonationPlugin.prototype.audioHostActive = false;
@@ -640,6 +640,30 @@ test('master bypass disconnects native note analysis without changing its alloca
   assert.deepEqual(sent.map(message => message.plugins[1].noteAnalysisSource),[1,0,1]);
 });
 
+test('native Swing pins compatible rhythm analysis and disconnects it on routing changes', () => {
+  const sent = [];
+  const port = new EnginePort({
+    audioContext:{sampleRate:48000}, getOutputChannelCount:() => 2, preferences:{},
+    ready:[{kernels:['RhythmAnalyzerPlugin','SwingPlugin'].map(advertisedKernel)}],
+    send:message => sent.push(message)
+  },0);
+  const rhythm = {id:1,type:'RhythmAnalyzerPlugin',enabled:true,parameters:{mn:40,mx:240,ck:false}};
+  const swing = {id:2,type:'SwingPlugin',enabled:true,parameters:{}};
+  const check = (source, bypass = false) => {
+    assert.equal(port.configure([rhythm,swing],bypass),true);
+    const [producer,consumer] = sent.at(-1).plugins;
+    assert.equal(consumer.noteAnalysisSource,source);
+    if (!bypass) assert.equal(producer.displayOnly,!source);
+  };
+  check(1);
+  check(0,true);
+  rhythm.parameters.mx = 180;
+  check(0);
+  rhythm.parameters.mx = 240;
+  swing.channel = 'L';
+  check(0);
+});
+
 test('native device recovery replays skipped assets without waiting for an inactive kernel', async () => {
   class CrosstalkCancellationPlugin {
     static executionCapabilities = {supportedChannelModes:['stereo-pair']};
@@ -765,7 +789,7 @@ test('both native pipelines keep playing when Just Intonation is absent or layou
   assert.deepEqual(sent.at(-1).plugins.map(item => [item.type,item.skip,item.paramsCount]),[
     [volume.name,false,1],[type,true,0]
   ]);
-  assert.deepEqual(reports.at(-1),[0,'bypassed','wasmUnavailable']);
+  assert.deepEqual(reports.at(-1),[0,'bypassed','nativeUnavailable']);
 
   assert.equal(secondary.configure(),true);
   assert.deepEqual(sent.at(-1).plugins.map(item => [item.type,item.skip,item.paramsCount]),[
@@ -777,15 +801,18 @@ test('both native pipelines keep playing when Just Intonation is absent or layou
   primary.postMessage({type:'updatePlugin',plugin});
   assert.equal(sent.at(-1).type,'configurePipeline');
   assert.equal(sent.at(-1).plugins[1].skip,true);
+  assert.deepEqual(reports.at(-1),[0,'bypassed','nativeUnavailable']);
 
   manager.ready[0].kernels = [volume,current];
   manager.audioContext.sampleRate = 96000;
   primary.postMessage({type:'updatePlugin',plugin});
   assert.equal(sent.at(-1).type,'configurePipeline');
   assert.equal(sent.at(-1).plugins[1].skip,false);
+  assert.deepEqual(reports.at(-1),[0,'active',null]);
   primary.postMessage({type:'updatePlugin',plugin:{...plugin,parameters:{ky:'E',md:'Major'}}});
   assert.equal(sent.at(-1).type,'updateParameters');
 
+  manager.ready[0].kernels = [volume];
   manager.audioContext.sampleRate = 44100;
   assert.equal(primary.configure(),true);
   assert.deepEqual(reports.at(-1),[0,'bypassed','unsupportedSampleRate']);

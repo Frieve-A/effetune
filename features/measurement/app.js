@@ -20,7 +20,12 @@ import { startRendererWatchdogHeartbeat } from '../../js/electron-watchdog.js';
 import { copyTextToClipboard } from '../../js/utils/clipboard-utils.js';
 import { installRangePrecisionControl } from '../../js/ui/range-precision-controller.js';
 import { updateRangeFill } from '../../js/ui/range-fill.js';
-import { buildRoomEqClipboardPayload, copyPEQClipboardPayload } from './ui/peq-clipboard.js';
+import { computeChannelAlignment } from './channel-alignment.js';
+import {
+    buildMultiChannelPanelClipboardPayload,
+    buildRoomEqClipboardPayload,
+    copyPEQClipboardPayload
+} from './ui/peq-clipboard.js';
 import {
     channelDisplayLabel,
     INDIVIDUAL_CHANNELS,
@@ -29,7 +34,8 @@ import {
 } from './audio-utils/channel-selection.js';
 import { SUPPORTED_OUTPUT_CHANNEL_COUNTS } from './audio-utils/output-routing.js';
 import { getNativeMeasurementDriver, nativeMeasurementDevice } from './audio-utils/native-measurement.js';
-import { essFrequencyLimit } from './measurement-model.js';
+import { essFrequencyLimit, measurementKind } from './measurement-model.js';
+import { openVibrationSetup } from './ui/vibration-setup.js';
 import { takePipelineHandoffOnce } from '../../js/pipeline-analyzer/pipeline-handoff-store.js';
 import { returnToEffeTune, takeFeatureContext } from './return-to-effetune.js';
 import { cancelSpeakerDistortionAudio, openSpeakerDistortionSetup, refreshSpeakerDistortionChannels }
@@ -262,7 +268,7 @@ async function openSpeakerDistortionRequest(request) {
         await openSpeakerDistortionSetup({ openedBySetupRequest: true });
     } else if (request.view === 'checkAgain') {
         const measurement = dataStorage.getMeasurementById(request.measurementId);
-        if (!measurement?.speakerModel) {
+        if (measurementKind(measurement) !== 'distortion') {
             uiManager.showNotification(i18n.t('message:speakerDistortionMeasurementMissing'), 'error');
             return;
         }
@@ -306,7 +312,8 @@ async function initializeApp() {
         // Connect UI events to measurement controller
         setupEventConnections();
 
-        await openSpeakerDistortionRequest(measurementController.pipelineHandoff?.speakerDistortion);
+        if (window.location.hash === '#vibration') openVibrationSetup();
+        else await openSpeakerDistortionRequest(measurementController.pipelineHandoff?.speakerDistortion);
     } catch (error) {
         console.error('Error initializing application:', error);
         uiManager.showNotification(
@@ -677,6 +684,47 @@ function setupEventConnections() {
             uiManager.showNotification(i18n.t('error:roomEqCopyFailed') ||
                 'The Room EQ settings could not be copied. Check clipboard access and try again.', 'error');
         }
+    });
+
+    document.getElementById('copyMultiChannelPanelBtn').addEventListener('click', async () => {
+        const measurement = dataStorage.getMeasurementById(uiManager.selectedMeasurementId);
+        if (!measurement) return;
+        let alignment;
+        try {
+            alignment = computeChannelAlignment(measurement);
+        } catch (error) {
+            console.error('Could not calculate channel levels:', error);
+            uiManager.showNotification(i18n.t('error:channelLevelsUnavailable') ||
+                'There is too little data to compare channel levels. Check the frequency range for each channel or measure again.', 'error');
+            return;
+        }
+        const polarity = uiManager.measurementDisplay.panelPolarity;
+        const inverted = polarity?.points === measurement.points ? polarity.inverted ?? [] : [];
+        try {
+            if (!await copyTextToClipboard(buildMultiChannelPanelClipboardPayload(alignment, inverted))) {
+                throw new Error('Clipboard write was rejected');
+            }
+        } catch (error) {
+            console.error('Could not copy MultiChannel Panel settings:', error);
+            uiManager.showNotification(i18n.t('error:multiChannelPanelCopyFailed') ||
+                'The MultiChannel Panel settings could not be copied. Check clipboard access and try again.', 'error');
+            return;
+        }
+        let message = alignment.delayAvailable
+            ? i18n.t('message:multiChannelPanelCopied') ||
+                'MultiChannel Panel settings copied. Paste them into EffeTune\'s Effect Pipeline with Ctrl+V (⌘V on Mac).'
+            : i18n.t('message:multiChannelPanelNoDelay') ||
+                'Settings were copied without delays because timing data was missing. For delays, measure again in the desktop app. If your browser offers the system default output, set your device as the system default and remeasure using that option.';
+        if (inverted.length) {
+            const channels = inverted.map(channelDisplayLabel).join(', ');
+            message += ' ' + (i18n.t('message:multiChannelPanelInverted', { channels }) ||
+                `The copied settings invert the polarity of ${channels}.`);
+        }
+        if (alignment.clamped.volume || alignment.clamped.delay) {
+            message += ' ' + (i18n.t('message:multiChannelPanelClamped') ||
+                'Some settings were limited to the panel’s range (minimum level −20 dB, maximum delay 30 ms).');
+        }
+        uiManager.showNotification(message);
     });
 
 }
@@ -1132,6 +1180,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
     navigator.mediaDevices?.addEventListener('devicechange', () => {
+        if (uiManager.currentScreen === 'vibrationSetupScreen' && !audioUtils.initialized) return;
         if (audioUtils.nativeMeasurement || isAndroidHost()) void populateAudioDevices(true);
     });
     

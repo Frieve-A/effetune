@@ -133,10 +133,11 @@ test('Phase Select EQ accepts indexed compact keys when no regions array is pres
 test('Phase Select EQ is shipped in Spatial order with telemetry type 20', () => {
   const balanceIndex = SHIPPED_ENABLED_TYPES.indexOf('MultibandBalancePlugin');
   assert.notEqual(balanceIndex, -1);
-  assert.deepEqual(SHIPPED_ENABLED_TYPES.slice(balanceIndex, balanceIndex + 4), [
+  assert.deepEqual(SHIPPED_ENABLED_TYPES.slice(balanceIndex, balanceIndex + 5), [
     'MultibandBalancePlugin',
     'PhaseSelectEqPlugin',
     'SpatialMapperPlugin',
+    'SpeakerVirtualizerPlugin',
     'StereoBlendPlugin'
   ]);
   assert.equal(TelemetryFrameType.TAP_PHASE_SELECT_MAP, 20);

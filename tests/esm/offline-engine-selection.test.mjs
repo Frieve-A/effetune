@@ -378,6 +378,33 @@ test('offline setup bypasses a VST 3 plug-in removed after the pipeline was capt
   assert.throws(() => engine.check(), { code: 'plugin-host-failed' });
 });
 
+test('an engine job waits for required slot zero before the first design is available', async () => {
+  const format = { sampleRate: 48000, channelCount: 2 };
+  const plugin = {
+    id: 7, name: 'Speaker Virtualizer', getWasmAssets: () => new Map(),
+    executionCapabilities: { requiresWasm: true, supportedChannelModes: ['stereo-pair'] },
+    isOfflineDspAssetRequired: ({ sampleRate, outputChannelCount }) =>
+      sampleRate === 48000 && outputChannelCount === 2,
+    offlineDspAssetErrorMessageKey: 'speakerVirtualizer.error.design'
+  };
+  const payload = new ArrayBuffer(8);
+  let ready = true;
+  const audioManager = {
+    async waitForEffectiveActiveWasmAssets(effect, slots) {
+      assert.equal(effect, plugin);
+      assert.deepEqual(slots, [0]);
+      return { ready, assets: new Map([[0, { payload }]]) };
+    },
+    _buildBlindPluginData: () => []
+  };
+  const collect = () => collectEngineJob([plugin], [plugin], audioManager, { format });
+  assert.deepEqual((await collect()).assets, [{ pluginId: plugin.id, slot: 0, payload }]);
+  ready = false;
+  await assert.rejects(collect(), { userMessageKey: plugin.offlineDspAssetErrorMessageKey });
+  plugin.channel = 'L';
+  assert.deepEqual((await collect()).assets, []);
+});
+
 test('an engine job keeps the page provider of a streamed asset and waits for ready assets', async () => {
   const plugin = new SoundFontPlayerPlugin();
   const sampleProviderFactory = () => null;

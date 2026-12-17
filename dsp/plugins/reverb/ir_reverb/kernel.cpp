@@ -1,5 +1,6 @@
 #include "effetune/kernel.h"
 #include "IRReverbPluginParams.h"
+#include "RoomTuningReverbPluginParams.h"
 #include "convolver_asset.h"
 #include "effetune/dsp/halfband.h"
 #include "nothrow_storage.h"
@@ -904,6 +905,8 @@ private:
 };
 
 static_assert(sizeof(IRReverbKernel) <= 8192u);
+static_assert(generated::RoomTuningReverbPluginParams::kHash ==
+              generated::IRReverbPluginParams::kHash);
 
 } // namespace effetune::plugins::reverb
 
@@ -943,3 +946,4 @@ et_ir_reverb_read_scheduler_trace(effetune::PluginKernel *kernel, std::uint64_t 
 #endif
 
 EFFETUNE_REGISTER_KERNEL(IRReverbPlugin, effetune::plugins::reverb::IRReverbKernel)
+EFFETUNE_REGISTER_KERNEL(RoomTuningReverbPlugin, effetune::plugins::reverb::IRReverbKernel)

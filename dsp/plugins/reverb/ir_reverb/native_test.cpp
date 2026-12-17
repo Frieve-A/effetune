@@ -1393,7 +1393,7 @@ void testInstancePhaseStaggerPreservesActivationAndOutput() {
   IR_CHECK(render(first, input, 5000u) == render(second, input, 5000u));
 }
 
-void testEngineInstanceSaltStaggersEqualSessionSeeds() {
+void testEngineInstanceSaltStaggersEqualSessionSeeds(const char *type, bool variableBlocks) {
   constexpr std::uint32_t frames = 262144u;
   constexpr std::uint32_t seedLow = 0x12345678u;
   constexpr std::uint32_t seedHigh = 0x9abcdef0u;
@@ -1408,8 +1408,8 @@ void testEngineInstanceSaltStaggersEqualSessionSeeds() {
   auto engine_storage = std::make_unique<effetune::Engine>();
   effetune::Engine &engine = *engine_storage;
   IR_CHECK(engine.prepare(48000.0F, 2u, kMaxFrames, 0u) == ET_OK);
-  const et_instance first = engine.createInstance("IRReverbPlugin");
-  const et_instance second = engine.createInstance("IRReverbPlugin");
+  const et_instance first = engine.createInstance(type);
+  const et_instance second = engine.createInstance(type);
   IR_CHECK(first != 0u && second != 0u);
   IR_CHECK(engine.setInstanceSeed(first, seedLow, seedHigh) == ET_OK);
   IR_CHECK(engine.setInstanceSeed(second, seedLow, seedHigh) == ET_OK);
@@ -1425,18 +1425,21 @@ void testEngineInstanceSaltStaggersEqualSessionSeeds() {
 
   std::array<float, 2u * 128u> silence{};
   std::uint32_t callbacks = 0u;
+  std::uint32_t elapsed = 0u;
+  constexpr std::array<std::uint32_t, 4> chunks{17u, 63u, 127u, 49u};
   while (((engine.instanceAssetState(first, 0u) & 0xffu) == ET_ASSET_STATE_PREPARING ||
           (engine.instanceAssetState(second, 0u) & 0xffu) == ET_ASSET_STATE_PREPARING) &&
-         callbacks < 750u) {
-    silence.fill(0.0F);
-    IR_CHECK(engine.processInstance(first, silence.data(), 2u, 128u, callbacks * 128.0 / 48000.0) ==
-             ET_OK);
-    silence.fill(0.0F);
-    IR_CHECK(engine.processInstance(second, silence.data(), 2u, 128u,
-                                    callbacks * 128.0 / 48000.0) == ET_OK);
+         elapsed < 750u * 128u) {
+    const auto chunk = variableBlocks ? chunks[callbacks % chunks.size()] : 128u;
+    for (const et_instance instance : {first, second}) {
+      silence.fill(0.0F);
+      IR_CHECK(engine.processInstance(instance, silence.data(), 2u, chunk, elapsed / 48000.0) ==
+               ET_OK);
+    }
+    elapsed += chunk;
     ++callbacks;
   }
-  IR_CHECK(callbacks < 750u);
+  IR_CHECK(elapsed < 750u * 128u);
   IR_CHECK((engine.instanceAssetState(first, 0u) & 0xffu) == ET_ASSET_STATE_ACTIVE);
   IR_CHECK((engine.instanceAssetState(second, 0u) & 0xffu) == ET_ASSET_STATE_ACTIVE);
 
@@ -1598,7 +1601,8 @@ int main(int argc, char **argv) {
     testEngineRejectsFailedPrepareAndReusesSlot();
   }
   testInstancePhaseStaggerPreservesActivationAndOutput();
-  testEngineInstanceSaltStaggersEqualSessionSeeds();
+  testEngineInstanceSaltStaggersEqualSessionSeeds("IRReverbPlugin", false);
+  testEngineInstanceSaltStaggersEqualSessionSeeds("RoomTuningReverbPlugin", true);
   testHostFootprintEstimatorGrid();
   return failures == 0 ? 0 : 1;
 }

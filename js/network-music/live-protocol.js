@@ -2,6 +2,23 @@ import { parseXml } from './upnp/protocol.js';
 
 const DIDL_NAMESPACE = 'urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/';
 const LIVE_NAMESPACE = 'urn:effetune-org:metadata-1-0';
+export const DLNA_RATES = Object.freeze([44100, 48000, 88200, 96000, 176400, 192000]);
+export function processingRate(rate) {
+  return DLNA_RATES.findLast(value => value <= rate) ?? 44100;
+}
+
+export function networkFormat(config, contextRate) {
+  if (!config.targets.some(target => target.enabled && target.type === 'upnp')) return dlnaFormat({});
+  const { sampleRate, bitDepth } = dlnaFormat(config);
+  return { sampleRate: sampleRate || processingRate(contextRate), bitDepth };
+}
+
+export function dlnaFormat({ sampleRate = 44100, bitDepth = 16 }) {
+  if ((sampleRate !== 0 && !DLNA_RATES.includes(sampleRate)) || ![16, 24].includes(bitDepth))
+    throw new TypeError('Invalid DLNA audio format');
+  return { sampleRate, bitDepth };
+}
+
 const LIVE_KIND = 'live-pcm-v1';
 const LIVE_PCM_TYPE = 'application/vnd.effetune.live-pcm-v1';
 const LIVE_CONNECTION_HEADER = 'x-effetune-live-connection';

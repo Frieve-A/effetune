@@ -1,6 +1,6 @@
 ---
 title: "空間オーディオプラグイン - クロスフィード・クロストークキャンセル・ステレオ幅調整・アップミックス - EffeTune"
-description: "Crossfeed Filter、Crosstalk Cancellation、MS Matrix、Multiband Balance、Phase Select EQ、Spatial Mapper、Stereo Blendなどの空間オーディオプラグイン。"
+description: "Crossfeed Filter、Crosstalk Cancellation、MS Matrix、Multiband Balance、Phase Select EQ、Spatial Mapper、Speaker Virtualizer、Stereo Blendなどの空間オーディオプラグイン。"
 lang: ja
 ---
 
@@ -16,6 +16,7 @@ lang: ja
 - [Multiband Balance](#multiband-balance) - 5バンドの周波数依存ステレオバランス制御
 - [Phase Select EQ](#phase-select-eq) - L/R位相差とBalanceで選んだ周波数成分をブーストまたはカット
 - [Spatial Mapper](#spatial-mapper) - 音をDirect、Diffuse、Residualに分け、チャンネル間で個別にルーティング
+- [Speaker Virtualizer](#speaker-virtualizer) - ヘッドホンで前方の左右にスピーカーを置いたような聴こえ方を再現
 - [Stereo Blend](#stereo-blend) - 極性反転したステレオからモノラル、拡張ステレオまでステレオ幅を制御
 
 ## Crossfeed Filter
@@ -366,6 +367,28 @@ Spatial Mapperでは周波数解析による遅延が発生します。EffeTune�
 - **Component Routing / Direct**：Directのグリッドを選び、出力ゲインを設定します。
 - **Component Routing / Diffuse**：Diffuseのグリッドを選び、出力ゲインを設定します。
 - **Component Routing / Residual**：Residualのグリッドを選び、出力ゲインを設定します。
+
+## Speaker Virtualizer
+
+ヘッドホンやイヤホンで音が頭の中から聴こえるときは、Speaker Virtualizerを試してみてください。実測した頭部伝達関数（HRTF）を使って、前方の左右のスピーカーからそれぞれ両耳に音が届く様子を再現します。自分で測定したり、データを追加でダウンロードしたりする必要はありません。左右の音が分かれすぎるのを和らげたいだけなら、高域を抑えて少し遅らせた音を反対側に混ぜる [Crossfeed Filter](#crossfeed-filter) も使えます。
+
+ボーカルが中央に定位する曲で、まず **Head** を **KU100**、**Speaker Angle** を30°、**Room** を0%にします。Headを切り替えて、声が正面に安定して聴こえるものを選びましょう。響きが物足りなければ **Room** を10%にしてみてください。
+
+### パラメータ
+
+- **Head** — ダミーヘッド（KU100、KEMAR）または人（Subject 1～18）の測定データを選びます。選択によって音色や音が聴こえる方向が変わります。
+- **Speaker Angle** — 正面から左右それぞれのスピーカーまでの角度を20°～60°の範囲で10°刻みに設定します。大きくするほど左右の間隔が広がります。
+- **Head Size** — 音が両耳に届く時間差を調整します。100%で実測どおりです。値を上げると時間差が大きくなり、音がより外側から聴こえることがあります。
+- **Tone Correction** — 0%では音色を補正しません。100%に近づけるほど、中央に定位する音の周波数特性の大きな起伏を抑えます。
+- **Room** — 初期反射音と残響を加えます。0%では直接音だけになります。
+- **Room Decay** — 残響が減衰する時間をミリ秒で設定します。値を上げるほど余韻が長くなります。Roomが0%のときは調整できません。
+- **Strength** — 元のステレオ音（0%）と仮想スピーカーの音（100%）の混合比を調整します。
+- **Output Gain** — まずは0 dBでお試しください。バイパス時に近い音量になるよう自動で補正しますが、曲によっては音量差が残ります。音が割れる場合は値を下げてください。
+- **Latency** — 小さい値ほど処理の遅延が短くなります。音が途切れる場合は値を上げてみてください。0サンプルでもフィルターの固定遅延が加わります。
+
+設定変更後は、仮想スピーカーの準備が完了してから聴き比べましょう。サンプル数とミリ秒で表示される遅延には、フィルターの固定遅延も含まれます。バイパスされる場合は、対象がステレオペアで、サンプルレートが44.1、48、88.2、96、176.4、192 kHzのいずれかになっているか確認してください。
+
+測定データにはヨーク大学AudioLabの [SADIE II](https://doi.org/10.5281/zenodo.12092466) を使用しています。
 
 ## Stereo Blend
 

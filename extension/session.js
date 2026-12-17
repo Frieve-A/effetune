@@ -30,7 +30,10 @@ function snapshot() {
     return { status, error, powerState, sampleRate: audio?.audioContext?.sampleRate ?? null,
         masterBypass: audio?.masterBypass ?? false, plugins: serializePipeline(audio?.pipeline || []),
         preparationStatuses: capturePreparationStatuses(audio?.pipeline || [], audio?.masterBypass),
-        irIds: [...new Set((audio?.pipeline || []).flatMap(plugin => plugin.externalAssetInfo?.ids || []))] };
+        irIds: [...new Set((audio?.pipeline || []).flatMap(plugin => {
+            const info = plugin.externalAssetInfo;
+            return info?.protectedIds || info?.ids || [];
+        }))] };
 }
 
 function publish() { const state = snapshot(); port.postMessage({ kind: 'state', state }); return state; }

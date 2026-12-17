@@ -28,7 +28,10 @@ function wallDirections(solid, listening) {
 export function faceLabel(project,id,translate) {
     const [solidId,partId]=String(id).split('/');
     const solid=project.room.solids.find(s=>s.id===solidId);
-    if(!solid)return translate('face');
+    if(!solid){
+        const object=project.objects.find(o=>o.id===solidId.split('#')[0]);
+        return object?(project.objects.indexOf(object)+1)+'. '+translate(object.subtype):translate('face');
+    }
     const index=solid.vertices.findIndex(v=>v.edgeId===partId);
     const prefix=project.room.solids.length>1?(project.room.solids.indexOf(solid)+1)+'. ':'';
     if(index>=0){

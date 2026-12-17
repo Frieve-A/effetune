@@ -1,7 +1,7 @@
 ---
 layout: dsp
 title: "Multi Channel Panel — EffeTune DSP"
-description: "Applies per-channel gain, mute, solo, and delay controls to multichannel audio."
+description: "Applies per-channel gain, mute, solo, delay, and polarity inversion to multichannel audio."
 lang: en
 permalink: /dsp/effects/multi-channel-panel/
 ---
@@ -9,7 +9,7 @@ permalink: /dsp/effects/multi-channel-panel/
 
 Semantic type: `MultiChannelPanel` · Category: basics
 
-Applies per-channel gain, mute, solo, and delay controls to multichannel audio.
+Applies per-channel gain, mute, solo, delay, and polarity inversion to multichannel audio.
 
 This type has catalog telemetry metadata but no public observation API. See [Compatibility](/dsp/reference/compatibility/#analyzers-and-telemetry).
 
@@ -28,6 +28,7 @@ This type has catalog telemetry metadata but no public observation API. See [Com
 | `volume` | `volume` | number / 16 | `[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]` | dB | -20 … 10 |
 | `delay` | `delay` | number / 16 | `[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]` | ms | 0 … 30 |
 | `link` | `link` | boolean / 15 | `[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]` | Not declared in catalog | Not declared in catalog |
+| `invertPolarity` | `invert_polarity` | boolean / 16 | `[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]` | Not declared in catalog | Not declared in catalog |
 
 
 
@@ -37,7 +38,7 @@ This type has catalog telemetry metadata but no public observation API. See [Com
 
 ## MultiChannel Panel
 
-A comprehensive control panel for managing multiple audio channels individually. This plugin provides complete control over volume, muting, soloing, and delay for up to 16 channels, with a visual level meter for each channel.
+A control panel for adjusting volume, mute, solo, delay, and polarity on up to 16 audio channels, with a level meter for each channel.
 
 Scroll within the panel to reach channels below the visible area.
 
@@ -46,6 +47,8 @@ Scroll within the panel to reach channels below the visible area.
 - To create custom volume balance between different channels
 - When you need to apply individual delay to specific channels
 - For monitoring levels across multiple channels simultaneously
+
+In EffeTune, you can [set speaker levels, delays, and relative polarity from an acoustic measurement](https://github.com/Frieve-A/effetune/blob/main/docs/measurement.md#matching-speaker-levels-and-arrival-times).
 
 ### Features
 - Individual controls for up to 16 audio channels
@@ -63,6 +66,8 @@ Scroll within the panel to reach channels below the visible area.
   - When any channel is soloed, only soloed channels play
   - Multiple channels can be soloed simultaneously
 
+- **Ø** - Inverts the channel’s signal polarity. This rectangular button sits to the right of **M** and **S** and is off by default. Set it independently on each channel, including linked channels.
+
 - **Volume** - Adjusts individual channel loudness (-20dB to +10dB)
   - Fine control with slider or direct value input
   - Linked channels maintain the same volume
@@ -73,14 +78,13 @@ Scroll within the panel to reach channels below the visible area.
   - Allows phase adjustment between channels
 
 #### Channel Linking
-- **Link** - Connects adjacent channels for synchronized control
-  - Changes to one linked channel affect all connected channels
-  - Maintains consistent settings across linked channel groups
+- **Link** - Synchronizes mute, solo, volume, and delay across adjacent channels
   - Useful for stereo pairs or multi-channel groups
 
 ### Practical Applications
 - Balancing surround sound or multi-speaker playback
 - Matching speaker timing when speakers are at different distances
+- Comparing how reversing one speaker’s polarity affects the combined sound
 - Temporarily muting or soloing individual speakers during setup
 - Linking stereo pairs or speaker groups for easier adjustment
 

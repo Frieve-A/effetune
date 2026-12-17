@@ -9,7 +9,7 @@ namespace effetune::generated {
 struct JustIntonationPluginParams {
   float key;
   float mode;
-  static constexpr std::uint32_t kHash = 0xa30f649bu;
+  static constexpr std::uint32_t kHash = 0x876d86d8u;
   static constexpr std::uint32_t kFloatCount = 2u;
 };
 static_assert(2u == 0u || sizeof(JustIntonationPluginParams) == sizeof(float) * 2u);

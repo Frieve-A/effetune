@@ -10,9 +10,9 @@ const outfile = path.join(outputDirectory, 'offline-audio-encoders.mjs');
 const noticeFile = path.join(outputDirectory, 'offline-audio-encoders.NOTICE.txt');
 const libFlacLicenseFile = path.join(root, 'licenses', 'libFLAC-COPYING.Xiph');
 const libFlacCommit = '3f1ecff843dd1b8c07fbb5f59425a4ec71fe4f6c';
-const mediabunnyVersion = '1.66.7';
+const mediabunnyVersion = '1.66.8';
 const mediabunnyTag = `v${mediabunnyVersion}`;
-const mediabunnyCommit = '58f25e184a75d9a83406c5d2e5c20d385aee325f';
+const mediabunnyCommit = '4a470008c6ec73c0ae614d7446e84374f78770ac';
 const packages = [
   'mediabunny',
   '@mediabunny/flac-encoder'

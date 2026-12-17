@@ -1,5 +1,7 @@
-import { add, sub, scale, mix, dot, unit, distance, volumeInAir, rotationAxes } from './geometry.js';
-import { axisX, axisY, axisZ, collides, objectFaces, deg, isActive, LIMITED_TRAVEL, objectWallDistances, scenePlacement, supportHeight, worldPose } from './placement.js';
+import { faceMaterial } from './materials.js';
+import { surfaceRegions } from './acoustics.js';
+import { add, sub, scale, mix, dot, cross, unit, distance, volumeInAir, rotationAxes } from './geometry.js';
+import { axisX, axisY, axisZ, axesFor, collides, furnitureParts, objectFaces, deg, isActive, LIMITED_TRAVEL, objectWallDistances, scenePlacement, supportHeight, worldPose } from './placement.js';
 import { roomGeometry, solidDimensions } from './model.js';
 import { point } from './templates.js';
 import { faceLabel } from './face-labels.js';
@@ -158,18 +160,19 @@ function drawMap(view) {
 function objectDecoration(object,pose) {
     const [right,forward,up]=pose.axes,{width,depth,height,type,subtype}=object;
     const world=(x,y,z)=>add(pose,add(scale(right,x*width),add(scale(forward,y*depth),scale(up,z*height))));
-    const top=(x,y)=>world(x,y,1.002),front=(x,z)=>world(x,.502,z);
-    const strokes=[],faces=[];
+    const top=(x,y)=>world(x,y,1.002);
+    const strokes=[];
     const line=(...coords)=>strokes.push(coords.map(([x,y])=>top(x,y)));
     const circle=make=>Array.from({length:13},(_,i)=>make(i*Math.PI/6));
     if(type==='speaker' || type==='subwoofer'){
         line([-.42,.4],[.42,.4]);
         const radius=type==='speaker'?.19:.30;
         strokes.push(circle(angle=>top(radius*Math.cos(angle),radius*Math.sin(angle))));
-        const drivers=type==='speaker'?[[.35,.27],[.73,.15]]:[[.5,.34]];
-        for(const [center,size] of drivers)faces.push({normal:forward,
-            vertices:circle(angle=>front(size*Math.cos(angle),center+Math.min(size*width/height,.24)*Math.sin(angle))).slice(0,-1)});
-    }else if(type==='seat' || subtype==='sofa'){
+    }else if(subtype==='sofa'){
+        line([-.39,-.49],[-.39,.34],[.39,.34],[.39,-.49]);
+        line([-.39,-.27],[.39,-.27]);
+        for(const x of [-.13,.13])line([x,-.27],[x,.34]);
+    }else if(type==='seat'){
         line([-.40,.30],[-.40,-.34],[.40,-.34],[.40,.30]);
     }else if(subtype==='bookshelf' || subtype==='cabinet' || type==='diffuser'){
         for(const depth of [-.27,0,.27])line([-.40,depth],[.40,depth]);
@@ -182,21 +185,86 @@ function objectDecoration(object,pose) {
         if(type==='exclusion')line([-.36,.36],[.36,-.36]);
         else line([-.36,-.02],[.02,.36]);
     }
-    return {strokes,faces};
+    return strokes;
 }
 
-// Use the acoustic footprint for editing and a separate mesh for the perspective view.
-function previewSurfaces(entry,color,eye) {
+// Round each cushion by projecting the edges of a subdivided box onto a smaller
+// box plus a constant radius. Neighbouring faces share positions and normals.
+function cushion(face,radius,color,fabric,surfaces) {
+    const [a,b,,d]=face.vertices, u=unit(sub(b,a)), v=unit(sub(d,a));
+    const w=distance(a,b), h=distance(a,d);
+    const grid=[0,radius,h-radius,h].map(y=>[0,radius,w-radius,w].map(x=>{
+        const px=Math.max(radius,Math.min(w-radius,x)),py=Math.max(radius,Math.min(h-radius,y));
+        const core=add(a,add(scale(u,px),scale(v,py)));
+        const normal=unit(add(scale(face.normal,radius),add(scale(u,x-px),scale(v,y-py))));
+        return {p:add(core,scale(sub(normal,face.normal),radius)),normal};
+    }));
+    for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+        const quad=[grid[i][j],grid[i][j+1],grid[i+1][j+1],grid[i+1][j]];
+        surfaces.push({face:{vertices:quad.map(q=>q.p)},normals:quad.map(q=>q.normal),color,fabric});
+    }
+}
+
+function roomSurfaces(room,face,highlight,color) {
+    const wall={face,shell:true,material:faceMaterial(room,face),highlight,color};
+    if(!room.openings.some(o=>o.faceId===face.id))return [wall];
+    const surfaces=[],{origin,u,v}=face.frame;
+    // Use the exposed wall fragments, without treating curtains as part of the wall.
+    for(const {vertices,object} of surfaceRegions({room,objects:[]},face)) {
+        if(!object) {
+            surfaces.push({...wall,face:{...face,vertices}});
+            continue;
+        }
+        const passage=object.type==='open';
+        const offset=scale(face.normal,passage ? .085 : .045);
+        const back=vertices.map(p=>add(p,offset));
+        if(!passage)surfaces.push({face:{...face,vertices:back},opening:object,color});
+        // Only the perimeter needs jambs. Internal cuts between wall fragments stay invisible.
+        for(const [i,a] of vertices.entries()) {
+            const j=(i+1)%vertices.length,b=vertices[j],mid=sub(mix(a,b,.5),origin);
+            const x=dot(mid,u)-object.u,y=dot(mid,v)-object.v;
+            let normal;
+            if(Math.abs(Math.abs(x)-object.width/2)<1e-6)normal=scale(u,-Math.sign(x));
+            else if(Math.abs(Math.abs(y)-object.height/2)<1e-6)normal=scale(v,-Math.sign(y));
+            else continue;
+            surfaces.push({face:{vertices:[a,b,back[j],back[i]],normal},color:passage?'#89929d':'#b9b4a9'}); // theme-allow: Fixed jamb finishes distinguish passage openings from other openings.
+        }
+    }
+    return surfaces;
+}
+
+// Add finish details to the same structural parts used by the acoustic model.
+function previewSurfaces(entry,color,eye,neutral) {
     const {object,pose,placement}=entry;
     const {type,subtype,width,depth,height}=object;
     const [right,forward,up]=pose.axes;
     const local=(x,y,z)=>add(pose,add(scale(right,x),add(scale(forward,y),scale(up,z))));
     const surfaces=[],trim=palette('surface-22');
-    const box=(x,y,z,w,d,h,tint=color)=>{
-        const base={...local(x*width,y*depth,z*height),axes:pose.axes};
-        for(const face of objectFaces({width:w*width,depth:d*depth,height:h*height},placement,base))
-            surfaces.push({face,color:tint});
+    const finishes={oak:'#c39261',dark:'#343945',metal:'#818997',cloth:'#6c9498',linen:'#e4d8c6',glass:'#172331'}; // theme-allow: Furniture finishes represent physical materials across app themes.
+    const paint=(size,base,tint,finish)=>{
+        const soft=finish==='cloth'||finish==='linen';
+        for(const face of objectFaces(size,placement,base)){
+            if(soft){
+                const radius=Math.min(.055,.32*size.width,.32*size.depth,.32*size.height);
+                cushion(face,radius,tint,neutral&&subtype==='sofa'?'sofa':true,surfaces);
+            }else surfaces.push({face,color:tint,slat:neutral?finish:null});
+        }
     };
+    const box=(x,y,z,w,d,h,tint=color,finish)=>{
+        const base={...local(x*width,y*depth,z*height),axes:pose.axes};
+        if(!finish&&subtype==='sofa'&&tint===color)finish='cloth';
+        paint({width:w*width,depth:d*depth,height:h*height},base,neutral?tint:color,finish);
+    };
+    const parts=furnitureParts(object,pose);
+    if(parts.length){
+        for(const part of parts)paint(part,part.pose,neutral?finishes[part.finish]:color,part.finish);
+        if(subtype==='bed'){
+            for(const x of [-.235,.235])box(x,-.29,.58,.42,.21,.12,finishes.linen,'linen');
+            box(0,.17,.58,.99,.64,.07,'#527583','cloth'); // theme-allow: Fixed bedspread fabric color.
+            box(0,-.1,.65,.99,.105,.035,finishes.linen,'linen');
+        }
+        return surfaces;
+    }
     if(type==='seat'){
         if(distance(eye,pose)<.001)return [];
         // Center the head at ear height, including when the seat is rotated.
@@ -212,8 +280,8 @@ function previewSurfaces(entry,color,eye) {
                 const upper=ring(-Math.PI/2+j*2*Math.PI/segments);
                 for(let i=0;i<segments;i++){
                     const k=(i+1)%segments,vertices=[lower[i],lower[k],upper[k],upper[i]];
-                    const normal=unit(sub(mix(lower[i],upper[k],.5),center));
-                    surfaces.push({face:{vertices,normal},color});
+                    const normals=vertices.map(p=>unit(sub(p,center)));
+                    surfaces.push({face:{vertices},normals,color});
                 }
                 lower=upper;
             }
@@ -222,35 +290,75 @@ function previewSurfaces(entry,color,eye) {
         for(const side of [-1,1])sphere(side*.104,0,0,.018,.026,.038,8);
         sphere(0,.108,-.015,.018,.024,.023,8);
     }else if(subtype==='sofa'){
-        box(0,0,.06,1,1,.24,trim);
-        box(0,-.415,.3,1,.17,.42);
-        for(const side of [-1,1])box(side*.445,.095,.3,.11,.81,.36);
+        box(0,0,.025,.91,.87,.12,trim);
+        box(0,0,.115,1,1,.19);
+        box(0,-.415,.29,1,.17,.59);
+        for(const side of [-1,1])box(side*.44,.085,.28,.12,.83,.43);
         for(const x of [-.26,0,.26]){
-            box(x,.11,.3,.25,.77,.18);
-            box(x,-.245,.48,.25,.17,.52);
+            box(x,.115,.30,.255,.76,.22);
+            box(x,-.235,.50,.255,.21,.5);
         }
-    }else if(subtype==='table'){
-        box(0,0,.89,1,1,.11);
-        for(const x of [-.43,.43])for(const y of [-.4,.4])box(x,y,0,.08,.13,.89,trim);
+    }else if(subtype==='tv'){
+        box(0,-.05,0,1,.9,1,finishes.dark);
+        box(0,.45,.035,.974,.1,.944,finishes.glass,'glass');
+        box(0,.46,.013,.044,.03,.006,finishes.metal);
+    }else if(subtype==='cushion'){
+        box(0,0,0,1,1,1,'#cc8959','cloth'); // theme-allow: Fixed cushion fabric color.
+    }else if(type==='trap' && subtype==='membrane'){
+        box(0,-.04,0,1,.92,1,finishes.dark);
+        box(0,.46,.013,.94,.08,.974,'#997554','oak'); // theme-allow: Fixed oak finish for the trap face.
+    }else if(subtype==='panel'){
+        box(0,0,0,1,1,1,'#738798','cloth'); // theme-allow: Fixed panel fabric color.
+    }else if(subtype==='tatami'){
+        box(0,0,0,1,1,1,'#c8bd84','cloth'); // theme-allow: Fixed woven tatami surface color.
+        for(const x of [-.478,.478])box(x,0,0,.044,1.01,1,'#394c41'); // theme-allow: Fixed tatami binding color.
+    }else if(subtype==='blind'){
+        for(let i=0;i<20;i++)box(0,0,i/20,1,1,.044,i%2?'#c8bba4':'#ddcfb8'); // theme-allow: Alternating fixed finishes distinguish adjacent blind slats.
+        for(const x of [-.32,.32])box(x,.46,0,.008,.08,1,trim);
+    }else if(subtype==='skyline'){
+        for(let i=0;i<7;i++)for(let j=0;j<7;j++){
+            const d=.2+.8*((i*i+j*j)%7)/6;
+            box((i-3)/7,(d-1)/2,j/7,.142,d,.142,finishes.oak,'oak');
+        }
+    }else if(subtype==='hybrid'){
+        box(0,-.1,0,1,.8,1,finishes.dark,'cloth');
+        for(let i=0;i<10;i++)box((i-4.5)/10,.4,0,.062,.2,1,finishes.oak,'oak');
+    }else if(subtype==='reflector'||subtype==='partition'||subtype==='freestanding'){
+        const wood=subtype==='reflector';
+        box(0,0,0,.94,.9,1,wood?finishes.oak:finishes.cloth,wood?'oak':'cloth');
+        for(const x of [-.485,.485])box(x,0,0,.03,1,1,finishes.dark);
+        if(subtype==='partition')for(const x of [-.16,.16])box(x,0,0,.016,.98,1,finishes.dark);
+        if(subtype==='freestanding')for(const x of [-.32,.32])box(x,0,0,.14,1,.045,finishes.dark);
     }else if(subtype==='bookshelf'){
-        box(0,-.47,0,1,.06,1,trim);
-        for(const x of [-.475,.475])box(x,0,0,.05,1,1);
-        for(let i=0;i<=5;i++)box(0,0,.193*i,.9,1,.035);
-    }else if(subtype==='cabinet'){
-        box(0,-.04,0,1,.92,1,trim);
-        for(const side of [-1,1]){
-            box(side*.25,.45,.02,.48,.06,.96);
-            box(side*.06,.49,.45,.025,.02,.14,trim);
+        box(0,-.47,0,1,.06,1,finishes.dark);
+        for(const x of [-.475,.475])box(x,0,0,.05,1,1,finishes.oak,'oak');
+        for(let i=0;i<=5;i++)box(0,0,.193*i,.9,1,.035,finishes.oak,'oak');
+        const spines=['#556a75','#aa6145','#c19b6b','#3b5557','#b8ac96']; // theme-allow: Fixed book spine colors represent the books on the shelf.
+        for(let row=0;row<5;row++)for(let i=0;i<12-row%3;i++){
+            box(-.407+i*.071,.05,.035+.193*row,.066,.8,.11+.008*((3*i+row)%6),spines[(i+row*3)%5]);
         }
+    }else if(subtype==='cabinet'){
+        box(0,-.04,0,1,.92,1,finishes.dark);
+        for(const side of [-1,1]){
+            box(side*.25,.45,.02,.48,.06,.96,finishes.oak,'oak');
+            box(side*.06,.49,.45,.025,.02,.14,finishes.metal);
+        }
+    }else if(type==='curtain' && subtype==='thin' && neutral){
+        // A single sheet avoids blending the front and back of a closed box twice.
+        const face=entry.faces.find(f=>dot(f.normal,forward)>.99);
+        surfaces.push({face,color,front:entry});
     }else if(type==='curtain'||type==='diffuser'){
         const count=type==='curtain'?16:9;
         for(let i=0;i<count;i++){
             const d=type==='curtain'?(i%2?.55:1):.25+.75*((i*i)%11)/9;
-            box((i+.5)/count-.5,(d-1)/2,0,1/count,d,1,i%2?color:trim);
+            box((i+.5)/count-.5,(d-1)/2,0,1/count,d,1,i%2?color:trim,type);
         }
     }else{
-        for(const face of entry.faces)surfaces.push({face,color});
-        for(const face of objectDecoration(object,pose).faces)surfaces.push({face,color:trim});
+        for(const face of entry.faces){
+            const front=(type==='speaker'||type==='subwoofer') && dot(face.normal,forward)>.99;
+            const rug=type==='rug' && neutral && dot(face.normal,forward)>.99;
+            surfaces.push({face,color,front:front||rug?entry:null,fabric:['rug','panel','trap'].includes(type)});
+        }
     }
     return surfaces;
 }
@@ -259,8 +367,9 @@ export function drawScene(view) {
     const { session, projection, scene, context: ctx } = view;
     const { project, layout } = session, { entries, geometry, clip, openings } = scene;
     const accent = palette('accent'), muted = palette('text-muted'), text = palette('text-primary');
-    const wire = palette('graph-grid-strong'), wallColor = palette('surface-22');
+    const wire = palette('graph-grid-strong');
     const proj = projection.project, in3D = view.type === '3d', roomTab = session.tab === 'room';
+    const layoutPlan=view.type==='plan' && !roomTab && view.results.overlay==='layout';
     const near=projection.nearPlane,visible=p=>!near||projection.inFront(p);
     const segment=(a,b)=>near?projection.clipSegment(a,b):[a,b];
     view.handles = [];
@@ -290,12 +399,17 @@ export function drawScene(view) {
             ctx.beginPath(); ctx.arc(p.x, p.y, size, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
         } else { ctx.fillRect(p.x - size, p.y - size, size * 2, size * 2); ctx.strokeRect(p.x - size, p.y - size, size * 2, size * 2); }
     };
-    function dimension(a, b, value, name='') {
+    function dimension(a, b, value, name='', stroke=muted) {
         const clipped=segment(a,b);
         if(!clipped)return;
         const [pa,pb]=clipped.map(proj);
         if (screenDistance(pa, pb) < 9) return;
-        ctx.setLineDash([3, 3]); line(a, b, muted); ctx.setLineDash([]);
+        if(layoutPlan && !name){
+            const inset=11/screenDistance(pa,pb);
+            if(inset<.5)line(mix(a,b,inset),mix(b,a,inset),stroke);
+        }else{
+            ctx.setLineDash([3,3]);line(a,b,stroke);ctx.setLineDash([]);
+        }
         dimensionLabels.push({...midScreen(pa,pb),strength:name?2:1,color:text,text:(name?name+' · ':'')+dimText(value,project.unit)});
     }
     const sourceColor = object => {
@@ -310,13 +424,14 @@ export function drawScene(view) {
     const emphasized=sel=>sel && (sameRoomPart(sel,view.hover?.selection)||sameRoomPart(sel,session.roomSelection));
     if (in3D) {
         const tinted=new Set(targets?.faces.filter(f=>emphasized(f.selection)).map(f=>f.id));
-        view.gl.render(projection, [...geometry.faces.map(face => ({ face, shell: true,color:tinted.has(face.id)?accent:wallColor })),
+        view.gl.render(projection, [...geometry.faces.flatMap(face=>nearFace(face,projection)?[]:
+            roomSurfaces(project.room,face,tinted.has(face.id),accent)),
             ...entries.flatMap(e=>{
                 const active=isActive(e.placement);
                 const selected=!roomTab && session.selection.includes(e.object.id);
                 const color=invalid(e)?palette('danger'):selected?accent:sourceColor(e.object);
-                return previewSurfaces(e,active?color:palette('surface-14'),projection.eye);
-            })]);
+                return previewSurfaces(e,active?color:palette('surface-14'),projection.eye,active&&!invalid(e)&&!selected);
+            })],scene);
     } else if(targets) {
         for(const f of targets.faces.slice().sort((a,b)=>proj(b.center).depth-proj(a.center).depth)) {
             ctx.globalAlpha=emphasized(f.selection) ? .32 : 1;
@@ -334,26 +449,40 @@ export function drawScene(view) {
     if (!['layout','reflections'].includes(view.results.overlay)) drawMap(view);
     if(session.grid && !in3D)drawGrid(ctx,projection,session.grid);
     ctx.lineWidth = 1;
-    for (const face of targets?[]:geometry.faces) {
+    for (const face of targets||in3D?[]:geometry.faces) {
         const { visible, cut } = clip(face.vertices);
-        ctx.globalAlpha = in3D && nearFace(face, projection) ? 0.25 : 0.8;
-        path(visible, wire, false, true);
+        ctx.globalAlpha = 0.8;
+        if(layoutPlan && face.normal.z<-.99){
+            ctx.lineWidth=4;
+            path(visible,wire,false,true);
+            ctx.lineWidth=1;
+        }else path(visible,wire,false,true);
         if (cut.length >= 2) { ctx.lineWidth = 2.5; path(cut, text); ctx.lineWidth = 1; }
     }
     ctx.globalAlpha = 1;
+    if(in3D&&!targets){
+        const hidden=new Set(geometry.faces.filter(f=>nearFace(f,projection)).map(f=>f.id));
+        ctx.globalAlpha=.38;
+        for(const edge of geometry.edges){
+            if(edge.faces.every(id=>hidden.has(id)))continue;
+            line(edge.a,edge.b,wire);
+        }
+        ctx.globalAlpha=1;
+    }
     if(view.type==='plan'){
         const origin=proj(point());
         paintPath(ctx,[{x:origin.x-4,y:origin.y},{x:origin.x+4,y:origin.y}],muted);
         paintPath(ctx,[{x:origin.x,y:origin.y-4},{x:origin.x,y:origin.y+4}],muted);
     }
-    for (const o of targets?[]:openings) {
+    for (const o of targets||in3D?[]:openings) {
         ctx.setLineDash([4, 3]); path(clip(o.vertices).visible, palette('warning'), false, true); ctx.setLineDash([]);
     }
     for (const entry of (view.type==='ceiling'?[]:entries.slice()).sort((a, b) => proj(b.center).depth - proj(a.center).depth)) {
         const selected = !roomTab && session.selection.includes(entry.object.id);
         const active=isActive(entry.placement), rug=entry.object.type==='rug';
         const outline=invalid(entry)||entry.object.type==='exclusion'?palette('danger'):selected?accent:muted;
-        if(in3D && ['seat','furniture','curtain','diffuser'].includes(entry.object.type))continue;
+        if(in3D && (['seat','furniture','curtain','diffuser','panel'].includes(entry.object.type) ||
+            entry.object.subtype==='tatami'))continue;
         const reference=roomTab&&!in3D;
         let any = false;
         for (const face of entry.faces) {
@@ -364,11 +493,17 @@ export function drawScene(view) {
             any = true;
             if (!in3D && active) {
                 ctx.globalAlpha=rug || reference ? .15 : view.results.map ? .25 : selected ? .9 : .65;
-                path(visible,sourceColor(entry.object),true,true);
+                const color=sourceColor(entry.object);
+                if(layoutPlan){
+                    ctx.save();
+                    ctx.shadowColor=palette('graph-base');ctx.shadowBlur=10;ctx.shadowOffsetY=4;
+                    path(visible,color,true,true);
+                    ctx.restore();
+                }else path(visible,color,true,true);
             }
             ctx.globalAlpha=reference?.3:!active?.55:1;
             if(!active)ctx.setLineDash([4,3]);
-            path(visible,outline,false,true);
+            if(!in3D||selected||invalid(entry)||!active||entry.object.type==='exclusion')path(visible,outline,false,true);
             if(!active)ctx.setLineDash([]);
             ctx.globalAlpha=1;
         }
@@ -376,17 +511,26 @@ export function drawScene(view) {
         if(view.type==='plan' && active && !reference){
             const decoration=objectDecoration(entry.object,entry.pose);
             ctx.globalAlpha=.75;
-            for(const stroke of decoration.strokes)path(stroke,text);
+            for(const stroke of decoration)path(stroke,text);
             ctx.globalAlpha=1;
         }
         const name = entry.object.channel || (entry.object.type === 'seat' ? '◎' : null);
         if (name&&!reference&&visible(entry.center)) {
             const p=proj(entry.center);
-            if(in3D && entry.object.channel){
-                const top=entry.corners.filter(visible).map(c=>proj(c).y);
-                if(top.length)p.y=Math.min(...top)-10;
-            }
-            label(ctx,p,name,text);
+            if((in3D||layoutPlan) && entry.object.channel){
+                if(in3D){
+                    const top=entry.corners.filter(visible).map(c=>proj(c).y);
+                    if(top.length)p.y=Math.min(...top)-13;
+                }
+                const color=sourceColor(entry.object);
+                ctx.save();
+                ctx.beginPath();ctx.arc(p.x,p.y,9,0,2*Math.PI);
+                ctx.fillStyle=palette('graph-base');ctx.fill();
+                ctx.strokeStyle=color;ctx.lineWidth=1.6;ctx.stroke();
+                ctx.font='bold 11px Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+                ctx.fillStyle=text;ctx.fillText(name,p.x,p.y+.5);
+                ctx.restore();
+            }else label(ctx,p,name,text);
         }
     }
     const selection=roomTab?[]:entries.filter(entry=>session.selection.includes(entry.object.id));
@@ -413,13 +557,37 @@ export function drawScene(view) {
     } else if (view.results.overlay === 'layout' && !roomTab) {
         const active=entries.filter(e=>isActive(e.placement));
         const pair = active.filter(e => e.object.type === 'speaker'), seat = active.find(e => e.object.type === 'seat');
-        if (pair.length === 2 && seat) {
-            ctx.setLineDash([4, 5]); path([pair[0].center, seat.center, pair[1].center, pair[0].center], muted); ctx.setLineDash([]);
-            if (view.type === 'plan') {
-                for (const e of pair) dimension(e.center, seat.center, distance(e.center, seat.center));
+        if(in3D)for(const {pose,object,placement} of pair){
+            if(placement.kind!=='free'||placement.z<.05)continue;
+            const floor=add(pose,point(0,0,-placement.z));
+            const color=sourceColor(object);
+            ctx.save();
+            ctx.lineWidth=1.5;
+            ctx.setLineDash([2,3]);line(pose,floor,text);ctx.setLineDash([]);
+            const ring=Array.from({length:40},(_,i)=>add(floor,point(.18*Math.cos(i*Math.PI/20),.18*Math.sin(i*Math.PI/20))));
+            ctx.globalAlpha=.24;path(ring,color,true,true);
+            ctx.globalAlpha=1;path(ring,color,false,true);
+            ctx.restore();
+        }
+        if (pair.length === 2 && seat && (!in3D || visible(seat.center))) {
+            if(layoutPlan){
+                const [a,b]=pair.map(e=>proj(e.center)),p=proj(seat.center);
+                const fill=ctx.createLinearGradient(a.x,a.y,b.x,b.y);
+                pair.forEach((e,i)=>fill.addColorStop(i,sourceColor(e.object)));
+                ctx.save();
+                ctx.globalAlpha=.14;
+                paintPath(ctx,[a,p,b],fill,true,true);
+                ctx.globalAlpha=.8;
+                ctx.lineWidth=1.5;
+                for(const e of pair)dimension(e.center,seat.center,distance(e.center,seat.center),'',sourceColor(e.object));
+                ctx.restore();
                 const angle = deg(Math.acos(Math.max(-1, Math.min(1, dot(unit(sub(pair[0].center, seat.center)),
                     unit(sub(pair[1].center, seat.center)))))));
-                const p = proj(seat.center); label(ctx, { x: p.x, y: p.y - 18 }, Math.round(angle) + '°', text);
+                const mid=midScreen(a,b);
+                const offset=Math.min(.8,40/Math.max(1,screenDistance(p,mid)));
+                label(ctx,{x:p.x+(mid.x-p.x)*offset,y:p.y+(mid.y-p.y)*offset},Math.round(angle)+'°',text);
+            }else{
+                ctx.setLineDash([4,5]);path([pair[0].center,seat.center,pair[1].center,pair[0].center],muted);ctx.setLineDash([]);
             }
         }
     }
@@ -465,6 +633,7 @@ export function drawScene(view) {
         for(const edge of targets.lines) {
             const {selection}=edge,ridge=selection.kind==='ridge',opening=selection.kind==='opening';
             const active=emphasized(selection);
+            if(in3D && opening && !active)continue;
             ctx.lineWidth=active?3:edge.cut?2.5:1.5;
             if(opening||ridge)ctx.setLineDash([5,3]);
             line(edge.a,edge.b,active||ridge?accent:opening?palette('warning'):wire);
@@ -515,12 +684,17 @@ export function drawScene(view) {
                 }
             }
             if (object.type !== 'seat' && ['face','free'].includes(e.placement.kind)) {
-                const rings=e.placement.kind==='face'?[[pose.axes[0],pose.axes[2],'angle']]:
-                    [[axisX,axisY,'yaw'], ...(suitableForTilt(object) ? [[pose.axes[1],pose.axes[2],'pitch']] : [])];
+                const rings=e.placement.kind==='face'?[[pose.axes[0],pose.axes[2],'angle']]:[[axisX,axisY,'yaw']];
+                if(e.placement.kind==='free' && suitableForTilt(object)) {
+                    const [,forward,up]=axesFor(pose.yaw,pose.pitch);
+                    rings.push([forward,up,'pitch']);
+                    if(object.type==='furniture') rings.push([pose.axes[2],pose.axes[0],'roll']);
+                }
                 for (const [a,b,rotation] of rings) {
+                    const rotationAxis=rotation==='angle'?null:cross(a,b);
                     const ring = Array.from({ length: 41 }, (_,i) => circlePoint(center,a,b,i*9,45/projection.pixels));
                     path(ring,accent);
-                    for (const world of ring.slice(0,-1).filter(visible)) view.handles.unshift({ mode:'rotate', id:object.id, rotation,
+                    for (const world of ring.slice(0,-1).filter(visible)) view.handles.unshift({ mode:'rotate', id:object.id, rotation, rotationAxis,
                         world,screen:proj(world),radius:4 });
                 }
             }

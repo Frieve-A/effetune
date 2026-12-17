@@ -239,7 +239,8 @@ final class UpnpRenderer implements NetworkOutput.Device {
                 "xmlns:et=\"urn:effetune-org:metadata-1-0\"><item id=\"effetune-network-output\" parentID=\"0\" restricted=\"1\">" +
                 "<dc:title>EffeTune</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class>" +
                 "<et:streamKind>live-pcm-v1</et:streamKind><res protocolInfo=\"http-get:*:" + mime + ":" +
-                NetworkStreamServer.FEATURES + "\">" + stream.url + "</res></item></DIDL-Lite>";
+                NetworkStreamServer.FEATURES + "\" sampleFrequency=\"" + stream.rate + "\" bitsPerSample=\"" +
+                stream.bits + "\" nrAudioChannels=\"2\">" + stream.url + "</res></item></DIDL-Lite>";
         if (stream.closed) return;
         soap(transport, "SetAVTransportURI", "InstanceID", "0", "CurrentURI", stream.url, "CurrentURIMetaData", didl);
         try {

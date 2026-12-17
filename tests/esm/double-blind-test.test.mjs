@@ -656,7 +656,7 @@ test('Browser roundtrip preserves a running test and suspends hidden sample and 
     const ui = h.uiManager;
     ui.doubleBlindTest = h.dbt;
     for (const method of ['getDoubleBlindTest', 'startDoubleBlindTest', 'isDoubleBlindActive',
-      'showBrowserView', 'showEffectPipelineView', 'updateViewSwitchButtons',
+      'showBrowserView', 'showEffectPipelineView', 'cancelPendingVisualizerOpen', 'updateViewSwitchButtons',
       'updateEffectPipelineVisibility', 'isEffectPipelineHidden', 'reportVisualizerFeedAllowed', 'hideLibraryView',
       'hideLibraryRecoveryShell']) {
       ui[method] = UIManager.prototype[method];

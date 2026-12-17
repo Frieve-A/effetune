@@ -1,11 +1,11 @@
 {
   "abiVersion": 1,
-  "sourceDigest": "sha256:03d9948b2af21ee54706707a828b6c5e585596d21e380a6ec970f206428f3af4",
+  "sourceDigest": "sha256:c25c4f1e24d8bb434b9dbd59671c20fed64535fb10bb6a741b07b265c67d9107",
   "emsdkVersion": "6.0.13",
   "g726PerformanceInput": {
     "contract": "g726-production-performance-input-sha256-v2",
     "hashAlgorithm": "SHA-256 over the contract and ordered UTF-8 components as id\\0content\\0; CRLF and CR normalize to LF",
-    "digest": "sha256:fe75c25e6ec04a5c77fedfb51f98c5b92219db88648d9ea47b74638f9b071609",
+    "digest": "sha256:8a46fdd94bfda8c04f707a34e117a5086fea8b55cf41d918008db0fdd07495d4",
     "inputs": [
       {
         "id": "dsp/core/abi.cpp",
@@ -35,7 +35,7 @@
       {
         "id": "dsp/core/engine.cpp",
         "kind": "file",
-        "sha256": "sha256:73e6ee4b095b6789017a93c4f8a0196bcc87fe3b439c554f74338b31a98f4c50"
+        "sha256": "sha256:f9d4cb8a18b2260560853a75d77d4a02d2eafc6658cce20c937622e75dbfd067"
       },
       {
         "id": "dsp/core/engine.h",
@@ -95,7 +95,7 @@
       {
         "id": "dsp/include/effetune/kernel.h",
         "kind": "file",
-        "sha256": "sha256:00f5f69e88bdb5e3e31192ea07be44553b0662e94e6fd5b20e410e00c5f59ebe"
+        "sha256": "sha256:cf820e96942d461ded07eab7e7eab17f4c29b4841341c870e212a0583c37a56f"
       },
       {
         "id": "dsp/include/effetune/telemetry.h",
@@ -130,7 +130,7 @@
       {
         "id": "js/audio/dsp-engine-binding.js",
         "kind": "file",
-        "sha256": "sha256:e88ef453d2b3f1948e470b319207faad4d0d5cb688d131bec359be74d8df9807"
+        "sha256": "sha256:808d5babb4d3fd82460ee156cc650fe3f0331cc8c5d00589dc4ab8477ba4ade5"
       },
       {
         "id": "production-build#g726-resolved-authority",
@@ -145,7 +145,7 @@
       {
         "id": "tools/dsp-parity/cases.mjs",
         "kind": "file",
-        "sha256": "sha256:6648f94de566a4c2a4560a222a3957892d890e92ef79dd660a1e0b91ee2bbf02"
+        "sha256": "sha256:bfcc04b7f6a459e1ab32b655de917d78ce2d76413ddea0c519f332c5114a5e25"
       },
       {
         "id": "tools/dsp-parity/g726-cpu-gate.mjs",
@@ -160,12 +160,12 @@
       {
         "id": "tools/dsp-parity/runners.mjs",
         "kind": "file",
-        "sha256": "sha256:993d99ffda81dd89ffa315e7e2853420b6d17691f42c64e2b2cbe070f2dd6238"
+        "sha256": "sha256:45feb223267549c2519b72fecafe7d2c23d10ad27bab062b0bcd3781dcf81fe0"
       },
       {
         "id": "tools/dsp-parity/stimuli.mjs",
         "kind": "file",
-        "sha256": "sha256:76bbda8364561341df8df263cc2b69f3eedb6b2614f4f77a48ed3c75ebe816a3"
+        "sha256": "sha256:c0e7257b38c25ad688ef16d5abf89eb99d82faa5ed7c6bfdffc2a5e19118e696"
       }
     ],
     "registryEntry": "EFFETUNE_PLUGIN(G726ADPCMSimulatorPlugin,lofi/g726_adpcm_simulator)",
@@ -497,7 +497,7 @@
     },
     {
       "name": "MultiChannelPanelPlugin",
-      "hash": 2638026937,
+      "hash": 3555276483,
       "byteCapacity": 0,
       "assets": []
     },
@@ -910,7 +910,13 @@
     },
     {
       "name": "JustIntonationPlugin",
-      "hash": 2735695003,
+      "hash": 2272102104,
+      "byteCapacity": 0,
+      "assets": []
+    },
+    {
+      "name": "ModeSwapPlugin",
+      "hash": 852143359,
       "byteCapacity": 0,
       "assets": []
     },
@@ -935,6 +941,12 @@
     {
       "name": "RotarySpeakerPlugin",
       "hash": 1430720979,
+      "byteCapacity": 0,
+      "assets": []
+    },
+    {
+      "name": "SwingPlugin",
+      "hash": 932146906,
       "byteCapacity": 0,
       "assets": []
     },
@@ -1069,6 +1081,19 @@
       ]
     },
     {
+      "name": "RoomTuningReverbPlugin",
+      "hash": 2529061658,
+      "byteCapacity": 0,
+      "assets": [
+        {
+          "slot": 0,
+          "format": "ET_ASSET_F32_MULTICH",
+          "capacity": "32 MiB convolution cap",
+          "byteCapacity": 33554432
+        }
+      ]
+    },
+    {
       "name": "RSReverbPlugin",
       "hash": 3284023116,
       "byteCapacity": 0,
@@ -1178,6 +1203,19 @@
       "assets": []
     },
     {
+      "name": "SpeakerVirtualizerPlugin",
+      "hash": 1033639474,
+      "byteCapacity": 0,
+      "assets": [
+        {
+          "slot": 0,
+          "format": "ET_ASSET_F32_MULTICH",
+          "capacity": "32 MiB convolution cap",
+          "byteCapacity": 33554432
+        }
+      ]
+    },
+    {
       "name": "StereoBlendPlugin",
       "hash": 648556109,
       "byteCapacity": 0,
@@ -1185,7 +1223,7 @@
     }
   ],
   "sizes": {
-    "baseline": 5204221,
-    "simd": 5466700
+    "baseline": 5330014,
+    "simd": 5595618
   }
 }

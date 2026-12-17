@@ -2217,7 +2217,7 @@ test('Android packs skipped and display-only effects with the desktop configure 
     const unsupported = byId(prepareAndroidPipeline(pipeline, { sampleRate: 32000 }));
     assert.deepEqual([unsupported.get(1).skip, unsupported.get(1).reason, unsupported.get(1).parameterValues],
         [true, 'unsupportedSampleRate', []]);
-    assert.deepEqual([unsupported.get(5).skip, unsupported.get(5).reason], [true, 'wasmUnavailable']);
+    assert.deepEqual([unsupported.get(5).skip, unsupported.get(5).reason], [true, 'nativeUnavailable']);
     assert.equal(unsupported.get(2).displayOnly, false, 'an analyzer feeding SFZ Note Player keeps processing');
     assert.equal(unsupported.get(4).displayOnly, true);
     const supported = byId(prepareAndroidPipeline(pipeline, { sampleRate: 48000, masterBypass: true }));

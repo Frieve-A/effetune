@@ -219,6 +219,7 @@ class OpenHomeMediaGateway {
       }
       if (live) {
         headers.accept = LIVE_PCM_TYPE;
+        headers['x-effetune-live-format'] = 'variable';
       } else if (typeof clientRequest.headers?.accept === 'string' && clientRequest.headers.accept !== LIVE_PCM_TYPE) {
         headers.accept = clientRequest.headers.accept.slice(0, 512);
       }
@@ -267,6 +268,8 @@ class OpenHomeMediaGateway {
           context.liveConnection = connection;
           context.registration.liveConnection = connection;
           clientResponse.setHeader(LIVE_CONNECTION_HEADER, id);
+          const format = upstreamResponse.headers['x-effetune-live-format'];
+          if (format) clientResponse.setHeader('X-EffeTune-Live-Format', format);
         }
         setCorsHeaders(clientResponse);
         if (context.liveConnection) clientResponse.flushHeaders();
@@ -498,8 +501,9 @@ function readToken(requestUrl) {
 
 function setCorsHeaders(response) {
   response.setHeader('Access-Control-Allow-Origin', '*');
+  const formatHeader = response.hasHeader?.('X-EffeTune-Live-Format') ? ', X-EffeTune-Live-Format' : '';
   const liveHeader = response.hasHeader?.(LIVE_CONNECTION_HEADER) ? `, ${LIVE_CONNECTION_HEADER}` : '';
-  response.setHeader('Access-Control-Expose-Headers', `Accept-Ranges, Content-Length, Content-Range, Content-Type${liveHeader}`);
+  response.setHeader('Access-Control-Expose-Headers', `Accept-Ranges, Content-Length, Content-Range, Content-Type${liveHeader}${formatHeader}`);
 }
 
 function sendPlainError(response, statusCode) {

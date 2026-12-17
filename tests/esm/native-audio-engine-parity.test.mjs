@@ -63,8 +63,10 @@ function firReplacementCases() {
   const mono = { channels: 2, filters: 1, taps: 257, tap: 64, topology: IR_ASSET_TOPOLOGY.mono };
   const cases = ['FiveBandFIRPEQPlugin', 'GroupDelayEqPlugin', 'GroupDelayPEQPlugin', 'HeadphoneEQPlugin', 'RoomEqPlugin']
     .map(type => ({ ...mono, type }));
-  cases.push({ type: 'CrosstalkCancellationPlugin', channels: 2, filters: 4, taps: 65, tap: 8,
-    topology: IR_ASSET_TOPOLOGY.trueStereo, parameters: { st: 100 } });
+  for (const type of ['CrosstalkCancellationPlugin', 'SpeakerVirtualizerPlugin']) {
+    cases.push({ type, channels: 2, filters: 4, taps: 65, tap: 8,
+      topology: IR_ASSET_TOPOLOGY.trueStereo, parameters: { st: 100 } });
+  }
   cases.push({ type: 'FIRCrossoverPlugin', channels: 4, filters: 2, taps: 257, tap: 64,
     topology: IR_ASSET_TOPOLOGY.matrix, inputs: 2, paths: [[0,0,0], [1,1,0], [0,2,1], [1,3,1]] });
   cases.push({ type: 'BassManagementPlugin', channels: 4, filters: 1, taps: 8192, tap: 4096,

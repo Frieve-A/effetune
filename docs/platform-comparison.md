@@ -32,6 +32,7 @@ features:
   url-presets: Switch presets by website
   system-audio: Capture Windows system audio
   app-audio: Capture audio from one Mac app
+  dpad: Navigate menus and controls with arrow keys or a remote’s directional pad
   pipeline: Build effect chains
   multichannel: Multichannel processing and output
   fir-room-eq: Use a measured response with Room EQ
@@ -41,6 +42,8 @@ features:
   resampling-quality: Resampling quality
   exclusive: Exclusive WASAPI output
   acoustic: Measure speakers with a microphone
+  room-tuning: Room Tuning
+  vibration: Measure vibration with a phone
   benchmark-native: Benchmark native DSP in the app
   offline: Process audio files in batches
   presets: Back up and restore app presets
@@ -58,6 +61,7 @@ notes:
   fir-room-eq: The extension can import a measurement. For the DSP Library, supply a prepared correction impulse response.
   visualizer: The extension shows the audio visualization without track information or cover art.
   audio-unit: On iOS, install an app that provides an AUv3 effect or instrument. Each plug-in can use one or two channels.
+  vibration: Recording requires a phone with a motion sensor. The phone’s web browser cannot detect vibrations as small as the Android app can. A computer can play the test tones and compare imported results.
   offline: Keep the Android app or iOS development build in the foreground while processing files. The DSP Library includes a Python command-line tool for batch processing.
   receive: On iOS, allow local network access. Automatic discovery requires a build signed for multicast. With a compatible controller, you can also enter the device description URL manually.
   airplay: Network discovery requires Bonjour or Avahi. On iOS, use the system output picker to send audio to AirPlay speakers. The iOS app cannot receive AirPlay audio.
@@ -71,6 +75,10 @@ effect_notes:
   measurement: Import the measurement in the extension. With the DSP Library, provide the prepared correction data.
   distortion: Import a compatible speaker distortion measurement to use Distortion Correction in the extension.
   just-intonation: Use a processing rate of 48 or 96 kHz. In the app, choose the default Stereo routing (also works with mono output) or a stereo pair. All and individual channel selections bypass the effect. In the DSP Library, use mono or stereo audio, or select a stereo pair on a multichannel bus.
+  mode-swap: Use mono audio or a stereo pair at 44.1, 48, 88.2, 96, 176.4, 192, 352.8, or 384 kHz.
+  swing: Use a processing rate of 44.1, 48, 88.2, 96, 176.4, or 192 kHz.
+  room-tuning-reverb: Use a stereo pair. The extension can play saved reverb but cannot generate it. Restore a backup containing the preset and its impulse response (IR).
+  speaker-virtualizer: Use a stereo pair at 44.1, 48, 88.2, 96, 176.4, or 192 kHz.
   bass-extender: Use a processing sample rate of 44.1, 48, 88.2, 96, 176.4, or 192 kHz. In the app, choose the default Stereo routing (also works with mono output) or a stereo pair. In the DSP Library, supply one or two input channels.
   soundfont-note: The extension cannot apply a preset with a selected instrument bank or stream the samples needed for normal SF2/SF3 playback.
   hosted-au: The iOS app hosts mono and stereo AUv3 effects and instruments.

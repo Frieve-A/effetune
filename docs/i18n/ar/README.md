@@ -191,7 +191,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 عند تشغيل تطبيق سطح المكتب لأول مرة، تفتح نافذته مكبّرة. وفي مرات التشغيل التالية، يستعيد التطبيق حجم النافذة وموضعها وحالة تكبيرها السابقة.
 
-عند التشغيل لأول مرة، تظهر جولة قصيرة توضّح أماكن تشغيل الموسيقى وإضافة المؤثرات وضبط الصوت. يمكنك فتحها مجددًا في أي وقت باختيار **جولة في التطبيق** من قائمة الإعدادات، أو من قائمة **مساعدة** في تطبيق سطح المكتب، أو عبر زر القائمة على الهاتف.
+عند التشغيل لأول مرة، تظهر جولة قصيرة توضّح أماكن تشغيل الموسيقى وإضافة المؤثرات وضبط الصوت. يمكنك فتحها مجددًا في أي وقت باختيار **جولة في التطبيق** من قائمة الإعدادات، أو من قائمة **مساعدة** في تطبيق سطح المكتب، أو عبر زر «المزيد» على الهاتف.
 
 ### بناء سلسلة التأثيرات الخاصة بك
 
@@ -208,7 +208,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
    - انقر مع Shift على تأثير Section لطي/توسيع جميع التأثيرات داخل ذلك القسم
    - انقر مع Shift على تأثيرات أخرى لطي/توسيع جميع التأثيرات باستثناء فئة Analyzer
    - انقر مع Ctrl لطي/توسيع جميع التأثيرات
-   - على الهاتف، افتح تبويب **المؤثرات** واختر **طي الكل** أو **توسيع الكل** من زر القائمة
+   - على الهاتف، افتح تبويب **المؤثرات** واختر **طي الكل** أو **توسيع الكل** من زر «المزيد»
 6. استخدم زر ON لتجاوز التأثيرات الفردية
 7. انقر على زر ? لفتح وثائقها التفصيلية في علامة تبويب جديدة
 8. قم بإزالة التأثيرات باستخدام زر ×
@@ -234,7 +234,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 يمكنك الاستمتاع بعروض مرئية تتفاعل مع الموسيقى التي تستمع إليها.
 
-افتح **Visualizer** من الشريط العلوي على الكمبيوتر، أو من تبويب **المشغّل** على الهاتف، أو من قائمة **عرض** في تطبيق سطح المكتب. اختر تخطيطًا مضمّنًا أو اختر **Edit** لترتيب الرسوم البيانية للصوت وصورة الغلاف ومعلومات المقطع. تُطبّق التغييرات فورًا وتُستعاد عند التشغيل التالي؛ ولحفظ نسخة باسم مخصّص، استخدم مربع حوار الإعدادات المسبقة. مرّر المؤشر فوق العرض أو اضغط عليه ثم اختر **⛶** لملء نافذة التطبيق. راجع [دليل Visualizer](visualizer.md) للتعرّف على خيارات التحرير والتأثيرات والعرض.
+افتح **Visualizer** من الشريط العلوي على الكمبيوتر، أو من تبويب **Visualizer** على الهاتف، أو من قائمة **عرض** في تطبيق سطح المكتب. اختر تخطيطًا مضمّنًا أو اختر **Edit** لترتيب الرسوم البيانية للصوت وصورة الغلاف ومعلومات المقطع. تُطبّق التغييرات فورًا وتُستعاد عند التشغيل التالي؛ ولحفظ نسخة باسم مخصّص، استخدم مربع حوار الإعدادات المسبقة. مرّر المؤشر فوق العرض أو اضغط عليه ثم اختر **⛶** لملء نافذة التطبيق. راجع [دليل Visualizer](visualizer.md) للتعرّف على خيارات التحرير والتأثيرات والعرض.
 
 ### استخدام الإعدادات المسبقة
 
@@ -397,6 +397,8 @@ EffeTune.exe --settings-name=Speakers
 
 قِس نظامك الصوتي بميكروفون لفحص استجابة التردد والاستجابة النبضية والتشوه والاضمحلال، وأنشئ معادل تصحيح يمكن استيراده إلى EffeTune؛ راجع [القياس الصوتي](measurement.md) و[دليل Pipeline Analyzer](pipeline-analyzer.md).
 
+استخدم مستشعر حركة في الهاتف لقياس اهتزاز سماعة أو رف ومقارنة النتائج قبل تركيب قواعد عازلة وبعده.
+
 ### ضبط صوتيات الغرفة
 
 قبل نقل السماعات أو المقاعد، قارن الترتيبات والمعالجات باستخدام [ضبط صوتيات الغرفة](room-tuning.md).
@@ -549,10 +551,12 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Doppler Distortion | يحاكي تغيرات طبيعية ديناميكية في الصوت ناتجة عن حركات طفيفة في مخروط السماعة | [تفاصيل](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | ينقل الترددات أو يطبق Ring Mod أو إزاحة Barber-pole | [تفاصيل](plugins/modulation.md#frequency-shifter) |
 | Modulation | Just Intonation | يقرّب النغمات في تسجيلات التمرين ومصاحبات MIDI من الضبط بنسب ترددية بسيطة | [تفاصيل](plugins/modulation.md#just-intonation) |
+| Modulation | Mode Swap | يتيح سماع التسجيل نفسه في السلم الكبير والصغير | [تفاصيل](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | ينشئ قممًا وفجوات متحركة بمسح Classic أو Barber-pole | [تفاصيل](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | يرفع أو يخفض درجة الموسيقى من دون تغيير السرعة | [تفاصيل](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | يرفع أو يخفض الدرجة مع آثار طور أقل للاستماع الدقيق | [تفاصيل](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | يجمع الحركة المستقلة للبوق والأسطوانة | [تفاصيل](plugins/modulation.md#rotary-speaker) |
+| Modulation | Swing | يقدّم الأصوات الواقعة بين النبضات أو يؤخّرها مع الحفاظ على طبقة الصوت | [تفاصيل](plugins/modulation.md#swing) |
 | Modulation | Tremolo | تأثير تضمين يعتمد على مستوى الصوت | [تفاصيل](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | يضيف تمايلًا لطيفًا في الدرجة بطابع الشريط أو الأسطوانة | [تفاصيل](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | يتعلم توقع الصوت لاستخراج الباقي أو إنشاء رنين يتطور مع الوقت | [تفاصيل](plugins/resonator.md#adaptive-prediction) |
@@ -566,6 +570,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Reverb | Dattorro Plate Reverb | صدى plate كلاسيكي مبني على خوارزمية Dattorro | [تفاصيل](plugins/reverb.md#dattorro-plate-reverb) |
 | Reverb | FDN Reverb | صدى Feedback Delay Network بنسيج صدى غني وكثيف | [تفاصيل](plugins/reverb.md#fdn-reverb) |
 | Reverb | IR Reverb | صدى التفاف يستخدم استجابات نبضية مستوردة للغرف والمعدات | [تفاصيل](plugins/reverb.md#ir-reverb) |
+| Reverb | Room Tuning Reverb | استمع إلى الصدى المتوقع عند المقعد الرئيسي في غرفة محفوظة | [تفاصيل](plugins/reverb.md#room-tuning-reverb) |
 | Reverb | RS Reverb | صدى random scattering بانتشار طبيعي | [تفاصيل](plugins/reverb.md#rs-reverb) |
 | Saturation | Bandwidth Extender | يولّد محتوى عالي التردد فوق تردد قطع مكتشف أو محدد | [تفاصيل](plugins/saturation.md#bandwidth-extender) |
 | Saturation | Bass Extender | يولّد جهيرًا أخفض بأوكتاف من محتوى منخفض التردد مناسب | [تفاصيل](plugins/saturation.md#bass-extender) |
@@ -583,6 +588,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial | Multiband Balance | تحكم خماسي النطاق في توازن الستيريو حسب التردد | [تفاصيل](plugins/spatial.md#multiband-balance) |
 | Spatial | Phase Select EQ | يعزز أو يخفض مكونات التردد المحددة حسب فرق الطور بين L/R وBalance | [تفاصيل](plugins/spatial.md#phase-select-eq) |
 | Spatial | Spatial Mapper | يفصل الصوت إلى Direct وDiffuse وResidual لتوجيه مرن متعدد القنوات | [تفاصيل](plugins/spatial.md#spatial-mapper) |
+| Spatial | Speaker Virtualizer | يحاكي عبر سماعات الرأس صوت مكبّري ستيريو أمامك | [تفاصيل](plugins/spatial.md#speaker-virtualizer) |
 | Spatial | Stereo Blend | يتحكم في عرض الستيريو من ستيريو معكوس القطبية مرورًا بـ mono وصولًا إلى ستيريو معزز | [تفاصيل](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (المكونات الإضافية المثبّتة) | يشغّل مؤثرات VST 3 وآلات VST 3 المثبّتة مع برنامج تشغيل صوت أصلي في تطبيق سطح المكتب. VST is a registered trademark of Steinberg Media Technologies GmbH. | [تفاصيل](vst3.md) |
 | Others | Distortion Correction | يقلل تشوه سماعاتك الخاصة باستخدام قياس يُجرى في EffeTune | [تفاصيل](plugins/others.md#distortion-correction) |

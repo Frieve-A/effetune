@@ -6,11 +6,13 @@ import { holdAndroidScreenOn } from '../../../js/android/bridge.js';
 
 import dataStorage from '../dataStorage.js';
 import i18n from '../i18n.js';
+import { absoluteOnsetMilliseconds, detectInvertedChannels } from '../channel-alignment.js';
 import { channelDisplayLabel, INDIVIDUAL_CHANNELS, selectionFromConfig } from '../audio-utils/channel-selection.js';
 import {
     collectPointIrKeyIds,
     collectStoredIrKeyIds,
     isMultiChannelMeasurement,
+    measurementKind,
     recalculateAverages,
     resolveResponseSweepBand
 } from '../measurement-model.js';
@@ -47,22 +49,6 @@ export function hasDesignableChannelResponses(measurement) {
         return Array.isArray(response?.averageFrequencyResponse) &&
             response.averageFrequencyResponse.length > 0;
     });
-}
-
-/**
- * Absolute onset of a stored impulse response, measured from the scheduled
- * playback frame. trimStartSamples anchors the trimmed data to that reference,
- * so the sum is the round-trip path latency and is comparable across channels
- * and across measurements. The anchor is negative when the trimmed data starts
- * before the scheduled playback frame.
- * @param {Object} ir - Impulse response metadata from the measurement record
- * @returns {number|null} Onset in milliseconds, or null when unavailable
- */
-function absoluteOnsetMilliseconds(ir) {
-    if (!Number.isFinite(ir?.sampleRate) || ir.sampleRate <= 0) return null;
-    if (!Number.isSafeInteger(ir.onsetIndex) || ir.onsetIndex < 0) return null;
-    if (!Number.isSafeInteger(ir.trimStartSamples)) return null;
-    return (ir.trimStartSamples + ir.onsetIndex) * 1000 / ir.sampleRate;
 }
 
 class MeasurementDisplay {
@@ -136,7 +122,9 @@ class MeasurementDisplay {
             controls.appendChild(deleteBtn);
             
             header.appendChild(nameSpan);
-            const badgeText = measurement.speakerModel ? ['label:speakerDistortionBadge', 'Distortion']
+            const kind = measurementKind(measurement);
+            const badgeText = kind === 'vibration' ? ['title:vibration', 'Vibration']
+                : kind === 'distortion' ? ['label:speakerDistortionBadge', 'Distortion']
                 : measurement.effectPipeline ? ['label:effectPipelineBadge', 'Pipeline'] : null;
             if (badgeText) {
                 const [key, fallback] = badgeText;
@@ -153,7 +141,7 @@ class MeasurementDisplay {
             
             li.appendChild(header);
             li.appendChild(dateSpan);
-            li.appendChild(previewGraph);
+            if (kind !== 'vibration') li.appendChild(previewGraph);
             
             li.addEventListener('click', () => {
                 this.uiManager.selectMeasurement(measurement.id);
@@ -162,10 +150,10 @@ class MeasurementDisplay {
             listElement.appendChild(li);
             
             // Draw preview graph if data is available
-            if (measurement.speakerModel) {
+            if (kind === 'distortion') {
                 this.uiManager.graphRenderer.drawPreviewGraph(previewGraph,
                     distortionPreviewCurve(measurement.speakerModel), DISTORTION_FRAME);
-            } else if (measurement.averageFrequencyResponse) {
+            } else if (kind === 'frequency' && measurement.averageFrequencyResponse) {
                 this.uiManager.graphRenderer.drawPreviewGraph(previewGraph, measurement.averageFrequencyResponse);
             }
         });
@@ -179,14 +167,14 @@ class MeasurementDisplay {
      * Update the UI highlighting for the selected measurement
      */
     updateSelectedMeasurementHighlight() {
-        if (!this.uiManager.selectedMeasurementId) return;
-        
         // First remove selected class from all items
         const allItems = document.querySelectorAll('.measurement-item');
         allItems.forEach(item => {
             item.classList.remove('selected');
         });
-        
+
+        if (!this.uiManager.selectedMeasurementId) return;
+
         // Then add it to the correct item
         const selectedItems = document.querySelectorAll(`.measurement-item[data-id="${this.uiManager.selectedMeasurementId}"]`);
         selectedItems.forEach(item => {
@@ -222,9 +210,10 @@ class MeasurementDisplay {
     /**
      * Select a measurement and display its details
      * @param {string} id - Measurement ID to select
+     * @param {object} [options] - Whether to open the results screen
      * @returns {boolean} Whether the selection was successful
      */
-    async selectMeasurement(id) {
+    async selectMeasurement(id, { showResults = true } = {}) {
         // Check for unsaved changes
         if (this.uiManager.hasUnsavedChanges) {
             this.uiManager.dialogController.showConfirmation(
@@ -233,7 +222,7 @@ class MeasurementDisplay {
             );
             this.uiManager.pendingAction = () => {
                 this.uiManager.rollbackMeasurementChanges();
-                this.selectMeasurement(id);
+                this.selectMeasurement(id, { showResults });
             };
             return false;
         }
@@ -244,13 +233,9 @@ class MeasurementDisplay {
         // Update UI to highlight the selected measurement
         this.updateSelectedMeasurementHighlight();
         
-        // First show the results screen immediately
-        this.uiManager.showScreen('resultsDisplayScreen');
+        if (showResults) this.uiManager.showScreen('resultsDisplayScreen');
         
-        // Display basic measurement details, but without PEQ calculation yet
-        this.displayMeasurementDetails(id, true);
-        
-        this.uiManager.correctionHandler.requestCorrectionUpdate();
+        this.displayMeasurementDetails(id);
         
         // Clear unsaved changes flags
         this.uiManager.hasUnsavedChanges = false;
@@ -259,9 +244,9 @@ class MeasurementDisplay {
     }
 
     /** Restores the saved result view or the empty state after the displayed result is removed. */
-    async selectLatestMeasurement() {
+    async selectLatestMeasurement(options) {
         const latest = dataStorage.getLatestMeasurement();
-        if (latest) return this.selectMeasurement(latest.id);
+        if (latest) return this.selectMeasurement(latest.id, options);
         this.uiManager.selectedMeasurementId = null;
         document.getElementById('noMeasurementMessage').style.display = 'block';
         document.getElementById('measurementResults').style.display = 'none';
@@ -283,6 +268,10 @@ class MeasurementDisplay {
         document.getElementById('noMeasurementMessage').style.display = 'none';
         document.getElementById('measurementResults').style.display = 'block';
         document.getElementById('editActions').style.display = 'none';
+        if (measurementKind(measurement) !== 'frequency') {
+            this.uiManager.updateResultsGraph();
+            return;
+        }
         
         // Update title
         this.showResultTitle(measurement);
@@ -341,6 +330,7 @@ class MeasurementDisplay {
 
         this.updateChannelFilter(measurement);
         this.uiManager.correctionHandler.syncCorrectionAvailability(measurement);
+        this.preparePanelPolarity(measurement);
 
         // Loading a measurement resets the Frequency target independently of the active analysis tab.
         this.selectedPointIndex = 'all';
@@ -658,14 +648,44 @@ class MeasurementDisplay {
         this.uiManager.updateResultsGraph(index);
     }
 
+    // Read saved IRs before the click so browser clipboard writes keep user activation.
+    async preparePanelPolarity(measurement) {
+        const button = document.getElementById('copyMultiChannelPanelBtn');
+        if (!button || button.hidden || measurement.effectPipeline) {
+            this.panelPolarity = null;
+            return;
+        }
+        if (this.panelPolarity?.points === measurement.points) {
+            button.disabled = this.panelPolarity.inverted === null;
+            return;
+        }
+        const state = { points: measurement.points, inverted: null };
+        this.panelPolarity = state;
+        button.disabled = true;
+        try {
+            const records = measurement.points.some(point => collectStoredIrKeyIds(point).length)
+                ? await dataStorage.getImpulseResponses(measurement.id) : [];
+            if (this.panelPolarity !== state) return;
+            state.inverted = detectInvertedChannels(measurement, records);
+        } catch (error) {
+            console.error('Could not compare channel polarity:', error);
+            state.inverted = [];
+        } finally {
+            if (this.panelPolarity === state) button.disabled = false;
+        }
+    }
+
     updateChannelFilter(measurement) {
         const filter = document.getElementById('resultsChannelFilter');
-        const copyButton = document.getElementById('copyChannelPEQBtn');
         if (!filter) return;
         filter.replaceChildren();
         const isMultiChannel = isMultiChannelMeasurement(measurement);
         filter.hidden = !isMultiChannel;
-        if (copyButton) copyButton.hidden = !hasDesignableChannelResponses(measurement);
+        const canCopyChannels = hasDesignableChannelResponses(measurement);
+        for (const id of ['copyChannelPEQBtn', 'copyMultiChannelPanelBtn']) {
+            const button = document.getElementById(id);
+            if (button) button.hidden = !canCopyChannels;
+        }
         this.selectedChannel = 'all';
         delete measurement.peqParameters;
         if (!isMultiChannel) return;
@@ -772,7 +792,6 @@ class MeasurementDisplay {
      * @param {string} id - Measurement ID to delete
      */
     async deleteMeasurement(id) {
-        const wasSelected = id === this.uiManager.selectedMeasurementId;
         const deleted = await dataStorage.deleteMeasurement(id);
         if (!deleted) {
             this.uiManager.showNotification(i18n.t('message:deleteFailed') ||
@@ -781,8 +800,8 @@ class MeasurementDisplay {
         }
         this.updateMeasurementList();
         
-        if (wasSelected) {
-            await this.selectLatestMeasurement();
+        if (id === this.uiManager.selectedMeasurementId) {
+            await this.selectLatestMeasurement({ showResults: false });
         }
         return true;
     }
@@ -917,8 +936,7 @@ class MeasurementDisplay {
             document.getElementById('measurementResults').style.display = 'block';
             
             // Step 8: Display measurement details
-            this.displayMeasurementDetails(targetMeasurementId, true);
-            this.uiManager.correctionHandler.requestCorrectionUpdate();
+            this.displayMeasurementDetails(targetMeasurementId);
             
         } catch (error) {
             console.error('Error refreshing measurement display:', error);

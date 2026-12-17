@@ -1,6 +1,6 @@
 ---
 title: "Plugins de Áudio Espacial - Crossfeed, cancelamento de diafonia, largura estéreo e upmix - EffeTune"
-description: "Plugins de áudio espacial, incluindo Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper e Stereo Blend."
+description: "Plugins de áudio espacial, incluindo Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper, Speaker Virtualizer e Stereo Blend."
 lang: pt
 ---
 
@@ -16,6 +16,7 @@ Uma coleção de plugins que aprimoram como a música soa em seus fones de ouvid
 - [Multiband Balance](#multiband-balance) - Controle de balanço estéreo dependente de frequência de 5 bandas
 - [Phase Select EQ](#phase-select-eq) - Realça ou atenua componentes de frequência conforme a diferença de fase L/R e Balance
 - [Spatial Mapper](#spatial-mapper) - Separa o som Direct, Diffuse e Residual e roteia cada componente entre os canais
+- [Speaker Virtualizer](#speaker-virtualizer) - Simula nos fones de ouvido um par de caixas de som estéreo à sua frente
 - [Stereo Blend](#stereo-blend) - Controla a largura estéreo de estéreo com polaridade lateral invertida, passando por mono, até estéreo expandido
 
 ## Crossfeed Filter
@@ -367,6 +368,28 @@ Uma linha de saída roteada substitui o canal correspondente do bus pelo resulta
 - **Component Routing / Direct**: Seleciona a grade Direct e define seus ganhos de saída.
 - **Component Routing / Diffuse**: Seleciona a grade Diffuse e define seus ganhos de saída.
 - **Component Routing / Residual**: Seleciona a grade Residual e define seus ganhos de saída.
+
+## Speaker Virtualizer
+
+Se a música parece vir de dentro da sua cabeça quando você usa fones de ouvido, experimente o Speaker Virtualizer. Ele usa medições de funções de transferência relacionadas à cabeça (HRTF) para reproduzir como o som de cada caixa frontal chega aos dois ouvidos. Não é preciso fazer medições nem baixar dados adicionais. Se quiser apenas suavizar uma separação excessiva entre os canais, o [Crossfeed Filter](#crossfeed-filter) mistura a cada canal uma cópia do outro com um pequeno atraso e os agudos atenuados.
+
+Escolha uma música com a voz no centro. Comece com **Head** em **KU100**, **Speaker Angle** em 30° e **Room** em 0%. Compare os perfis e escolha aquele que mantém a voz bem à sua frente. Se o som estiver muito seco, experimente **Room** em 10%.
+
+### Parâmetros
+
+- **Head** — Seleciona medições de uma cabeça artificial (KU100 ou KEMAR) ou de uma pessoa (Subject 1 a 18). O perfil altera o timbre e a direção percebida do som.
+- **Speaker Angle** — Define o ângulo de cada caixa em relação à direção frontal, de 20° a 60° em passos de 10°. Quanto maior o ângulo, mais afastadas ficam as caixas.
+- **Head Size** — Ajusta a diferença de tempo entre a chegada do som a cada ouvido. Em 100%, mantém a diferença medida. Ao aumentá-la, o som pode parecer vir mais das laterais.
+- **Tone Correction** — Em 0%, não há correção de timbre. À medida que o valor se aproxima de 100%, a correção suaviza os picos e vales largos da resposta em frequência dos sons centralizados.
+- **Room** — Acrescenta reflexões iniciais e reverberação. Em 0%, você ouve apenas o som direto.
+- **Room Decay** — Define em milissegundos o tempo de decaimento da reverberação. Valores maiores prolongam a reverberação. Disponível quando Room está acima de 0%.
+- **Strength** — Controla a mistura entre o sinal estéreo original (0%) e o som das caixas virtuais (100%).
+- **Output Gain** — Comece com 0 dB. O volume é ajustado automaticamente para ficar próximo ao que você ouve com o efeito desligado, mas ainda pode haver diferenças dependendo da música. Se o som saturar, reduza o valor.
+- **Latency** — Valores menores reduzem o atraso do processamento. Se o som falhar, experimente aumentar o valor. Mesmo em 0 amostras, o filtro acrescenta um atraso fixo.
+
+Depois de mudar as configurações, aguarde até que as caixas virtuais estejam prontas. O atraso exibido em amostras e milissegundos inclui o atraso fixo do filtro. Se o efeito for ignorado, confira se você usa um par estéreo a 44,1, 48, 88,2, 96, 176,4 ou 192 kHz.
+
+Medições do banco de dados [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 
 ## Stereo Blend
 

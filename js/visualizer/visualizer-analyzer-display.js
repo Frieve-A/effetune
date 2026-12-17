@@ -2,6 +2,7 @@ import { isLayerEffect, paletteColor, paletteGradient, scrollingPaletteStops } f
 import { THEME_COLOR_ROLES, DEFAULT_THEME_COLORS, DEFAULT_TRACE_COLOR, REFERENCE_WIDTH, RHYTHM_BEAT_STYLE_DEFAULTS, NOTE_TEXT_TYPES } from './visualizer-model.js';
 import { createBallistics, stepBallistics } from './visualizer-ballistics.js';
 import { drawStyledText } from './visualizer-text.js';
+import { LiveStaffDisplay } from './visualizer-live-staff.js';
 import { GuitarFretboardDisplay } from './visualizer-guitar.js';
 import { DrumsDisplay } from './visualizer-drums.js';
 import { NoteTextDisplay } from './visualizer-note-text.js';
@@ -14,6 +15,7 @@ const ANALYZERS = {
     stereo: ['StereoMeterPlugin', 'handleDspStereoFieldTelemetry', 'drawMeter'],
     notes: ['NoteSpectrogramPlugin', 'handleTelemetry', 'drawGraph'],
     ...Object.fromEntries(NOTE_TEXT_TYPES.map(type => [type, [NoteTextDisplay, 'handleTelemetry', 'drawGraph']])),
+    'live-staff': [LiveStaffDisplay, 'handleTelemetry', 'drawGraph'],
     guitar: [GuitarFretboardDisplay, 'handleTelemetry', 'drawGraph'],
     drums: [DrumsDisplay, 'handleTelemetry', 'drawGraph'],
     chroma: ['ChromaSpiralPlugin', 'handleTelemetry', 'drawGraph'],
@@ -50,7 +52,7 @@ const MIDI_CHANNEL_COLORS = Array.from({ length: 16 }, (_, channel) => midiChann
 const usesSpatialGradient = item => !NOTE_TEXT_TYPES.includes(item.type) && item.palette.mode === 'gradient' && (item.palette.direction === 'radial' ||
     (['stereo', 'analog-meter', 'rhythm-analyzer'].includes(item.type) &&
         (item.palette.direction === 'linear' || item.palette.angle)) ||
-    (item.palette.angle && (['spectrogram', 'notes', 'guitar', 'phase'].includes(item.type) ||
+    (item.palette.angle && (['spectrogram', 'notes', 'live-staff', 'guitar', 'phase'].includes(item.type) ||
         (item.type === 'chroma' && item.palette.direction === 'intensity'))));
 
 // Spectrum smoothing: a Gaussian in log2 frequency (FWHM = sm octaves) on power, as
@@ -192,7 +194,7 @@ class AnalyzerDisplay {
         this.colors = [];
         this.update(item, 0, canvas.width);
         this.unsubscribe = sources.subscribeItem(item.id, (frame, producer) => {
-            if (this.sourceKind === 'midi') {
+            if (this.sourceKind === 'midi' && this.type !== 'live-staff') {
                 if (this.type === 'notes') this.plugin.clearHistory();
                 else this.plugin.initializeDisplayState();
                 this.sourceKind = 'audio';
@@ -206,7 +208,7 @@ class AnalyzerDisplay {
 
     update(item, time, cssWidth) {
         const plugin = this.plugin;
-        if ((this.type === 'level-meter' || this.type === 'analog-meter' || this.type === 'drums' || NOTE_TEXT_TYPES.includes(this.type)) && this.channel !== item.channel) {
+        if ((this.type === 'level-meter' || this.type === 'analog-meter' || this.type === 'drums' || this.type === 'live-staff' || NOTE_TEXT_TYPES.includes(this.type)) && this.channel !== item.channel) {
             // The source changes on channel selection; hide the old held peak
             // until a frame from the newly selected source arrives.
             if (this.type === 'drums') plugin.clearDetections();
@@ -383,7 +385,7 @@ class AnalyzerDisplay {
             ? (_midi, _intensity, channel) => options.midiChannelColor && Number.isInteger(channel)
                 ? options.midiChannelColor(channel) : hexRgb(item.palette.color)
             : mode === 'solid' || mode === 'heatmap' ? () => hexRgb(item.palette.color) : fixedNotes
-            ? this.type === 'guitar' ? midi => notePlugin.noteColor(midi) : midi => notePlugin.noteColors[((Math.round(midi) % 12) + 12) % 12]
+            ? this.type === 'guitar' || this.type === 'live-staff' ? midi => notePlugin.noteColor(midi) : midi => notePlugin.noteColors[((Math.round(midi) % 12) + 12) % 12]
             : intensityGradient ? (_midi, intensity) => paletteRgb(intensity)
             : midi => paletteRgb(item.palette.mapping === 'octave'
                 ? (((midi - pitchRotation) % 12) + 12) % 12 / 12
@@ -555,7 +557,7 @@ class AnalyzerDisplay {
             this.signalLayer.getContext('2d').clearRect(0, 0, this.signalLayer.width, this.signalLayer.height);
             this.signalCanvas = this.signalLayer;
             if (this.type === 'spectrum' || this.type === 'stereo' || this.type === 'chroma' || this.type === 'oscilloscope' || this.type === 'phase' || this.type === 'analog-meter' ||
-                this.type === 'guitar') {
+                this.type === 'guitar' || this.type === 'live-staff') {
                 this.underlayLayer ||= document.createElement('canvas');
                 if (this.underlayLayer.width !== this.plugin.canvas.width) this.underlayLayer.width = this.plugin.canvas.width;
                 if (this.underlayLayer.height !== this.plugin.canvas.height) this.underlayLayer.height = this.plugin.canvas.height;

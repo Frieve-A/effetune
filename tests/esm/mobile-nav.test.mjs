@@ -90,9 +90,9 @@ class FakeElement {
   }
 }
 
-function createBottomNav() {
+function createBottomNav(views = ['player', 'library', 'effects']) {
   const nav = new FakeElement('nav');
-  const entries = ['player', 'library', 'effects'].map(view => {
+  const entries = views.map(view => {
     const button = new FakeElement('button');
     const label = new FakeElement('span');
     button.dataset.view = view;
@@ -278,7 +278,7 @@ test('resumeAudioContext handles power controller resume rejection without unhan
 test('MobileNav preserves Visualizer on layout reapplication and leaves on explicit navigation', async () => {
   const documentRef = createDocument();
   documentRef.body.classList.add('view-player', 'view-visualizer');
-  const { nav: bottomNav, entries } = createBottomNav();
+  const { nav: bottomNav, entries } = createBottomNav(['player', 'library', 'effects', 'visualizer']);
   const nav = Object.assign(Object.create(MobileNav.prototype), {
     nav: bottomNav,
     uiManager: {
@@ -291,7 +291,7 @@ test('MobileNav preserves Visualizer on layout reapplication and leaves on expli
     nav.applyViewState('visualizer', { fromLibraryView: true });
     assert.equal(nav.getCurrentView(), 'visualizer');
     assert.equal(documentRef.body.classList.contains('view-player'), false);
-    assert.equal(entries[0].button.classList.contains('active'), true);
+    assert.equal(entries[3].button.classList.contains('active'), true);
     nav.setView('effects');
     assert.equal(nav.getCurrentView(), 'effects');
     assert.equal(documentRef.body.classList.contains('view-visualizer'), false);
@@ -653,13 +653,11 @@ test('MobileNav localizes mobile player controls, FAB, and effect-list close lab
     '.mobile-open-music': emptyOpenMusic
   })[selector] || null;
   const miniTrack = new FakeElement('div');
-  const openMusic = new FakeElement('button');
   const play = new FakeElement('button');
   const next = new FakeElement('button');
   const miniPlayer = new FakeElement('div');
   miniPlayer.querySelector = selector => ({
     '.mobile-mini-track': miniTrack,
-    '.mobile-mini-open-music': openMusic,
     '.mobile-mini-play': play,
     '.mobile-mini-next': next
   })[selector] || null;
@@ -697,9 +695,6 @@ test('MobileNav localizes mobile player controls, FAB, and effect-list close lab
   assert.equal(resumePrompt.textContent, 'Localized resume playback');
   assert.equal(resumePrompt.attributes.get('aria-label'), 'Localized resume playback');
   assert.equal(miniTrack.textContent, 'Localized no track');
-  assert.equal(openMusic.textContent, 'Localized Open Music');
-  assert.equal(openMusic.title, 'Localized open music title');
-  assert.equal(openMusic.attributes.get('aria-label'), 'Localized open music title');
   assert.equal(play.title, 'Localized play pause');
   assert.equal(play.attributes.get('aria-label'), 'Localized play pause');
   assert.equal(next.title, 'Localized next track');

@@ -113,7 +113,9 @@ async function readReferenceSources(definition, repoRoot) {
   const basePath = path.join(repoRoot, 'plugins', 'plugin-base.js');
   const pluginPath = path.join(repoRoot, 'plugins', `${definition.path}.js`);
   const helperPath = ['ChromaSpiralPlugin', 'SpectrumAnalyzerPlugin', 'SpectrogramPlugin'].includes(definition.type)
-    ? path.join(repoRoot, 'plugins', 'multires-spectrum.js') : null;
+    ? path.join(repoRoot, 'plugins', 'multires-spectrum.js')
+    : ['MultibandCompressorPlugin', 'MultibandExpanderPlugin'].includes(definition.type)
+      ? path.join(repoRoot, 'plugins', 'multiband-dynamics-controls.js') : null;
   try {
     const [baseSource, pluginSource, helperSource] = await Promise.all([
       fs.readFile(basePath, 'utf8'),
@@ -154,7 +156,7 @@ export async function loadReferencePlugin(typeOrName, {
   if (typeof PluginClass !== 'function') {
     throw new Error(`Plugin file ${sources.pluginPath} did not register window.${definition.type}`);
   }
-  // jsEngineHash covers the plugin and its analyzer helper, so edits to the shared
+  // jsEngineHash covers the plugin and its support script, so edits to the shared
   // plugins/plugin-base.js do not churn every golden metadata file. Drift in
   // the shared base is guarded by dsp/plugins/golden-base-hash.json instead.
   const jsEngineHash = crypto.createHash('sha256')

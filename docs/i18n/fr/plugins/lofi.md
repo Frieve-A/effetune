@@ -201,7 +201,7 @@ La vitesse de la cassette est fixe : il n'y a donc pas de réglage Speed.
 - **Noise Reduction** (Off, Dolby B ou Dolby C) - Choisit le système Dolby des étapes d’encodage et de décodage actives. L’encodage renforce les passages faibles, surtout les aigus ; le décodage les atténue. Dolby C agit davantage que Dolby B. Off désactive les deux étapes Dolby tout en conservant les effets de cassette sélectionnés.
 - **Bias** (-6.0 à +6.0 dB) - Commencez à 0 dB. Les petites valeurs positives sont plus propres et sombres ; les négatives, plus brillantes et rugueuses.
 - **Record Level** (-12.0 à +18.0 dB) - Règle le niveau d’enregistrement sur la bande et le niveau du signal par rapport à la référence Dolby. Commencez à +9 dB. Avec les effets de cassette actifs, montez-le pour renforcer compression et saturation, ou baissez-le pour préserver la dynamique. Dans les modes Dolby seuls, il règle l’intensité du traitement dépendant du niveau. Utilisez la même valeur lorsque l’encodage et le décodage sont répartis sur deux instances.
-- **Wow/Flutter** (0 à 1 %) - 0 % est stable ; 0.200 % ajoute un mouvement audible et les valeurs élevées un fort tremblement.
+- **Wow/Flutter** (0 à 3 %) - 0 % est stable ; 0.200 % ajoute un mouvement audible et les valeurs élevées un fort tremblement.
 - **Hiss** (-92.0 à -42.0 dB re 250 nWb/m) - Règle le bruit de bande. Le minimum le coupe.
 - **Dropouts** (0 à 20 events/min) - 0 les coupe ; 2 events/min ajoute une usure occasionnelle.
 - **Azimuth** (-6.0 à +6.0 arcmin) - S'éloigner de 0 adoucit l'aigu et modifie le décalage gauche/droite.

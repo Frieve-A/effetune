@@ -46,6 +46,7 @@ struct HostTransport {
 };
 
 struct NoteAnalysisView;
+struct RhythmAnalysisView;
 
 struct ProcessInfo {
   double timeSeconds;
@@ -54,8 +55,9 @@ struct ProcessInfo {
   // While playing, the position advances tempoBpm / 60 / sampleRate quarter
   // notes per frame within the block. The pointer is valid only during the call.
   const HostTransport *transport = nullptr;
-  // Borrowed upstream note analysis; valid only during this process call.
+  // Borrowed upstream analysis, valid only during this process call.
   const NoteAnalysisView *noteAnalysis = nullptr;
+  const RhythmAnalysisView *rhythmAnalysis = nullptr;
 };
 
 struct RuntimeEventState {
@@ -195,6 +197,9 @@ public:
   }
   virtual void writeTelemetry(TelemetryWriter &) noexcept {}
   [[nodiscard]] virtual const NoteAnalysisView *noteAnalysisView() const noexcept {
+    return nullptr;
+  }
+  [[nodiscard]] virtual const RhythmAnalysisView *rhythmAnalysisView() const noexcept {
     return nullptr;
   }
   virtual void readRuntimeEvent(RuntimeEventState &state) const noexcept { state = {0u, 0u, 0u}; }

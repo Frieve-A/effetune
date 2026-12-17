@@ -48,8 +48,12 @@ const bundle = await build({ stdin: { resolveDir: fileURLToPath(new URL('../../'
   import { NetworkMusicView } from './js/network-music/view.js';
   import { createPwaPlaybackTrack } from './js/network-music/pwa-playback-provider.js';
   import { AudioContextManager } from './js/ui/audio-player/audio-context-manager.js';
+  import { LayoutModeManager } from './js/ui/layout-mode-manager.js';
+  import { MobileMenu } from './js/ui/mobile-menu.js';
   const api = new PwaNetworkMusicTransport();
-  const uiManager = { t: key => key, setError() {}, layoutMode: { isMobile: true } };
+  const uiManager = { t: key => key, setError() {}, layoutMode: new LayoutModeManager({ preference: 'mobile' }) };
+  const mobileMenu = new MobileMenu(uiManager);
+  document.querySelector('.mobile-bottom-nav').append(mobileMenu.button);
   const controller = new NetworkMusicController({ api, uiManager });
   const view = new NetworkMusicView({ controller, uiManager });
   view.mount();
@@ -89,7 +93,7 @@ async function publicPage(browser, { permission = true, width = 390, pageOrigin 
     const url = new URL(route.request().url());
     if (url.pathname === '/pwa-volume-worklet.js') return route.fulfill({ contentType: 'text/javascript', body: volumeWorklet });
     if (url.pathname !== '/pwa-test') return route.fulfill({ status: 404, body: '' });
-    return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html class="layout-mobile"><head>${csp}<style>${css}</style></head><body class="layout-mobile">${header}<main class="main-container"></main><script>${bundle.outputFiles[0].text}</script></body></html>` });
+    return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head>${csp}<style>${css}</style></head><body>${header}<main class="main-container"></main><nav class="mobile-bottom-nav" aria-label="Primary mobile navigation"></nav><script>${bundle.outputFiles[0].text}</script></body></html>` });
   });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
@@ -108,6 +112,9 @@ test('PWA localizes playback destinations and its device dialog on mobile', { ti
   const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   try {
     const { context, page } = await publicPage(browser);
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    const menu = page.getByRole('menu');
+    const player = menu.locator('.network-select');
     for (const locale of SELECTABLE_LANGUAGE_CODES) {
       const translations = parseCommentedJSON(await read(`../../js/locales/${locale}.json5`));
       await page.evaluate(translations => {
@@ -115,18 +122,18 @@ test('PWA localizes playback destinations and its device dialog on mobile', { ti
         fixture.controller.state.players = [{ id: 'saved-player', name: 'Living room', available: false }];
         fixture.view.updateUITexts();
       }, translations);
-      assert.equal(await page.locator('.network-select').getAttribute('aria-label'), translations['networkMusic.player']);
+      assert.equal(await player.getAttribute('aria-label'), translations['networkMusic.player']);
       const playerDescription = translations['networkMusic.playerDescription'];
-      assert.equal(await page.locator('.network-select').getAttribute('aria-description'), playerDescription);
-      assert.equal(await page.locator('.network-refresh-button').getAttribute('aria-label'), translations['networkMusic.refresh']);
-      assert.equal(await page.locator('.network-select').getAttribute('title'), `${translations['networkMusic.local']} — ${playerDescription}`);
-      assert.equal(await page.locator('.network-select option[value="pwa-add-device"]').getAttribute('title'), translations['networkMusic.pwa.addDevice']);
-      assert.deepEqual(await page.locator('.network-select option').allTextContents(), [
+      assert.equal(await player.getAttribute('aria-description'), playerDescription);
+      assert.equal(await menu.locator('.network-refresh-button').getAttribute('aria-label'), translations['networkMusic.refresh']);
+      assert.equal(await player.getAttribute('title'), `${translations['networkMusic.local']} — ${playerDescription}`);
+      assert.equal(await player.locator('option[value="pwa-add-device"]').getAttribute('title'), translations['networkMusic.pwa.addDevice']);
+      assert.deepEqual(await player.locator('option').allTextContents(), [
         translations['networkMusic.local'], `Living room · ${translations['networkMusic.unavailable']}`, translations['networkMusic.pwa.addDevice']
       ]);
-      assert.equal(await page.locator('.network-select').inputValue(), 'local');
-      assert.equal((await page.locator('.network-select').boundingBox()).height, 40);
-      await page.selectOption('.network-select', 'pwa-add-device');
+      assert.equal(await player.inputValue(), 'local');
+      assert.equal(await player.evaluate(select => select.offsetHeight), 40);
+      await player.selectOption('pwa-add-device');
       assert.equal(await page.locator('dialog h2').textContent(), translations['networkMusic.pwa.addDeviceTitle']);
       assert.equal(await page.locator('dialog > p').textContent(), translations['networkMusic.pwa.setup']);
       assert.equal(await page.getByLabel(translations['networkMusic.pwa.pairingLinkLabel']).count(), 1);
@@ -221,7 +228,10 @@ test('PWA QR and paste dialog keeps mobile geometry, supports denial/fallback an
   const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   try {
     const { context, page } = await publicPage(browser);
-    await page.selectOption('.network-select', 'pwa-add-device');
+    await page.evaluate(() => { window.BarcodeDetector = undefined; });
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    const player = page.getByRole('menu').locator('.network-select');
+    await player.selectOption('pwa-add-device');
     assert.equal(await page.locator('dialog').isVisible(), true);
     assert.equal(await page.locator('button', { hasText: 'Scan QR code' }).isVisible(), false);
     assert.equal(await page.locator('input[type=password]').isVisible(), true);
@@ -242,7 +252,7 @@ test('PWA QR and paste dialog keeps mobile geometry, supports denial/fallback an
     });
     for (const outcome of ['close', 'success', 'pagehide', 'denied']) {
       await page.evaluate(outcome => { fixture.denyCamera = outcome === 'denied'; fixture.detect = null; }, outcome);
-      await page.selectOption('.network-select', 'pwa-add-device');
+      await player.selectOption('pwa-add-device');
       await page.getByRole('button', { name: 'Scan QR code', exact:true }).click();
       if (outcome === 'denied') {
         await page.getByRole('dialog').getByRole('status').filter({ hasText: 'Could not use the camera' }).waitFor();

@@ -199,6 +199,7 @@ async function pipelineEdit(session, preset, { unbind = false, updateSession = r
 
 async function handle(command, args = {}, clientId = null, updateSession = requestSession) {
     if (command === 'getState') return snapshot();
+    if (command === 'irLibrary') return (await getIrLibraryHost()).request(args, clientId);
     if (command === 'readBackupPresets') return structuredClone(settings.presets);
     if (command === 'appendBackupPreset') {
         const name = presetName(args.name);
@@ -382,8 +383,9 @@ channel.onmessage = ({ data }) => {
         }
     }
     if (data.kind !== 'request' || !MODEL_COMMANDS.has(data.command) || !Number.isInteger(data.requestId)) return;
-    const operation = data.command === 'irLibrary'
-        ? ready.then(() => getIrLibraryHost()).then(host => host.request(data.args, data.clientId))
+    // Deletion must see the IR IDs published after a pipeline change or its rollback.
+    const operation = data.command === 'irLibrary' && data.args?.method !== 'delete'
+        ? ready.then(() => handle(data.command, data.args, data.clientId))
         : enqueue(data.command, data.args, data.clientId);
     operation.then(result => {
         channel.postMessage({ kind: 'response', clientId: data.clientId, requestId: data.requestId, ok: true, result });

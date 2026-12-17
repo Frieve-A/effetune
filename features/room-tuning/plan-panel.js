@@ -63,8 +63,8 @@ export function completionHistory(host,project) {
     host.append(history);
 }
 export const measure=(p,m)=>!Number.isFinite(m)?'—':p.unit==='in'?displayText('length',m/.0254)+' in':displayText('length',m*100)+' cm';
-export function actionDetails(item) {
-    const effort=({move:'effortMove',household:'effortReuse',heavy:'effortHeavy',purchase:'effortBuy'})[item.effort];
+export function actionDetails(item,removing=false) {
+    const effort=({move:removing?null:'effortMove',household:'effortReuse',heavy:'effortHeavy',purchase:'effortBuy'})[item.effort];
     const details=element('small');
     for (const key of [effort,item.robust?'robust':'uncertain',item.optional?'optional':null].filter(Boolean)) {
         if (details.childNodes.length) details.append(' · ');
@@ -241,7 +241,7 @@ export function planPanel(host,session,steps,{search,findCandidates,tryPlan,busy
         if(!sameLayouts(p))planActions(host,'plan',button('discard',discard,{className:'discard'}));
         return;
     }
-    const panel=activeObjects(p,'plan').find(o=>o.type==='panel'&&!isActive(p.current[o.id]));
+    const panel=activeObjects(p,'plan').find(o=>['panel','freestanding'].includes(o.subtype)&&!isActive(p.current[o.id]));
     const shortfall=absorptionShortfallText(absorptionShortfall,panel);
     if(shortfall)host.append(element('p',shortfall));
     if(sameLayouts(p)){
@@ -276,12 +276,13 @@ export function planPanel(host,session,steps,{search,findCandidates,tryPlan,busy
         if(goal&&step.gain>0)card.append(element('small',label('stepPurpose',{metric:label(goal)})));
         if(step.ids.length>1)card.append(element('p',label('moveTogether')));
         if(effect)card.append(element('p',effect));
-        card.append(actionDetails(step));
+        const removing=step.ids.every(id=>!isActive(p.plan[id]));
+        card.append(actionDetails(step,removing));
         // A later card's displayed score includes earlier steps that may still be pending.
         const after=i===0?step.score:Math.min(100,Math.max(0,currentScore+(step.score-step.beforeScore)));
         const forecast={before:currentScore,after,estimated:i>0};
         actions(card,button('done',()=>session.edit(p=>finishSteps(p,step.ids,'done',{},forecast)),{className:'primary'}),
-            button('actual',()=>actualDialog(session,step.ids,forecast),{disabled:step.ids.every(id=>!isActive(p.plan[id]))}),
+            button('actual',()=>actualDialog(session,step.ids,forecast),{disabled:removing}),
             button('stepCancel',()=>session.edit(p=>finishSteps(p,step.ids,'skip')),{className:'discard'}));
         host.append(card);all.push(lines.join('\n')+(effect?'\n'+effect:''));
     }

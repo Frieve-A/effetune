@@ -774,7 +774,7 @@ test('AudioManager relays current primary AM Radio Simulator execution transitio
   });
 });
 
-test('AudioManager validates every generic WASM execution bypass reason', () => {
+test('AudioManager validates every generic DSP execution bypass reason', () => {
   const manager = createManager();
   const main = createNode('main');
   const auxiliary = createNode('auxiliary');
@@ -800,6 +800,7 @@ test('AudioManager validates every generic WASM execution bypass reason', () => 
     'unsupportedSampleRate',
     'unsupportedChannelMode',
     'wasmUnavailable',
+    'nativeUnavailable',
     'rolloutDisabled',
     'runtimeFallback',
     'jsFallbackCapacityExceeded',
@@ -809,7 +810,7 @@ test('AudioManager validates every generic WASM execution bypass reason', () => 
   reasons.forEach((reason, index) => {
     manager.handleWorkletMessage({ data: state(index + 20, reason) }, main);
   });
-  manager.handleWorkletMessage({ data: state(27, 'internalFailure') }, main);
+  manager.handleWorkletMessage({ data: state(28, 'internalFailure') }, main);
   manager.handleWorkletMessage({ data: state(28, 'wasmUnavailable') }, auxiliary);
   manager.handleWorkletMessage({ data: state(19, 'wasmUnavailable') }, main);
   manager.handleWorkletMessage({ data: state(29, 'wasmUnavailable', {
@@ -823,7 +824,7 @@ test('AudioManager validates every generic WASM execution bypass reason', () => 
   assert.equal(dispatched.length, reasons.length);
   assert.deepEqual(
     dispatched.map(entry => entry.data.generation),
-    [20, 21, 22, 23, 24, 25, 26]
+    reasons.map((_, index) => index + 20)
   );
 });
 

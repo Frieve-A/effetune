@@ -12,6 +12,7 @@ import vm from 'node:vm';
 const require = createRequire(import.meta.url);
 const {
   buildPrecacheSource,
+  collectPrecacheUrls,
   collectStartupModules,
   generatePrecache
 } = require('../../scripts/generate-sw-precache.js');
@@ -183,7 +184,8 @@ function createPrecacheFixture(t) {
   writeFixtureFile(root, 'features/benchmark-underrun-risk.js', 'export const risk = true;\n');
   writeFixtureFile(root, 'features/effetune-benchmark-score.js', 'export const score = true;\n');
   writeFixtureFile(root, 'features/benchmark-score-reference.js', 'export const reference = true;\n');
-  for (const relativePath of [...backupRuntimeDependencies, ...peqCopyRuntimeDependencies]) {
+  for (const relativePath of collectPrecacheUrls(root)) {
+    if (!relativePath.startsWith('features/') || fs.existsSync(path.join(root, relativePath))) continue;
     writeFixtureFile(root, relativePath, 'export {};\n');
   }
   writeFixtureFile(root, 'effetune.html', [

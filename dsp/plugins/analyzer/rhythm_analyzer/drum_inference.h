@@ -47,28 +47,45 @@ public:
     advanceRecurrence(0u);
     advanceRecurrence(1u);
   }
+  // Stage zero consumes the feature immediately. Only the last stage emits logits.
+  static constexpr unsigned kFinalStage = 6u;
   void begin(const float *feature) noexcept {
     const auto &w = weights();
     const unsigned slot = frame_ % 3u;
     std::memcpy(first_.data() + slot * 128u, feature, 128u * sizeof(float));
     convolution<1u, 16u, 128u, 4u>(first_.data(), second_.data() + slot * 512u, w.tensor(0),
                                    w.tensor(1));
-    convolution<16u, 32u, 32u, 4u>(second_.data(), third_.data() + slot * 256u, w.tensor(2),
-                                   w.tensor(3));
   }
-  void advanceFirstLayer() noexcept {
+  void advance(unsigned stage) noexcept {
     const auto &w = weights();
-    float pooled[192], flattened[192];
-    convolution<32u, 48u, 8u, 2u>(third_.data(), pooled, w.tensor(4), w.tensor(5));
-    // PyTorch flattens [channel, frequency], while convolution stores [frequency, channel].
-    for (unsigned c = 0u; c < 48u; ++c)
-      for (unsigned f = 0u; f < 4u; ++f)
-        flattened[c * 4u + f] = pooled[f * 48u + c];
-    applyGru(0u, flattened, 192u);
+    switch (stage) {
+    case 1u:
+      convolution<16u, 32u, 32u, 4u>(second_.data(), third_.data() + (frame_ % 3u) * 256u,
+                                     w.tensor(2), w.tensor(3));
+      break;
+    case 2u: {
+      float pooled[192];
+      convolution<32u, 48u, 8u, 2u>(third_.data(), pooled, w.tensor(4), w.tensor(5));
+      // PyTorch flattens [channel, frequency], while convolution stores [frequency, channel].
+      for (unsigned c = 0u; c < 48u; ++c)
+        for (unsigned f = 0u; f < 4u; ++f)
+          flattened_[c * 4u + f] = pooled[f * 48u + c];
+      break;
+    }
+    case 3u:
+      projectInput(0u, flattened_.data(), 192u);
+      break;
+    case 4u:
+      applyGru(0u);
+      break;
+    case 5u:
+      projectInput(1u, hidden_.data(), 216u);
+      break;
+    }
   }
   void finish(float *logits) noexcept {
     const auto &w = weights();
-    applyGru(1u, hidden_.data(), 216u);
+    applyGru(1u);
     for (unsigned c = 0u; c < 5u; ++c) {
       float value = w.tensor(15u + c * 2u)[0];
       const auto *head = w.tensor(14u + c * 2u);
@@ -80,7 +97,8 @@ public:
   }
   void push(const float *feature, float *logits) noexcept {
     begin(feature);
-    advanceFirstLayer();
+    for (unsigned stage = 1u; stage < kFinalStage; ++stage)
+      advance(stage);
     finish(logits);
   }
 
@@ -98,11 +116,24 @@ private:
     dense(sums, w.tensor(base + 1u) + row * 648u, hidden_.data() + layer * 216u + row, rows);
     row += rows;
   }
-  void applyGru(unsigned layer, const float *input, unsigned inputs) noexcept {
+  void projectInput(unsigned layer, const float *input, unsigned inputs) noexcept {
+    const auto &w = weights();
+    const unsigned base = 6u + layer * 4u;
+    std::copy_n(w.tensor(base + 2u), 648u, inputGates_.data());
+    dense(inputGates_.data(), w.tensor(base), input, inputs);
+  }
+  void applyGru(unsigned layer) noexcept {
     // A direct push or end-of-stream flush can arrive before the last slice.
     while (recurrentRow_[layer] < 216u)
       advanceRecurrence(layer);
-    gru(input, inputs, hidden_.data() + layer * 216u, 6u + layer * 4u, hiddenGates_[layer].data());
+    auto *hidden = hidden_.data() + layer * 216u;
+    const auto &hiddenGates = hiddenGates_[layer];
+    for (unsigned i = 0u; i < 216u; ++i) {
+      const float r = sigmoid(inputGates_[i] + hiddenGates[i]);
+      const float z = sigmoid(inputGates_[216u + i] + hiddenGates[216u + i]);
+      const float n = std::tanh(inputGates_[432u + i] + r * hiddenGates[432u + i]);
+      hidden[i] = (1.0f - z) * n + z * hidden[i];
+    }
     recurrentRow_[layer] = 0u;
   }
   static void multiplyAdd(float *sums, const float *coefficients, float value,
@@ -172,22 +203,11 @@ private:
       multiplyAdd(sums, matrix + i * 648u, input[i], 648u);
 #endif
   }
-  static void gru(const float *input, unsigned inputs, float *hidden, unsigned base,
-                  const float *hiddenGates) noexcept {
-    const auto &w = weights();
-    float inputGates[648];
-    std::memcpy(inputGates, w.tensor(base + 2u), sizeof(inputGates));
-    dense(inputGates, w.tensor(base), input, inputs);
-    for (unsigned i = 0u; i < 216u; ++i) {
-      const float r = sigmoid(inputGates[i] + hiddenGates[i]);
-      const float z = sigmoid(inputGates[216u + i] + hiddenGates[216u + i]);
-      const float n = std::tanh(inputGates[432u + i] + r * hiddenGates[432u + i]);
-      hidden[i] = (1.0f - z) * n + z * hidden[i];
-    }
-  }
   std::array<float, 384> first_{};
   std::array<float, 1536> second_{};
   std::array<float, 768> third_{};
+  std::array<float, 192> flattened_{};
+  std::array<float, 648> inputGates_{};
   std::array<float, 432> hidden_{};
   std::array<std::array<float, 648>, 2> hiddenGates_{};
   std::array<unsigned, 2> recurrentRow_{};

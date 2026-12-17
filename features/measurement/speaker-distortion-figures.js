@@ -115,9 +115,12 @@ export function formatMeasuredAt(ms, language) {
 
 /** "{name} — {date time}" for a saved record, "{date time}" for an unsaved one. */
 export function measurementTitle(record, language, untitledText) {
-    const when = formatMeasuredAt(record.speakerModel.measuredAt, language);
-    if (!Number.isFinite(record.savedAt)) return when;
-    return `${record.name?.trim() ? record.name : untitledText} — ${when}`;
+    const measured = record.speakerModel?.measuredAt ?? Date.parse(record.timestamp);
+    const name = record.name?.trim() || untitledText;
+    if (!Number.isFinite(measured)) return name;
+    const when = formatMeasuredAt(measured, language);
+    if (!record.id && !Number.isFinite(record.savedAt)) return when;
+    return `${name} — ${when}`;
 }
 
 export function formatDuration(seconds, text) {

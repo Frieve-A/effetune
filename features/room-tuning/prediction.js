@@ -65,11 +65,14 @@ function preparePair(source,seat,table,variant,index,fixed,reciprocal) {
     return {moving:modeSample(table,moving),fixed:modeSample(table,anchor),anchor,
         residual:weights.indices.reduce((s,i,j)=>s+(residual[table.indices?table.indices[i]:i]||0)*weights.weights[j],0)};
 }
+export function dipoleOffset(source) {
+    // Keep the opposed sources inside the represented speaker along its acoustic axis.
+    return scale(source.pose.axes[1],Math.min(0.30,source.depth)/2);
+}
 function prepareRadiation(source,seat,table,variant,index,options) {
     const reciprocal=options.reciprocal,fixed=options.fixedSeats?.[seat.id];
     if(source.radiation!=='dipole')return preparePair(source,seat,table,variant,index,fixed,reciprocal);
-    // Keep the opposed sources inside the represented speaker along its acoustic axis.
-    const offset=scale(source.pose.axes[1],Math.min(0.30,source.depth)/2);
+    const offset=dipoleOffset(source);
     const anchor=reciprocal?null:fixed;
     const positive=preparePair({...source,center:add(source.center,offset)},seat,table,variant,index,anchor,reciprocal);
     positive.negative=preparePair({...source,center:sub(source.center,offset)},seat,table,variant,index,anchor,reciprocal);
@@ -119,13 +122,17 @@ function lowTransfer(f,pair,coefficients,source,system,hasSub,offset,gainScale,n
         real-=negativeReal;imag-=negativeImag;
     }
     const isSub=source.type==='subwoofer';
-    const extension=isSub?22:source.subtype==='floorstanding'?35:55;
+    const extension=isSub?22:speakerExtension(source);
     const rolloff=1/Math.sqrt(1+(extension/f)**4);
     const crossover=crossoverGain(source,f,system,hasSub);
     const gain=4*Math.PI*rolloff*crossover*gainScale;
     const phase=2*Math.PI*f*offset/SOUND_SPEED,c=Math.cos(phase),s=Math.sin(phase);
     return [(real*c-imag*s)*gain,(imag*c+real*s)*gain];
 }
+export const diffusePower=(scene,i)=>16*Math.PI*scene.decay.bands[i]/(0.161*scene.geometry.volume*(1+i*0.25));
+export const highBandWeight=(f,transition)=>clamp(Math.log2(f/transition)+0.5,0,1);
+export const speakerExtension=source=>source.subtype==='floorstanding'?35:55;
+
 function evaluateVariant(scene,table,project,sources,seats,paths,transition,variant,options) {
     const responses=[];
     const refDistances=sources.map(source=>distance(source.center,options.alignmentSeat||seats[0].center));
@@ -140,8 +147,7 @@ function evaluateVariant(scene,table,project,sources,seats,paths,transition,vari
     const hasSub=sources.some(o=>o.type==='subwoofer');
     const frequencies=options.frequencies||FREQUENCIES;
     const specular=paths.map(row=>row.map(({directPower,paths:reflections})=>OCTAVES.map((_,i)=>
-        directPower[i]+reflections.reduce((s,r)=>s+r.power[i],0)+
-        16*Math.PI*scene.decay.bands[i]/(0.161*scene.geometry.volume*(1+i*0.25)))));
+        directPower[i]+reflections.reduce((s,r)=>s+r.power[i],0)+diffusePower(scene,i))));
     seats.forEach((seat,j)=>{
         const tracks=new Map();
         for(const key of [...new Set([...sources.map(s=>s.channel||'Sub'),'combined'])]) tracks.set(key,new Float32Array(frequencies.length));
@@ -152,7 +158,7 @@ function evaluateVariant(scene,table,project,sources,seats,paths,transition,vari
             return matrix;
         });
         frequencies.forEach((f,k)=>{
-            const t=clamp(Math.log2(f/transition)+0.5,0,1);
+            const t=highBandWeight(f,transition);
             const sum=new Map();
             sources.forEach((source,i)=>{
                 const key=source.channel||'Sub';
@@ -261,17 +267,23 @@ function assess(frequencies,responses,scene,sources,seats,paths,stereo,system,we
         strongestFace:strongest?.faceId??null,rt60,targetMin,targetMax,distanceCm,angleDegrees,sweetSpotCm}};
 }
 
-export function predictRoom(project,layout,table,options={}) {
+export function prepareRoom(project,layout,table) {
     const objects=sceneObjects(project,layout),sources=objects.filter(o=>['speaker','subwoofer'].includes(o.type));
     const seats=objects.filter(o=>o.type==='seat');
     const solids=acousticSolids(project,layout);
     const invalidReason=table.grid.components>1?'disconnectedRoom':!seats.length?'noSeat':!sources.length?'noSpeaker':
         sources.some(o=>!containsAir(solids,o.center))?'sourceOutside':seats.some(o=>!containsAir(solids,o.center))?'seatOutside':null;
-    if(invalidReason) return {invalidReason,score:null,physical:{},metrics:{},responses:[],reflections:[],
-        frequencies:options.frequencies||FREQUENCIES,reverb:[],modes:[],variantScores:[]};
+    if(invalidReason) return {invalidReason};
     const scene=environment(project,layout,table,objects);
     const mid=(scene.decay.bands[2]+scene.decay.bands[3])/2;
     const transition=Math.min(table.cutoff*0.64,2000*Math.sqrt(mid/scene.geometry.volume));
+    return {scene,sources,seats,transition};
+}
+
+export function predictRoom(project,layout,table,options={}) {
+    const {invalidReason,scene,sources,seats,transition}=prepareRoom(project,layout,table);
+    if(invalidReason) return {invalidReason,score:null,physical:{},metrics:{},responses:[],reflections:[],
+        frequencies:options.frequencies||FREQUENCIES,reverb:[],modes:[],variantScores:[]};
     const paths=seats.map(seat=>sources.map(source=>reflectedPaths(scene,source,seat)));
     const hasSub=sources.some(o=>o.type==='subwoofer');
     const common={frequencies:options.frequencies||FREQUENCIES,transitionHz:transition,

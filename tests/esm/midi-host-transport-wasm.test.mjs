@@ -12,6 +12,7 @@ import { prepareOfflineMidiSession, prepareOfflineMidiPlayback, processOfflineMi
 import { parseSfz } from '../../js/sfz/parser.js';
 import { packSfzAsset } from '../../js/sfz/asset.js';
 import { createNativeSamplerWorklet } from '../helpers/native-sampler-worklet.mjs';
+import { loadAudioWorkletArtifacts } from '../helpers/audio-worklet-artifacts.mjs';
 
 const RATE = 48000;
 const modulation = 'volume_oncc142=.1 volume_oncc143=2 volume_oncc146=1 ' +
@@ -127,6 +128,37 @@ async function live(variant, song, bank) {
 }
 
 for (const variant of ['baseline', 'simd']) {
+    test(`Swing follows the MIDI beat from the first isolated hit in the ${variant} worklet`, async () => {
+        const h = await createNativeSamplerWorklet({ variant });
+        try {
+            const { module } = await loadAudioWorkletArtifacts(variant);
+            const packer = DSP_PARAM_PACKERS.get('SwingPlugin');
+            const parameters = { am4: 10, am8: 0, am16: 0 };
+            await h.send({ type: 'updatePlugins', plugins: [{ id: 8, type: 'SwingPlugin', enabled: true,
+                parameters, inputBus: 0, outputBus: 0, channel: 'A', wasmParams: packer.pack(parameters),
+                wasmParamsHash: packer.hash }], masterBypass: false });
+            await h.send({ type: 'dspEnableTypes', types: ['SwingPlugin'] });
+            await h.send({ type: 'dspModule', module });
+            await h.waitFor(() => h.processor.dspLive && h.processor.transition.phase === 'open');
+            const song = { duration: 2, events: [],
+                tempoMap: [{ seconds: 0, quarter: 0, microsecondsPerQuarter: 500000 }],
+                timeSignatures: [{ seconds: 0, quarter: 0, numerator: 4, denominator: 4 }] };
+            await h.send({ type: 'midiTransport', timeline: song, generation: 1, position: 0,
+                anchorFrame: h.frame, speed: 1, playing: true });
+            const pcm = new Float32Array(32768);
+            for (let offset = 0; offset < pcm.length; offset += 128) {
+                const signal = new Float32Array(128);
+                if (offset <= 12000 && offset + 128 > 12000) signal[12000 - offset] = .8;
+                pcm.set(h.render(signal)[0], offset);
+            }
+            assert.equal(h.messages.some(message => message.type === 'midiTransportError'), false);
+            assert.equal(h.processor.midiScheduler.instances.size, 0);
+            // 250 ms midpoint, 50 ms swing and 280 ms processing latency.
+            const first = pcm.findIndex(value => Math.abs(value) > .05);
+            assert.ok(Math.abs(first - 27840) <= 48, `Unexpected Swing onset at ${first}`);
+        } finally { await h.close(); }
+    });
+
     test(`real SMF host sources reach live and offline ${variant} audio at exact tempo/meter frames`, async () => {
         const song = timeline(), plainBank = await asset(false), modBank = await asset(true);
         const plain = await direct(variant, song, plainBank);

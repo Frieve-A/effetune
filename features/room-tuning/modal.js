@@ -59,6 +59,13 @@ export function makeGrid(solids,geometry,step,maxCells=60000) {
     const faceSamples=[0.25,0.75];
     const multipleAirSolids=solids.filter(s=>s.role==='air').length>1;
     const barriers=geometry.faces.filter(f=>multipleAirSolids || solids.some(s=>s.id===f.solidId && s.role==='solid'));
+    const blocked=(a,b)=>{
+        const delta=sub(b,a);
+        return barriers.some(f=>{
+            const t=dot(sub(f.vertices[0],a),f.normal)/dot(delta,f.normal);
+            return t>1e-8 && t<1-1e-8 && containsPointOnFace(f,add(a,scale(delta,t)));
+        });
+    };
     const cutCenters=new Map();
     let upper=0;
     for(let k=0,i=0;k<nz;k++) for(let j=0;j<ny;j++) for(let h=0;h<nx;h++,i++) {
@@ -80,29 +87,32 @@ export function makeGrid(solids,geometry,step,maxCells=60000) {
         }
         mass[i]=Math.sqrt(width[0]*width[1]*width[2]*count/27);
         for(let d=0;d<3;d++) {
-            if(!index[d] || !mass[i-strides[d]]) continue;
+            const neighbor=i-strides[d];
+            if(!index[d] || !mass[neighbor]) continue;
             // An oblique wall can fit entirely between the cell centers without
             // covering their shared face. No pressure flux may cross its surface.
             const spacing=(width[d]+axes[d].widths[index[d]-1])/2;
-            if(barriers.length) {
-                const a=cutCenters.get(i)??center,b=cutCenters.get(i-strides[d])??sub(center,scale(basis[d],spacing));
-                const delta=sub(b,a);
-                if(barriers.some(f=>{
-                    const t=dot(sub(f.vertices[0],a),f.normal)/dot(delta,f.normal);
-                    return t>1e-8 && t<1-1e-8 && containsPointOnFace(f,add(a,scale(delta,t)));
-                })) continue;
-            }
+            const cut=cutCenters.has(i)||cutCenters.has(neighbor);
+            const a=cutCenters.get(i)??center,b=cutCenters.get(neighbor)??sub(center,scale(basis[d],spacing));
+            if(!cut && barriers.length && blocked(a,b))continue;
+            // Match the volume samples in narrow air strips. The path between
+            // their off-center samples can turn through the open face.
+            const samples=cut?sample:faceSamples,xyz=[0,0,0];
             let open=0;
-            for(const u of faceSamples) for(const v of faceSamples) {
-                const xyz=[0,0,0]; xyz[(d+1)%3]=u; xyz[(d+2)%3]=v;
-                // Sample both sides of the interface so a thin partition cannot become a connection.
+            for(const u of samples) for(const v of samples) {
+                xyz[(d+1)%3]=u; xyz[(d+2)%3]=v;
                 xyz[d]=-1e-5;
                 if(!air(...xyz)) continue;
                 xyz[d]=1e-5;
-                if(air(...xyz)) open++;
+                if(!air(...xyz)) continue;
+                if(cut && barriers.length) {
+                    xyz[d]=0;
+                    const through=point(...xyz);
+                    if(blocked(a,through)||blocked(through,b))continue;
+                }
+                open++;
             }
-            const conductance=open/4*width[(d+1)%3]*width[(d+2)%3]*2/(width[d]+axes[d].widths[index[d]-1]);
-            const neighbor=i-strides[d];
+            const conductance=open/(samples.length*samples.length)*width[(d+1)%3]*width[(d+2)%3]/spacing;
             matrix[(d+1)*n+neighbor]=conductance;
         }
     }
@@ -176,13 +186,20 @@ export function interpolation(grid,p) {
     return {indices,weights:weights.map((w,j)=>w/(total*grid.mass[indices[j]]))};
 }
 
+function interpolateMode(modes,offset,indices,weights) {
+    let sum=0;
+    for(let j=0;j<indices.length;j++) {
+        const index=indices[j];
+        if(index>=0) sum+=weights[j]*modes[offset+index];
+    }
+    return sum;
+}
+
 export function modeSample(table,p) {
     const {indices,weights}=interpolation(table.grid,p);
     const length=table.packedLength??table.grid.n;
-    return table.frequencies.map((_,k)=>indices.reduce((s,i,j)=>{
-        const index=table.indices?table.indices[i]:i;
-        return index<0?s:s+weights[j]*table.modes[k*length+index];
-    },0));
+    if(table.indices) for(let j=0;j<indices.length;j++) indices[j]=table.indices[indices[j]];
+    return table.frequencies.map((_,k)=>interpolateMode(table.modes,k*length,indices,weights));
 }
 
 function solveBlock(grid,cutoff,m,coarse,cycles,onProgress) {
@@ -214,15 +231,18 @@ function solveBlock(grid,cutoff,m,coarse,cycles,onProgress) {
             const p=add(scale(grid.basis[0],axes[0].centers[x]),add(scale(grid.basis[1],axes[1].centers[y]),vec(0,0,axes[2].centers[z])));
             const {indices,weights}=interpolation(coarse.grid,p);
             if(!indices.length) continue;
-            for(let k=0;k<count;k++) basis[k*n+i]=grid.mass[i]*indices.reduce((s,h,j)=>s+weights[j]*coarse.modes[k*coarse.grid.n+h],0);
+            for(let k=0;k<count;k++) basis[k*n+i]=grid.mass[i]*interpolateMode(coarse.modes,k*coarse.grid.n,indices,weights);
         }
     }
     if(grid.components>1) for(let j=0;j<Math.min(m,grid.components);j++)
         for(let i=0;i<n;i++) basis[j*n+i]=grid.labels[i]===j+1?grid.mass[i]:0;
     w.api.ritz_modes(n,nx,ny,mt,m,q,work,small,values);
     const stopBand=Math.min((TAU*cutoff/SOUND_SPEED)**2*1.7,upper*0.75);
+    // Thin furniture layers raise the spectral bound. Scale the Chebyshev degree
+    // to keep the zero-frequency gain near cosh(4) or higher, with bounded work.
+    const degree=Math.min(128,Math.max(14,Math.ceil(2*Math.sqrt(upper/stopBand))));
     for(let i=0;i<cycles;i++) {
-        w.api.filter_modes(n,nx,ny,mt,m,q,work,stopBand,upper,14);
+        w.api.filter_modes(n,nx,ny,mt,m,q,work,stopBand,upper,degree);
         w.api.ritz_modes(n,nx,ny,mt,m,q,work,small,values);
         onProgress?.((i+1)/cycles);
     }

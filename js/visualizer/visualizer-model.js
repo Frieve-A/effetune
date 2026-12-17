@@ -7,11 +7,11 @@ export const ASPECT_FILES = Object.freeze({
 });
 
 export const NOTE_TEXT_TYPES = ['key', 'chord'];
-export const VISUAL_TYPES = ['spectrum', 'spectrogram', 'oscilloscope', 'stereo', 'level-meter', 'notes', 'midi', 'midi-event-list', ...NOTE_TEXT_TYPES, 'guitar', 'drums', 'chroma', 'phase', 'analog-meter', 'rhythm-analyzer'];
+export const VISUAL_TYPES = ['spectrum', 'spectrogram', 'oscilloscope', 'stereo', 'level-meter', 'notes', 'live-staff', 'midi', 'midi-event-list', ...NOTE_TEXT_TYPES, 'guitar', 'drums', 'chroma', 'phase', 'analog-meter', 'rhythm-analyzer'];
 // Analyzer graphics (ticks, lines, labels, peak marks) are drawn in these 1280-wide units,
 // so the same geometry looks identical regardless of the output canvas size or window scale.
 export const REFERENCE_WIDTH = 1280;
-export const GRADIENT_DIRECTION_TYPES = ['spectrum', 'spectrogram', 'notes', 'guitar', 'chroma', 'phase'];
+export const GRADIENT_DIRECTION_TYPES = ['spectrum', 'spectrogram', 'notes', 'live-staff', 'guitar', 'chroma', 'phase'];
 export const META_TEXT_TYPES = ['title', 'album', 'artist', 'track-info'];
 export const META_TYPES = ['artwork', 'video', ...META_TEXT_TYPES];
 // Picture items show the playing track's artwork or video frames and have no palette.
@@ -474,8 +474,24 @@ export function normalizeParams(type, input) {
         ph: Math.round(number(params.ph, 1, 0, 10) * 10) / 10,
         pf: Math.round(number(params.pf, 1, 0.1, 10) * 10) / 10, ...axes
     };
-    if (type === 'notes') {
+    if (type === 'notes' || type === 'live-staff') {
         const mn = Math.round(number(params.mn, 28, 21, 108));
+        const range = { mn, mx: Math.max(mn, Math.round(number(params.mx, 91, 21, 108))) };
+        if (type === 'live-staff') return {
+            preferMidi: params.preferMidi !== false,
+            staff: choice(params.staff, ['grand', 'continuous', 'treble', 'bass'], 'grand'),
+            spelling: choice(params.spelling, ['auto', 'signature', 'sharp', 'flat'], 'auto'),
+            ts: Math.round(number(params.ts, 4, 1, 10)),
+            ...range,
+            th: Math.round(number(params.th, 0.5, 0.1, 0.9) * 100) / 100,
+            headSize: Math.round(number(params.headSize, 100, 60, 130)),
+            trailWidth: Math.round(number(params.trailWidth, 100, 0, 200)),
+            pitchContour: params.pitchContour === true,
+            chordLane: params.chordLane === true,
+            staffOpacity: Math.round(number(params.staffOpacity, 45, 0, 100)),
+            vl: params.vl === true,
+            playhead: params.playhead !== false
+        };
         return {
             preferMidi: params.preferMidi !== false,
             pr: choice(params.pr, ['Semitone', 'High'], 'Semitone'),
@@ -485,7 +501,7 @@ export function normalizeParams(type, input) {
             vl: params.vl !== false,
             ck: params.ck === true,
             ts: Math.round(number(params.ts, 2, 1, 10)),
-            mn, mx: Math.max(mn, Math.round(number(params.mx, 91, 21, 108))), ...axes
+            ...range, ...axes
         };
     }
     if (type === 'midi-event-list') return {
@@ -623,14 +639,14 @@ export function paletteModesForType(type) {
     if (PICTURE_TYPES.includes(type)) return [];
     if (type === 'drums') return ['solid'];
     const modes = ['solid', 'gradient'];
-    if (['spectrum', 'notes', 'guitar', 'chroma', 'key', 'chord'].includes(type)) modes.push('note-colors');
-    if (['notes', 'guitar'].includes(type)) modes.push('channel-colors');
+    if (['spectrum', 'notes', 'live-staff', 'guitar', 'chroma', 'key', 'chord'].includes(type)) modes.push('note-colors');
+    if (['notes', 'live-staff', 'guitar'].includes(type)) modes.push('channel-colors');
     if (['spectrum', 'spectrogram', 'chroma', 'level-meter', 'phase'].includes(type)) modes.push('heatmap');
     return modes;
 }
 
 function itemPalette(type, value) {
-    const octave = type === 'notes' || type === 'guitar' || type === 'chroma';
+    const octave = type === 'notes' || type === 'live-staff' || type === 'guitar' || type === 'chroma';
     const palette = normalizePalette(value, octave ? 13 : 8);
     if (!PICTURE_TYPES.includes(type)) {
         palette.mode = choice(value?.mode, paletteModesForType(type), 'solid');

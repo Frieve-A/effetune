@@ -123,6 +123,35 @@ def xorshift64(state: int) -> int:
     return state & MASK_64
 
 
+def fill_swing_beat(samples: np.ndarray, rate: int) -> None:
+    """Match the fixed-seed 120 BPM pattern in tools/dsp-parity/stimuli.mjs."""
+    seed = 0x1234567
+
+    def noise():
+        nonlocal seed
+        seed = (seed * 1664525 + 1013904223) & 0xFFFFFFFF
+        return seed / 2147483648 - 1
+
+    def add(first, duration, voice):
+        count = min(math.floor(duration * rate + 0.5), len(samples) - first)
+        for i in range(count):
+            samples[first + i] = float(samples[first + i]) + voice(i / rate)
+
+    for eighth in range(math.ceil(len(samples) * 4 / rate)):
+        start = math.floor(eighth * 0.25 * rate + 0.5)
+        add(start, 0.04, lambda t: 0.12 * noise() * math.exp(-t / 0.012))
+        if eighth % 2:
+            continue
+        add(start, 0.3, lambda t: 0.7 * math.sin(
+            2 * math.pi * (50 * t + 1.8 * (1 - math.exp(-t / 0.03)))
+        ) * math.exp(-t / 0.12))
+        if eighth % 4 == 2:
+            add(start, 0.2, lambda t: 0.35 * noise() * math.exp(-t / 0.05))
+
+    for i in range(len(samples)):
+        samples[i] += np.float32(0.01 * ((i % 240) / 120 - 1))
+
+
 def generate_stimulus(metadata: dict[str, Any]) -> np.ndarray:
     stimulus = metadata["stimulus"]
     sample_rate = metadata["sampleRate"]
@@ -131,6 +160,10 @@ def generate_stimulus(metadata: dict[str, Any]) -> np.ndarray:
     case_index = metadata["caseIndex"]
     output = np.zeros((channels, frames), dtype=np.float32)
     if stimulus == "silence":
+        return output
+    if stimulus == "swingBeat":
+        fill_swing_beat(output[0], sample_rate)
+        output[1:] = output[0]
         return output
     if stimulus == "imp":
         output[:, 0] = 1.0

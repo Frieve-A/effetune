@@ -52,7 +52,7 @@ If you add a folder that is already inside an existing library folder, EffeTune 
 
 Use the navigation tabs to browse your collection:
 
-- **Tracks:** All indexed tracks (a sortable table on PC; a compact list on mobile).
+- **Tracks:** All indexed tracks (a sortable table on PC; a compact list with available cover art on mobile).
 - **Files:** Tracks listed by file path so you can pick a file directly. Tracks defined by a CUE sheet appear as separate entries.
 - **Albums:** Albums grouped from track metadata.
 - **Artists:** Artists and album artists from metadata (semicolon-separated values such as `Artist A; Artist B` are indexed under each artist while keeping the full credit displayed).
@@ -166,7 +166,7 @@ When exporting a playlist, enable **Relative paths** if you want the exported M3
 
 ## Music on your network
 
-Use **Library** to browse this device or a discovered music server, and the device selector at the top of the window to choose where selected music plays. Switching the library changes browsing and search only. Adding folders, rescanning and other local library management are available with **This device** selected.
+Use **Library** to browse this device or a discovered music server, and choose the playback device at the top of the window on PC or under **More** on mobile. Switching the library changes browsing and search only. Adding folders, rescanning and other local library management are available with **This device** selected.
 
 When browsing another EffeTune library, use **Tracks**, **Albums**, **Artists**, **Genres**, **Subfolders**, **Files**, **Folders**, **Recently Added**, and **Playlists** as you do locally. Search the selected library, sort its lists, and open albums, artists or genres to find their tracks. In **Folders**, use **Tree** to browse the folder hierarchy or **Flat** to list all tracks in the selected folder. Only shared music appears. Remote playlists can be browsed and played; edit them on the source device.
 

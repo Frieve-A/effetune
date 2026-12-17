@@ -22,7 +22,7 @@ test('Mobile Player and Library use the footer space and About shows the install
         const footer = page.locator('.app-version-footer');
         for (const [view, pane, controls] of [
             ['player', '#mobilePlayerView', '.mobile-bottom-nav'],
-            ['library', '#mobileLibraryView', '.mobile-mini-player']
+            ['library', '#mobileLibraryView', '.mobile-bottom-nav']
         ]) {
             await page.locator(`.mobile-bottom-button[data-view="${view}"]`).tap();
             await page.locator(pane).waitFor();
@@ -33,8 +33,23 @@ test('Mobile Player and Library use the footer space and About shows the install
             assert.ok(gap >= 0 && gap <= 9, `${view} leaves ${gap}px above its bottom controls`);
         }
 
+        assert.equal(await page.locator('.mobile-mini-player').isVisible(), false);
+        assert.deepEqual(await page.locator('.mobile-bottom-button-label').allTextContents(),
+            ['プレーヤー', 'ライブラリ', 'エフェクト', 'Visualizer', 'その他']);
+        await page.setViewportSize({ width: 320, height: 568 });
+        assert.ok(await page.locator('.mobile-bottom-button-label').evaluateAll(labels =>
+            labels.every(label => label.scrollWidth <= label.clientWidth)));
+        await page.locator('[data-view="visualizer"].mobile-bottom-button').tap();
+        await page.locator('.mobile-bottom-button[data-view="visualizer"].active').waitFor();
+        await page.locator('.visualizer-expand').tap();
+        await page.locator('body.visualizer-expanded').waitFor();
+        await page.locator('.visualizer-expand').tap();
+        await page.locator('.mobile-bottom-nav').waitFor();
+        await page.locator('.mobile-bottom-button[data-view="effects"]').tap();
+        await page.locator('body.view-effects').waitFor();
         const menu = page.locator('.mobile-menu-button');
         await menu.tap();
+        await page.locator('.mobile-device-controls .network-select').waitFor();
         await page.getByRole('menuitem', { name: 'アプリについて', exact: true }).tap();
         const about = page.getByRole('dialog', { name: 'Frieve EffeTune' });
         await about.waitFor();
@@ -47,6 +62,7 @@ test('Mobile Player and Library use the footer space and About shows the install
 
         await page.setViewportSize({ width: 1280, height: 720 });
         await footer.waitFor();
+        await page.locator('.header-buttons .network-select').waitFor();
         assert.equal(await footer.locator('#app-version').textContent(), version);
     } finally {
         await browser.close();
@@ -99,7 +115,7 @@ test('Mobile Effects and DBT keep their controls clear of the FAB and pipeline s
     }
 });
 
-test('Mobile Player reserves room for the header actions above the playback card', async () => {
+test('Mobile Player uses the top of the viewport even when the desktop header would wrap', async () => {
     const browser = await chromium.launch({ headless: true });
     try {
         const page = await browser.newPage({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
@@ -115,13 +131,8 @@ test('Mobile Player reserves room for the header actions above the playback card
         ].join(''));
         await page.addStyleTag({ content: css + 'body.layout-mobile h1, .audio-player h2 { font-size: 26px; }' });
         const card = await page.locator('.audio-player').boundingBox();
-        const target = await page.locator('.network-playback-target').boundingBox();
-        const buttons = page.locator('.header-buttons > button');
-        for (const button of await buttons.all()) {
-            const box = await button.boundingBox();
-            assert.ok(box.y >= target.y + target.height);
-            assert.ok(box.y + box.height <= card.y);
-        }
+        assert.equal(await page.locator('.header-buttons').isVisible(), false);
+        assert.ok(card.y <= 8, 'no space reserved for desktop controls');
     } finally {
         await browser.close();
     }

@@ -1,5 +1,6 @@
 import { getSettingsStorage } from '../settings-storage.js';
 import { updateNetworkOutputTargetText } from './networkOutputPicker.js';
+import { DLNA_RATES } from '../network-music/live-protocol.js';
 import { getNetworkOutputBridge } from '../android/network-output.js';
 import { isIOSHost } from '../ios/bridge.js';
 ﻿import {
@@ -235,6 +236,14 @@ export async function showConfigDialog(isElectron, currentConfig) {
           <label for="network-output-enabled" id="network-output-enabled-label"></label>
         </div>
         <div class="openhome-help" id="network-output-help"></div>
+        <div class="offline-output-row">
+          <label for="network-output-rate" id="network-output-rate-label"></label>
+          <select id="network-output-rate" class="config-select" disabled></select>
+        </div>
+        <div class="offline-output-row">
+          <label for="network-output-depth" id="network-output-depth-label"></label>
+          <select id="network-output-depth" class="config-select" disabled></select>
+        </div>
         <div class="network-output-targets" id="network-output-targets"></div>
         <div class="openhome-help" id="network-output-empty"></div>
         <div class="network-output-row network-output-local">
@@ -1626,6 +1635,13 @@ export async function showConfigDialog(isElectron, currentConfig) {
     const controlsDisabled = !enabled || networkOutputBusy;
     enabledInput.checked = enabled;
     enabledInput.disabled = !available || networkOutputBusy;
+    const rate = document.getElementById('network-output-rate');
+    const depth = document.getElementById('network-output-depth');
+    if (rate && depth) {
+      rate.disabled = depth.disabled = !available || networkOutputBusy;
+      rate.value = String(status?.sampleRate ?? 44100);
+      depth.value = String(status?.bitDepth ?? 16);
+    }
     const targets = available ? status.targets : [];
     syncNetworkOutputRows(list, targets);
     const delayText = t('dialog.config.networkOutput.delay');
@@ -1888,6 +1904,15 @@ export async function showConfigDialog(isElectron, currentConfig) {
     const networkDeviceName = document.getElementById('network-device-name');
     if (networkDeviceName) {
       networkDeviceName.title = t('dialog.config.network.deviceNameHelp');
+    }
+    const rateLabel = document.getElementById('network-output-rate-label');
+    if (rateLabel) {
+      rateLabel.textContent = 'DLNA · ' + t('library.properties.sampleRate');
+      document.getElementById('network-output-depth-label').textContent = 'DLNA · ' + t('library.properties.bitDepth');
+      replaceOptions(document.getElementById('network-output-rate'), [...DLNA_RATES, 0],
+        networkOutputStatus?.sampleRate ?? 44100, rate => rate ? (rate / 1000) + ' kHz' : t('dialog.config.networkOutput.internalRate'));
+      replaceOptions(document.getElementById('network-output-depth'), [16, 24],
+        networkOutputStatus?.bitDepth ?? 16, bits => bits + ' bit');
     }
     const openHomeRisk = document.getElementById('openhome-risk');
     if (openHomeRisk) openHomeRisk.textContent = t('dialog.config.openHome.risk');
@@ -2303,6 +2328,10 @@ export async function showConfigDialog(isElectron, currentConfig) {
   document.getElementById('airplay-enabled')?.addEventListener('change', e => applyAirPlayEnabled(e.target.checked));
   document.getElementById('network-output-enabled')?.addEventListener('change', e =>
     applyNetworkOutputConfiguration({ enabled: e.target.checked }));
+  document.getElementById('network-output-rate')?.addEventListener('change', e =>
+    applyNetworkOutputConfiguration({ sampleRate: Number(e.target.value) }));
+  document.getElementById('network-output-depth')?.addEventListener('change', e =>
+    applyNetworkOutputConfiguration({ bitDepth: Number(e.target.value) }));
   document.getElementById('network-output-local-delay')?.addEventListener('change', e =>
     applyNetworkOutputLocalTrim(e.target.value));
   document.getElementById('network-output-resync')?.addEventListener('click', resyncNetworkOutput);

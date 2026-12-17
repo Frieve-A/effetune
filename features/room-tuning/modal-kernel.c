@@ -3,19 +3,16 @@
 #include <wasm_simd128.h>
 
 static double inner(int n, const float *a, const float *b) {
-    v128_t sum = wasm_f32x4_splat(0);
     double total = 0;
     int i = 0;
-    for (; i + 3 < n; i += 4) {
-        sum = wasm_f32x4_add(sum, wasm_f32x4_mul(wasm_v128_load(a + i), wasm_v128_load(b + i)));
-        if ((i & 4095) == 4092) {
-            total += wasm_f32x4_extract_lane(sum, 0) + wasm_f32x4_extract_lane(sum, 1) +
-                     wasm_f32x4_extract_lane(sum, 2) + wasm_f32x4_extract_lane(sum, 3);
-            sum = wasm_f32x4_splat(0);
-        }
+    while (i + 3 < n) {
+        int end = i + 4096 < n ? i + 4096 : n;
+        v128_t sum = wasm_f32x4_splat(0);
+        for (; i + 3 < end; i += 4)
+            sum = wasm_f32x4_add(sum, wasm_f32x4_mul(wasm_v128_load(a + i), wasm_v128_load(b + i)));
+        total += wasm_f32x4_extract_lane(sum, 0) + wasm_f32x4_extract_lane(sum, 1) +
+                 wasm_f32x4_extract_lane(sum, 2) + wasm_f32x4_extract_lane(sum, 3);
     }
-    total += wasm_f32x4_extract_lane(sum, 0) + wasm_f32x4_extract_lane(sum, 1) +
-             wasm_f32x4_extract_lane(sum, 2) + wasm_f32x4_extract_lane(sum, 3);
     for (; i < n; i++) total += (double)a[i] * b[i];
     return total;
 }
@@ -94,22 +91,26 @@ void ritz_modes(int n, int nx, int ny, const float *matrix, int m, float *q,
             small[a*m+b] = small[b*m+a] = 0;
             for (int k = 0; k < m; k++) {
                 if (k != a && k != b) {
-                    double x = small[k*m+a], y = small[k*m+b];
+                    double x = small[a*m+k], y = small[b*m+k];
                     small[k*m+a] = small[a*m+k] = c*x-s*y;
                     small[k*m+b] = small[b*m+k] = s*x+c*y;
                 }
-                double x = rot[k*m+a], y = rot[k*m+b];
-                rot[k*m+a] = c*x-s*y;
-                rot[k*m+b] = s*x+c*y;
+                double x = rot[a*m+k], y = rot[b*m+k];
+                rot[a*m+k] = c*x-s*y;
+                rot[b*m+k] = s*x+c*y;
             }
         }
         if (largest < 1e-7) break;
     }
-    for (int j = 0; j < m; j++) {
-        eigenvalues[j] = small[j*m+j];
-        float *v = work + j*n;
-        for (int i = 0; i < n; i++) v[i] = 0;
-        for (int k = 0; k < m; k++) axpy(n, v, q + k*n, (float)rot[k*m+j]);
+    for (int j = 0; j < m; j++) eigenvalues[j] = small[j*m+j];
+    // Store each rotation vector contiguously and reuse a tile of Q across all outputs.
+    for (int start = 0; start < n; start += 512) {
+        int count = n - start < 512 ? n - start : 512;
+        for (int j = 0; j < m; j++) {
+            float *v = work + j*n + start;
+            for (int i = 0; i < count; i++) v[i] = 0;
+            for (int k = 0; k < m; k++) axpy(count, v, q + k*n + start, (float)rot[j*m+k]);
+        }
     }
     for (int i = 0; i < n*m; i++) q[i] = work[i];
 }

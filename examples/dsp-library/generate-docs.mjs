@@ -796,11 +796,17 @@ function assetRequirementsTable() {
 }
 
 function effectContractDetails(effect) {
-  if (effect.type === 'JustIntonation') {
+  if (effect.type === 'JustIntonation' || effect.type === 'ModeSwap') {
+    const modeSwap = effect.type === 'ModeSwap';
+    const displayName = modeSwap ? 'Mode Swap' : 'Just Intonation';
+    const rateAndLatency = modeSwap
+      ? 'Latency is 11,264 samples at 44.1 or 48 kHz, 22,654 at 88.2 or 96 kHz,\n45,434 at 176.4 or 192 kHz, and 90,994 at 352.8 or 384 kHz.'
+      : 'Use 48 or 96 kHz. The effect reports 5,963 samples of latency at 48 kHz and\n11,956 samples at 96 kHz.';
+    const scheduledParameters = modeSwap ? '`key`, `inputMode`, and `minorScale`' : '`key` and `mode`';
+    const settings = modeSwap ? 'parameter settings' : 'tuning settings';
     return `### Processing rate, channels, and latency
 
-Use 48 or 96 kHz. The effect reports 5,963 samples of latency at 48 kHz and
-11,956 samples at 96 kHz. Other processing rates raise a \`ValidationError\`.
+${rateAndLatency} Other processing rates raise a \`ValidationError\`.
 
 Use the default \`channel="all"\` for mono or stereo audio. On a multichannel bus,
 select a stereo pair with \`channel="stereo"\` for the first pair or a pair
@@ -809,8 +815,8 @@ the same number of samples to keep them aligned. Selecting a single channel on
 a stereo or wider bus, or \`"all"\` on a bus wider than stereo, raises a
 \`ValidationError\`.
 
-When an EffeTune app preset routes Just Intonation to **All** or a single
-channel, import retains the channel and tuning settings and sets \`enabled: false\`
+When an EffeTune app preset routes ${displayName} to **All** or a single
+channel, import retains the channel and ${settings} and sets \`enabled: false\`
 to preserve the app's bypass behavior. **Stereo** and stereo-pair entries keep
 their enabled state.
 
@@ -819,8 +825,17 @@ Chain entry. For a mono Graph, change the entry to \`channel: "all"\` before
 converting the Chain to a Graph.
 
 Chain streams accept [scheduled updates](/dsp/concepts/streaming-and-events/) to
-\`key\` and \`mode\`. With [Graph v1](/dsp/reference/graph-v1/#apis), open a new
-Graph stream with the updated settings.`;
+${scheduledParameters}. With [Graph v1](/dsp/reference/graph-v1/#apis), open a new
+Graph stream with the updated settings.${modeSwap ? `
+
+\`minorScale\` applies when the input is major, whether selected with \`inputMode\`
+or detected in \`Auto\`.
+
+At higher rates, the same frequency range is shifted as at the base rate.
+The delayed original signal preserves frequencies above that range.
+
+To recover the full output from a finite input, send zeros after the final frame
+for the total processing latency and align the output by that latency.` : ''}`;
   }
   if (effect.type === 'Volume') {
     return `### Gain changes and automation

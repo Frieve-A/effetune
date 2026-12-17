@@ -42,11 +42,30 @@ final class StereoDownmix {
             index++;
         }
     }
+    static int sampleBytes(int encoding) {
+        return switch (encoding) {
+            case AudioFormat.ENCODING_PCM_16BIT -> 2;
+            case AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3;
+            case AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 4;
+            default -> 0;
+        };
+    }
+
+    static float sample(ByteBuffer input, int offset, int encoding) {
+        return switch (encoding) {
+            case AudioFormat.ENCODING_PCM_FLOAT -> input.getFloat(offset);
+            case AudioFormat.ENCODING_PCM_32BIT -> input.getInt(offset) / 2147483648f;
+            case AudioFormat.ENCODING_PCM_24BIT_PACKED ->
+                    ((input.getShort(offset) & 65535) | input.get(offset + 2) << 16) / 8388608f;
+            default -> input.getShort(offset) / 32768f;
+        };
+    }
+
     void frame(ByteBuffer input, int offset, int encoding, float[] output, int target) {
-        int bytes = encoding == AudioFormat.ENCODING_PCM_FLOAT ? 4 : 2;
+        int bytes = sampleBytes(encoding);
         float l = 0, r = 0;
         for (int i = 0; i < left.length; i++) {
-            float sample = bytes == 4 ? input.getFloat(offset + i * bytes) : input.getShort(offset + i * bytes) / 32768.0f;
+            float sample = sample(input, offset + i * bytes, encoding);
             if (!Float.isFinite(sample)) sample = 0;
             l += sample * left[i]; r += sample * right[i];
         }

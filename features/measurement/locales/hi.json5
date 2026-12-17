@@ -423,7 +423,7 @@
   "button:leaveWithoutSaving": "बिना सहेजे छोड़ें",
   "button:stay": "यहीं रहें",
   "title:stopMeasurement": "माप रोकें?",
-  "message:stopMeasurement": "माप अभी चल रहा है। अभी छोड़ने पर अब तक रिकॉर्ड हुए टेस्ट सिग्नल हटा दिए जाएँगे।",
+  "message:stopMeasurement": "माप अभी चल रहा है। अभी बाहर जाने पर अब तक जुटाया गया डेटा मिट जाएगा।",
   "button:stopAndLeave": "रोकें और छोड़ें",
   "label:resultTitle": "परिणाम:",
   "label:resultName": "नाम:",
@@ -658,7 +658,7 @@
 "button:copyPEQ": "EffeTune PEQ सेटिंग्स क्लिपबोर्ड पर कॉपी करें", // Button to copy PEQ settings
 "button:exportTxt": "सुधार पैरामीटर निर्यात करें (TXT)", // Button to export txt
 "button:exportCSV": "सुधार पैरामीटर निर्यात करें (CSV)", // Button to export CSV
-"help:exportOptions": "कॉपी की गई फ्रीक्वेंसी सुधार सेटिंग्स को Ctrl+V द्वारा EffeTune के इफेक्ट पाइपलाइन में चिपकाया जा सकता है।", // Help text for export options
+"help:exportOptions": "कॉपी की गई सेटिंग चिपकाने के लिए EffeTune की इफेक्ट पाइपलाइन में Ctrl+V (Mac पर ⌘V) दबाएँ।", // Help text for export options
 "message:correctionUnavailablePipeline": "इस माप में इफेक्ट पाइपलाइन की प्रोसेसिंग पहले से शामिल है, इसलिए इससे सुधार सेटिंग्स नहीं बनाई जा सकतीं।",
 "title:measurementDetails": "माप विवरण", // Title for measurement details section
 "label:onset": "ऑनसेट",
@@ -805,9 +805,54 @@
 "button:copyRoomEq": "Room EQ सेटिंग कॉपी करें",
 "message:roomEqCopied": "Room EQ सेटिंग क्लिपबोर्ड पर कॉपी हो गईं। इन्हें Ctrl+V से EffeTune की इफेक्ट पाइपलाइन में चिपकाएँ।",
 "error:roomEqCopyFailed": "Room EQ सेटिंग कॉपी नहीं हो सकीं। क्लिपबोर्ड एक्सेस जाँचें और फिर प्रयास करें।",
+"button:copyMultiChannelPanel": "MultiChannel Panel सेटिंग कॉपी करें",
+"message:multiChannelPanelCopied": "MultiChannel Panel सेटिंग क्लिपबोर्ड पर कॉपी हो गईं। इन्हें Ctrl+V (Mac पर ⌘V) से EffeTune के Effect Pipeline में चिपकाएँ।",
+"message:multiChannelPanelNoDelay": "ध्वनि के पहुँचने के समय की जानकारी न होने के कारण सेटिंग बिना डिले के कॉपी की गई हैं। डिले भी शामिल करने के लिए डेस्कटॉप ऐप में दोबारा मापें। अगर ब्राउज़र में सिस्टम का डिफ़ॉल्ट आउटपुट चुन सकते हैं, तो मनचाहे डिवाइस को सिस्टम का डिफ़ॉल्ट आउटपुट बनाएँ और डिफ़ॉल्ट आउटपुट चुनकर दोबारा मापें।",
+"message:multiChannelPanelInverted": "कॉपी की गई सेटिंग में {channels} की पोलैरिटी उलट दी गई है।",
+"message:multiChannelPanelClamped": "कुछ सेटिंग को पैनल की सीमा में रखा गया है (न्यूनतम स्तर −20 dB और अधिकतम डिले 30 ms)।",
+"error:channelLevelsUnavailable": "चैनलों के ध्वनि स्तरों की तुलना के लिए पर्याप्त डेटा नहीं है। हर चैनल की फ़्रीक्वेंसी रेंज जाँचें या दोबारा मापें।",
+"error:multiChannelPanelCopyFailed": "MultiChannel Panel सेटिंग कॉपी नहीं हो सकीं। क्लिपबोर्ड एक्सेस जाँचें और फिर प्रयास करें।",
 "button:redoChannel": "चैनल फिर मापें",
 "label:redoChannel": "चैनल:",
 "label:calibrationAssignMode": "कैलिब्रेशन असाइनमेंट:",
 "option:calibrationCommon": "साझा",
-"option:calibrationPerChannel": "प्रति चैनल"
+"option:calibrationPerChannel": "प्रति चैनल",
+
+// Vibration measurement
+"title:vibration": "कंपन",
+"message:vibrationChoice": "फ़ोन से स्पीकर या शेल्फ़ का कंपन मापें। आइसोलेशन पैड लगाने से पहले और बाद की रीडिंग की तुलना करें।",
+"button:measureVibration": "कंपन मापें",
+"title:vibrationPlayback": "परीक्षण टोन चलाएँ",
+"message:vibrationPlayback": "कम वॉल्यूम से शुरू करें और उसे अपने सामान्य सुनने के स्तर से नीचे रखें। टोन पर इफ़ेक्ट लागू नहीं होते। ऐसा चैनल चुनें जो बास चला सके।",
+"option:vibrationChannel": "चैनल चुनें",
+"button:vibrationPlay": "परीक्षण टोन शुरू करें",
+"title:vibrationRecord": "कंपन रिकॉर्ड करें",
+"message:vibrationRecord": "टोन इस डिवाइस या किसी अन्य डिवाइस पर चलाएँ। फ़ोन के अपने स्पीकर की जगह बाहरी स्पीकर इस्तेमाल करें। फ़ोन को सपाट रखें और दोनों मापों में उसकी जगह, दिशा और वॉल्यूम समान रखें।",
+"title:vibrationPhone": "फ़ोन से मापें",
+"message:vibrationPhone": "हल्के कंपन मापने के लिए EffeTune के Android ऐप में ध्वनिक मापन खोलें और नया माप → कंपन चुनें। फ़ोन के ब्राउज़र में मापने के लिए कोड स्कैन करें। ब्राउज़र हल्के कंपन कम पकड़ पाता है।",
+"message:vibrationCountdown": "फ़ोन को स्थिर रखें। रिकॉर्डिंग {seconds} सेकंड में शुरू होगी।",
+"message:vibrationProgress": "कंपन रिकॉर्ड हो रहा है… {seconds} सेकंड शेष",
+"error:vibrationPlayback": "टोन नहीं चल सके। आउटपुट डिवाइस और चैनल जाँचें, फिर दोबारा कोशिश करें।",
+"error:vibrationSensor": "इस डिवाइस पर कंपन रिकॉर्ड नहीं हो सका। गति सेंसर का ऐक्सेस दें या कोई दूसरा फ़ोन आज़माएँ।",
+"error:vibrationHidden": "पेज दिखाई देना बंद हुआ, इसलिए रिकॉर्डिंग रुक गई। पेज खुला रखें और दोबारा कोशिश करें।",
+"error:vibrationTiming": "टोन के बजने का समय पता नहीं चल सका। वॉल्यूम थोड़ा बढ़ाएँ और फिर मापें।",
+"message:vibrationComplete": "बाद में किसी अन्य माप से तुलना करने के लिए यह माप सहेजें।",
+"message:leaveVibrationUnsaved": "{age} लिया गया कंपन का माप अभी सहेजा नहीं गया है। अभी पेज छोड़ने पर वह मिट जाएगा।",
+"analysis:vibrationCompare": "इससे तुलना करें",
+"analysis:vibrationLevel": "कंपन (dB)",
+"analysis:vibrationDifference": "बदलाव (dB)",
+"analysis:vibrationNow": "मौजूदा",
+"analysis:vibrationOther": "संदर्भ",
+"analysis:vibrationLimit": "पता लगाने की सीमा",
+"analysis:vibrationBelow": "पता लगाने की सीमा से कम",
+"analysis:vibrationUnchanged": "कोई बदलाव नहीं",
+"analysis:vibrationNote": "0 dB = 1 m/s²। मान कैलिब्रेट नहीं किए गए हैं। जहाँ कंपन मापने के लिए बहुत हल्का है, वहाँ ▼ पता लगाने की सीमा दिखाता है। खाली हिस्से अविश्वसनीय रीडिंग दिखाते हैं।",
+"analysis:vibrationDeltaNote": "मौजूदा मान में से संदर्भ मान घटाया गया है। ▼ और ▲ कम-से-कम हुई कमी या बढ़ोतरी दिखाते हैं। ○ बताता है कि अंतर रीडिंग की अनिश्चितता के भीतर है।",
+"analysis:vibrationSummary": "कम {lower} · ज़्यादा {higher} · कोई बदलाव नहीं {same}",
+"analysis:vibrationBands": "इन पर कम {bands}",
+"analysis:vibrationCaution": "हो सकता है कि इन रीडिंग की तुलना ठीक से न हो सके। एक ही डिवाइस और ऐप या ब्राउज़र इस्तेमाल करें और जाँचें कि टोन चल रहे थे।",
+"analysis:vibrationWeak": "बहुत कम फ़्रीक्वेंसी मापी जा सकीं। वॉल्यूम थोड़ा बढ़ाएँ या फ़ोन की जगह बदलकर देखें।",
+"analysis:vibrationCheck": "जाँचें कि परीक्षण टोन चल रहे थे।",
+"analysis:vibrationAndroidTip": "Android ऐप हल्के कंपन भी पकड़ सकता है।",
+"analysis:vibrationBrowser": "वेब ब्राउज़र"
 }

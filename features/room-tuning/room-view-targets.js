@@ -53,7 +53,8 @@ export function roomViewTargets(room,scene,projection,section) {
         }
         if(spatial) {
             blockers.push(...faces);
-            if(type==='3d')blockers.push(...scene.entries.flatMap(e=>e.faces));
+            if(type==='3d')blockers.push(...scene.entries.flatMap(e=>
+                e.object.type==='curtain' && e.object.subtype==='thin'?[]:e.faces));
         }
         for(const edge of geometry.edges) {
             const parts=edge.faces.filter(id=>available.has(id)).map(part);
@@ -134,6 +135,10 @@ export function roomViewTargets(room,scene,projection,section) {
                 a.distance-b.distance||project(mix(a.line.a,a.line.b,a.t)).depth-project(mix(b.line.a,b.line.b,b.t)).depth);
         const hits=hitFaces([...openings,...faces.filter(f=>f.selection)],projection,screen)
             .filter(h=>visibleAt(h.point)).map(h=>h.face.selection);
+        // Room interiors sit behind walls, openings and structural elements.
+        if(plan && !lineHits.length && !hits.length) {
+            for(const {face} of hitFaces(faces,projection,screen))hits.push(solidPart(solids.get(face.solidId)));
+        }
         return [...lineHits.map(h=>h.line.selection),...hits].filter((v,i,all)=>all.findIndex(o=>sameRoomPart(v,o))===i);
     }
     return {faces,lines:outlines,vertices,openings,visibleAt,accepts,pick};

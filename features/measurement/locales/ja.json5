@@ -423,7 +423,7 @@
   "button:leaveWithoutSaving": "保存せずに移動",
   "button:stay": "とどまる",
   "title:stopMeasurement": "測定を中止しますか？",
-  "message:stopMeasurement": "測定はまだ実行中です。今移動すると、これまでに録音したテスト信号は破棄されます。",
+  "message:stopMeasurement": "測定中です。今この画面を離れると、これまでの測定データは失われます。",
   "button:stopAndLeave": "中止して移動",
   "label:resultTitle": "結果：",
   "label:resultName": "名前：",
@@ -658,7 +658,7 @@
   "button:copyPEQ": "EffeTune PEQ設定をクリップボードにコピー", // PEQ設定コピー
   "button:exportTxt": "補正パラメータをtxtでエクスポート", // txtエクスポート
   "button:exportCSV": "補正パラメータをCSVでエクスポート", // CSVエクスポート
-  "help:exportOptions": "コピーした設定はEffeTuneのエフェクトパイプラインにCtrl+Vで貼り付けられます。", // エクスポートオプションのヘルプ
+  "help:exportOptions": "コピーした設定はEffeTuneのエフェクトパイプラインにCtrl+V（Macでは⌘V）で貼り付けられます。", // エクスポートオプションのヘルプ
   "message:correctionUnavailablePipeline": "この測定結果にはエフェクトパイプラインの処理がすでに含まれているため、補正設定の作成には使えません。",
   "title:measurementDetails": "測定詳細", // 測定詳細のタイトル
   "label:onset": "オンセット", // 保存されたインパルス応答の絶対オンセット
@@ -805,9 +805,54 @@
   "button:copyRoomEq": "Room EQ設定をコピー",
   "message:roomEqCopied": "Room EQ設定をクリップボードにコピーしました。EffeTuneのエフェクトパイプラインにCtrl+Vで貼り付けてください。",
   "error:roomEqCopyFailed": "Room EQ設定をコピーできませんでした。クリップボードへのアクセスを確認して、もう一度お試しください。",
+  "button:copyMultiChannelPanel": "MultiChannel Panel設定をコピー",
+  "message:multiChannelPanelCopied": "MultiChannel Panel設定をクリップボードにコピーしました。EffeTuneのEffect PipelineにCtrl+V（Macでは⌘V）で貼り付けてください。",
+  "message:multiChannelPanelNoDelay": "音の到達時間が分からないため、遅延を除いて設定をコピーしました。遅延も設定するには、デスクトップ版で再測定してください。ブラウザでシステムの既定の出力を選べる場合は、目的の機器を既定に設定し、既定の出力を選んで再測定することもできます。",
+  "message:multiChannelPanelInverted": "コピーした設定では、{channels} の極性を反転します。",
+  "message:multiChannelPanelClamped": "一部の補正量をMultiChannel Panelの設定範囲内に収めました（音量は最低−20 dB、遅延は最大30 ms）。",
+  "error:channelLevelsUnavailable": "チャンネルごとの音量を比較するためのデータが足りません。各チャンネルの測定周波数範囲を確認するか、もう一度測定してください。",
+  "error:multiChannelPanelCopyFailed": "MultiChannel Panel設定をコピーできませんでした。クリップボードへのアクセスを確認して、もう一度お試しください。",
   "button:redoChannel": "このチャンネルを再測定",
   "label:redoChannel": "チャンネル:",
   "label:calibrationAssignMode": "較正の割り当て:",
   "option:calibrationCommon": "共通",
-  "option:calibrationPerChannel": "チャンネル別"
+  "option:calibrationPerChannel": "チャンネル別",
+
+  // Vibration measurement
+  "title:vibration": "振動",
+  "message:vibrationChoice": "スマートフォンでスピーカーや棚の揺れを測ります。インシュレーターなどを取り付ける前後を比べられます。",
+  "button:measureVibration": "振動を測定",
+  "title:vibrationPlayback": "試験音を再生",
+  "message:vibrationPlayback": "小さな音から始め、普段聴く音量を超えないようにしてください。試験音はエフェクトを通りません。低音を再生できるチャンネルを選んでください。",
+  "option:vibrationChannel": "チャンネルを選択",
+  "button:vibrationPlay": "試験音を鳴らす",
+  "title:vibrationRecord": "振動を記録",
+  "message:vibrationRecord": "試験音はこの端末でも別の機器でも鳴らせます。スマートフォン本体のスピーカーではなく、外部スピーカーを使ってください。スマートフォンを平らに置き、2 回とも置く場所、向き、再生音量を同じにしてください。",
+  "title:vibrationPhone": "スマートフォンで測る",
+  "message:vibrationPhone": "小さな揺れまで測るには、Android 版 EffeTune の「音響特性の測定」を開き、「+ 新しい測定を開始」から「振動」を選んでください。このコードを読み取ればスマートフォンのブラウザでも測れますが、検出できる揺れの下限はアプリより高くなります。",
+  "message:vibrationCountdown": "スマートフォンに触れずお待ちください。あと {seconds} 秒で記録を開始します。",
+  "message:vibrationProgress": "振動を記録中… 残り {seconds} 秒",
+  "error:vibrationPlayback": "試験音を鳴らせませんでした。出力機器とチャンネルを確認して、もう一度お試しください。",
+  "error:vibrationSensor": "この端末では振動を記録できませんでした。モーションセンサーへのアクセスを許可するか、別のスマートフォンをお試しください。",
+  "error:vibrationHidden": "ページが表示されなくなったため、記録を中止しました。このページを開いたまま、もう一度お試しください。",
+  "error:vibrationTiming": "試験音のタイミングを特定できませんでした。少し音量を上げて、もう一度測定してください。",
+  "message:vibrationComplete": "後で別の測定と比べられるように、この測定を保存してください。",
+  "message:leaveVibrationUnsaved": "{age}に行った振動測定はまだ保存されていません。このまま離れると失われます。",
+  "analysis:vibrationCompare": "比較する測定",
+  "analysis:vibrationLevel": "振動 (dB)",
+  "analysis:vibrationDifference": "変化量 (dB)",
+  "analysis:vibrationNow": "表示中",
+  "analysis:vibrationOther": "比較対象",
+  "analysis:vibrationLimit": "検出下限",
+  "analysis:vibrationBelow": "検出下限以下",
+  "analysis:vibrationUnchanged": "差なし",
+  "analysis:vibrationNote": "0 dB は 1 m/s² です。値は校正されていません。▼ は揺れが小さすぎて測れない点の検出下限です。線が途切れている点では信頼できる値が得られていません。",
+  "analysis:vibrationDeltaNote": "表示中の値から比較対象の値を引いた差です。▼ と ▲ は、少なくともどれだけ下がったか、上がったかを示します。○ は測定のばらつきを超える変化がない点です。",
+  "analysis:vibrationSummary": "低下 {lower}・上昇 {higher}・差なし {same}",
+  "analysis:vibrationBands": "低下した帯域 {bands}",
+  "analysis:vibrationCaution": "測定結果を正しく比較できない可能性があります。同じ端末の同じアプリまたはブラウザを使い、試験音が鳴っていたことを確認してください。",
+  "analysis:vibrationWeak": "測定できた周波数が少数でした。少し音量を上げるか、スマートフォンの置き場所を変えてみてください。",
+  "analysis:vibrationCheck": "試験音が鳴っていたか確認してください。",
+  "analysis:vibrationAndroidTip": "Android 版アプリでは、より小さな揺れを検出できます。",
+  "analysis:vibrationBrowser": "Web ブラウザ"
 }

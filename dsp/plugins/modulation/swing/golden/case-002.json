@@ -1,0 +1,30 @@
+{
+  "formatVersion": 1,
+  "type": "SwingPlugin",
+  "id": "tracked-subdivisions",
+  "stimulus": "swingBeat",
+  "sampleRate": 48000,
+  "channels": 1,
+  "frameCount": 144000,
+  "blockSize": 127,
+  "channelMode": "mono",
+  "channel": "L",
+  "caseIndex": 1,
+  "seed": "0xeffe7a5f",
+  "params": {
+    "am4": 12.5,
+    "am8": -8,
+    "am16": 6
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:16c4ff604226d57c21f3225560caa69983bc2787f2c8dfc96106ae534e6faefc",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type SwingPlugin --promote-production-native",
+  "outputFloats": 144000,
+  "byteLength": 576000,
+  "binary": "case-002.f32"
+}

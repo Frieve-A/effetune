@@ -28,6 +28,8 @@ Enable **Allow UPnP AV / DLNA playback on this network** under **Settings > Conf
 
 This destination receives MP3, FLAC, PCM WAV, and AAC (ADTS or MP4/M4A) over HTTP or HTTPS. Ogg (Vorbis/Opus/FLAC), WebM (Vorbis/Opus), and audio Matroska (PCM/FLAC/MP3/Opus/Vorbis/AAC) are also supported. A supported file type still needs a supported codec; ALAC is not supported. EffeTune also receives MIDI (`.mid`, `.midi`, `.kar`), including tracks inside archives in a shared EffeTune library. For MIDI playback through EffeTune’s effects, add **SoundFont Player** and load an instrument on the receiving device as you would for local playback.
 
+On compatible devices, EffeTune receives stereo FLAC and PCM WAV up to 192 kHz / 24 bit. Audio is converted to the processing rate if the rates differ.
+
 Controllers can play, pause, stop, skip, seek when the source allows it, and adjust the player's volume or mute. The player volume also affects local and OpenHome music playback; it does not change the device's volume or effect settings. Selecting a new track replaces the current player queue with that track. The controller and EffeTune show the same playback state. When supplied by the music server, track tags and source audio details are also available in Visualizer’s **Track information** item.
 
 Use this feature on a trusted local network: enabled controllers can change playback without signing in. Allow private-network firewall access when asked. Audio is not converted, and support varies by controller and source. This is an audio receiver; DLNA certification, video playback, and every DLNA format are not promised.
@@ -49,6 +51,8 @@ AirPlay discovery requires Bonjour on Windows and macOS, or an active Avahi / DN
 ## Send audio to network speakers
 
 The desktop and Android apps can play the final output of your effect chain, or the sound at a Live Audio Send marker on UPnP AV / DLNA speakers and Chromecast devices at the same time as on this device. Open **Settings > Config... > Network > Network Output** and turn on **Send audio to network speakers**. Speakers found on your network appear in the list; check the ones you want to use. Each row shows whether the speaker is searching, connecting, playing, or unreachable, with a short note when something needs your attention. Supported devices are UPnP AV / DLNA renderers that accept a continuous stream, Chromecast speakers and displays, and Chromecast speaker groups.
+
+For DLNA, choose a sample rate and bit depth your speaker supports for continuous FLAC playback, up to 192 kHz / 24 bit stereo. **Match processing rate** uses the internal rate if listed. If the sound cuts out, try the default 44.1 kHz / 16 bit. Chromecast stays at 44.1 kHz / 16 bit. Local playback is unaffected.
 
 For quick changes, open **Network Output** beside **Player** in the toolbar. Check the speakers you want to hear and see their connection status in the same list. To listen only on your network speakers, uncheck **This device**. Check it again to restore sound on the device. Delay controls are in **Config... > Network > Network Output**.
 
@@ -134,6 +138,5 @@ When sending audio to network speakers, keep these points in mind:
 - Speakers can drift apart slowly over a long listening session. Choose **Resync** to realign them. Chromecast devices keep playing while EffeTune measures them again, and the timing changes only once, when the measurement is done; UPnP AV / DLNA speakers may pause briefly. While speakers are being synced, including when EffeTune corrects the timing automatically during playback, the **Network Output** button in the toolbar blinks and **Config... > Network > Network Output** shows that syncing is in progress.
 - Chromecast devices start playing within a few seconds after sending begins. EffeTune measures how far behind each device is playing and holds back this device and the other speakers to match. A device that falls more than six seconds behind is restarted automatically.
 - If one Chromecast device keeps switching between connecting and unreachable while your other speakers play, that device itself is refusing the stream. In the Google Home app, make sure its Digital Wellbeing filters allow all music, then restart the device.
-- EffeTune sends network speakers a 44.1 kHz, 16-bit stereo stream, so receivers that accept sample rates up to 48 kHz only can also play it. Higher sample rates on this device are converted for the network; the sound on this device is not affected.
 
 [← Back to README](../README.md)

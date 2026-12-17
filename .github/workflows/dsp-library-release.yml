@@ -226,13 +226,7 @@ jobs:
       - name: Verify CPython 3.12 stable-ABI wheel
         shell: bash
         run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp312").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp312-abi3" in wheel.name for wheel in wheels)
-          PY
+          python tools/verify-wheel-tags.py wheelhouse/cp312 cp312-abi3
           python dsp/bindings/python/tools/verify_abi3_wheel.py wheelhouse/cp312
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
@@ -260,14 +254,7 @@ jobs:
           output-dir: wheelhouse/cp310
       - name: Verify CPython 3.10 wheel
         shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp310").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp310-cp310" in wheel.name for wheel in wheels)
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp310 cp310-cp310
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: wheelhouse/cp310/*.whl
@@ -294,14 +281,7 @@ jobs:
           output-dir: wheelhouse/cp311
       - name: Verify CPython 3.11 wheel
         shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp311").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp311-cp311" in wheel.name for wheel in wheels)
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp311 cp311-cp311
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: wheelhouse/cp311/*.whl
@@ -360,13 +340,7 @@ jobs:
       - name: Verify CPython 3.12 stable-ABI wheel
         shell: bash
         run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp312").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp312-abi3" in wheel.name for wheel in wheels)
-          PY
+          python tools/verify-wheel-tags.py wheelhouse/cp312 cp312-abi3
           python dsp/bindings/python/tools/verify_abi3_wheel.py wheelhouse/cp312
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
@@ -394,14 +368,7 @@ jobs:
           output-dir: wheelhouse/cp310
       - name: Verify CPython 3.10 wheel
         shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp310").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp310-cp310" in wheel.name for wheel in wheels)
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp310 cp310-cp310
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: wheelhouse/cp310/*.whl
@@ -428,14 +395,7 @@ jobs:
           output-dir: wheelhouse/cp311
       - name: Verify CPython 3.11 wheel
         shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp311").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp311-cp311" in wheel.name for wheel in wheels)
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp311 cp311-cp311
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: wheelhouse/cp311/*.whl
@@ -480,13 +440,7 @@ jobs:
       - name: Verify CPython 3.12 stable-ABI wheel
         shell: bash
         run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp312").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp312-abi3" in wheel.name for wheel in wheels)
-          PY
+          python tools/verify-wheel-tags.py wheelhouse/cp312 cp312-abi3
           python dsp/bindings/python/tools/verify_abi3_wheel.py wheelhouse/cp312
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
@@ -514,14 +468,7 @@ jobs:
           output-dir: wheelhouse/cp310
       - name: Verify CPython 3.10 wheel
         shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp310").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp310-cp310" in wheel.name for wheel in wheels)
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp310 cp310-cp310
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: wheelhouse/cp310/*.whl
@@ -548,14 +495,7 @@ jobs:
           output-dir: wheelhouse/cp311
       - name: Verify CPython 3.11 wheel
         shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp311").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp311-cp311" in wheel.name for wheel in wheels)
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp311 cp311-cp311
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: wheelhouse/cp311/*.whl
@@ -600,13 +540,7 @@ jobs:
       - name: Verify CPython 3.12 stable-ABI wheel
         shell: bash
         run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp312").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp312-abi3" in wheel.name for wheel in wheels)
-          PY
+          python tools/verify-wheel-tags.py wheelhouse/cp312 cp312-abi3
           python dsp/bindings/python/tools/verify_abi3_wheel.py wheelhouse/cp312
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
@@ -634,14 +568,7 @@ jobs:
           output-dir: wheelhouse/cp310
       - name: Verify CPython 3.10 wheel
         shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp310").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp310-cp310" in wheel.name for wheel in wheels)
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp310 cp310-cp310
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: wheelhouse/cp310/*.whl
@@ -668,14 +595,7 @@ jobs:
           output-dir: wheelhouse/cp311
       - name: Verify CPython 3.11 wheel
         shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-
-          wheels = list(Path("wheelhouse/cp311").glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          assert all("cp311-cp311" in wheel.name for wheel in wheels)
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp311 cp311-cp311
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: wheelhouse/cp311/*.whl

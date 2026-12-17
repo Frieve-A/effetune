@@ -424,7 +424,7 @@
   "button:leaveWithoutSaving": "Leave without saving",
   "button:stay": "Stay",
   "title:stopMeasurement": "Stop the measurement?",
-  "message:stopMeasurement": "The measurement is still running. If you leave now, the test signals recorded so far are discarded.",
+  "message:stopMeasurement": "The measurement is still running. If you leave now, the data collected so far will be discarded.",
   "button:stopAndLeave": "Stop and leave",
   "label:resultTitle": "Result:",
   "label:resultName": "Name:",
@@ -658,7 +658,7 @@
   "button:copyPEQ": "Copy EffeTune PEQ settings to clipboard", // Button to copy PEQ settings
   "button:exportTxt": "Export Correction Parameters (txt)", // Button to export txt
   "button:exportCSV": "Export Correction Parameters (CSV)", // Button to export CSV
-  "help:exportOptions": "The copied frequency correction settings can be pasted into EffeTune's Effect Pipeline by Ctrl+V.", // Help text for export options
+  "help:exportOptions": "Press Ctrl+V (⌘V on Mac) in EffeTune's Effect Pipeline to paste the copied settings.", // Help text for export options
   "message:correctionUnavailablePipeline": "This measurement already includes the effect pipeline's processing, so it cannot be used to create correction settings.",
   "title:measurementDetails": "Measurement Details", // Title for measurement details section
   "label:onset": "Onset", // Absolute onset of the stored impulse response, per measurement point
@@ -805,9 +805,54 @@
   "button:copyRoomEq": "Copy Room EQ Settings",
   "message:roomEqCopied": "Room EQ settings copied to the clipboard. Paste them into EffeTune's Effect Pipeline with Ctrl+V.",
   "error:roomEqCopyFailed": "The Room EQ settings could not be copied. Check clipboard access and try again.",
+  "button:copyMultiChannelPanel": "Copy MultiChannel Panel Settings",
+  "message:multiChannelPanelCopied": "MultiChannel Panel settings copied. Paste them into EffeTune's Effect Pipeline with Ctrl+V (⌘V on Mac).",
+  "message:multiChannelPanelNoDelay": "Settings were copied without delays because timing data was missing. For delays, measure again in the desktop app. If your browser offers the system default output, set your device as the system default and remeasure using that option.",
+  "message:multiChannelPanelInverted": "The copied settings invert the polarity of {channels}.",
+  "message:multiChannelPanelClamped": "Some settings were limited to the panel’s range (minimum level −20 dB, maximum delay 30 ms).",
+  "error:channelLevelsUnavailable": "There is too little data to compare channel levels. Check the frequency range for each channel or measure again.",
+  "error:multiChannelPanelCopyFailed": "The MultiChannel Panel settings could not be copied. Check clipboard access and try again.",
   "button:redoChannel": "Redo Channel",
   "label:redoChannel": "Channel:",
   "label:calibrationAssignMode": "Calibration Assignment:",
   "option:calibrationCommon": "Common",
-  "option:calibrationPerChannel": "Per Channel"
+  "option:calibrationPerChannel": "Per Channel",
+
+  // Vibration measurement
+  "title:vibration": "Vibration",
+  "message:vibrationChoice": "Use a phone to measure vibration on a speaker or shelf. Compare readings before and after adding isolation pads.",
+  "button:measureVibration": "Measure vibration",
+  "title:vibrationPlayback": "Play the test tones",
+  "message:vibrationPlayback": "Start quietly and stay below your usual listening level. The tones bypass all effects. Choose a channel that handles bass.",
+  "option:vibrationChannel": "Choose a channel",
+  "button:vibrationPlay": "Play test tones",
+  "title:vibrationRecord": "Record vibration",
+  "message:vibrationRecord": "Play the tones here or on another device. Use external speakers, never the phone’s own speaker. Place the phone flat and keep its position, orientation and playback volume the same for both measurements.",
+  "title:vibrationPhone": "Measure with a phone",
+  "message:vibrationPhone": "For the smallest vibrations, open Acoustic Measurement in the EffeTune Android app and choose + New Measurement → Vibration. Or scan this code to measure in your phone’s browser, which is less sensitive.",
+  "message:vibrationCountdown": "Leave the phone still. Recording starts in {seconds} s.",
+  "message:vibrationProgress": "Recording vibration… {seconds} s remaining",
+  "error:vibrationPlayback": "The tones could not play. Check the output device and channel, then try again.",
+  "error:vibrationSensor": "This device could not record vibration. Allow motion access or try another phone.",
+  "error:vibrationHidden": "Recording stopped because the page was hidden. Keep it open and try again.",
+  "error:vibrationTiming": "The timing of the tones was unclear. Raise the volume slightly and measure again.",
+  "message:vibrationComplete": "Save this measurement to compare it with another one later.",
+  "message:leaveVibrationUnsaved": "The vibration measurement taken {age} has not been saved. It will be lost if you leave now.",
+  "analysis:vibrationCompare": "Compare with",
+  "analysis:vibrationLevel": "Vibration (dB)",
+  "analysis:vibrationDifference": "Change (dB)",
+  "analysis:vibrationNow": "Current",
+  "analysis:vibrationOther": "Comparison",
+  "analysis:vibrationLimit": "Detection limit",
+  "analysis:vibrationBelow": "Below the detection limit",
+  "analysis:vibrationUnchanged": "No change",
+  "analysis:vibrationNote": "0 dB = 1 m/s². Values are uncalibrated. ▼ marks the detection limit when vibration is too small to measure. Gaps indicate unreliable readings.",
+  "analysis:vibrationDeltaNote": "Current minus comparison. ▼ and ▲ show the minimum decrease or increase. ○ means no change beyond the uncertainty of the readings.",
+  "analysis:vibrationSummary": "Lower {lower} · Higher {higher} · No change {same}",
+  "analysis:vibrationBands": "Lower at {bands}",
+  "analysis:vibrationCaution": "The readings may not be comparable. Use the same device and app or browser, and check that the tones were playing.",
+  "analysis:vibrationWeak": "Few frequencies were measurable. Try raising the volume slightly or moving the phone.",
+  "analysis:vibrationCheck": "Check that the test tones were playing.",
+  "analysis:vibrationAndroidTip": "The Android app can detect smaller vibrations.",
+  "analysis:vibrationBrowser": "Web browser"
 }

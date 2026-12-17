@@ -26,7 +26,8 @@ const MOBILE_ICONS = {
 const MOBILE_NAV_LABELS = {
     player: { key: 'ui.mobileNav.player', fallback: 'Player' },
     library: { key: 'ui.mobileNav.library', fallback: 'Library' },
-    effects: { key: 'ui.mobileNav.effects', fallback: 'Effects' }
+    effects: { key: 'ui.mobileNav.effects', fallback: 'Effects' },
+    visualizer: { key: 'ui.title.visualizer', fallback: 'Visualizer' }
 };
 
 export class MobileNav {
@@ -138,9 +139,6 @@ export class MobileNav {
             this.miniPlayer.className = 'mobile-mini-player';
             const miniTrack = document.createElement('div');
             miniTrack.className = 'mobile-mini-track';
-            const openMusicButton = document.createElement('button');
-            openMusicButton.type = 'button';
-            openMusicButton.className = 'mobile-mini-open-music';
             const playButton = document.createElement('button');
             playButton.type = 'button';
             playButton.className = 'mobile-mini-button mobile-mini-play';
@@ -150,12 +148,8 @@ export class MobileNav {
             nextButton.className = 'mobile-mini-button mobile-mini-next';
             nextButton.innerHTML = MOBILE_ICONS.next;
             this.miniPlayer.appendChild(miniTrack);
-            this.miniPlayer.appendChild(openMusicButton);
             this.miniPlayer.appendChild(playButton);
             this.miniPlayer.appendChild(nextButton);
-            openMusicButton.addEventListener('click', () => {
-                document.getElementById('openMusicButton')?.click();
-            });
             playButton.addEventListener('click', () => {
                 (this.uiManager.getPlaybackTarget?.() ?? this.uiManager.audioPlayer)?.togglePlayPause();
             });
@@ -192,7 +186,13 @@ export class MobileNav {
                     <span class="mobile-bottom-button-icon">${MOBILE_ICONS.effects}</span>
                     <span class="mobile-bottom-button-label">Effects</span>
                 </button>
+                <button type="button" class="mobile-bottom-button" data-view="visualizer" aria-label="Visualizer">
+                    <span class="mobile-bottom-button-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg></span>
+                    <span class="mobile-bottom-button-label">Visualizer</span>
+                </button>
             `;
+            const menuButton = this.uiManager.mobileMenu?.button;
+            if (menuButton) this.nav.appendChild(menuButton);
             this.nav.addEventListener('click', event => {
                 const button = event.target.closest('button[data-view]');
                 if (button) {
@@ -251,7 +251,20 @@ export class MobileNav {
     }
 
     setView(view, options = {}) {
-        if (!options.fromLibraryView && document.body.classList.contains('view-visualizer')) this.uiManager.hideVisualizerView?.();
+        const showingVisualizer = document.body.classList.contains('view-visualizer');
+        if (view === 'visualizer') {
+            this.cancelPendingLibraryOpen();
+            if (!showingVisualizer) return this.uiManager.showVisualizerView?.();
+            return;
+        }
+        if (!options.fromLibraryView) {
+            if (showingVisualizer) this.uiManager.hideVisualizerView?.();
+            else this.uiManager.cancelPendingVisualizerOpen?.();
+            if (document.body.classList.contains('view-browser')) {
+                this.uiManager.browserView?.hide();
+                this.uiManager.updateViewSwitchButtons('effects');
+            }
+        }
         const nextView = view === 'library' ? 'library' : (view === 'effects' ? 'effects' : 'player');
         if (nextView === 'library' && !options.fromLibraryView) {
             return this.showLibraryViewFromNav(options);
@@ -296,12 +309,11 @@ export class MobileNav {
 
     applyViewState(nextView, options = {}) {
         const visualizer = nextView === 'visualizer';
-        if (visualizer) nextView = 'player';
-        else if (this.nav) {
+        if (!visualizer && this.nav) {
             const key = getTabStorageKey();
             if (key) window.localStorage.setItem(key, nextView);
         }
-        document.body.classList.toggle('view-player', nextView === 'player' && !visualizer);
+        document.body.classList.toggle('view-player', nextView === 'player');
         document.body.classList.toggle('view-effects', nextView === 'effects');
         document.body.classList.toggle('view-library', nextView === 'library');
         this.nav?.querySelectorAll('button[data-view]').forEach(button => {
@@ -313,7 +325,7 @@ export class MobileNav {
                 button.removeAttribute?.('aria-current');
             }
         });
-        if (nextView === 'player') {
+        if (nextView === 'player' || visualizer) {
             this.closePluginList();
         }
         if (nextView === 'library' && !options.fromLibraryView) {
@@ -377,16 +389,8 @@ export class MobileNav {
             this.desktopResumeAction.textContent = resumePlaybackLabel;
             this.desktopResumeAction.setAttribute('aria-label', resumePlaybackLabel);
         }
-        const miniTrack = this.miniPlayer?.querySelector?.('.mobile-mini-track');
-        const openMusic = this.miniPlayer?.querySelector?.('.mobile-mini-open-music');
         const play = this.miniPlayer?.querySelector?.('.mobile-mini-play');
         const next = this.miniPlayer?.querySelector?.('.mobile-mini-next');
-        if (miniTrack && !this.hasMiniPlayerTrack()) miniTrack.textContent = noTrackLabel;
-        if (openMusic) {
-            openMusic.textContent = openMusicText;
-            openMusic.title = openMusicTitle;
-            openMusic.setAttribute('aria-label', openMusicTitle);
-        }
         if (play) {
             play.title = playPauseLabel;
             play.setAttribute('aria-label', playPauseLabel);
@@ -403,11 +407,6 @@ export class MobileNav {
             this.pluginListCloseButton.title = closeEffectListLabel;
             this.pluginListCloseButton.setAttribute('aria-label', closeEffectListLabel);
         }
-    }
-
-    hasMiniPlayerTrack() {
-        const state = (this.uiManager.getPlaybackTarget?.() ?? this.uiManager.audioPlayer)?.stateManager?.getStateSnapshot?.() || null;
-        return Boolean(state?.currentTrackName || state?.currentTrack);
     }
 
     t(key, fallback) {
@@ -592,11 +591,10 @@ export class MobileNav {
         const trackName = state?.currentTrackName || state?.currentTrack?.name || this.t('ui.mobileNav.noTrack', 'No track loaded');
         const hasTrack = Boolean(state?.currentTrackName || state?.currentTrack);
         const title = this.miniPlayer.querySelector('.mobile-mini-track');
-        const openMusic = this.miniPlayer.querySelector('.mobile-mini-open-music');
+        this.miniPlayer.hidden = !hasTrack;
         const play = this.miniPlayer.querySelector('.mobile-mini-play');
         const next = this.miniPlayer.querySelector('.mobile-mini-next');
         if (title) title.textContent = trackName;
-        if (openMusic) openMusic.hidden = hasTrack;
         if (play) {
             play.hidden = !hasTrack;
             play.innerHTML = state?.isPlaying ? MOBILE_ICONS.pause : MOBILE_ICONS.play;

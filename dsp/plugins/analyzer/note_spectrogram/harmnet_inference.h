@@ -168,7 +168,8 @@ public:
       for (auto p = begin; p < end; ++p)
         event_onsets_[p] = sigmoid(event_.infer(p, hidden_.data() + p * kHidden));
   }
-  void recurrent(std::uint32_t begin, std::uint32_t end) noexcept {
+  void recurrent(std::uint32_t begin, std::uint32_t end,
+                 bool includeOnsets = !RetuneOnly) noexcept {
     std::array<float, kGates> gi{}, gh{};
     for (auto p = begin; p < end; ++p) {
       const auto *x = normalized_.data() + p * kHidden;
@@ -190,7 +191,7 @@ public:
       harmnet_detail::accumulateRows<kHidden, kHeads>(logit,
                                                       weight(harmnet_weights::kPresenceWeight), hp);
 
-      if constexpr (!RetuneOnly) {
+      if (includeOnsets) {
         const auto *onset_weights = weight(harmnet_weights::kOnsetWeight) + p * kHidden;
         auto onset = weight(harmnet_weights::kOnsetBias)[p];
         for (auto j = 0u; j < kHidden; ++j)

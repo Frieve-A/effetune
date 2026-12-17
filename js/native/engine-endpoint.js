@@ -1,5 +1,6 @@
 import { isPluginHostType } from './plugin-host-formats.js';
 import { DSP_PARAM_PACKERS } from '../audio/dsp-params.generated.js';
+import { findUpstreamAnalysisSource } from '../audio/dsp-engine-binding.js';
 import { buildDspPipelineNodes, encodeDspPipelineDescriptor } from '../audio/dsp-pipeline-descriptor.js';
 import { DISPLAY_DSP_PLUGIN_TYPES } from '../audio/power-topology.js';
 import { getPluginExecutionChannelMode, getPluginExecutionChannelSelection, getPluginExecutionUnsupportedReason } from '../audio/plugin-execution-capabilities.js';
@@ -50,7 +51,7 @@ export function packed(plugin, rate, channels, kernels) {
     kernels.some(kernel => kernel.name === type && kernel.hash === packer.hash));
   const reason = getPluginExecutionUnsupportedReason(capabilities, {sampleRate:rate,
     channelMode:getPluginExecutionChannelMode(channel,channels)}) ||
-    (!compatible ? 'wasmUnavailable' : null);
+    (!compatible ? 'nativeUnavailable' : null);
   const floats = packer && !reason ? plugin.wasmParams ?? packer.pack(parameters) : new Float32Array(0);
   const bytes = packer && !reason ? plugin.wasmParamBytes ?? packer.packBytes?.(parameters) : null;
   return { id, type, reason, floats, bytes, layoutHash:packer?.hash || 0, skip:!packer || !!reason,
@@ -76,18 +77,9 @@ export function fitsNativeInstanceLimit(records) {
 export function noteAnalysisSources(active) {
   const sources = new Map();
   for (const [index,consumer] of active.entries()) {
-    if (consumer.type !== 'SFZNotePlayerPlugin' || consumer.skip) continue;
-    for (let i = index - 1; i >= 0; --i) {
-      const upstream = active[i];
-      if (upstream.type === 'NoteSpectrogramPlugin') {
-        if (!upstream.skip && upstream.inputBus === consumer.inputBus && upstream.channel === consumer.channel &&
-            upstream.parameters?.mn === consumer.parameters?.mn && upstream.parameters?.mx === consumer.parameters?.mx)
-          sources.set(consumer.id,upstream.id);
-        break;
-      }
-      if (upstream.outputBus === consumer.inputBus &&
-          !(upstream.inputBus === upstream.outputBus && isDisplayOnly(upstream))) break;
-    }
+    if (consumer.skip || (consumer.type !== 'SFZNotePlayerPlugin' && consumer.type !== 'SwingPlugin')) continue;
+    const source = findUpstreamAnalysisSource(active,index,isDisplayOnly,plugin => !plugin.skip);
+    if (source) sources.set(consumer.id,source.id);
   }
   return sources;
 }
@@ -129,7 +121,8 @@ export function describeEnginePipeline(plugins, rate, channels, bypass, kernels)
   const producers = new Set(sources.values());
   for (const item of items) {
     if (producers.has(item.id)) item.displayOnly = false;
-    if (item.type === 'SFZNotePlayerPlugin') item.noteAnalysisSource = bypass ? 0 : sources.get(item.id) ?? 0;
+    if (item.type === 'SFZNotePlayerPlugin' || item.type === 'SwingPlugin')
+      item.noteAnalysisSource = bypass ? 0 : sources.get(item.id) ?? 0;
   }
   return {items,active,nodes};
 }

@@ -42,8 +42,8 @@ public:
       return;
     auto phase = oscillator(lane.carrierPhase);
     auto rotation = oscillator(lane.rotation);
-    const auto phaseStride = oscillator(lane.carrierStep);
-    const auto rotationStride = oscillator(lane.rotationStep);
+    const auto phaseStride = oscillator(2.0 * lane.carrierStep);
+    const auto rotationStride = oscillator(2.0 * lane.rotationStep);
     for (std::size_t j = 0u; j < data_.size(); ++j) {
       if (start + static_cast<std::int64_t>(2u * j) >= lane.firstContribution) {
         const auto factor = 2.0 * phase * (rotation - 1.0);
@@ -52,8 +52,6 @@ public:
           data_[j][1] += (lane.coefficient[1] * factor).real();
       }
       phase *= phaseStride;
-      phase *= phaseStride;
-      rotation *= rotationStride;
       rotation *= rotationStride;
     }
   }

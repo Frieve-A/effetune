@@ -15,7 +15,7 @@ import { copyTextToClipboard } from '../../../js/utils/clipboard-utils.js';
 import { copyPerChannelPEQClipboardPayload } from './peq-clipboard.js';
 import { importImpulseResponseWav } from '../impulse-response-import.js';
 import { channelDisplayLabel } from '../audio-utils/channel-selection.js';
-import { collectCalibrationIrCandidates } from '../measurement-model.js';
+import { collectCalibrationIrCandidates, measurementKind } from '../measurement-model.js';
 import AnalysisController from './analysis-controller.js';
 import { bindNumberInput, updateRangeFill } from '../../../js/ui/range-fill.js';
 import { SUPPORTED_OUTPUT_CHANNEL_COUNTS } from '../audio-utils/output-routing.js';
@@ -23,8 +23,9 @@ import { confirmSpeakerDistortionLeave, initializeSpeakerDistortionScreens, rest
     saveUnsavedResult, showNewMeasurementScreen } from './speaker-distortion-setup.js';
 import { uiText } from './speaker-distortion-panel.js';
 import { startSpeakerResultOperation } from './speaker-distortion-refit.js';
+import { initializeVibrationSetup, stopVibration } from './vibration-setup.js';
 
-const AUDIO_ACTIVE_SCREENS = new Set(['levelAdjustmentScreen', 'sweepMeasurementScreen',
+const AUDIO_ACTIVE_SCREENS = new Set(['levelAdjustmentScreen', 'sweepMeasurementScreen', 'vibrationSetupScreen',
     'speakerDistortionSetupScreen', 'speakerDistortionCheckScreen', 'speakerDistortionRunScreen']);
 
 // Switches an element to another translation key so later language changes keep it.
@@ -59,8 +60,9 @@ export class UIManager {
         this.configControlDisabledStates = new Map();
         // User settings that the Effect Pipeline selection temporarily overrides.
         this.effectPipelineRestoreValues = null;
-        // Speaker distortion result that is shown but not saved yet.
+        // Distortion and vibration results share the save bar and leave confirmation.
         this.unsavedSpeakerResult = null;
+        this.vibrationSave = null;
         this.speakerDistortionOpenedBySetupRequest = false;
     }
 
@@ -168,6 +170,9 @@ export class UIManager {
             if (!this.confirmDiscardBeforeNewMeasurement(showNewMeasurementScreen)) showNewMeasurementScreen();
         });
         initializeSpeakerDistortionScreens(this);
+        initializeVibrationSetup(this, async () => {
+            if (await confirmSpeakerDistortionLeave()) showNewMeasurementScreen();
+        });
         document.getElementById('backFromConfigBtn')?.addEventListener('click', () => this.showScreen('newMeasurementScreen'));
         this.initializeResultNameInput();
         this.initializeSpeakerDistortionResultBar();
@@ -304,7 +309,8 @@ export class UIManager {
      * @param {string} screenId - ID of the screen to show
      */
     showScreen(screenId) {
-        if (AUDIO_ACTIVE_SCREENS.has(this.currentScreen) && !AUDIO_ACTIVE_SCREENS.has(screenId)) {
+        if (this.currentScreen !== screenId && AUDIO_ACTIVE_SCREENS.has(this.currentScreen)
+            && (this.currentScreen === 'vibrationSetupScreen' || !AUDIO_ACTIVE_SCREENS.has(screenId))) {
             this.cleanupAudioBeforeNavigation();
         }
         if (screenId === 'measurementConfigScreen') restoreBorrowedControls();
@@ -347,6 +353,8 @@ export class UIManager {
      * Clean up audio resources before navigation
      */
     cleanupAudioBeforeNavigation() {
+        stopVibration();
+        if (this.currentScreen === 'vibrationSetupScreen') return;
         if (measurementController.isRunningMeasurement || measurementController.activeSweepOperation) {
             measurementController.cancelMeasurement();
         } else {
@@ -381,7 +389,7 @@ export class UIManager {
         return this.measurementDisplay.selectMeasurement(id);
     }
 
-    /** Shows a finished speaker distortion run before it is saved. */
+    /** Shows a finished distortion or vibration run before it is saved. */
     showSpeakerDistortionResult(record) {
         this.unsavedSpeakerResult = record;
         this.selectedMeasurementId = null;
@@ -389,8 +397,9 @@ export class UIManager {
         this.showScreen('resultsDisplayScreen');
         document.getElementById('noMeasurementMessage').style.display = 'none';
         document.getElementById('measurementResults').style.display = 'block';
-        if (this.analysisController.activeTab === 'distortion') this.analysisController.refresh();
-        else this.analysisController.selectTab('distortion');
+        const tab = measurementKind(record);
+        if (this.analysisController.activeTab === tab) this.analysisController.refresh();
+        else this.analysisController.selectTab(tab);
     }
 
     /** Renames the shown acoustic measurement; during point edits the name is kept with those edits. */
@@ -398,7 +407,7 @@ export class UIManager {
         const input = document.getElementById('resultName');
         input.addEventListener('change', async () => {
             const measurement = dataStorage.getMeasurementById(this.selectedMeasurementId);
-            if (!measurement || measurement.speakerModel) return;
+            if (!measurement || measurementKind(measurement) !== 'frequency') return;
             const name = input.value.trim() || uiText('label:untitled');
             input.value = name;
             if (this.hasUnsavedChanges) {
@@ -422,20 +431,22 @@ export class UIManager {
                 const id = await saveUnsavedResult(nameInput.value);
                 await this.measurementDisplay.selectMeasurement(id);
             } catch (error) {
-                console.error('Could not save the speaker distortion measurement:', error);
+                console.error('Could not save the measurement:', error);
                 this.showNotification(uiText('error:speakerDistortionSaveFailed'), 'error');
             }
         });
         nameInput.addEventListener('change', async () => {
             const measurement = dataStorage.getMeasurementById(this.selectedMeasurementId);
-            if (!measurement?.speakerModel) return;
+            const kind = measurementKind(measurement);
+            if (kind === 'frequency') return;
             const name = nameInput.value.trim() || uiText('label:untitled');
             if (name === measurement.name) {
                 nameInput.value = name;
                 return;
             }
-            const operation = startSpeakerResultOperation('rename', measurement, () =>
-                dataStorage.updateMeasurement(measurement.id, { name }));
+            const rename = () => dataStorage.updateMeasurement(measurement.id, { name });
+            const operation = kind === 'vibration' ? { completion: rename() }
+                : startSpeakerResultOperation('rename', measurement, rename);
             if (!operation) {
                 nameInput.value = measurement.name;
                 this.showNotification(uiText('message:speakerDistortionWaitForUpdate'));
@@ -447,7 +458,7 @@ export class UIManager {
                     throw new Error('The renamed measurement was not written to storage.');
                 }
             } catch (error) {
-                console.error('Could not rename the speaker distortion measurement:', error);
+                console.error('Could not rename the measurement:', error);
                 this.showNotification(uiText('error:speakerDistortionSaveFailed'), 'error');
             } finally {
                 if (this.selectedMeasurementId === measurement.id) {
@@ -505,10 +516,12 @@ export class UIManager {
         if (commonCalibration) commonCalibration.hidden = false;
         measurementController.stopChannelRotation();
 
+        const sourceScreen = this.currentScreen;
         try {
             // Initialize audio context on first user gesture.
             await window.app.initializeAudio();
             await window.app.populateAudioDevices();
+            if (this.currentScreen !== sourceScreen) return;
 
             // Proceed with measurement setup by preparing the config screen
             this.prepareConfigScreen();

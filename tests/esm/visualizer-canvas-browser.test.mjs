@@ -1412,7 +1412,7 @@ test('Analyzer layers preserve the scene below them and reflect labels without m
     }
 });
 
-test('MIDI channel palettes color native Notes and Guitar canvases and keep the chosen audio fallback', async () => {
+test('MIDI channel palettes color native Notes, Live Staff and Guitar canvases and keep the chosen audio fallback', async () => {
     const installed = chromium.executablePath();
     const systemChrome = process.platform === 'win32' ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : null;
     const browser = await chromium.launch({ headless: true,
@@ -1429,7 +1429,7 @@ test('MIDI channel palettes color native Notes and Guitar canvases and keep the 
         await page.addScriptTag({ content: read('../../plugins/analyzer/note_spectrogram.js') });
         for (const file of ['visualizer-effects', 'visualizer-model', 'visualizer-text', 'visualizer-ballistics', 'visualizer-guitar', 'visualizer-analyzer-display'])
             await page.addScriptTag({ content: moduleScript(`../../js/visualizer/${file}.js`) });
-        const results = await page.evaluate(() => ['notes', 'guitar'].map(type => {
+        const results = await page.evaluate(() => ['notes', 'live-staff', 'guitar'].map(type => {
             const canvas = document.createElement('canvas'); canvas.width = 800; canvas.height = 400;
             const item = createItem(type, type);
             Object.assign(item.params, { vl: false, kb: true, showAxes: false, showAxisNumbers: false });
@@ -1459,7 +1459,7 @@ test('MIDI channel palettes color native Notes and Guitar canvases and keep the 
             display.draw(item, 1, 800);
             const replaced = count(midiChannelRgb(15));
             snapshot = null; display.draw(item, 1.1, 800);
-            if (type === 'notes') {
+            if (type !== 'guitar') {
                 const payload = new DataView(new ArrayBuffer(9192));
                 payload.setFloat32(0, 48000, true); payload.setFloat32(4, 1.1, true);
                 payload.setUint16(8, 440, true); payload.setUint16(10, 21, true);
@@ -1471,6 +1471,13 @@ test('MIDI channel palettes color native Notes and Guitar canvases and keep the 
                 }
                 subscriber({ frameType: 24, formatVersion: 6, payload }, {});
                 display.draw(item, 1.1, 800);
+                // Give both histories a sustained signal beyond the pitch revision window.
+                for (let frame = 2; frame <= 21; frame++) {
+                    payload.setUint32(16, frame, true);
+                    payload.setFloat32(4, 1.1 + (frame - 1) * .01, true);
+                    subscriber({ frameType: 24, formatVersion: 6, payload }, {});
+                }
+                display.draw(item, 1.3, 800);
             } else {
                 plugin.voices = [{ pitch: 60, target: 60, confidence: 1, level: 1, size: 1, volume: -12 }];
                 plugin.frameTime = performance.now(); plugin.frameArrived = true;
@@ -1999,5 +2006,139 @@ test('PWA network artwork stays origin clean through Visualizer canvas handoff',
         assert.deepEqual(result.frame, [255, 0, 0, 255]);
         assert.equal(result.copied, true);
         assert.deepEqual(result.copiedFrame, result.frame);
+    } finally { await browser.close(); }
+});
+
+test('Live Staff clips a departing note at the clef margin until its last pixels leave', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+        const page = await browser.newPage();
+        await page.addScriptTag({ content: moduleScript('../../js/visualizer/visualizer-live-staff.js') });
+        const frames = await page.evaluate(() => {
+            const staff = new LiveStaffDisplay();
+            staff.initializeDisplayState();
+            staff.setParameters({ staff: 'grand', staffOpacity: 50, spelling: 'sharp', mn: 28, mx: 91,
+                ts: 4, headSize: 100, trailWidth: 100, playhead: false });
+            const canvas = document.createElement('canvas');
+            canvas.width = 800;
+            canvas.height = 440;
+            staff.canvas = canvas;
+            staff.ctx = canvas.getContext('2d');
+            staff.displayOptions = { themePalette: { get: () => 'white' }, noteColor: () => [255, 0, 0],
+                drawSignal: (ctx, draw) => draw(ctx) };
+            return [3.97, 4, 4.03, 4.12, 4.35].map(position => {
+                staff.handleMidiSnapshot({ position, notes: [], history: [
+                    { pitch: 53, velocity: 100, start: 0, end: .01 },
+                    { pitch: 36, velocity: 100, start: 0, end: .3 }
+                ] });
+                staff.drawGraph(position * 1000);
+                const pixels = staff.ctx.getImageData(0, 0, 800, 440).data;
+                let left = 800, dots = 0, heads = 0, tails = 0;
+                for (let i = 0; i < pixels.length; i += 4) {
+                    const x = i / 4 % 800, y = Math.floor(i / 3200);
+                    if (x < 100 && pixels[i + 3] > 200 && y > 220) dots = Math.max(dots, x);
+                    if (pixels[i] > pixels[i + 1] + 100 && pixels[i + 3]) {
+                        left = Math.min(left, x);
+                        if (y < 320) heads++;
+                        else tails++;
+                    }
+                }
+                return { left, dots, heads, tails };
+            });
+        });
+        const [enter, half, edge, tail, gone] = frames;
+        assert.ok(half.left > half.dots + 4 && half.dots > 0);
+        assert.equal(half.left, edge.left);
+        assert.ok(enter.heads > half.heads && half.heads > edge.heads && edge.heads > 0);
+        assert.ok(tail.heads === 0 && tail.tails > 0);
+        assert.equal(gone.tails, 0);
+    } finally { await browser.close(); }
+});
+
+test('Live Staff fades only changing key symbols and clips without rescaling time or pitch', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+        const page = await browser.newPage();
+        await page.addScriptTag({ content: 'class PluginBase {}' });
+        await page.addScriptTag({ content: read('../../plugins/analyzer/note_spectrogram.js') });
+        await page.addScriptTag({ content: moduleScript('../../js/visualizer/visualizer-live-staff.js') });
+        const frames = await page.evaluate(() => {
+            const display = new LiveStaffDisplay();
+            display.initializeDisplayState();
+            display.setParameters({ staff: 'grand', spelling: 'signature', ts: 4, staffOpacity: 45,
+                mn: 36, mx: 84, headSize: 100, trailWidth: 100, playhead: true });
+            const canvas = document.createElement('canvas');
+            canvas.width = 450;
+            canvas.height = 600;
+            display.canvas = canvas;
+            const ctx = display.ctx = canvas.getContext('2d');
+            display.displayOptions = { themePalette: { get: () => 'white' }, noteColor: () => [255, 0, 0],
+                drawSignal: (context, draw) => draw(context) };
+            display.handleMidiSnapshot({ position: 4, notes: [], history: [
+                // D is unaltered in D major, G major and E-flat major.
+                { pitch: 62, velocity: 90, start: 2.5, end: 3.5 }
+            ] });
+            return [[2, 0], [7, 100], [7, 220], [7, 460], [3, 500], [3, 740], [3, 860], [24, 900], [24, 1020], [24, 1260]]
+                .map(([key, ms]) => {
+                    display.key = key;
+                    display.drawGraph(ms);
+                    const symbols = [...display.signature.symbols.values()].map(s => s.alpha);
+                    const image = ctx.getImageData(0, 0, 450, 600).data;
+                    const signal = [];
+                    for (let i = 0; i < image.length; i += 4) {
+                        if (image[i] > image[i + 1] + 100) signal.push(i);
+                    }
+                    return { symbols, signal, width: display.signature.width };
+                });
+        });
+        assert.ok(frames[0].signal.length > 0);
+        for (const frame of frames) assert.deepEqual(frame.signal, frames[0].signal);
+        assert.deepEqual(frames[2].symbols, [1, .5]);
+        assert.ok(frames[3].width < frames[2].width);
+        assert.deepEqual(frames[5].symbols, [.5, .5, .5, .5]);
+        assert.deepEqual(frames[8].symbols, [.5, .5, .5]);
+        assert.equal(frames[9].width, 0);
+    } finally { await browser.close(); }
+});
+
+test('Live Staff fades inset accidentals with their heads on dark and light backgrounds', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+        const page = await browser.newPage();
+        await page.addScriptTag({ content: moduleScript('../../js/visualizer/visualizer-live-staff.js') });
+        const results = await page.evaluate(() => [0, 255].map(paper => {
+            const staff = new LiveStaffDisplay();
+            staff.initializeDisplayState();
+            staff.setParameters({ staff: 'grand', spelling: 'sharp', ts: 4, staffOpacity: 0, playhead: false,
+                mn: 28, mx: 91, headSize: 100, trailWidth: 200 });
+            const canvas = staff.canvas = document.createElement('canvas');
+            canvas.width = 1000;
+            canvas.height = 700;
+            const ctx = staff.ctx = canvas.getContext('2d');
+            staff.displayOptions = { themePalette: { get: () => 'gray' }, noteColor: () => Array(3).fill(255 - paper),
+                drawSignal: (context, draw) => draw(context) };
+            let previous, reversal = 0, peak = 0;
+            for (const alpha of [0, .25, .5, .75, 1]) {
+                staff.notesAt = () => [65, 66].map(pitch => ({ pitch, start: -1, end: 0, level: 1, alpha }));
+                staff.drawGraph(alpha * 100);
+                ctx.save();
+                ctx.globalCompositeOperation = 'destination-over';
+                ctx.fillStyle = paper ? 'white' : 'black';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.restore();
+                const pixels = ctx.getImageData(500, 0, 500, 700).data;
+                for (let i = 0; i < pixels.length; i += 4) {
+                    const contrast = Math.abs(pixels[i] - paper);
+                    peak = Math.max(peak, contrast);
+                    if (previous) reversal = Math.max(reversal, Math.abs(previous[i] - paper) - contrast);
+                }
+                previous = pixels;
+            }
+            return { peak, reversal };
+        }));
+        for (const { peak, reversal } of results) {
+            assert.equal(peak, 255);
+            assert.ok(reversal <= 2, `Unexpected contrast reversal of ${reversal}`);
+        }
     } finally { await browser.close(); }
 });

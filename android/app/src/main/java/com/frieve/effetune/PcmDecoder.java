@@ -156,6 +156,8 @@ final class PcmDecoder implements AutoCloseable {
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
             format.setInteger(MediaFormat.KEY_MAX_OUTPUT_CHANNEL_COUNT,
                     width == 2 ? 2 : format.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+            if (network && MediaFormat.MIMETYPE_AUDIO_FLAC.equals(format.getString(MediaFormat.KEY_MIME)))
+                format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT);
             codec.configure(format, null, null, 0);
             codec.start();
             if (network) extractorSource = source;
@@ -193,7 +195,7 @@ final class PcmDecoder implements AutoCloseable {
                     channels = output.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
                     encoding = output.containsKey(MediaFormat.KEY_PCM_ENCODING) ? output.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
                     if (channels < 1 || channels > 16 || sampleRate < 8000 || sampleRate > 384000
-                            || (encoding != AudioFormat.ENCODING_PCM_16BIT && encoding != AudioFormat.ENCODING_PCM_FLOAT)) {
+                            || StereoDownmix.sampleBytes(encoding) == 0) {
                         throw new IllegalArgumentException("The audio format is not supported by this device.");
                     }
                     downmix = width == 2 ? new StereoDownmix(channels, output.containsKey(MediaFormat.KEY_CHANNEL_MASK) ? output.getInteger(MediaFormat.KEY_CHANNEL_MASK) : 0) : null;
@@ -205,7 +207,7 @@ final class PcmDecoder implements AutoCloseable {
                 } else if (index >= 0) {
                     try {
                         ByteBuffer output = codec.getOutputBuffer(index).order(ByteOrder.LITTLE_ENDIAN);
-                        int sampleBytes = encoding == AudioFormat.ENCODING_PCM_FLOAT ? 4 : 2;
+                        int sampleBytes = StereoDownmix.sampleBytes(encoding);
                         int frames = info.size / (sampleBytes * channels);
                         if (info.size > 4 * 1024 * 1024) throw new IllegalArgumentException("The audio decoder returned an oversized block.");
                         float[] block = new float[1024 * width];
@@ -341,8 +343,7 @@ final class PcmDecoder implements AutoCloseable {
         }
         int copied = Math.min(width, channels);
         for (int ch = 0; ch < copied; ch++) {
-            float sample = encoding == AudioFormat.ENCODING_PCM_FLOAT ? pcm.getFloat(offset + ch * Float.BYTES)
-                    : pcm.getShort(offset + ch * Short.BYTES) / 32768.0f;
+            float sample = StereoDownmix.sample(pcm, offset + ch * StereoDownmix.sampleBytes(encoding), encoding);
             destination[target + ch] = Float.isFinite(sample) ? sample : 0;
         }
         if (copied == 1) {

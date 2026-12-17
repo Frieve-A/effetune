@@ -3,7 +3,7 @@ import i18n from '../i18n.js';
 import audioUtils from '../audio-utils/index.js';
 import { channelDisplayLabel } from '../audio-utils/channel-selection.js';
 import { CHANNEL_COLORS, channelColor } from '../channel-colors.js';
-import { resolveAnalysisRecord, getAnalysisCapabilities, getValidHarmonicAnalysis, resolveDisplayedResponse,
+import { measurementKind, resolveAnalysisRecord, getAnalysisCapabilities, getValidHarmonicAnalysis, resolveDisplayedResponse,
     resolveDisplayedChannelCurves, resolveResponseSweepBand, aggregateLevelWarnings, displayedRecordingGaps,
     RECORDING_GAP_NOTES } from '../measurement-model.js';
 import { responseReferenceDb } from '../response-normalization.js';
@@ -15,6 +15,7 @@ import DistortionDiagnosisView from './distortion-diagnosis-view.js';
 import { SpeakerDistortionPanel, detailRows, isCorrecting, uiLanguage, uiText } from './speaker-distortion-panel.js';
 import { isSpeakerResultBusy } from './speaker-distortion-refit.js';
 import { measurementTitle } from '../speaker-distortion-figures.js';
+import { VibrationPanel } from '../vibration-chart.js';
 import { bindNumberInput, updateRangeFill } from '../../../js/ui/range-fill.js';
 import { MAX_ANALYSIS_WINDOW_SAMPLES, BURST_TAU_CYCLES, BURST_FREQUENCY_COUNT, BURST_MINIMUM_SLICES,
     analysisFrequencyLimit } from '../../../js/utils/measurement-dsp/analysis.js';
@@ -36,6 +37,7 @@ export const ANALYSIS_DEFAULTS = {
 const DIAGNOSIS_TABS = ['diagnosis', 'diagnosisTones', 'diagnosisHarmonics', 'diagnosisLevel'];
 // A speaker distortion measurement has no frequency response points, so only these tabs apply.
 const SPEAKER_DISTORTION_TABS = ['distortion', ...DIAGNOSIS_TABS, 'details'];
+const VIBRATION_TABS = ['vibration', 'details'];
 
 const labels = {
     imageCopyDenied: 'Clipboard access was denied. Allow clipboard access and try again.',
@@ -129,7 +131,7 @@ export default class AnalysisController {
         this.plots = {};
         this.previousRecord = null;
         this.analysisSelection = { point: 'all', channel: 'all' };
-        this.speakerDistortionLayout = false;
+        this.resultKind = 'frequency';
     }
 
     initialize() {
@@ -189,6 +191,7 @@ export default class AnalysisController {
         const endDrag = () => { this.drag = null; };
         canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
         this.resizeObserver = new ResizeObserver(() => {
+            if (this.activeTab === 'vibration') return this.vibrationPanel?.draw();
             const plot = this.plots[this.activeTab];
             if (!plot) return;
             const { width, height } = plot.canvas.getBoundingClientRect();
@@ -555,13 +558,12 @@ export default class AnalysisController {
     }
 
     /** Shows only the parts that apply to the selected kind of measurement. */
-    syncSpeakerDistortionLayout(measurement) {
-        const speaker = Boolean(measurement?.speakerModel);
-        if (speaker === this.speakerDistortionLayout) return;
-        this.speakerDistortionLayout = speaker;
+    syncResultLayout(kind, tabs) {
+        if (kind === this.resultKind) return;
+        this.resultKind = kind;
         document.querySelectorAll('[data-analysis-tab]').forEach(button => {
             const tab = button.dataset.analysisTab;
-            button.hidden = speaker ? !SPEAKER_DISTORTION_TABS.includes(tab) : DIAGNOSIS_TABS.includes(tab);
+            button.hidden = tabs ? !tabs.includes(tab) : tab === 'vibration' || DIAGNOSIS_TABS.includes(tab);
         });
         const frequencyResponseParts = [
             byId('resultTitle').closest('.result-header'),
@@ -571,31 +573,32 @@ export default class AnalysisController {
             byId('analysisDetails').closest('table'),
             ...document.querySelectorAll('#detailsAnalysisPanel .export-section > :not(.export-actions-row)')
         ];
-        for (const node of frequencyResponseParts) node.hidden = speaker;
-        byId('speakerDistortionResultBar').hidden = !speaker;
-        byId('speakerDistortionSection').hidden = !speaker;
+        for (const node of frequencyResponseParts) node.hidden = Boolean(tabs);
+        byId('speakerDistortionResultBar').hidden = !tabs;
+        byId('speakerDistortionSection').hidden = kind !== 'distortion';
         byId('exportAnalysisJson').hidden = false;
     }
 
-    showSpeakerDistortionResult(measurement) {
-        if (!SPEAKER_DISTORTION_TABS.includes(this.activeTab)) {
-            this.selectTab('distortion');
+    showSpeakerDistortionResult(measurement, tabs = SPEAKER_DISTORTION_TABS) {
+        if (!tabs.includes(this.activeTab)) {
+            this.selectTab(tabs[0]);
             return;
         }
         this.measurement = measurement;
         this.currentPlotState = null;
-        const saved = Number.isFinite(measurement.savedAt);
+        const vibration = this.resultKind === 'vibration';
+        const saved = vibration ? Boolean(measurement.id) : Number.isFinite(measurement.savedAt);
         const title = measurementTitle(measurement, uiLanguage(), uiText('label:untitled'));
         byId('speakerDistortionResultTitle').textContent = title;
         const save = byId('speakerDistortionResultSave');
         const name = byId('speakerDistortionResultName');
-        const busy = isSpeakerResultBusy();
+        const busy = vibration ? Boolean(this.uiManager.vibrationSave) : isSpeakerResultBusy();
         save.hidden = saved;
         save.disabled = busy;
         name.disabled = saved && busy;
         byId('speakerDistortionResultSaveArea').classList.toggle('unsaved', !saved);
         const prompt = byId('speakerDistortionResultPrompt');
-        prompt.dataset.i18n = isCorrecting(measurement.speakerModel)
+        prompt.dataset.i18n = vibration ? 'message:vibrationComplete' : isCorrecting(measurement.speakerModel)
             ? 'message:speakerDistortionComplete' : 'message:speakerDistortionCompleteKeep';
         prompt.textContent = uiText(prompt.dataset.i18n);
         byId('exportAnalysisJson').hidden = !saved;
@@ -604,7 +607,10 @@ export default class AnalysisController {
             this.speakerResultKey = resultKey;
             name.value = saved ? measurement.name : '';
         }
-        if (this.activeTab === 'distortion') {
+        if (this.activeTab === 'vibration') {
+            this.vibrationPanel ??= new VibrationPanel();
+            this.vibrationPanel.show(measurement, dataStorage.getAllMeasurements(), title);
+        } else if (this.activeTab === 'distortion') {
             this.speakerPanel ??= new SpeakerDistortionPanel(byId('speakerDistortionSection'), {
                 onChanged: () => this.refresh(),
                 showDiagnosis: index => {
@@ -617,8 +623,11 @@ export default class AnalysisController {
         } else if (DIAGNOSIS_TABS.includes(this.activeTab)) {
             this.diagnosis().show(measurement, this.activeTab);
         } else {
-            this.uiManager.measurementDisplay.renderMeasurementDetailRows(
-                [[uiText('label:resultTitle'), title], ...detailRows(measurement.speakerModel, uiText)]);
+            const source = measurement.vibration?.source;
+            const rows = vibration ? [[analysisText('acquisition'), {
+                android: 'Android', ios: 'iOS', browser: analysisText('vibrationBrowser')
+            }[source]]] : detailRows(measurement.speakerModel, uiText);
+            this.uiManager.measurementDisplay.renderMeasurementDetailRows([[uiText('label:resultTitle'), title], ...rows]);
         }
     }
 
@@ -652,13 +661,15 @@ export default class AnalysisController {
         if (this.worker.pending.size) this.worker.dispose();
         const measurement = dataStorage.getMeasurementById(this.uiManager.selectedMeasurementId)
             ?? this.uiManager.unsavedSpeakerResult;
-        this.syncSpeakerDistortionLayout(measurement);
-        if (measurement?.speakerModel) {
+        const kind = measurementKind(measurement);
+        const tabs = kind === 'distortion' ? SPEAKER_DISTORTION_TABS : kind === 'vibration' ? VIBRATION_TABS : null;
+        this.syncResultLayout(kind, tabs);
+        if (tabs) {
             this.shownTab = null;
-            this.showSpeakerDistortionResult(measurement);
+            this.showSpeakerDistortionResult(measurement, tabs);
             return;
         }
-        if (DIAGNOSIS_TABS.includes(this.activeTab)) {
+        if (this.activeTab === 'vibration' || DIAGNOSIS_TABS.includes(this.activeTab)) {
             this.selectTab('frequency');
             return;
         }

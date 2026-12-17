@@ -5,9 +5,9 @@ import { measurementRecordId } from '../../js/measurement-store/client.js';
 import { createProject, RoomSession, setPlacement, seatsOnSofa } from './model.js';
 import { ProjectStore } from './storage.js';
 import { RoomView, disabledCommands, hasWebGL } from './views.js';
-import { mapGradient, palette, renderPlanImage } from './view-drawing.js';
+import { mapGradient, renderPlanImage } from './view-drawing.js';
 import { RoomEngine, optimizationKey } from './engine.js';
-import { actions, button, byId, check, choices, dialog, element, infoTip, label, lengthField, number, objectName, select, wizard } from './controls.js';
+import { actions, button, byId, check, choices, dialog, element, infoTip, label, lengthField, number, objectName, select, setTabs, wizard } from './controls.js';
 import { layoutPanel, mobilityControls, roomPanel, updateUnitConstraint } from './inspectors.js';
 import { absorptionShortfallText, actionDetails, candidateMoves, completionHistory, measure, physicalSummary, planActions, planPanel, sameLayouts, stepLines, treatmentDetails } from './plan-panel.js';
 import { copyGraphImage } from '../measurement/ui/graph-image-copy.js';
@@ -226,7 +226,8 @@ class RoomPage {
             node.onchange=()=>{this.types[i]=node.value;this.views[i].setType(node.value);this.scheduleMap();};
             const frame=node.closest('.view-frame');
             const activate=()=>{this.activeView=i;};
-            for(const event of ['pointerdown','focusin','wheel'])frame.addEventListener(event,activate,{passive:true});
+            for(const event of ['pointerdown','focusin','wheel'])
+                frame.addEventListener(event,activate,{passive:true,capture:event==='wheel'});
         });
         const split=byId('split'),views=byId('views');
         const resize=f=>views.style.setProperty('--primary-size',Math.max(20,Math.min(80,f)));
@@ -306,33 +307,42 @@ class RoomPage {
             this.report('stepsUnavailable');return;
         }
         const steps=same?[]:this.steps,plan=renderPlanImage(snapshot,label,{steps});
-        const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-        const width=plan.width,margin=28,lineHeight=23;
-        const lines=steps.flatMap((step,index)=>[label('stepLabel',{number:index+1}),...stepLines(snapshot,step.ids),'']);
+        const title=snapshot.name+' · '+label('worksheetTitle');
+        const sheet=document.implementation.createHTMLDocument(title);
+        sheet.documentElement.lang=document.documentElement.lang;
+        sheet.documentElement.dir=document.documentElement.dir;
+        const charset=element('meta'),viewport=element('meta');
+        charset.setAttribute('charset','utf-8');
+        viewport.name='viewport';viewport.content='width=device-width, initial-scale=1';
+        sheet.head.prepend(charset,viewport);
+        sheet.head.append(element('style',`
+            @page { margin: 15mm }
+            body { max-width: 180mm; margin: auto; font: 11pt/1.5 sans-serif; overflow-wrap: anywhere }
+            @media screen { body { padding: 1rem } }
+            h1 { font-size: 16pt; margin: 0 0 4mm }
+            img { display: block; width: 100% }
+            header, section, p { break-inside: avoid }
+            section { border-top: 1px solid; margin-top: 5mm; padding-top: 3mm }
+            h2 { font-size: 13pt; margin: 0; break-after: avoid }
+            p { margin: 1mm 0 0 }
+        `));
+        const header=element('header'),image=element('img');
+        image.alt=label('topView');
+        image.src=plan.toDataURL();
+        // Keep the plan light on paper while retaining marker hues.
+        if(getComputedStyle(document.documentElement).colorScheme==='dark')image.style.filter='invert(1) hue-rotate(180deg)';
+        header.append(element('h1',title),image);
+        sheet.body.append(header);
+        const addSection=(heading,lines)=>{
+            const section=element('section');
+            section.append(element('h2',heading),...lines.map(line=>element('p',line)));
+            sheet.body.append(section);
+        };
+        steps.forEach((step,index)=>addSection(label('stepLabel',{number:index+1}),stepLines(snapshot,step.ids)));
         const additions=activeObjects(snapshot,'plan').filter(o=>!isActive(snapshot.current[o.id]));
-        if(additions.length)lines.push(label('worksheetAdditions'),...additions.map(o=>objectName(snapshot,o)));
-        ctx.font='17px sans-serif';
-        const wrapped=lines.flatMap(line=>{
-            const segments=[];let segment='';
-            for(const word of line.split(/\s+/u)){
-                const next=segment?segment+' '+word:word;
-                if(segment&&ctx.measureText(next).width>width-2*margin){segments.push(segment);segment=word;}
-                else segment=next;
-            }
-            return [...segments,segment];
-        });
-        canvas.width=width;canvas.height=plan.height+margin*3+wrapped.length*lineHeight;
-        ctx.fillStyle=palette('graph-base');ctx.fillRect(0,0,canvas.width,canvas.height);
-        ctx.fillStyle=palette('text-primary');ctx.font='bold 23px sans-serif';ctx.textBaseline='top';
-        const rtl=document.documentElement.dir==='rtl',x=rtl?width-margin:margin;
-        ctx.direction=rtl?'rtl':'ltr';ctx.textAlign='start';
-        ctx.fillText(snapshot.name+' · '+label('worksheetTitle'),x,margin,width-2*margin);
-        ctx.drawImage(plan,0,2*margin);
-        ctx.font='17px sans-serif';
-        for(const [i,line] of wrapped.entries())ctx.fillText(line,x,plan.height+2*margin+i*lineHeight,width-2*margin);
-        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-        if(!blob)throw Error('Worksheet image encoding failed');
-        this.download(blob,snapshot.name+'-room-tuning.png');
+        if(additions.length)addSection(label('worksheetAdditions'),additions.map(o=>objectName(snapshot,o)));
+        const blob=new Blob(['<!doctype html>',sheet.documentElement.outerHTML],{type:'text/html'});
+        this.download(blob,snapshot.name+'-room-tuning.html');
     }
     layout(){
         const show=this.secondary&&!mobile();
@@ -501,7 +511,7 @@ class RoomPage {
         const matching=show&&this.map?.kind===kind&&this.map.id===id&&this.map.layout===this.session.layout&&
             (kind!=='pressure'||this.map.modeIndex===this.graph.mode);
         const object=show&&kind==='placement'?this.session.project.objects.find(o=>o.id===id):null;
-        const meshChoice=object&&!displacesAir(object)?(this.mapFine?'mapFine':'mapStandard'):null;
+        const meshChoice=object&&!displacesAir(object,this.session.project[this.session.layout][id])?(this.mapFine?'mapFine':'mapStandard'):null;
         this.views[0].setMeshChoice(meshChoice);
         this.views.forEach((view,i)=>view.setResults({...results,map:!i&&matching?this.map:null}));
         const legend=byId('map-legend');
@@ -568,7 +578,7 @@ class RoomPage {
         this.returnsGraph?.dispose();this.returnsGraph=null;
         let tab=s.tab;
         if(!mobile()&&tab==='graphs')tab='layout';
-        byId('tabs').replaceChildren(...['room','layout','optimize','plan',...(mobile()?['graphs']:[])].map((key,index)=>{
+        setTabs(byId('tabs'),['room','layout','optimize','plan',...(mobile()?['graphs']:[])].map((key,index)=>{
             const control=button(key,()=>{if(key==='plan')this.openPlanTab();else s.setTab(key);},{className:key===tab?'active':''});
             if(key!=='graphs'){
                 const stage=element('span',String(index+1));
@@ -647,7 +657,8 @@ class RoomPage {
         actions(host,button('run',()=>this.optimize(false),{className:'primary',disabled:this.busy}));
         const result=this.searchResult;
         if(!result)return;
-        if(!result.candidates.length)host.append(element('p',label(this.refreshingCandidates?'computing':'noImprovement')));
+        if(!result.candidates.length&&!result.treatments?.length)
+            host.append(element('p',label(this.refreshingCandidates?'computing':'noImprovement')));
         result.candidates.forEach((c,i)=>{
             const card=element('article',null,'card'),title=label('candidate',{number:i+1});
             const gain=displayDelta('score',c.beforeScore,c.score);
@@ -678,16 +689,18 @@ class RoomPage {
             host.append(element('h2',label('treatments')));
             for(const [index,treatment] of result.treatments.entries()){
                 const card=element('article',null,'card');
-                card.append(element('h3',objectName(p,treatment.object,treatment.placement)),
+                const removing=treatment.placement.off;
+                const object=removing?p.objects.find(o=>o.id===treatment.object.id):treatment.object;
+                card.append(element('h3',(removing?label('remove')+' · ':'')+objectName(p,object,treatment.placement)),
                     ...treatmentDetails(p,treatment).map(line=>element('p',line)),
                     element('p',label(index?'afterPreviousTreatment':'fromPlan',{change:physicalSummary(treatment)})),
-                    actionDetails(treatment));
+                    actionDetails(treatment,removing));
                 actions(card,button(index?'applyThroughStep':'apply',()=>s.edit(p=>this.applyTreatments(p,result.treatments.slice(0,index+1)))));
                 host.append(card);
             }
             this.renderReturns(host,result.returns);
         }
-        const shortfall=absorptionShortfallText(result.absorptionShortfall,result.treatments?.find(item=>item.object.type==='panel')?.object);
+        const shortfall=absorptionShortfallText(result.absorptionShortfall,result.treatments?.find(item=>!item.placement.off&&item.object.subtype==='panel')?.object);
         if(shortfall)host.append(element('p',shortfall));
     }
     planKey(p){
@@ -705,7 +718,7 @@ class RoomPage {
         Object.assign(result,{treatments:[],returns:[],absorptionShortfall:0,candidates:[]});
         result.relaxations=key===this.relaxedPlanKey?this.originalRelaxations:[];
         const current=()=>this.searchResult===result && this.searchRefresh===pending;
-        this.refreshingCandidates=this.originalCandidates.length>0;
+        this.refreshingCandidates=true;
         const snapshot=clone(p),opts={mobile:mobile()};
         const refresh=async(promise,accept)=>{
             try{const data=await promise;if(data&&current())accept(data);}
@@ -716,8 +729,8 @@ class RoomPage {
             refresh(this.planTreatments(snapshot,opts),data=>Object.assign(result,data)),
             this.originalCandidates.length && refresh(this.engine.candidates(snapshot,this.originalCandidates,opts),data=>{
                 result.candidates=data;
-            }).finally(()=>{if(current()){this.refreshingCandidates=false;this.renderPanel();}})
-        ]);
+            })
+        ]).finally(()=>{if(current()){this.refreshingCandidates=false;this.renderPanel();}});
         this.searchRefresh=pending;
         return pending;
     }
@@ -800,13 +813,13 @@ class RoomPage {
                 await pending;
                 if(epoch!==this.optimizeEpoch)return;
                 if(pending!==this.searchRefresh)continue;
-                if(!apply){if(!result.candidates.length)this.report('noImprovement');break;}
+                if(!apply){if(!result.candidates.length&&!result.treatments.length)this.report('noImprovement');break;}
                 const candidate=result.candidates[0],project=this.session.project,key=this.planKey(project);
                 let recommendation=result;
                 if(key!==initialPlanKey){
                     const next=clone(project);
                     if(candidate)this.placeCandidate(next,candidate);
-                    recommendation=await this.planTreatments(next,{mobile:mobile(),reverbOnly:true});
+                    recommendation=await this.planTreatments(next,{mobile:mobile()});
                     if(epoch!==this.optimizeEpoch)return;
                     if(key!==this.planKey(this.session.project)||pending!==this.searchRefresh)continue;
                     if(!recommendation)return;

@@ -22,4 +22,14 @@ inline bool midiTarget(const PluginSettings &settings) noexcept {
 inline bool assetSampler(const std::string &type) noexcept {
   return type == "SoundFontPlayerPlugin" || type == "SFZNotePlayerPlugin";
 }
+
+// Swing follows file playback without receiving notes or owning instrument state.
+inline bool midiTransportEffect(const PluginSettings &settings) noexcept {
+  return settings.type == "SwingPlugin";
+}
+
+inline bool midiMapTarget(const PluginSettings &settings) noexcept {
+  return midiTarget(settings) || midiTransportEffect(settings);
+}
+
 } // namespace effetune::audio

@@ -405,7 +405,8 @@ test('remote effect UIs hide local audio outputs and retain parameter curves and
     const mixedViews = [
         'CompressorPlugin', 'FiveBandDynamicEQ', 'FiveBandFIRPEQPlugin', 'TonalBalanceEQPlugin',
         'DSD64IMDSimulatorPlugin', 'CassetteArtifactsPlugin', 'TapeArtifactsPlugin', 'IRReverbPlugin', 'TubeSimulatorPlugin',
-        'RoomEqPlugin', 'CrosstalkCancellationPlugin', 'SFZNotePlayerPlugin', 'AdaptivePredictionEffectPlugin', 'PhaseSelectEqPlugin'
+        'RoomEqPlugin', 'CrosstalkCancellationPlugin', 'SpeakerVirtualizerPlugin', 'SFZNotePlayerPlugin',
+        'AdaptivePredictionEffectPlugin', 'PhaseSelectEqPlugin'
     ];
     await page.evaluate(async names => {
         for (const name of names) {
@@ -416,6 +417,9 @@ test('remote effect UIs hide local audio outputs and retain parameter curves and
             plugins[name] = plugin;
             if (['RoomEqPlugin', 'CrosstalkCancellationPlugin'].includes(name)) {
                 plugin._getMeasurementStore = () => { throw new Error('Remote plugins must not read local measurements'); };
+            }
+            if (name === 'SpeakerVirtualizerPlugin') {
+                plugin._getRuntime = () => { throw new Error('Remote plugins must not design local filters'); };
             }
             if (name === 'SFZNotePlayerPlugin') {
                 plugin._getLibraryService = () => { throw new Error('Remote plugins must not read local SFZ banks'); };
@@ -445,6 +449,10 @@ test('remote effect UIs hide local audio outputs and retain parameter curves and
     assert.equal(await page.locator('#IRReverbPlugin .ir-reverb-import-actions button:visible').count(), 1);
     assert.equal(await page.locator('#SFZNotePlayerPlugin .sfz-bank-row').isVisible(), false);
     assert.equal(await page.locator('#CrosstalkCancellationPlugin .crosstalk-cancellation-measurements').isVisible(), false);
+    assert.equal(await page.locator('#SpeakerVirtualizerPlugin .speaker-virtualizer-status-line').isVisible(), false);
+    assert.equal(await page.locator('#SpeakerVirtualizerPlugin select').first().isVisible(), true);
+    assert.equal(await page.locator('#SpeakerVirtualizerPlugin input[type="radio"]').count(), 5);
+    assert.equal(await page.locator('#SpeakerVirtualizerPlugin .speaker-virtualizer-room-decay input').first().isDisabled(), true);
     assert.equal(await page.locator('#RoomEqPlugin .room-eq-measurement-row').isVisible(), false);
     assert.equal(await page.locator('#RoomEqPlugin .room-eq-response-view-controls').isVisible(), false);
     assert.equal(await page.locator('#RoomEqPlugin .room-eq-additional-eq-ui').isVisible(), true);

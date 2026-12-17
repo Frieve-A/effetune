@@ -1542,7 +1542,17 @@ input[type="range"]::-moz-range-thumb,
 
 /* ---- Speaker distortion measurement screens and result ---- */
 :is(.speaker-distortion-screen, .measurement-choices) [hidden] { display: none !important; }
-.measurement-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.measurement-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px; }
+#vibrationSettings { display: grid; gap: 16px; }
+#vibrationSettings h3 { margin-top: 0; }
+#vibrationPhone summary { cursor: pointer; }
+#vibrationPhone img { display: block; margin: 12px 0; }
+#vibrationPhone a { color: var(--et-accent); overflow-wrap: anywhere; }
+#vibrationCompare { min-width: 0; max-width: 100%; }
+#vibrationSummary { font-weight: 600; }
+#vibrationRunning progress { display: block; margin-bottom: 16px; }
+#vibrationLiveValue { margin-inline-start: 8px; font-variant-numeric: tabular-nums; }
+#vibrationLiveGraph { display: block; height: clamp(150px, 30vh, 240px); margin-bottom: 16px; }
 .measurement-choice-card {
     display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0;
     padding: 16px; border: 1px solid var(--et-border-strong); border-radius: 8px;

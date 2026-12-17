@@ -20,8 +20,8 @@ struct StreamBoundary {
   std::optional<std::uint64_t> pipeline{};
 };
 
-// Each configured analysis instance owns its last completed boundary. Rhythm
-// needs an exact sample split. Note Spectrogram follows the worklet's midpoint.
+// Each configured instance owns its last completed boundary. Rhythm Analyzer
+// needs an exact sample split. The other plugins follow the worklet midpoint.
 struct BoundarySlice {
   std::uint64_t at, position;
   unsigned quantum, frames;
@@ -30,10 +30,14 @@ struct BoundarySlice {
   VisualizerStage stage;
   bool pending = false;
 
+  static bool accepts(std::string_view type) noexcept {
+    return type == "RhythmAnalyzerPlugin" || type == "NoteSpectrogramPlugin" ||
+           type == "JustIntonationPlugin" || type == "ModeSwapPlugin";
+  }
+
   void visit(Engine &engine, unsigned instance, std::string_view type, unsigned inputDelay,
              std::optional<std::uint64_t> &last) noexcept {
-    if ((last && *last >= at) ||
-        (type != "RhythmAnalyzerPlugin" && type != "NoteSpectrogramPlugin"))
+    if ((last && *last >= at) || !accepts(type))
       return;
     const auto due = at + inputDelay;
     const bool exact = type == "RhythmAnalyzerPlugin";

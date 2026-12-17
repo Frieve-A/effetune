@@ -4,6 +4,7 @@
 // controller guarantee max|m| <= 0.99) plus allocation-guarded processing,
 // latency reporting with dry-path alignment, seed/reset reproducibility, and
 // corner-parameter torture stability.
+#include "../radio_coefficients.h"
 #include "FMRadioSimulatorPluginParams.h"
 #include "allocation_guard.h"
 #include "effetune/dsp/telemetry_spectrum.h"
@@ -1484,6 +1485,16 @@ void testSpectrumDoesNotChangeAudio() {
 } // namespace
 
 int main() {
+  // A constant input must not acquire a periodic gain variation across phases.
+  std::vector<float> coefficients;
+  effetune::plugins::lofi::radio::designCoefficients(coefficients, 480000u, 192000u, 53000.0, 2u,
+                                                     128u);
+  for (std::size_t phase = 0; phase < 2; ++phase) {
+    double sum = 0.0;
+    for (std::size_t tap = 0; tap < 128; ++tap)
+      sum += coefficients.at(phase * 128 + tap);
+    check(std::abs(sum - 1.0) < 1.0e-6, "radio resampler preserves DC in each phase");
+  }
   testDistributedTelemetrySpectrum();
   testSpectrumDoesNotChangeAudio();
   testLatencyReportAndDryAlignment();

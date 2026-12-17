@@ -858,7 +858,7 @@ async function queueWriteFixture(handle) {
     const notify = value => { manager.acceptSnapshot(value); listeners.get('snapshot')(value); };
     notify(nativeSnapshot('old'));
     await new Promise(resolve => setImmediate(resolve));
-    const next = { uri: 'content://music/new', name: 'new', libraryTrackId: 'new' };
+    const next = { uri: 'content://music/new', name: 'new', libraryTrackId: 'new', meta: { title: 'new' } };
     player.stateManager.updateState({ currentTrack: next });
     player.stateManager.addListener('currentTrack', track => shown.push(track?.libraryTrackId ?? null));
     return { ...fixture, next, notify, nativeSnapshot, shown, presented };

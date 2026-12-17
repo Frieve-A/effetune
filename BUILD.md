@@ -19,7 +19,7 @@ When updating Electron or preparing a desktop release, check
 [Chromium issue 572363272](https://issues.chromium.org/issues/572363272),
 [the Chromium fix](https://chromium.googlesource.com/chromium/src/+/3d2d8d9b2e7f7fdf7179a452088bfd537d72ecb0),
 and [Symphonia #585](https://github.com/pdeljanov/Symphonia/issues/585).
-Development Electron 45.7.0 uses Chromium 156.0.8078.129, whose decoder source still has the
+Development Electron 45.8.1 uses Chromium 156.0.8078.157, whose decoder source still has the
 affected 32-bit side-channel path. An upstream fix alone is not enough: verify
 that the Electron runtime being shipped contains it.
 
@@ -41,22 +41,38 @@ Android 10 (API 29) is the minimum, and API 37 is the target. Use an updated And
 
 Before the first Android build, run `node scripts/build-openhome-sidecar.mjs --android-sources` once to prepare the pinned OpenHome sources under `out/openhome-android`. It requires Python 3.
 
-From the repository root:
+### Build or install the development APK
+
+Run `python tools/android/build-debug.py` from the repository root to build **`android/app/build/outputs/apk/debug/app-debug.apk`**. This is the only development APK used for USB updates. The command clears previous debug APKs from the command-line and IDE output directories, regenerates the Web assets, runs `:app:assembleDebug` and prints the APK path and SHA-256.
+
+To build and install in one step, select the device serial from `adb devices -l`. Set `ANDROID_HOME` and `ANDROID_SERIAL` (in PowerShell, `$env:ANDROID_SERIAL='device-serial'`), then run the following command.
+
+```sh
+python tools/android/build-debug.py --install
+```
+
+The command requires a fresh APK and matching Gradle output metadata at the path above. It updates `com.frieve.effetune.development` with `adb install -r` and compares the installed APK's SHA-256 with the build. Android Studio options such as `-Pandroid.injected.build.abi` can put a test-only APK under `android/app/build/intermediates/apk/debug/` while leaving an older APK in `outputs/`. Never select an APK by filename, timestamp or version alone.
+
+### Instrumentation and release builds
+
+For instrumentation, first use `python tools/android/build-debug.py --install` with the test device selected. Keep the same `ANDROID_SERIAL` for the test APK and runner. On Windows replace `sh android/gradlew` with `.\android\gradlew.bat` in the commands below.
+
+```sh
+sh android/gradlew -p android :app:assembleDebugAndroidTest :app:testDebugUnitTest
+adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+node tools/android/test-device.mjs
+```
+
+The device runner retains installed packages and detects JUnit failures even when adb exits successfully. Use `--class` for focused classes and `--arg upgradePhase=seed` or `--arg upgradePhase=verify` for the upgrade test. AGP's connected-test task removes test installations, so use the retained runner when checking MCP connections or upgrade storage continuity.
+
+To build candidate packages from the repository root, run the following commands.
 
 ```sh
 node scripts/build-android-assets.mjs
-cd android
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
-./gradlew -Pcandidate=true :app:assembleRelease :app:bundleRelease
-cd ..
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-ANDROID_SERIAL=emulator-5554 node tools/android/test-device.mjs
+sh android/gradlew -p android -Pcandidate=true :app:assembleRelease :app:bundleRelease
 ```
 
-On Windows use `gradlew.bat`. Build the Web assets again after changing shared UI, plugin, or measurement inputs. Assets are generated under `out/android/assets/web`; the bundled page opens at `/assets/web/effetune.html`. Android does not register the PWA service worker. WebView storage belongs to the application's bundled HTTPS origin and is separate from the public PWA's storage.
-
-Set `ANDROID_SERIAL` to the intended device (PowerShell: `$env:ANDROID_SERIAL='emulator-5554'`). The device runner retains installed packages and detects JUnit failures even when adb exits successfully; use `--class` for focused classes and `--arg upgradePhase=seed` or `--arg upgradePhase=verify` for the upgrade test. AGP's connected-test task removes test installations, so use the retained runner when checking MCP connections or upgrade storage continuity.
+Build the Web assets again after changing shared UI, plugin, or measurement inputs. Assets are generated under `out/android/assets/web`. The bundled page opens at `/assets/web/effetune.html`. Android does not register the PWA service worker. WebView storage belongs to the application's bundled HTTPS origin and is separate from the public PWA's storage.
 
 Debug packages use the `.development` application ID suffix. Candidate Release APK/AAB packages use `.candidate` and the development signing key; they are for validation and do not establish a production signing identity. For a normally signed Release, set `EFFETUNE_ANDROID_KEYSTORE`, `EFFETUNE_ANDROID_STORE_PASSWORD`, `EFFETUNE_ANDROID_KEY_ALIAS`, and `EFFETUNE_ANDROID_KEY_PASSWORD`; without a keystore, an ordinary Release is unsigned. Keep credentials outside the repository. Inspect the resulting APK/AAB, validate 16 KB native-library alignment and signatures, and test installation and data retention when updating a package signed with the same key. Run instrumentation with the minimum and target Android versions and current WebViews. Emulator checks cover software behavior; they do not establish device-specific microphone calibration, USB/Bluetooth routing, latency, or OEM background-power behavior.
 
@@ -615,8 +631,14 @@ To build the application, use the following npm commands:
   ```
 
 - **Build Linux application**:
+  Use Ubuntu 24.04 x64 for release builds. On Linux, the package smoke test uses
+  `readelf` from binutils to reject glibc requirements above 2.39 in either
+  audio engine variant or the plug-in host. It also rejects x86-64 ISA
+  requirements above baseline so the loader can start all three executables
+  even on CPUs without AVX2.
   ```bash
   npm run build:linux
+  npm run smoke:audio-engine-package
   ```
 
 - **Clean the build directory**:

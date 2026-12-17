@@ -198,7 +198,7 @@ Una herramienta de enrutamiento de canales para corregir distribuciones poco hab
 
 ## MultiChannel Panel
 
-Un panel de control completo para gestionar múltiples canales de audio individualmente. Este complemento proporciona control total sobre volumen, silencio, solo y retardo para hasta 16 canales, con un medidor de nivel visual para cada canal.
+Panel para ajustar el volumen, el retardo y la polaridad de hasta 16 canales de audio. Puedes silenciar o poner en solo cada canal y consultar su medidor de nivel.
 
 Desplázate dentro del panel para ver los canales que quedan por debajo del área visible.
 
@@ -208,6 +208,8 @@ Desplázate dentro del panel para ver los canales que quedan por debajo del áre
 * Para crear un balance de volumen personalizado entre diferentes canales
 * Cuando necesites aplicar retardo individual a canales específicos
 * Para monitorizar niveles en múltiples canales simultáneamente
+
+En EffeTune puedes [ajustar los niveles, los retardos y la polaridad relativa de los altavoces a partir de una medición acústica](../measurement.md#igualar-los-niveles-y-los-tiempos-de-llegada-de-los-altavoces).
 
 ### Funciones
 
@@ -227,6 +229,8 @@ Desplázate dentro del panel para ver los canales que quedan por debajo del áre
   * Cuando cualquier canal está en solo, sólo los canales en solo se reproducen
   * Se pueden establecer múltiples canales en solo simultáneamente
 
+* **Ø** - Invierte la polaridad de la señal del canal. El botón rectangular está a la derecha de **M** y **S** y viene desactivado. Puedes ajustarlo por separado en cada canal, incluso si está enlazado.
+
 * **Volume** - Ajusta el volumen de canales individuales (-20dB a +10dB)
   * Control preciso con deslizador o entrada directa de valores
   * Los canales enlazados mantienen el mismo volumen
@@ -238,9 +242,7 @@ Desplázate dentro del panel para ver los canales que quedan por debajo del áre
 
 #### Enlace de canales
 
-* **Link** - Conecta canales adyacentes para control sincronizado
-  * Los cambios en un canal enlazado afectan a todos los canales conectados
-  * Mantiene ajustes consistentes en grupos de canales enlazados
+* **Link** - Sincroniza el silencio, el solo, el volumen y el retardo entre canales adyacentes
   * Útil para pares estéreo o grupos de múltiples canales
 
 ### Monitorización visual
@@ -258,6 +260,7 @@ Desplázate dentro del panel para ver los canales que quedan por debajo del áre
 * Equilibrar sistemas de sonido envolvente
 * Equilibrar reproducción surround o con varios altavoces
 * Ajustar el tiempo de los altavoces cuando están a distintas distancias
+* Comparar el sonido conjunto al invertir la polaridad de un altavoz
 * Silenciar o poner en solo temporalmente altavoces individuales durante la configuración
 * Enlazar pares estéreo o grupos de altavoces para ajustarlos con más facilidad
 

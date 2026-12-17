@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { createSelectionMatcher, selectionIdentity } from '../../js/library/repository/selection-descriptor.js';
 import { LogicalSelection } from '../../js/ui/library/logical-selection.js';
 
 test('logical all selection remains compact and records only exclusions', () => {
@@ -130,4 +131,27 @@ test('logical selection can clear a query-bound selection', () => {
     contextToken: 'context-4',
     trackUids: []
   });
+});
+
+test('range matching uses playlist identities across reverse endpoints and waits for extra rows', () => {
+  const selection = new LogicalSelection('playlist');
+  selection.selectRange('third', 'first');
+  selection.setSelected('second', false, { inRange: true });
+  selection.setSelected('extra', true, { inRange: false });
+  const matcher = createSelectionMatcher(selection.toDescriptor());
+  const page = ['first', 'second', 'third'].map(playlistItemKey =>
+    matcher.accept(selectionIdentity({ playlistItemKey, trackUid: 'same-track' })).selected);
+  assert.deepEqual(page, [true, false, true]);
+  assert.equal(matcher.done, false);
+  assert.throws(() => matcher.assertComplete(), { code: 'selectionChanged' });
+  assert.deepEqual(matcher.accept('extra'), { selected: true, done: true });
+  matcher.assertComplete();
+});
+
+test('a single endpoint completes a range and missing identities fail closed', () => {
+  const selection = new LogicalSelection('library');
+  selection.selectRange('one', 'one');
+  const matcher = createSelectionMatcher(selection.toDescriptor());
+  assert.deepEqual(matcher.accept(selectionIdentity({ trackUid: 'one' })), { selected: true, done: true });
+  assert.throws(() => selectionIdentity({}), { code: 'selectionChanged' });
 });

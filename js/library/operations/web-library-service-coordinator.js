@@ -3,6 +3,7 @@ import { withBlobArchive } from '../archive/blob-archive.js';
 import { archivePlaybackFile, readArchivePlaybackEntry } from '../archive/playback-source.js';
 import { DurableLibraryService } from './durable-library-service.js';
 import { validateBulkOperationStart } from './bulk-operation-protocol.js';
+import { createSelectionMatcher, selectionIdentity } from '../repository/selection-descriptor.js';
 import { assertRepositoryContract, createRepositoryError } from '../repository/contract-errors.js';
 import { WebFileSystemScanAdapter, queryFolderPermission } from '../scan/web-file-system-adapter.js';
 import { parsePlaylistStream } from '../playlists/playlist-stream.js';
@@ -952,9 +953,10 @@ export class WebLibraryServiceCoordinator {
       const page = await this.repository.queryTracks({ contextToken: descriptor.contextToken, cursor, limit: PAGE_ROWS });
       catalogVersion ??= page.catalogVersion;
       for (const row of page.rows) {
-        const decision = matcher.accept(selectionIdentity(row));
+        const identity = selectionIdentity(row);
+        const decision = matcher.accept(identity);
         if (decision.selected && explicitRows) {
-          explicitRows.set(selectionIdentity(row), row.trackUid ? row : null);
+          explicitRows.set(identity, row.trackUid ? row : null);
         } else if (decision.selected && row.trackUid) {
           if (first && itemCount === provisionalOrdinal) {
             first = false;
@@ -1161,64 +1163,6 @@ function normalizePlaybackOrdinal(value) {
     'Playback position must be a non-negative integer'
   );
   return value;
-}
-
-function createSelectionMatcher(descriptor) {
-  if (descriptor.mode === 'explicit') {
-    const remaining = new Set(descriptor.trackUids);
-    return {
-      get done() { return remaining.size === 0; },
-      accept(trackUid) { const selected = remaining.delete(trackUid); return { selected, done: remaining.size === 0 }; },
-      assertComplete() { assertRepositoryContract(remaining.size === 0, 'selectionChanged', 'Explicit selection changed'); }
-    };
-  }
-  const exclusions = new Set(descriptor.exclusions);
-  if (descriptor.mode === 'all') {
-    return { done: false, accept: trackUid => ({ selected: !exclusions.has(trackUid), done: false }), assertComplete() {} };
-  }
-  const inclusions = new Set(descriptor.inclusions ?? []);
-  let started = false;
-  let completed = false;
-  const same = descriptor.startUid === descriptor.endUid;
-  return {
-    get done() { return completed && inclusions.size === 0; },
-    accept(trackUid) {
-      const explicitlyIncluded = inclusions.delete(trackUid);
-      const endpoint = trackUid === descriptor.startUid || trackUid === descriptor.endUid;
-      let inRange = started && !completed;
-      if (!started) {
-        if (endpoint) {
-          started = true;
-          inRange = true;
-          completed = same;
-        }
-      } else if (!completed && endpoint) {
-        inRange = true;
-        completed = true;
-      }
-      return {
-        selected: (inRange || explicitlyIncluded) && !exclusions.has(trackUid),
-        done: completed && inclusions.size === 0
-      };
-    },
-    assertComplete() {
-      assertRepositoryContract(
-        started && completed && inclusions.size === 0,
-        'selectionChanged',
-        'Range selection changed'
-      );
-    }
-  };
-}
-
-function selectionIdentity(row) {
-  const identity = row?.playlistItemKey ?? row?.trackUid;
-  assertRepositoryContract(
-    typeof identity === 'string' && identity.length > 0,
-    'selectionChanged',
-    'Catalog row has no stable selection identity'
-  );
-  return identity;
 }
 
 class IncrementalDigest {

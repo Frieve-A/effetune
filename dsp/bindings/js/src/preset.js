@@ -332,7 +332,7 @@ const LEGACY_SHORT_KEY_ARRAYS_V1 = Object.freeze({
   MultiChannelPanel: Object.freeze({
     effectLabel: 'MultiChannel Panel',
     itemLabel: 'channel',
-    members: Object.freeze({ m: 'mute', s: 'solo', v: 'volume', d: 'delay', l: 'link' }),
+    members: Object.freeze({ m: 'mute', s: 'solo', p: 'invertPolarity', v: 'volume', d: 'delay', l: 'link' }),
     extendEightChannelDefaults: true
   })
 });
@@ -704,8 +704,9 @@ export function importLegacyPreset(value) {
     }
     const { parameters, processingEnabled } = prepareLegacyParametersV1(definition.type, source);
     const channel = legacyChannel(hasLong ? entry.channel : entry.ch);
-    // The app bypasses Just Intonation on explicit All and individual channels.
-    const channelEnabled = definition.type !== 'JustIntonation' ||
+    const requiresMonoOrPair = definition.type === 'JustIntonation' || definition.type === 'ModeSwap';
+    // The app bypasses these effects on explicit All and individual channels.
+    const channelEnabled = !requiresMonoOrPair ||
       channel === 'stereo' || LEGACY_STEREO_PAIRS.includes(channel);
     entries.push({
       ...(hasLong && entry.id !== undefined ? { id: entry.id } : {}),

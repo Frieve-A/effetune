@@ -1,6 +1,7 @@
 import { solveModes,isRoomMemoryError } from './modal.js';
 import { acousticSolids } from './acoustics.js';
 import { predictRoom } from './prediction.js';
+import { generateRoomIr } from './reverb.js';
 import { optimizeRoom,placementMap,rankActions,treatmentSearch,rescoreCandidates } from './search.js';
 import { calibrateImpulse } from './calibration.js';
 import { optimizerTable } from './optimizer-table.js';
@@ -41,6 +42,9 @@ export function installWorker(port) {
                 break;
             case 'predict':
                 value=predictRoom(project,layout,tables.get(key),options);
+                break;
+            case 'generateIr':
+                value=generateRoomIr(project,layout,tables.get(key));
                 break;
             case 'map':
                 value=await placementMap(project,layout,tables.get(key),{...options,cancelled:()=>cancelled.has(id)});

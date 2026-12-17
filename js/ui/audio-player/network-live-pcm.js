@@ -1,3 +1,5 @@
+import { DLNA_RATES } from '../../network-music/live-protocol.js';
+
 // A classified UPnP stream uses the same live resampler as AirPlay. The HTTP
 // connection establishes frame zero; only consumed frames are reported.
 const loadedContexts = new WeakSet();
@@ -39,6 +41,10 @@ export class NetworkLivePcm {
         !response.headers.get('Content-Type')?.startsWith('application/vnd.effetune.live-pcm-v1')) {
       return false;
     }
+    const format = response.headers.get('X-EffeTune-Live-Format') ?? '44100/16';
+    const [sampleRate, bitDepth] = format.split('/').map(Number);
+    if (!DLNA_RATES.includes(sampleRate) || ![16, 24].includes(bitDepth)) return false;
+    const stride = bitDepth === 24 ? 8 : 4;
     if (!await this.player.resumeAudioContextForRemotePlayback() || !current()) return false;
     const context = this.player.audioContext;
     if (!loadedContexts.has(context)) {
@@ -68,7 +74,7 @@ export class NetworkLivePcm {
       if (data.type === 'position') { this.pending.get(data.requestId)?.(data); this.pending.delete(data.requestId); }
     };
     this.cancelPendingRead = () => { creditResolve?.(false); bufferedResolve(false); };
-    node.port.postMessage({ type: 'start', generation });
+    node.port.postMessage({ type: 'start', generation, sampleRate });
     const reader = response.body.getReader();
     this.reader = reader;
     const pump = async () => {
@@ -80,19 +86,24 @@ export class NetworkLivePcm {
         const bytes = new Uint8Array(carry.length + value.length);
         bytes.set(carry); bytes.set(value, carry.length);
         let offset = 0;
-        while (bytes.length - offset >= 4 && current()) {
-          const count = Math.min(4096, Math.floor((bytes.length - offset) / 4));
+        while (bytes.length - offset >= stride && current()) {
+          const count = Math.min(4096, Math.floor((bytes.length - offset) / stride));
           const planes = [new Float32Array(count), new Float32Array(count)];
-          const view = new DataView(bytes.buffer, bytes.byteOffset + offset, count * 4);
+          const view = new DataView(bytes.buffer, bytes.byteOffset + offset, count * stride);
           for (let i = 0; i < count; i++) {
-            planes[0][i] = view.getInt16(i * 4, true) / 32768;
-            planes[1][i] = view.getInt16(i * 4 + 2, true) / 32768;
+            if (bitDepth === 24) {
+              planes[0][i] = view.getInt32(i * 8, true) / 8388608;
+              planes[1][i] = view.getInt32(i * 8 + 4, true) / 8388608;
+            } else {
+              planes[0][i] = view.getInt16(i * 4, true) / 32768;
+              planes[1][i] = view.getInt16(i * 4 + 2, true) / 32768;
+            }
           }
           const credit = new Promise(resolve => { creditResolve = resolve; });
           node.port.postMessage({ type: 'pcm', generation, startFrame: frame, frameCount: count,
             planes: planes.map(plane => plane.buffer) }, planes.map(plane => plane.buffer));
           if (!await credit) throw new Error('Live PCM was rejected');
-          frame += count; offset += count * 4;
+          frame += count; offset += count * stride;
         }
         carry = bytes.slice(offset);
       }

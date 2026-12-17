@@ -20,24 +20,23 @@
 }
 
 .multichannel-panel-channel-header {
-    gap: 5px;
+    gap: 10px;
     margin-bottom: 2px;
 }
 
 .multichannel-panel-channel-controls {
-    display: flex;
-    align-items: center;
-    gap: 5px;
+    gap: 10px;
 }
 
 .multichannel-panel-channel-label, .multichannel-panel-channel-space {
-    width: 40px;
+    flex: 0 0 45px;
     font-weight: bold;
     display: block;
 }
 
 .multichannel-panel-level-meter {
-    flex-grow: 1;
+    flex: 1 1 0;
+    min-width: 0;
     border: 1px solid var(--et-surface-28);
 }
 
@@ -46,12 +45,12 @@
     gap: 2px;
 }
 
-.multichannel-panel-link-button, .multichannel-panel-mute-button, .multichannel-panel-solo-button {
+.multichannel-panel-link-button, .multichannel-panel-button-controls button {
     font-size: 12px;
     font-weight: bold;
     cursor: pointer;
-    justify-content: center; 
-    align-items: center; 
+    justify-content: center;
+    align-items: center;
     display: flex;
     color: var(--et-text-primary);
     border: 1px solid var(--et-surface-33);
@@ -64,25 +63,40 @@
 }
 
 .multichannel-panel-link-button {
-    margin: 0px 17px;
+    margin: 0 auto;
     position: relative;
     top: 24px;
 }
 
-.multichannel-panel-mute-button, .multichannel-panel-solo-button {
+.multichannel-panel-button-controls button {
     box-sizing: border-box;
     width: var(--et-control-height-field);
     height: var(--et-control-height-field);
     padding: 0;
 }
 
+.multichannel-panel-phase-button[aria-pressed="false"] {
+    border-color: var(--et-surface-55);
+    background: linear-gradient(180deg, var(--et-surface-51), var(--et-surface-42));
+    box-shadow: var(--et-control-shadow);
+}
+
+.multichannel-panel-phase-button[aria-pressed="true"] {
+    border-color: var(--et-danger);
+    background: var(--et-toggle-danger-gradient);
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--et-danger) 22%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    color: var(--et-on-accent);
+}
+
 .multichannel-panel-ui input[type="range"] {
-    width: 100px;
-    flex-grow: 1;
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    margin-inline: 0;
 }
 
 .multichannel-panel-ui input[type="number"] {
-    width: 80px;
+    width: 64px;
     padding: 4px;
     background-color: var(--et-surface-17);
     border: 1px solid var(--et-surface-24);
@@ -90,14 +104,9 @@
     border-radius: 4px;
 }
 
-body:not(.layout-mobile) .multichannel-panel-ui input[type="number"] {
-    width: 90px;
-
-}
-
 .multichannel-panel-ui label {
-    margin-right: 5px;
-    min-width: 80px;
+    min-width: 0;
+    white-space: nowrap;
 }
 
 body.layout-mobile .multichannel-panel-ui,
@@ -119,26 +128,20 @@ body.layout-mobile .multichannel-panel-channel-header {
     min-width: 0;
 }
 
-body.layout-mobile .multichannel-panel-level-meter {
-    flex: 1 1 0;
-    width: auto;
-    min-width: 0;
-}
-
 body.layout-mobile .multichannel-panel-channel-controls {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr) var(--et-mobile-field-min-width);
-    gap: 6px 8px;
+    gap: var(--et-mobile-gap);
 }
 
 body.layout-mobile .multichannel-panel-button-controls {
     grid-column: 2 / -1;
     justify-self: start;
+    gap: 6px;
 }
 
 body.layout-mobile .multichannel-panel-link-button,
-body.layout-mobile .multichannel-panel-mute-button,
-body.layout-mobile .multichannel-panel-solo-button {
+body.layout-mobile .multichannel-panel-button-controls button {
     width: 40px !important;
     height: 40px !important;
     min-width: 40px;
@@ -154,15 +157,9 @@ body.layout-mobile .multichannel-panel-link-button {
     top: auto !important;
 }
 
-body.layout-mobile .multichannel-panel-ui label {
-    min-width: 0;
-    margin-inline-end: 0;
-}
-
 body.layout-mobile .multichannel-panel-ui input[type="range"]:not(.vertical-slider) {
     width: 100%;
     min-width: 0;
-    margin-inline: 0;
 }
 
 body.layout-mobile .multichannel-panel-ui input[type="number"] {

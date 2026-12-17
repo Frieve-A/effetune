@@ -152,3 +152,39 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
     }
   });
 }
+
+test('96 kHz Mode Swap export recovers the delayed tail when the input includes silence', async () => {
+  const meta = JSON.parse(fs.readFileSync(META_URL, 'utf8'));
+  const bytes = fs.readFileSync(new URL('../../plugins/dsp/effetune-dsp.simd.wasm', import.meta.url));
+  class ModeSwapPlugin {
+    static executionCapabilities = { requiresWasm: true, supportedSampleRates: [96000],
+      supportedChannelModes: ['mono', 'stereo-pair'] };
+    id = 17;
+    enabled = true;
+    getParameters() { return { im: 'Auto', ky: 'C', channel: null, inputBus: 0, outputBus: 0 }; }
+    executeProcessor() { assert.fail('Export must use the Mode Swap WASM kernel'); }
+  }
+  const trackLength = 4800;
+  const padding = 24000;
+  const endMarker = 0.75;
+  const render = async (trailingSilence) => {
+    const input = new Float32Array(trackLength + trailingSilence);
+    input[trackLength - 1] = endMarker;
+    const warnings = [];
+    const processor = createProcessor(createAudioBuffer([input, input], 96000), {
+      async getModuleInfo() { return { bytes, meta, paramPackers: DSP_PARAM_PACKERS, simd: true }; },
+      warning(message) { warnings.push(message); }
+    });
+    const file = { async arrayBuffer() { return new ArrayBuffer(1); } };
+    const output = await withGlobals({ window: {
+      audioPreferences: { useWasmDsp: true, outputChannels: 2 },
+      location: { pathname: '/effetune.html', search: '' }
+    } }, () => processor.processAudioFile(file, [new ModeSwapPlugin()]));
+    assert.deepEqual(warnings, []);
+    assert.equal(output.length, input.length);
+    return output.getChannelData(0);
+  };
+  assert.equal((await render(0)).indexOf(endMarker), -1);
+  const recovered = (await render(padding)).indexOf(endMarker);
+  assert.equal(recovered, trackLength - 1 + 22654);
+});

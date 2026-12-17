@@ -153,6 +153,21 @@ async function enterZeroOutputTransport(harness) {
   });
 }
 
+test('changing the tap format preserves PCM24 resolution and adjusts the resampler', async () => {
+  const h = await createWorkletHarness({ sampleRate: 192000 });
+  const port = await activatePort(h);
+  const setRate = sampleRate => port.onmessage({ data: { type: 'setNetworkOutputPort', sampleRate, bitDepth: 24 } });
+  setRate(192000);
+  assert.equal(h.processor.networkOutput.resampler, null);
+  for (let i = 0; i < 16; i++) processBlock(h.processor, 257 / 8388608);
+  const { message } = port.posts[0];
+  assert.equal(message.sampleRate, 192000);
+  assert.equal(message.bitDepth, 24);
+  assert.equal(new Int32Array(message.data)[4095], 257);
+  setRate(88200);
+  assert.equal(h.processor.networkOutput.resampler.step, 192000 / 88200);
+});
+
 test('the final stage sends the gated output as 44.1 kHz 16-bit stereo packets and duplicates mono', async () => {
   const h = await createWorkletHarness({ sampleRate: 44100 });
   const port = await activatePort(h);

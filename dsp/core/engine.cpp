@@ -600,9 +600,14 @@ std::uint32_t Engine::instanceLatency(et_instance instance) const noexcept {
 et_status Engine::setInstanceAnalysisSource(et_instance consumer, et_instance producer) noexcept {
   auto *target = findInstance(consumer);
   const auto *source = producer ? findInstance(producer) : nullptr;
-  if (!target || std::strcmp(target->descriptor->typeName, "SFZNotePlayerPlugin") != 0 ||
-      (producer &&
-       (!source || std::strcmp(source->descriptor->typeName, "NoteSpectrogramPlugin") != 0)))
+  if (!target || (producer && !source))
+    return ET_ERR_ARGS;
+  const char *expected = nullptr;
+  if (std::strcmp(target->descriptor->typeName, "SFZNotePlayerPlugin") == 0)
+    expected = "NoteSpectrogramPlugin";
+  else if (std::strcmp(target->descriptor->typeName, "SwingPlugin") == 0)
+    expected = "RhythmAnalyzerPlugin";
+  if (!expected || (source && std::strcmp(source->descriptor->typeName, expected) != 0))
     return ET_ERR_ARGS;
   if (target->graphOwned || (source && source->graphOwned))
     return ET_ERR_STATE;
@@ -950,8 +955,10 @@ et_status Engine::processOfflineSlot(InstanceSlot &slot, float *audio, std::uint
   auto kernel_info = info;
   if (!slot.graphOwned && slot.analysisSource != 0u) {
     const auto *source = findInstance(slot.analysisSource);
-    if (source && !source->graphOwned)
+    if (source && !source->graphOwned) {
       kernel_info.noteAnalysis = source->kernel->noteAnalysisView();
+      kernel_info.rhythmAnalysis = source->kernel->rhythmAnalysisView();
+    }
   }
   const auto status = slot.kernel->processOffline(audio, channel_count, frame_count, kernel_info);
   if (status != ET_OK) {
@@ -987,8 +994,10 @@ void Engine::processSlot(InstanceSlot &slot, float *audio, std::uint32_t channel
   auto kernel_info = info;
   if (!slot.graphOwned && slot.analysisSource != 0u) {
     const auto *source = findInstance(slot.analysisSource);
-    if (source && !source->graphOwned)
+    if (source && !source->graphOwned) {
       kernel_info.noteAnalysis = source->kernel->noteAnalysisView();
+      kernel_info.rhythmAnalysis = source->kernel->rhythmAnalysisView();
+    }
   }
   slot.kernel->process(audio, channel_count, frame_count, kernel_info);
 #if defined(__EMSCRIPTEN__)

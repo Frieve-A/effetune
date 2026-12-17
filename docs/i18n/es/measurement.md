@@ -23,6 +23,20 @@ Ajusta **Número de canales del dispositivo de salida** según tu dispositivo de
 
 Para un sistema multicanal, selecciona **Todos los canales** para medir todas las salidas juntas, o selecciona elementos individuales de **Canal de salida** para medirlos uno a uno. En **Ajustes avanzados**, elige **Desactivado**, **El mismo para todos los canales** o **Por canal** para el ancho de banda del barrido. Con **Por canal**, usa **Canal que se configurará** para ajustar el rango de frecuencias de cada canal de salida seleccionado. Durante el ajuste de nivel, **Modo de canal** empieza en **Rotación automática**; selecciona un canal de señal de prueba o **Manual** cuando sea necesario.
 
+### Igualar los niveles y los tiempos de llegada de los altavoces
+
+Para igualar los niveles y los tiempos de llegada en la posición de escucha, marca por separado en **Canal de salida** los canales que quieras ajustar e inclúyelos en una sola medición. Para el subwoofer, selecciona **Por canal** en **Ancho de banda del barrido** y limita el barrido a las frecuencias que reproduce. Si tienes que repetir la medición, vuelve a medir todos los canales seleccionados para poder comparar los tiempos de llegada en las mismas condiciones.
+
+En los resultados, abre **Corrección** y haz clic en **Copiar ajustes de MultiChannel Panel**. Haz clic en una zona vacía de **Effect Pipeline** y pega los ajustes con Ctrl+V (⌘V en Mac). Coloca el nuevo **MultiChannel Panel** después de los efectos de enrutamiento, como Bass Management. Si vas a sustituir un ajuste anterior, elimina el MultiChannel Panel que usabas para ese ajuste. Los canales más fuertes se atenúan tomando como referencia el de menor nivel, y los que llegan antes se retrasan tomando como referencia el último en llegar.
+
+Para calcular los retardos, hace falta al menos un punto de medición con datos de tiempo de todos los canales seleccionados. Si faltan esos datos, los ajustes se copian sin retardos. Para obtener los retardos, vuelve a medir con la aplicación de escritorio. Si el navegador muestra la salida predeterminada del sistema en **Dispositivo de salida de audio**, también puedes configurar el dispositivo que quieras usar como salida predeterminada del sistema operativo y elegir esa opción antes de repetir la medición.
+
+Al copiar los ajustes, la aplicación también compara la polaridad de los canales. Toma como referencia el primer canal de rango completo que tenga una respuesta al impulso guardada y utilizable en cada punto de medición. Compara los primeros 2 ms desde la llegada del sonido de cada canal en la banda de 500 Hz a 4 kHz. Los ajustes solo invierten la polaridad de un canal si la correlación es de −0,8 o menos en todos los puntos. Basta con un punto de medición. Los subwoofers y los canales sin una forma de onda guardada o con resultados dudosos conservan su polaridad original.
+
+Si los ajustes copiados invierten la polaridad de algún canal, la notificación indica cuáles. Puedes revisar o cambiar la polaridad de cada canal con **Ø** en **MultiChannel Panel**. El cableado, el diseño de los altavoces y la acústica de la sala pueden influir en el resultado.
+
+Puedes importar un archivo WAV multicanal de respuesta al impulso o un JSON de medición que conserve los datos de tiempo. Para comprobar el ajuste, consulta [Medir con el Pipeline de Efectos](#medir-con-el-pipeline-de-efectos).
+
 ## Importar una respuesta al impulso
 
 Si ya tienes un archivo WAV de respuesta impulsional, elige **Importar** y selecciónalo. EffeTune guarda cada canal del WAV como un resultado de medición que puedes usar en **Room EQ** y en otras funciones basadas en mediciones.
@@ -73,6 +87,23 @@ Para obtener un resultado preciso, el micrófono debe oír solo la señal de pru
 
 **Usar el resultado.** Añade Distortion Correction al final del Pipeline de Efectos y elige la medición guardada en su lista **Measurement**. O haz clic en **Copiar los ajustes de Distortion Correction**, haz clic en una zona vacía del Pipeline de Efectos y pega (Ctrl+V).
 
+## Medir la vibración
+
+Usa el sensor de movimiento del móvil para saber qué frecuencias hacen vibrar una superficie. Coloca el móvil sobre la caja de un altavoz para medir su vibración o sobre un estante para saber cuánta vibración le llega. Compara el antes y el después de colocar bases aislantes u otros materiales amortiguadores.
+
+1. Coloca el móvil en una superficie plana y firme y desactiva las notificaciones con vibración. Usa el mismo móvil, app o navegador, posición, orientación, funda y volumen en las dos mediciones.
+2. Abre **Medición acústica**, elige **+ Nueva medición** y selecciona **Medir vibración**. Puedes registrar la vibración con la app para Android o iOS o con el [navegador del móvil mediante HTTPS](https://effetune.frieve.com/features/measurement/measurement.html#vibration). La app para Android detecta vibraciones más débiles que el navegador.
+3. En **Reproducir los tonos de prueba**, selecciona un dispositivo en **Dispositivo de salida de audio** en Android o si aparece el menú. En iOS, toca **Elegir salida**. Selecciona un canal que pueda reproducir graves. La prueba usa 26 frecuencias entre 20 y 395 Hz. Los tonos empiezan en 395 Hz, bajan por pasos y después vuelven a subir. Empieza a un volumen bajo y mantenlo por debajo del habitual, aunque te cueste oír los tonos más graves. Los tonos no pasan por los efectos.
+
+   Usa altavoces externos para medir, porque el altavoz integrado del móvil hace vibrar directamente el sensor. Conecta el móvil a un equipo de audio externo o reproduce los tonos en EffeTune en el ordenador y registra con el móvil. Escanea el código QR del ordenador para abrir la página web de medición en el móvil.
+4. Reproduce los tonos y empieza a registrar la vibración en el móvil. El registro dura unos 94 segundos. No lo muevas hasta que termine el registro y guarda el resultado. Si reprodujiste los tonos en otro dispositivo, detenlos allí al terminar.
+
+Durante el registro, el gráfico **Vibración (dB)** muestra en tiempo real cómo cambia el nivel total de vibración. Al igual que en los resultados, 0 dB equivale a 1 m/s². Fíjate si el nivel sube de golpe, por ejemplo, si algo golpea el móvil o hace vibrar la superficie.
+
+El intervalo que puedes medir depende de la sensibilidad del sensor del móvil, sobre todo en las frecuencias más altas.
+
+Exporta cada resultado como JSON en **Detalles de la medición** e importa los archivos en **Medición acústica** en el ordenador para verlos y compararlos allí.
+
 ## Ver y exportar resultados
 
 Los resultados de una medición de respuesta en frecuencia se organizan en cinco pestañas, y los de una medición de distorsión de altavoces, en seis: **Distorsión**, **Diagnóstico**, **Tonos puros**, **Armónicos**, **Nivel y ruido** y **Detalles de la medición**. La respuesta en frecuencia puede promediar varios puntos o salidas; las pestañas de impulso, distorsión y Waterfall analizan un único punto y salida guardados. Al salir de una vista promedio, se recupera la última selección individual válida o se elige el primer registro disponible. Al volver a la respuesta en frecuencia, se restaura su selección. Una medición con todas las salidas sonando a la vez representa su respuesta conjunta.
@@ -95,6 +126,17 @@ Las nuevas mediciones utilizan un barrido sinusoidal exponencial (ESS). Empieza 
 **Diferencia de reloj entre los dispositivos de salida y de entrada.** Cuando la reproducción y la grabación usan dispositivos de audio distintos, sus relojes pueden funcionar a velocidades ligeramente diferentes, y la grabación resulta una fracción mínima más larga o más corta que lo reproducido. Cuando el **Promediado síncrono** es 2 o más, EffeTune mide esta diferencia a partir de la separación entre los barridos repetidos y remuestrea la grabación al ritmo de la reproducción antes del análisis. Una [medición de distorsión de altavoces](#medir-la-distorsión-de-altavoces) hace lo mismo con su señal de prueba repetida. Con un solo barrido no hay nada con qué comparar, así que la diferencia no se puede medir y no se corrige.
 
 Para revisar la respuesta en frecuencia, la fase, el retardo de grupo, la respuesta al impulso, la distorsión y el decaimiento del pipeline activo, incluidas hasta cuatro salidas seleccionadas y, si quieres, respuestas de altavoz guardadas, consulta la [guía de Pipeline Analyzer](pipeline-analyzer.md). Para confirmar el resultado con un micrófono, usa la sección «Medir con el Pipeline de Efectos».
+
+### Interpretar los resultados de vibración
+
+El eje vertical de **Vibración** indica el nivel por frecuencia en dB, con 1 m/s² como 0 dB. Los valores no están calibrados. Úsalos para comparar mediciones realizadas en las mismas condiciones.
+
+- Cada punto unido por la curva indica una vibración medible. La línea fina indica el límite de detección por frecuencia.
+- El símbolo ▼ en el límite indica que la vibración era demasiado débil para medirla. Un hueco indica que la lectura no es fiable.
+
+En **Comparar con**, elige la medición anterior al cambio. El gráfico inferior resta la medición de referencia a la actual. Un valor negativo indica menos vibración. ▼ y ▲ muestran la reducción o el aumento mínimos cuando una lectura queda por debajo del límite. ○ indica **Sin cambio** dentro de la incertidumbre de las lecturas. El resumen cuenta las frecuencias con reducción, aumento o sin cambio e indica dónde disminuyó la vibración.
+
+**Sin cambio** tiene en cuenta la variación y el ruido dentro de cada medición. Volver a colocar el móvil puede producir una diferencia mayor. Para estimarla, mide dos veces en las mismas condiciones, levantando el móvil y volviendo a colocarlo entre ambas.
 
 ### Cómo leer el diagnóstico de distorsión
 

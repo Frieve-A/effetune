@@ -310,6 +310,25 @@ const networkOutputTargets = [
   { id: 'upnp-1', type: 'upnp', name: 'Living Room', enabled: true, trimMs: 120, present: true, state: 'playing', note: null }
 ];
 
+test('DLNA format controls default to CD quality and save independent changes', async () => {
+  const harness = createConfigHarness({ networkOutputStatus: { targets: networkOutputTargets } });
+  await withGlobals({ window: harness.window, document: harness.document }, async () => {
+    await showConfigDialog(true, {});
+    const rate = harness.document.getElementById('network-output-rate');
+    const depth = harness.document.getElementById('network-output-depth');
+    assert.equal(rate.value, '44100');
+    assert.equal(depth.value, '16');
+    rate.value = '192000';
+    await rate.dispatchEvent('change');
+    depth.value = '24';
+    await depth.dispatchEvent('change');
+    assert.deepEqual(harness.networkOutputCalls.slice(-2),
+      [['setConfiguration', { sampleRate: 192000 }], ['setConfiguration', { bitDepth: 24 }]]);
+    assert.equal(rate.value, '192000');
+    assert.equal(depth.value, '24');
+  });
+});
+
 test('Network Output controls stay disabled until sending is enabled and then reflect speaker status', async () => {
   const harness = createConfigHarness({ networkOutputStatus: { targets: networkOutputTargets } });
   await withGlobals({ window: harness.window, document: harness.document }, async () => {

@@ -1,6 +1,6 @@
 ---
 title: "Spatial Plugins - Crossfeed, Crosstalk Cancellation, Stereo Width & Upmix - EffeTune"
-description: "Spatial audio plugins including Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper, and Stereo Blend."
+description: "Spatial audio plugins including Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper, Speaker Virtualizer, and Stereo Blend."
 lang: en
 ---
 
@@ -16,6 +16,7 @@ A collection of plugins that enhance how your music sounds in your headphones or
 - [Multiband Balance](#multiband-balance) - 5-band frequency-dependent stereo balance control  
 - [Phase Select EQ](#phase-select-eq) - Boosts or cuts frequency components selected by L/R phase difference and Balance
 - [Spatial Mapper](#spatial-mapper) - Separates direct, diffuse, and residual sound and routes each component across the channel bus
+- [Speaker Virtualizer](#speaker-virtualizer) - Simulates a pair of stereo speakers in front of you over headphones
 - [Stereo Blend](#stereo-blend) - Controls stereo width from polarity-swapped stereo through mono to enhanced stereo
 
 ## Crossfeed Filter
@@ -366,6 +367,28 @@ A routed output row replaces that bus channel with the mapped result. An output 
 - **Component Routing / Direct**: Selects the Direct grid and sets its output gains.
 - **Component Routing / Diffuse**: Selects the Diffuse grid and sets its output gains.
 - **Component Routing / Residual**: Selects the Residual grid and sets its output gains.
+
+## Speaker Virtualizer
+
+If music seems to come from inside your head on headphones or earbuds, try Speaker Virtualizer. It uses measured head-related transfer functions (HRTFs) to reproduce how sound from each front speaker reaches both ears. No measurements or extra downloads are needed. To soften extreme left/right separation with a simple mix of delayed, low-pass filtered sound, try [Crossfeed Filter](#crossfeed-filter).
+
+Play a song with a centered vocal. Start with **Head** set to **KU100**, **Speaker Angle** at 30° and **Room** at 0%. Compare heads and listen for a voice that stays centered in front of you. If the recording sounds too dry, try **Room** at 10%.
+
+### Parameters
+
+- **Head** — Selects measurements from a dummy head (KU100 or KEMAR) or a person (Subject 1–18). The choice affects tone and perceived direction.
+- **Speaker Angle** — Sets the angle of each speaker from straight ahead, from 20° to 60° in 10° steps. Larger angles spread the pair farther apart.
+- **Head Size** — Scales the difference in arrival time between the ears. 100% keeps the measured difference. Higher values increase it and can make sounds seem farther to the sides.
+- **Tone Correction** — At 0% you hear the profile without tonal correction. Raise it toward 100% to flatten broad peaks and dips in the response of centered sounds.
+- **Room** — Adds early reflections and reverberation. At 0% you hear only direct sound.
+- **Room Decay** — Sets how long the reverberation takes to fade in milliseconds. Higher values prolong it. Available when Room is above 0%.
+- **Strength** — Blends the original stereo signal (0%) with the virtual speakers (100%).
+- **Output Gain** — Start at 0 dB. The effect automatically adjusts the level to approximate bypass volume, though some tracks may still sound louder or quieter. Lower Output Gain if the sound clips.
+- **Latency** — Lower values reduce processing delay. Try a higher value if playback stutters. The filter adds a fixed delay even at 0 samples.
+
+After changing settings, wait for the virtual speakers to be ready. The delay shown in samples and milliseconds includes the fixed filter delay. If the effect is bypassed, check that you have a stereo pair at 44.1, 48, 88.2, 96, 176.4 or 192 kHz.
+
+Measurements from [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 
 ## Stereo Blend
 

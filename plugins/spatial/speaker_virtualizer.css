@@ -1,0 +1,41 @@
+.speaker-virtualizer-ui {
+    width: 100%;
+}
+
+.speaker-virtualizer-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21.5rem), 1fr));
+    column-gap: 16px;
+}
+
+.speaker-virtualizer-ui .radio-options {
+    flex-wrap: wrap;
+}
+
+.speaker-virtualizer-room-decay {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.speaker-virtualizer-room-decay:disabled {
+    opacity: 0.55;
+}
+
+.speaker-virtualizer-status-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.6em;
+    margin: 8px 0 2px;
+    color: var(--et-surface-74);
+    font-size: 0.9em;
+}
+
+.speaker-virtualizer-status[data-state='error'] {
+    color: var(--et-warning);
+}
+
+body.layout-mobile .speaker-virtualizer-controls {
+    grid-template-columns: 1fr;
+}

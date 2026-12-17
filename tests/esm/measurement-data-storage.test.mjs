@@ -5,9 +5,10 @@ import {
     DataStorage,
     MeasurementExportError,
     MeasurementImportError,
-    MeasurementLoadError
+    MeasurementLoadError,
+    validateMeasurementBackup
 } from '../../features/measurement/dataStorage.js';
-import { getAnalysisCapabilities } from '../../features/measurement/measurement-model.js';
+import { getAnalysisCapabilities, measurementKind, recalculateAverages } from '../../features/measurement/measurement-model.js';
 import { createSpeakerModel } from '../helpers/speaker-model-fixture.mjs';
 
 function harmonicAnalysis() {
@@ -389,6 +390,77 @@ function speakerDistortionRecord() {
 }
 
 const bytesOf = array => new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+
+function vibrationRecord() {
+    return {
+        id: 'vibration-source',
+        name: 'Speaker cabinet',
+        points: [],
+        vibration: {
+            frequencies: [20, 25, 31.5],
+            amplitudes: [0.025, 0, 0],
+            limits: [0.005, 0.006, 0],
+            states: ['measured', 'below', 'unavailable'],
+            source: 'android',
+            sampleRate: 400,
+            repeatabilityDb: 0.9,
+            aligned: true
+        }
+    };
+}
+
+test('vibration measurements are stored and exported without acoustic response data', async () => {
+    const { storage: source, database } = createStorage();
+    const record = vibrationRecord();
+    assert.equal(measurementKind(exportableMeasurement()), 'frequency');
+    assert.equal(measurementKind(speakerDistortionRecord()), 'distortion');
+    assert.equal(measurementKind(record), 'vibration');
+    assert.equal(recalculateAverages(record).averageFrequencyResponse, undefined);
+    await source.addMeasurement(record);
+    assert.deepEqual(database.measurements.get(record.id).vibration, record.vibration);
+    const [bundle] = await source.readBackupSnapshot();
+    assert.deepEqual(bundle.measurement.vibration, record.vibration);
+    assert.deepEqual(bundle.impulseResponses, []);
+
+    const json = await source.exportMeasurementToJSON(record.id);
+    const { storage: target } = createStorage();
+    const id = await target.importMeasurementFromJSON(json);
+    assert.deepEqual(target.getMeasurementById(id).vibration, record.vibration);
+    assert.deepEqual(target.getMeasurementById(id).points, []);
+});
+
+test('a constant vibration recording can be restored with no numeric detection limit', async () => {
+    const { storage } = createStorage();
+    const record = vibrationRecord();
+    Object.assign(record.vibration, {
+        states: ['below', 'below', 'below'], limits: [0, 0, 0], amplitudes: [0, 0, 0],
+        repeatabilityDb: null, aligned: false
+    });
+    const id = await storage.importMeasurementFromJSON(JSON.stringify(record));
+    assert.deepEqual(storage.getMeasurementById(id).vibration, record.vibration);
+    assert.doesNotThrow(() => validateMeasurementBackup(record, []));
+});
+
+test('malformed vibration data is rejected in JSON imports and backups', async () => {
+    const { storage, database } = createStorage();
+    const record = vibrationRecord();
+    for (const vibration of [
+        null,
+        { ...record.vibration, amplitudes: [0.025] },
+        { ...record.vibration, limits: [Infinity, 0.006, 0] },
+        { ...record.vibration, limits: [0, 0.006, 0] },
+        { ...record.vibration, limits: [0.005, 0, 0] },
+        { ...record.vibration, frequencies: [25, 20, 31.5] },
+        { ...record.vibration, states: ['unknown', 'below', 'unavailable'] },
+        { ...record.vibration, source: 'desktop' },
+        { ...record.vibration, aligned: undefined }
+    ]) {
+        const invalid = { ...record, vibration };
+        assert.equal(await storage.importMeasurementFromJSON(JSON.stringify(invalid)), null);
+        assert.throws(() => validateMeasurementBackup(invalid, []), MeasurementExportError);
+    }
+    assert.equal(database.measurements.size, 0);
+});
 
 test('speakerModel and savedAt round trip bit-exactly through JSON export and import without points', async () => {
     const { storage: source } = createStorage();

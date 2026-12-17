@@ -201,7 +201,7 @@ La velocidad del casete es fija, por lo que no hay control Speed.
 - **Noise Reduction** (Off, Dolby B o Dolby C) - Elige el sistema Dolby para las etapas de codificación y decodificación activas. La codificación realza las partes suaves, sobre todo los agudos; la decodificación las atenúa. Dolby C actúa más que Dolby B. Off omite ambas etapas Dolby y conserva los efectos de casete seleccionados.
 - **Bias** (-6.0 a +6.0 dB) - Empieza en 0 dB. Los valores positivos pequeños suenan más limpios y oscuros; los negativos, más brillantes y ásperos.
 - **Record Level** (-12.0 a +18.0 dB) - Ajusta la intensidad de grabación y el nivel de señal respecto a la referencia Dolby. Empieza en +9 dB. Con los efectos de casete activos, súbelo para más compresión y saturación o bájalo para conservar dinámica. En los modos solo Dolby cambia la intensidad del procesamiento según el nivel. Usa el mismo valor al repartir la codificación y decodificación entre instancias.
-- **Wow/Flutter** (0 a 1%) - 0% es estable; 0.200% añade movimiento audible y los valores altos crean un temblor gastado.
+- **Wow/Flutter** (0 a 3%) - 0% es estable; 0.200% añade movimiento audible y los valores altos crean un temblor gastado.
 - **Hiss** (-92.0 a -42.0 dB re 250 nWb/m) - Controla el ruido de cinta. El mínimo lo desactiva.
 - **Dropouts** (0 a 20 events/min) - 0 los desactiva; 2 events/min añade desgaste ocasional.
 - **Azimuth** (-6.0 a +6.0 arcmin) - Alejarlo de 0 suaviza los agudos y cambia el desfase izquierda/derecha.

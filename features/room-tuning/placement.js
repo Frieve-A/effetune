@@ -260,6 +260,65 @@ export function boxesOverlap(a, b) {
     });
 }
 
+// Each part uses fractions of the overall width, depth and height, measured from the base center.
+export function furnitureParts(object,pose) {
+    const {subtype,width,depth,height}=object;
+    const parts=[];
+    const [u,v,w]=pose.axes;
+    function part(x,y,z,a,b,c,finish) {
+        const origin=add(pose,add(scale(u,x*width),add(scale(v,y*depth),scale(w,z*height))));
+        parts.push({pose:{...origin,axes:pose.axes},width:a*width,depth:b*depth,height:c*height,finish});
+    }
+    if(['table','desk','bench','chair'].includes(subtype)){
+        const chair=subtype==='chair', top=chair ? .5 : 1;
+        const thickness=Math.min(.12,.04/height),legX=Math.min(.09,.055/width),legY=Math.min(.14,.055/depth);
+        part(0,0,top-thickness,1,1,thickness,chair?'cloth':'oak');
+        for(const x of [-.43,.43])for(const y of [-.4,.4])part(x,y,0,legX,legY,top-thickness,'dark');
+        if(chair)part(0,-.45,top,1,.1,1-top,'cloth');
+        if(subtype==='desk')part(0,-.4,.68,.86,.055,.32-thickness,'oak');
+    }else if(subtype==='rack'||subtype==='tvStand'){
+        const levels=subtype==='rack'?4:3;
+        for(let i=0;i<levels;i++)part(0,0,.94*i/(levels-1),1,1,.06,'oak');
+        for(const x of [-.465,.465])part(x,0,.06,.07,.94,.88,'dark');
+    }else if(subtype==='stand'){
+        part(0,0,0,1,1,.06,'dark');
+        part(0,0,.06,.29,.31,.89,'metal');
+        part(0,0,.95,.83,.84,.05,'dark');
+    }else if(subtype==='bed'){
+        part(0,.035,0,1,.93,.26,'oak');
+        part(0,.035,.26,1,.93,.32,'cloth');
+        part(0,-.465,0,1,.07,1,'oak');
+    }
+    return parts;
+}
+
+function restingHeight(object, placement, geometry) {
+    const {x,y,yaw,pitch,roll}=placement;
+    const pose={x,y,z:0,axes:axesFor(yaw,pitch,roll)};
+    const parts=furnitureParts(object,pose);
+    if(!parts.length) parts.push({...object,pose});
+    // Heights are relative to the floor beneath the base center.
+    const floor=supportHeight(geometry,x,y);
+    let height=-Infinity;
+    for(const part of parts) for(const corner of boxCorners(part.pose,part)) {
+        height=Math.max(height,supportHeight(geometry,corner.x,corner.y)-floor-corner.z);
+    }
+    return height;
+}
+
+export const rotatesAtBase = object => object.type==='furniture' || object.type==='panel';
+
+export function preserveFloorContact(object,placement,geometry,nextObject,nextPlacement) {
+    if(placement.kind==='free' && rotatesAtBase(object) && Math.abs(placement.z-restingHeight(object,placement,geometry))<1e-6) {
+        return {...nextPlacement,z:restingHeight(nextObject,nextPlacement,geometry)};
+    }
+    return nextPlacement;
+}
+
+export function rotatedPlacement(object,placement,angles,geometry) {
+    return preserveFloorContact(object,placement,geometry,object,{...placement,...angles});
+}
+
 export function collides(a, b, geometry) {
     if(a.id===b.id || !isActive(a.placement) || !isActive(b.placement) || a.type==='rug' || b.type==='rug' ||
         (a.type==='seat' && b.subtype==='sofa') || (b.type==='seat' && a.subtype==='sofa')) return false;
@@ -272,10 +331,19 @@ export function collides(a, b, geometry) {
         const shift=scale(object.pose.axes[1],(depth-object.depth)/2);
         return {...object,depth,pose:{...object.pose,...add(object.pose,shift)}};
     };
-    return boxesOverlap(extent(a,b),extent(b,a));
+    if(!boxesOverlap(extent(a,b),extent(b,a)))return false;
+    const partsA=furnitureParts(a,a.pose),partsB=furnitureParts(b,b.pose);
+    if(!partsA.length&&!partsB.length)return true;
+    return (partsA.length?partsA:[extent(a,b)]).some(left=>
+        (partsB.length?partsB:[extent(b,a)]).some(right=>boxesOverlap(left,right)));
 }
 
 export function objectFaces(object, placement, pose, geometry) {
+    const parts=furnitureParts(object,pose);
+    if(parts.length)return parts.flatMap(part=>{
+        const faces=objectFaces({...part,id:object.id},placement,part.pose,geometry);
+        return faces.map(face=>({...face,part:faces}));
+    });
     let vertices = boxCorners(pose, object);
     let polygons = [[3,2,1,0],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
     if (object.type === 'trap' && placement.kind === 'edge') {

@@ -166,7 +166,7 @@ Al exportar una lista de reproducción, activa **Rutas relativas** si quieres mo
 
 ## Música en tu red
 
-Usa **Library** para explorar este dispositivo o un servidor detectado, y el selector de dispositivos de la parte superior de la ventana para elegir dónde sonará la música. Cambiar de biblioteca solo cambia la exploración y la búsqueda. Añadir carpetas, volver a escanear y otras tareas locales están disponibles con **Este dispositivo** seleccionado.
+Usa **Library** para explorar este dispositivo o un servidor detectado. Elige el dispositivo de reproducción en la parte superior de la ventana en PC o en **Más** en móvil. Cambiar de biblioteca solo cambia la exploración y la búsqueda. Añadir carpetas, volver a escanear y otras tareas locales están disponibles con **Este dispositivo** seleccionado.
 
 Al explorar la biblioteca de otro EffeTune, puedes usar **Tracks**, **Albums**, **Artists**, **Genres**, **Subfolders**, **Files**, **Folders**, **Recently Added** y **Playlists** igual que en tu dispositivo. Busca en la biblioteca seleccionada, ordena sus listas y abre un álbum, artista o género para ver sus pistas. En **Folders**, usa **Tree** para recorrer la estructura de carpetas o **Flat** para listar todas las pistas de la carpeta seleccionada. Solo aparece la música compartida. Puedes explorar y reproducir las listas remotas; para editarlas, usa el dispositivo de origen.
 

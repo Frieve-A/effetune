@@ -132,17 +132,18 @@ class MetadataWorkerPool {
     job.worker = null;
     if (job.timer) clearTimeout(job.timer);
     job.signal?.removeEventListener('abort', job.abort);
-    if (terminate) this.discard(worker);
-    else this.idle.push(worker);
+    const termination = terminate ? this.discard(worker) : null;
+    if (!terminate) this.idle.push(worker);
     if (error) job.reject(error);
     else job.resolve(result);
     this.drain();
+    return termination;
   }
 
   discard(worker) {
     this.workers.delete(worker);
     this.idle = this.idle.filter(candidate => candidate !== worker);
-    worker.terminate().catch(() => {});
+    return worker.terminate().catch(() => {});
   }
 
   async close() {
@@ -153,12 +154,8 @@ class MetadataWorkerPool {
       job.signal?.removeEventListener('abort', job.abort);
       job.reject(error);
     }
-    const workers = [...this.workers];
-    for (const worker of workers) {
-      if (worker.job) this.finish(worker, worker.job, error, true);
-      else this.discard(worker);
-    }
-    await Promise.allSettled(workers.map(worker => worker.terminate()));
+    await Promise.allSettled([...this.workers].map(worker =>
+      worker.job ? this.finish(worker, worker.job, error, true) : this.discard(worker)));
   }
 }
 

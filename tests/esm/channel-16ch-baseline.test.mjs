@@ -170,6 +170,48 @@ test('MultiChannel Panel preserves old array lengths, expands stopped presets, a
   assert.match(css, /\.multichannel-panel-link-button\[hidden\]\s*\{\s*display: none;/);
 });
 
+test('MultiChannel Panel recalls independent polarity on linked channels and expands for Ch 16', () => {
+  const Plugin = loadBaselinePlugin('basics/multi_channel_panel.js', 'MultiChannelPanelPlugin');
+  const panel = new Plugin();
+  panel.createUI();
+  assert.deepEqual([...panel.getParameters().p], Array(8).fill(false));
+  assert.equal(panel.phaseButtons[1].textContent, 'Ø');
+  panel.setParameters({ p2: true });
+  panel.setLink(0, true);
+  const preset = panel.getSerializableParameters();
+  assert.deepEqual([...preset.p], [false, true, false, false, false, false, false, false]);
+  panel.setParameters({ p16: true });
+  assert.equal(panel.channelContainers[15].hidden, false);
+  assert.equal(panel.getSerializableParameters().p[15], true);
+  panel.setSerializedParameters(preset);
+  assert.equal(panel.channelContainers[15].hidden, true);
+  assert.equal(panel.phaseButtons[0].attributes['aria-pressed'], 'false');
+  assert.equal(panel.phaseButtons[1].attributes['aria-pressed'], 'true');
+  panel.setSerializedParameters(serializations.multiChannelPanel);
+  assert.equal(panel.phaseButtons[1].attributes['aria-pressed'], 'false');
+});
+
+test('MultiChannel Panel ramps only the inverted channel through zero over 5 ms', () => {
+  const Plugin = loadBaselinePlugin('basics/multi_channel_panel.js', 'MultiChannelPanelPlugin');
+  const panel = new Plugin();
+  const process = new Function('data', 'parameters', 'context', panel.processorString);
+  const context = {};
+  const block = () => {
+    const data = new Float32Array(2 * 120).fill(0.5);
+    process(data, { ...panel.getParameters(), channelCount: 2, blockSize: 120, sampleRate: 48000 }, context);
+    assert.ok(data.subarray(0, 120).every(sample => sample === 0.5));
+    return data.subarray(120);
+  };
+  assert.equal(block()[119], 0.5);
+  panel.setParameters({ p2: true });
+  const first = block();
+  assert.ok(first[0] > 0.49 && Math.abs(first[119]) < 1e-6);
+  assert.equal(block()[119], -0.5);
+  panel.setParameters({ p2: false });
+  assert.ok(Math.abs(block()[119]) < 1e-6);
+  assert.equal(block()[119], 0.5);
+});
+
 test('MultiChannel Panel keeps a fixed peak window across irregular block sizes', () => {
   const Plugin = loadBaselinePlugin('basics/multi_channel_panel.js', 'MultiChannelPanelPlugin');
   const panel = new Plugin();
@@ -233,7 +275,7 @@ test('MultiChannel Panel reset and preset recall clear omitted upper aggregate d
   const state = () => JSON.parse(JSON.stringify(panel.getSerializableParameters()));
   const defaults = state();
   const recalled = { ...defaults, v: [-3, 0, 0, 0, 0, 0, 0, -6] };
-  const setUpperState = () => panel.setParameters({ m16: true, s15: true, v14: -3, d13: 2, l8: true });
+  const setUpperState = () => panel.setParameters({ m16: true, s15: true, p16: true, v14: -3, d13: 2, l8: true });
 
   setUpperState();
   const beforePartialEdit = state();

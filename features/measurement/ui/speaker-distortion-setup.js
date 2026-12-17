@@ -6,7 +6,9 @@ import dataStorage from '../dataStorage.js';
 import audioUtils from '../audio-utils/index.js';
 import measurementController from '../measurement-controller/index.js';
 import { INDIVIDUAL_CHANNELS, channelDisplayLabel, channelIndexOf } from '../audio-utils/channel-selection.js';
-import { resolveSweepBand } from '../measurement-model.js';
+import { measurementKind, resolveSweepBand } from '../measurement-model.js';
+import { saveVibrationRecord } from '../measurement-controller/vibration-measurement.js';
+import { getVibrationRun } from './vibration-setup.js';
 import { QUICK_AVERAGING, averagingText, formatDbfs, formatDuration } from '../speaker-distortion-figures.js';
 import { formatSpan } from '../distortion-diagnosis.js';
 import { bandLimitedSettings, levelCheckLowerDb, perChannelSeconds, runSpeakerDistortionMeasurement, saveSpeakerDistortionRecord,
@@ -131,7 +133,8 @@ export const speakerDistortionAudio = {
     }
 };
 
-export const isSpeakerDistortionRunActive = () => run !== null;
+const activeMeasurementRun = () => run ?? getVibrationRun();
+export const isSpeakerDistortionRunActive = () => activeMeasurementRun() !== null;
 
 /* ---------- Borrowed controls ---------- */
 
@@ -164,7 +167,7 @@ export function restoreBorrowedControls() {
 
 let startReturnScreen = 'resultsDisplayScreen';
 const SPEAKER_MEASUREMENT_SCREENS = new Set(['newMeasurementScreen', 'speakerDistortionSetupScreen',
-    'speakerDistortionCheckScreen', 'speakerDistortionRunScreen']);
+    'speakerDistortionCheckScreen', 'speakerDistortionRunScreen', 'vibrationSetupScreen']);
 
 function rememberReturnScreen() {
     const screen = uiManager.currentScreen;
@@ -768,15 +771,21 @@ function ageText(measuredAt, now = Date.now()) {
 /** Saves the unsaved result; resolves with the new id. */
 export async function saveUnsavedResult(name) {
     const result = uiManager.unsavedSpeakerResult;
-    if (!result) throw new Error('There is no unsaved speaker distortion result.');
+    if (!result) throw new Error('There is no unsaved measurement.');
+    const vibration = measurementKind(result) === 'vibration';
+    const options = { name, untitled: uiText('label:untitled'), store: dataStorage };
+    const persist = async () => {
+        uiManager.updateResultsGraph();
+        const save = vibration ? saveVibrationRecord : saveSpeakerDistortionRecord;
+        const id = await save(result, options);
+        if (uiManager.unsavedSpeakerResult === result) uiManager.unsavedSpeakerResult = null;
+        showToast(uiText(savedMessageKey(!vibration && uiManager.speakerDistortionOpenedBySetupRequest)));
+        return id;
+    };
     try {
-        return await saveSpeakerResult(result, async () => {
-            uiManager.updateResultsGraph();
-            const id = await saveSpeakerDistortionRecord(result, { name, untitled: uiText('label:untitled'), store: dataStorage });
-            if (uiManager.unsavedSpeakerResult === result) uiManager.unsavedSpeakerResult = null;
-            showToast(uiText(savedMessageKey(uiManager.speakerDistortionOpenedBySetupRequest)));
-            return id;
-        });
+        if (!vibration) return await saveSpeakerResult(result, persist);
+        uiManager.vibrationSave ??= Promise.resolve().then(persist).finally(() => { uiManager.vibrationSave = null; });
+        return await uiManager.vibrationSave;
     } catch (error) {
         if (uiManager.unsavedSpeakerResult === result) uiManager.updateResultsGraph();
         throw error;
@@ -788,8 +797,9 @@ export async function saveUnsavedResult(name) {
  * Resolves true when the caller may continue.
  */
 export async function confirmSpeakerDistortionLeave() {
-    const current = run;
-    const operation = getSpeakerResultOperation();
+    const current = activeMeasurementRun();
+    const operation = !current && measurementKind(uiManager?.unsavedSpeakerResult) !== 'vibration'
+        ? getSpeakerResultOperation() : null;
     if (current || operation?.kind === 'check') {
         const stop = await askDialog('title:stopMeasurement', uiText('message:stopMeasurement'), [
             { key: 'button:stopAndLeave', value: true, primary: true },
@@ -808,21 +818,23 @@ export async function confirmSpeakerDistortionLeave() {
     if (onCheckScreen()) await closeCheckAudio();
     const result = uiManager?.unsavedSpeakerResult;
     if (!result) return true;
-    const pending = getSpeakerResultOperation();
+    const vibration = measurementKind(result) === 'vibration';
+    const pending = vibration ? null : getSpeakerResultOperation();
     if (pending && pending.kind !== 'save') {
         uiManager.showNotification(uiText('message:speakerDistortionWaitForUpdate'));
         return false;
     }
-    const channels = listText(result.speakerModel.channels.map(entry => entry.label), uiLanguage());
-    const choice = pending ? 'save' : await askDialog('title:leaveUnsaved',
-        uiText('message:leaveUnsaved', { channels, age: ageText(result.speakerModel.measuredAt) }), [
-            { key: 'button:saveAndLeave', value: 'save', primary: true },
-            { key: 'button:leaveWithoutSaving', value: 'leave' },
-            { key: 'button:stay', value: 'stay' }
-        ]);
+    const message = vibration ? uiText('message:leaveVibrationUnsaved', { age: ageText(Date.parse(result.timestamp)) })
+        : uiText('message:leaveUnsaved', { channels: listText(result.speakerModel.channels.map(entry => entry.label),
+            uiLanguage()), age: ageText(result.speakerModel.measuredAt) });
+    const choice = pending || uiManager.vibrationSave ? 'save' : await askDialog('title:leaveUnsaved', message, [
+        { key: 'button:saveAndLeave', value: 'save', primary: true },
+        { key: 'button:leaveWithoutSaving', value: 'leave' },
+        { key: 'button:stay', value: 'stay' }
+    ]);
     if (choice === 'stay') return false;
     if (uiManager.unsavedSpeakerResult !== result) return true;
-    const latest = getSpeakerResultOperation();
+    const latest = vibration ? null : getSpeakerResultOperation();
     if (latest && latest.kind !== 'save') {
         uiManager.showNotification(uiText('message:speakerDistortionWaitForUpdate'));
         return false;
@@ -832,7 +844,7 @@ export async function confirmSpeakerDistortionLeave() {
             const id = await saveUnsavedResult(byId('speakerDistortionResultName')?.value ?? '');
             await uiManager.measurementDisplay.selectMeasurement(id);
         } catch (error) {
-            console.error('Could not save the speaker distortion measurement:', error);
+            console.error('Could not save the measurement:', error);
             uiManager.showNotification(uiText('error:speakerDistortionSaveFailed'), 'error');
             return false;
         }
@@ -856,7 +868,7 @@ export function initializeSpeakerDistortionScreens(manager) {
     bindSetup();
     bindCheck();
     window.addEventListener('beforeunload', event => {
-        if (!uiManager.unsavedSpeakerResult && !run) return;
+        if (!uiManager.unsavedSpeakerResult && !activeMeasurementRun()) return;
         event.preventDefault();
         event.returnValue = '';
     });

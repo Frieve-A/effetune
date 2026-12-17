@@ -1,7 +1,7 @@
 ---
 layout: dsp
 title: "Just Intonation — EffeTune DSP"
-description: "Retunes notes in audio toward just intonation for a selected key and mode."
+description: "Retunes notes toward just intonation in the detected or selected key."
 lang: en
 permalink: /dsp/effects/just-intonation/
 ---
@@ -9,7 +9,7 @@ permalink: /dsp/effects/just-intonation/
 
 Semantic type: `JustIntonation` · Category: modulation
 
-Retunes notes in audio toward just intonation for a selected key and mode.
+Retunes notes toward just intonation in the detected or selected key.
 
 ## Contract
 
@@ -21,7 +21,7 @@ Retunes notes in audio toward just intonation for a selected key and mode.
 | Semantic name | Python constructor keyword | Type / count | Default | Unit | Range or values |
 |---|---|---:|---|---|---|
 | `key` | `key` | string / 1 | `"C"` | Not declared in catalog | `C`, `C#`, `D`, `D#`, `E`, `F`, `F#`, `G`, `G#`, `A`, `A#`, `B` |
-| `mode` | `mode` | string / 1 | `"Major"` | Not declared in catalog | `Major`, `Minor` |
+| `mode` | `mode` | string / 1 | `"Auto"` | Not declared in catalog | `Major`, `Minor`, `Auto` |
 
 ### Processing rate, channels, and latency
 
@@ -58,14 +58,17 @@ Just Intonation adjusts the pitch of notes in practice recordings and rendered M
 
 ### Sound Enhancement Guide
 
-- Match **Key** and **Mode** to the music. For a C major accompaniment, select **C** and **Major**. For A minor, select **A** and **Minor**.
+- If you don't know the key or the music changes key, try **Auto** under **Mode**. Detection can lag behind a key change. If the tuning sounds off, set the key manually.
+- For a C major accompaniment, set **Mode** to **Major** and **Key** to **C**. For A minor, choose **Minor** and **A**.
 - For MIDI practice, load a SoundFont in [**SoundFont Player**](/dsp/effects/soundfont-player/) with **SoundFont Library…**, then place **Just Intonation** after it in the **Effect Pipeline**.
 - Compare the effect on and off while listening to a held chord with clear, steady notes, such as a brass chord. Listen for a change in the beating between notes.
 
 ### Parameters
 
-- **Key** sets the tonic. Choose the home note of the key, from **C** through **B**. Changing it changes which notes are raised or lowered.
-- **Mode** selects **Major** or **Minor** and changes the tuning of the note a minor seventh above the tonic. The default settings are **C** and **Major**.
+- **Mode** — **Auto** (default) detects the tonic and whether the music is in major or minor. Notes keep their original pitch until a key is detected. Choosing **Major** or **Minor** fixes the mode and changes the tuning of the note a minor seventh above the tonic.
+- **Key** sets the tonic from **C** (default) through **B** in **Major** or **Minor**. Changing it changes which notes are raised or lowered. This control is disabled in **Auto**.
+
+The status line below the controls shows the delay added by the effect (**Latency**) in milliseconds. In **Auto**, it also shows the detected input key, such as **C Major** or **A Minor**. A dash means the key is still unknown.
 
 ### Compatibility and Limits
 
@@ -74,7 +77,7 @@ Just Intonation adjusts the pitch of notes in practice recordings and rendered M
 - The effect adds about 124–125 ms of delay. If it is bypassed, the status below the controls explains why and the audio passes through unchanged.
 - Note detection covers E1 through G6. Harmonics whose frequencies generally stay above 4 kHz keep their original pitch. Vibrato and sounds with irregular harmonics are harder to track, so some notes may stay unchanged. Piano can still be corrected.
 - In dense choir, string, or organ passages, some of the original pitch can remain audible alongside the adjusted note. Some organ and choir recordings can also beat more after processing.
-- The selected key and mode govern the tuning throughout playback. Chords outside that key and recordings already tuned differently can sound worse. Compare with the effect off if the beating becomes stronger or notes sound doubled.
+- Chords outside the detected or selected key and recordings already tuned differently can sound worse. Compare with the effect off if the beating becomes stronger or notes sound doubled.
 
 For use in Python, JavaScript, or AudioWorklet, see the [DSP Library API reference](/dsp/effects/just-intonation/#contract).
 

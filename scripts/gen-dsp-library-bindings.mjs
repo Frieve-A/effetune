@@ -36,7 +36,8 @@ export const GRAPH_V1_CAPACITY = Object.freeze({
 });
 const maximumAssetBytes = 32 * 1024 * 1024;
 export const APP_ONLY_EFFECT_TYPES = Object.freeze([
-  'SFZNotePlayerPlugin', 'NetworkReceivePlugin', 'NetworkSendPlugin', 'SpeakerDistortionCorrectionPlugin'
+  'SFZNotePlayerPlugin', 'NetworkReceivePlugin', 'NetworkSendPlugin', 'RoomTuningReverbPlugin',
+  'SpeakerDistortionCorrectionPlugin', 'SpeakerVirtualizerPlugin'
 ]);
 const maximumUint32 = 0xffffffff;
 const digestPattern = /^[0-9a-f]{64}$/;
@@ -179,10 +180,12 @@ export const PUBLIC_EFFECT_TYPES = Object.freeze([
   'DopplerDistortion',
   'FrequencyShifter',
   'JustIntonation',
+  'ModeSwap',
   'Phaser',
   'PitchShifter',
   'PitchShifterHQ',
   'RotarySpeaker',
+  'Swing',
   'Tremolo',
   'WowFlutter',
   'Oscillator',
@@ -295,10 +298,12 @@ export const FROZEN_PARAM_DIRECTORIES = Object.freeze({
   DopplerDistortionPlugin: 'dsp/plugins/modulation/doppler_distortion',
   FrequencyShifterPlugin: 'dsp/plugins/modulation/frequency_shifter',
   JustIntonationPlugin: 'dsp/plugins/modulation/just_intonation',
+  ModeSwapPlugin: 'dsp/plugins/modulation/mode_swap',
   PhaserPlugin: 'dsp/plugins/modulation/phaser',
   PitchShifterPlugin: 'dsp/plugins/modulation/pitch_shifter',
   PitchShifterHQPlugin: 'dsp/plugins/modulation/pitch_shifter_hq',
   RotarySpeakerPlugin: 'dsp/plugins/modulation/rotary_speaker',
+  SwingPlugin: 'dsp/plugins/modulation/swing',
   TremoloPlugin: 'dsp/plugins/modulation/tremolo',
   WowFlutterPlugin: 'dsp/plugins/modulation/wow_flutter',
   OscillatorPlugin: 'dsp/plugins/others/oscillator',

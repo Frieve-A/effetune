@@ -219,22 +219,7 @@ jobs:
           package-dir: dsp/bindings/python
           output-dir: wheelhouse/cp312
       - name: Verify CPython 3.12 wheel ABI tag
-        env:
-          EXPECTED_TAG: cp312-abi3
-          WHEEL_DIRECTORY: wheelhouse/cp312
-        run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp312 cp312-abi3
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -262,22 +247,7 @@ jobs:
           package-dir: dsp/bindings/python
           output-dir: wheelhouse/cp310
       - name: Verify CPython 3.10 wheel ABI tag
-        env:
-          EXPECTED_TAG: cp310-cp310
-          WHEEL_DIRECTORY: wheelhouse/cp310
-        run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp310 cp310-cp310
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-ubuntu-latest-cp310
@@ -300,22 +270,7 @@ jobs:
           package-dir: dsp/bindings/python
           output-dir: wheelhouse/cp311
       - name: Verify CPython 3.11 wheel ABI tag
-        env:
-          EXPECTED_TAG: cp311-cp311
-          WHEEL_DIRECTORY: wheelhouse/cp311
-        run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp311 cp311-cp311
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-ubuntu-latest-cp311
@@ -349,22 +304,7 @@ jobs:
           output-dir: wheelhouse/cp312
       - name: Verify CPython 3.12 wheel ABI tag
         shell: bash
-        env:
-          EXPECTED_TAG: cp312-abi3
-          WHEEL_DIRECTORY: wheelhouse/cp312
-        run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp312 cp312-abi3
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -393,22 +333,7 @@ jobs:
           output-dir: wheelhouse/cp310
       - name: Verify CPython 3.10 wheel ABI tag
         shell: bash
-        env:
-          EXPECTED_TAG: cp310-cp310
-          WHEEL_DIRECTORY: wheelhouse/cp310
-        run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp310 cp310-cp310
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-windows-latest-cp310
@@ -432,22 +357,7 @@ jobs:
           output-dir: wheelhouse/cp311
       - name: Verify CPython 3.11 wheel ABI tag
         shell: bash
-        env:
-          EXPECTED_TAG: cp311-cp311
-          WHEEL_DIRECTORY: wheelhouse/cp311
-        run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python tools/verify-wheel-tags.py wheelhouse/cp311 cp311-cp311
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-windows-latest-cp311
@@ -480,22 +390,7 @@ jobs:
           package-dir: dsp/bindings/python
           output-dir: wheelhouse/cp312
       - name: Verify CPython 3.12 wheel ABI tag
-        env:
-          EXPECTED_TAG: cp312-abi3
-          WHEEL_DIRECTORY: wheelhouse/cp312
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python3 tools/verify-wheel-tags.py wheelhouse/cp312 cp312-abi3
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -523,22 +418,7 @@ jobs:
           package-dir: dsp/bindings/python
           output-dir: wheelhouse/cp310
       - name: Verify CPython 3.10 wheel ABI tag
-        env:
-          EXPECTED_TAG: cp310-cp310
-          WHEEL_DIRECTORY: wheelhouse/cp310
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python3 tools/verify-wheel-tags.py wheelhouse/cp310 cp310-cp310
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-macos-15-cp310
@@ -561,22 +441,7 @@ jobs:
           package-dir: dsp/bindings/python
           output-dir: wheelhouse/cp311
       - name: Verify CPython 3.11 wheel ABI tag
-        env:
-          EXPECTED_TAG: cp311-cp311
-          WHEEL_DIRECTORY: wheelhouse/cp311
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python3 tools/verify-wheel-tags.py wheelhouse/cp311 cp311-cp311
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-macos-15-cp311
@@ -609,22 +474,7 @@ jobs:
           package-dir: dsp/bindings/python
           output-dir: wheelhouse/cp312
       - name: Verify CPython 3.12 wheel ABI tag
-        env:
-          EXPECTED_TAG: cp312-abi3
-          WHEEL_DIRECTORY: wheelhouse/cp312
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python3 tools/verify-wheel-tags.py wheelhouse/cp312 cp312-abi3
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -652,22 +502,7 @@ jobs:
           package-dir: dsp/bindings/python
           output-dir: wheelhouse/cp310
       - name: Verify CPython 3.10 wheel ABI tag
-        env:
-          EXPECTED_TAG: cp310-cp310
-          WHEEL_DIRECTORY: wheelhouse/cp310
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python3 tools/verify-wheel-tags.py wheelhouse/cp310 cp310-cp310
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-macos-15-intel-cp310
@@ -690,22 +525,7 @@ jobs:
           package-dir: dsp/bindings/python
           output-dir: wheelhouse/cp311
       - name: Verify CPython 3.11 wheel ABI tag
-        env:
-          EXPECTED_TAG: cp311-cp311
-          WHEEL_DIRECTORY: wheelhouse/cp311
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          wheels = list(Path(os.environ["WHEEL_DIRECTORY"]).glob("*.whl"))
-          assert wheels, "cibuildwheel did not produce a wheel"
-          expected = os.environ["EXPECTED_TAG"]
-          assert all(expected in wheel.name for wheel in wheels), (
-              expected,
-              [wheel.name for wheel in wheels],
-          )
-          PY
+        run: python3 tools/verify-wheel-tags.py wheelhouse/cp311 cp311-cp311
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-macos-15-intel-cp311

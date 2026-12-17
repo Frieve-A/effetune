@@ -40,10 +40,11 @@ int deviceFrameRate(oboe::AudioStream &stream) {
 // The same input-frame clock and polyphase filter as live-pcm-core.js. The file
 // FIFO supplies batches at the sender's rate. Only the consumer owns FIR history.
 struct NativeEngine::LiveInput {
-  static constexpr unsigned rate = 44100, capacity = 88200, preroll = 5292, taps = 64, phases = 1024;
+  static constexpr unsigned taps = 64, phases = 1024;
+  const unsigned rate, capacity, preroll;
   // A power-of-two backing keeps PcmRing's wrapping uint32 indices contiguous.
   // The producer enforces the protocol's smaller two-second limit.
-  PcmRing<131072> fifo;
+  PcmRing<524288> fifo;
   const std::uint64_t source = fifo.beginSource();
   std::array<float, phases * taps> coefficients;
   // Duplicate a 128-sample window to read each 64-tap span contiguously.
@@ -55,7 +56,8 @@ struct NativeEngine::LiveInput {
   static_assert(std::atomic<double>::is_always_lock_free);
   std::atomic<double> position{-1};
 
-  explicit LiveInput(int outputRate) {
+  LiveInput(int outputRate, unsigned inputRate)
+      : rate(inputRate), capacity(rate * 2), preroll(rate * 12 / 100) {
     const double cutoff = 0.94 * std::min(1., double(outputRate) / rate);
     for (unsigned phase = 0; phase < phases; ++phase) {
       double sum = 0;
@@ -133,8 +135,8 @@ struct NativeEngine::LiveInput {
   }
 };
 
-void NativeEngine::setLiveInput(bool enabled) {
-  auto next = enabled ? std::make_unique<LiveInput>(sampleRate_) : nullptr;
+void NativeEngine::setLiveInput(unsigned rate) {
+  auto next = rate ? std::make_unique<LiveInput>(sampleRate_, rate) : nullptr;
   acquire();
   liveInput_.swap(next);
   release();
@@ -397,11 +399,13 @@ int NativeEngine::outputDeviceId() const {
   return output_ ? output_->getDeviceId() : 0;
 }
 
-int NativeEngine::setNetworkOutput(bool attached, bool paused) {
+int NativeEngine::setNetworkOutput(bool attached, bool paused, unsigned rate, unsigned bits) {
   const int result = run([&]() noexcept {
     auto *io = session_.io();
-    if (networkAttached_ != attached) {
-      io->sender.setAttached(attached);
+    if (networkAttached_ != attached || networkRate_ != rate || networkBits_ != bits) {
+      io->sender.setAttached(attached, rate, bits);
+      networkRate_ = rate;
+      networkBits_ = bits;
       networkAttached_ = attached;
     }
     io->paused = paused;

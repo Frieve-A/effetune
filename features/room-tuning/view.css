@@ -1,5 +1,9 @@
 .rt-viewport { position:relative; width:100%; height:100%; min-height:0; overflow:hidden; background:var(--et-graph-base); }
 .rt-viewport canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+.rt-viewport:has(.rt-gl:not([hidden])) {
+    background:radial-gradient(ellipse at 50% 40%,var(--et-graph-grid-subtle),var(--et-graph-base) 74%);
+}
+.rt-gl { filter:drop-shadow(0 14px 15px color-mix(in srgb,var(--et-graph-base) 72%,transparent)); }
 .rt-viewport canvas:focus-visible { outline:2px solid var(--et-accent); outline-offset:-2px; }
 .rt-gl-message { position:absolute; left:10%; right:10%; top:44%; text-align:center; color:var(--et-text-muted); }
 .rt-room-hover { position:absolute; top:8px; left:8px; max-width:calc(100% - 16px); pointer-events:none;

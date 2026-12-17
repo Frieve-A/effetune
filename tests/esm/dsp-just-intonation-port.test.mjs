@@ -16,7 +16,7 @@ const pluginContext = vm.createContext({
   Float32Array,
   MutationObserver: class { observe() {} }
 });
-for (const file of ['plugin-base.js', 'modulation/just_intonation.js']) {
+for (const file of ['plugin-base.js', 'key-mode-plugin.js', 'modulation/just_intonation.js']) {
   const source = readFileSync(new URL(`../../plugins/${file}`, import.meta.url), 'utf8');
   vm.runInContext(source, pluginContext, { filename: file });
 }
@@ -24,6 +24,8 @@ for (const file of ['plugin-base.js', 'modulation/just_intonation.js']) {
 test('Just Intonation passes the generated Key and Mode parameters to WASM', () => {
   const plugin = new pluginContext.window.JustIntonationPlugin();
   const [key, mode] = DSP_AUTOMATION_CATALOG[type];
+  assert.equal(mode.default, 'Auto');
+  assert.deepEqual(Array.from(DSP_PARAM_PACKERS.get(type).pack({})), [0, 2]);
   assert.deepEqual({ ...plugin.getParameters() }, { type, ky: key.default, md: mode.default, enabled: true });
   for (const [keyIndex, ky] of key.values.entries()) {
     for (const [modeIndex, md] of mode.values.entries()) {
@@ -34,6 +36,10 @@ test('Just Intonation passes the generated Key and Mode parameters to WASM', () 
     }
   }
 
+  const restored = new pluginContext.window.JustIntonationPlugin();
+  restored.setSerializedParameters(plugin.getSerializableParameters());
+  assert.deepEqual({ ...restored.getParameters() }, { type, ky: 'B', md: 'Auto', enabled: true });
+  plugin.setParameters({ md: 'Minor' });
   plugin.setParameters({ ky: 'Db', md: 'minor', enabled: false });
   assert.deepEqual({ ...plugin.getParameters() }, { type, ky: 'B', md: 'Minor', enabled: false });
 });

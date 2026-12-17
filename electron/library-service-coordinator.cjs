@@ -4,6 +4,7 @@ const { createHash, randomUUID, webcrypto } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { createSelectionMatcher, selectionIdentity } = require('../js/library/repository/selection-descriptor.js');
 const fileAccess = require('./file-access.cjs');
 
 const LIBRARY_SERVICE_API_VERSION = 1;
@@ -610,7 +611,7 @@ class LibraryServiceCoordinator extends EventEmitter {
       : 0;
     const seed = normalizeOptionalSeed(request.options.seed);
     const sequenceId = randomUUID();
-    const selection = createSelectionMatcher(request.selectionDescriptor);
+    const selection = createSelectionMatcher(request.selectionDescriptor, createServiceError);
     const explicitSelectionIds = request.selectionDescriptor.mode === 'explicit'
       ? request.selectionDescriptor.trackUids
       : null;
@@ -640,7 +641,7 @@ class LibraryServiceCoordinator extends EventEmitter {
           limit: 1
         });
         const row = page?.rows?.[0] ?? null;
-        const identity = row ? selectionIdentity(row) : null;
+        const identity = row ? selectionIdentity(row, createServiceError) : null;
         if (row?.trackUid && (explicitHintIdentity === null || identity === explicitHintIdentity)) {
           const entry = createPlaybackEntry(row, randomUUID(), currentOrdinal);
           firstEntry = createPlaybackHandoffEntry(entry, row);
@@ -663,7 +664,7 @@ class LibraryServiceCoordinator extends EventEmitter {
       }
     };
     const appendTrack = track => {
-      const identity = selectionIdentity(track);
+      const identity = selectionIdentity(track, createServiceError);
       const usesHint = itemCount === currentOrdinal && hintedFirstIdentity === identity &&
         firstEntry?.trackUid === track.trackUid;
       const entry = createPlaybackEntry(
@@ -696,7 +697,7 @@ class LibraryServiceCoordinator extends EventEmitter {
         });
       }
       for (const row of page.rows) {
-        const identity = selectionIdentity(row);
+        const identity = selectionIdentity(row, createServiceError);
         const decision = selection.accept(identity);
         if (decision.selected && explicitRows) {
           explicitRows.set(identity, row.trackUid ? row : null);
@@ -1025,7 +1026,7 @@ class LibraryServiceCoordinator extends EventEmitter {
     });
     const orderDigest = createHash('sha256').update('operation-selection-order-v1\0');
     const membershipDigest = createHash('sha256').update('operation-selection-membership-v1\0');
-    const selection = createSelectionMatcher(descriptor);
+    const selection = createSelectionMatcher(descriptor, createServiceError);
     const explicitSelectionIds = descriptor.mode === 'explicit' ? descriptor.trackUids : null;
     const explicitRows = explicitSelectionIds ? new Map() : null;
     let cursor = null;
@@ -1043,9 +1044,10 @@ class LibraryServiceCoordinator extends EventEmitter {
       });
       if (catalogVersion === null) catalogVersion = page.catalogVersion;
       for (const row of page.rows) {
-        const decision = selection.accept(selectionIdentity(row));
+        const identity = selectionIdentity(row, createServiceError);
+        const decision = selection.accept(identity);
         if (decision.selected && explicitRows) {
-          explicitRows.set(selectionIdentity(row), row.trackUid ? row : null);
+          explicitRows.set(identity, row.trackUid ? row : null);
         } else if (decision.selected && row.trackUid) {
           if (!firstTrackSeen && itemCount === provisionalOrdinal) {
             firstTrackSeen = true;
@@ -1209,71 +1211,6 @@ function createObservableRepository(repository, { onProgress, onTerminal }) {
       return receipt;
     }
   };
-}
-
-function createSelectionMatcher(descriptor) {
-  if (descriptor.mode === 'explicit') {
-    const remaining = new Set(descriptor.trackUids);
-    return {
-      get done() { return remaining.size === 0; },
-      accept(trackUid) {
-        const selected = remaining.delete(trackUid);
-        return { selected, done: remaining.size === 0 };
-      },
-      assertComplete() {
-        if (remaining.size > 0) {
-          throw createServiceError('selectionChanged', 'Explicit selection is not present in its catalog context');
-        }
-      }
-    };
-  }
-  const exclusions = new Set(descriptor.exclusions);
-  if (descriptor.mode === 'all') {
-    return {
-      done: false,
-      accept(trackUid) { return { selected: !exclusions.has(trackUid), done: false }; },
-      assertComplete() {}
-    };
-  }
-  const inclusions = new Set(descriptor.inclusions ?? []);
-  let started = false;
-  let completed = false;
-  const sameEndpoint = descriptor.startUid === descriptor.endUid;
-  return {
-    get done() { return completed && inclusions.size === 0; },
-    accept(trackUid) {
-      const explicitlyIncluded = inclusions.delete(trackUid);
-      const endpoint = trackUid === descriptor.startUid || trackUid === descriptor.endUid;
-      let inRange = started && !completed;
-      if (!started) {
-        if (endpoint) {
-          started = true;
-          inRange = true;
-          if (sameEndpoint) completed = true;
-        }
-      } else if (!completed && endpoint) {
-        inRange = true;
-        completed = true;
-      }
-      return {
-        selected: (inRange || explicitlyIncluded) && !exclusions.has(trackUid),
-        done: completed && inclusions.size === 0
-      };
-    },
-    assertComplete() {
-      if (!started || !completed || inclusions.size > 0) {
-        throw createServiceError('selectionChanged', 'Range selection is not present in its catalog context');
-      }
-    }
-  };
-}
-
-function selectionIdentity(row) {
-  const identity = row?.playlistItemKey ?? row?.trackUid;
-  if (typeof identity !== 'string' || identity.length === 0) {
-    throw createServiceError('selectionChanged', 'Catalog row has no stable selection identity');
-  }
-  return identity;
 }
 
 function appendUidDigest(hash, trackUid) {

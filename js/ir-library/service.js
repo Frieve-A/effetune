@@ -310,7 +310,11 @@ export class IrLibraryService {
       }
       return null;
     };
-    const preparation = { kind: 'decoded', version: DECODE_CACHE_VERSION, composition: entry.composition };
+    const preparation = {
+      kind: adapters.roomTuningOriginal ? 'room-tuning-original' : 'decoded',
+      version: DECODE_CACHE_VERSION,
+      composition: entry.composition
+    };
     let cached = await this.store.pcmCache?.get(irId, targetSampleRate, preparation);
     if (!isSameEntry()) return discardStaleCache();
     if (cached) {

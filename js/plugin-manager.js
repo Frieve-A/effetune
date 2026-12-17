@@ -129,7 +129,9 @@ export class PluginManager {
                         console.error(`Plugin class ${className} not found`);
                         continue;
                     }
-                    this.pluginClasses[displayName] = window[className];
+                    const Plugin = window[className];
+                    if (typeof Plugin.loadDefinition === 'function') await Plugin.loadDefinition();
+                    this.pluginClasses[displayName] = Plugin;
                 } catch (error) {
                     console.error(`Failed to initialize plugin ${displayName}:`, error);
                     // Continue with other plugins

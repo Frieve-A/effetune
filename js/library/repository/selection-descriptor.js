@@ -1,4 +1,4 @@
-import { assertRepositoryContract } from './contract-errors.js';
+import { assertRepositoryContract, createRepositoryError } from './contract-errors.js';
 
 export const MAX_INLINE_SELECTION_UIDS = 4096;
 export const MAX_INLINE_SELECTION_BYTES = 256 * 1024;
@@ -44,6 +44,71 @@ export function validateSelectionDescriptor(descriptor) {
     inclusions: Object.freeze(inclusions),
     exclusions: Object.freeze(exclusions)
   });
+}
+
+export function createSelectionMatcher(descriptor, createError = createRepositoryError) {
+  if (descriptor.mode === 'explicit') {
+    const remaining = new Set(descriptor.trackUids);
+    return {
+      get done() { return remaining.size === 0; },
+      accept(identity) {
+        const selected = remaining.delete(identity);
+        return { selected, done: remaining.size === 0 };
+      },
+      assertComplete() {
+        if (remaining.size > 0) {
+          throw createError('selectionChanged', 'Explicit selection is not present in its catalog context');
+        }
+      }
+    };
+  }
+  const exclusions = new Set(descriptor.exclusions);
+  if (descriptor.mode === 'all') {
+    return {
+      done: false,
+      accept(identity) { return { selected: !exclusions.has(identity), done: false }; },
+      assertComplete() {}
+    };
+  }
+  const inclusions = new Set(descriptor.inclusions ?? []);
+  let started = false;
+  let completed = false;
+  const sameEndpoint = descriptor.startUid === descriptor.endUid;
+  return {
+    get done() { return completed && inclusions.size === 0; },
+    accept(identity) {
+      const explicitlyIncluded = inclusions.delete(identity);
+      const endpoint = identity === descriptor.startUid || identity === descriptor.endUid;
+      let inRange = started && !completed;
+      if (!started) {
+        if (endpoint) {
+          started = true;
+          inRange = true;
+          if (sameEndpoint) completed = true;
+        }
+      } else if (!completed && endpoint) {
+        inRange = true;
+        completed = true;
+      }
+      return {
+        selected: (inRange || explicitlyIncluded) && !exclusions.has(identity),
+        done: completed && inclusions.size === 0
+      };
+    },
+    assertComplete() {
+      if (!started || !completed || inclusions.size > 0) {
+        throw createError('selectionChanged', 'Range selection is not present in its catalog context');
+      }
+    }
+  };
+}
+
+export function selectionIdentity(row, createError = createRepositoryError) {
+  const identity = row?.playlistItemKey ?? row?.trackUid;
+  if (typeof identity !== 'string' || identity.length === 0) {
+    throw createError('selectionChanged', 'Catalog row has no stable selection identity');
+  }
+  return identity;
 }
 
 export function getCanonicalUidPayloadByteLength(uidFields) {

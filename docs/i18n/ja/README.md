@@ -191,7 +191,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 デスクトップアプリは初回起動時にウインドウを最大化して開きます。次回以降は、前回のウインドウサイズ・位置・最大化状態を復元します。
 
-初めて起動すると、音楽の再生、エフェクトの追加、音の調整に使う場所を画面に沿って案内します。設定メニューの **画面の案内を見る** から、いつでも見直せます。デスクトップアプリでは **ヘルプ** メニュー、モバイルではメニューボタンからも開けます。
+初めて起動すると、音楽の再生、エフェクトの追加、音の調整に使う場所を画面に沿って案内します。設定メニューの **画面の案内を見る** から、いつでも見直せます。デスクトップアプリでは **ヘルプ** メニュー、モバイルでは「その他」からも開けます。
 
 ### エフェクトチェーンの作成
 
@@ -208,7 +208,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
    - SectionエフェクトでのShift+クリックでそのセクション内の全エフェクトを展開・折りたたみ
    - その他のエフェクトでのShift+クリックでAnalyzerカテゴリー以外の全エフェクトを一括展開・折りたたみ
    - Ctrl+クリックで全エフェクトを一括展開・折りたたみ
-   - モバイルでは、エフェクトタブでメニューボタンから **すべて折りたたむ** または **すべて展開する** を選択
+   - モバイルでは、エフェクトタブで「その他」から **すべて折りたたむ** または **すべて展開する** を選択
 6. **ON** ボタンを使用して、個々のエフェクトをバイパスします。
 7. ？ボタンをクリックすると、詳細なドキュメントが新しいタブで開きます。
 8. ×ボタンを使ってエフェクトを削除します。
@@ -234,7 +234,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 再生中の音楽を元にした可視化を楽しめます。
 
-PCではヘッダー、モバイルでは **プレーヤー** タブ、デスクトップアプリでは **表示** メニューから **Visualizer** を開きます。組み込みのレイアウトを選ぶか、**Edit** で音声グラフ、ジャケット画像、曲情報を配置できます。変更はすぐに反映され、次回起動時にも復元されます。名前を付けて残すにはプリセットダイアログで保存します。表示の上にマウスを置くかタップして **⛶** を選ぶと、アプリのウィンドウいっぱいに表示されます。編集、エフェクト、表示オプションについては[Visualizerガイド](visualizer.md)をご覧ください。
+PCではヘッダー、モバイルでは **Visualizer** タブ、デスクトップアプリでは **表示** メニューから **Visualizer** を開きます。組み込みのレイアウトを選ぶか、**Edit** で音声グラフ、ジャケット画像、曲情報を配置できます。変更はすぐに反映され、次回起動時にも復元されます。名前を付けて残すにはプリセットダイアログで保存します。表示の上にマウスを置くかタップして **⛶** を選ぶと、アプリのウィンドウいっぱいに表示されます。編集、エフェクト、表示オプションについては[Visualizerガイド](visualizer.md)をご覧ください。
 
 ### プリセットの使用
 
@@ -399,6 +399,8 @@ Microsoft Store版の更新はMicrosoft Storeで管理されます。**設定 > 
 
 マイクでオーディオシステムの周波数特性、インパルス応答、歪率、減衰を確認し、EffeTuneに読み込める補正EQを作成できます。詳しくは[音響特性の測定](measurement.md)と[Pipeline Analyzerガイド](pipeline-analyzer.md)をご覧ください。
 
+スマートフォンのモーションセンサーでスピーカーや棚の振動を測り、インシュレーターなどを取り付ける前後を比較できます。
+
 ### ルームチューニング
 
 スピーカーや座席を動かす前に、[ルームチューニング](room-tuning.md)で配置や吸音材の効果を比較できます。
@@ -556,10 +558,12 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Doppler Distortion | スピーカーコーンの微細な動きによる自然でダイナミックな音変化をシミュレート | [詳細](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | 周波数移動、リング変調、バーバーポールシフトを適用 | [詳細](plugins/modulation.md#frequency-shifter) |
 | Modulation | Just Intonation | 練習用の音源や MIDI 伴奏の音程を純正律に近づける | [詳細](plugins/modulation.md#just-intonation) |
+| Modulation | Mode Swap | 同じ音源を長調と短調で聴き比べる | [詳細](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | クラシックまたはバーバーポール方式のピークとノッチの動きを生成 | [詳細](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | テンポを変えずに音楽のピッチを上げ下げ | [詳細](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 位相の乱れによる音のにじみを抑えてピッチを上げ下げ | [詳細](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | ホーンとドラムの異なる回転を組み合わせたロータリースピーカー効果 | [詳細](plugins/modulation.md#rotary-speaker) |
+| Modulation | Swing | 音の高さを保ちながら裏拍を前後にずらします | [詳細](plugins/modulation.md#swing) |
 | Modulation | Tremolo | 音量ベースのモジュレーション効果 | [詳細](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | テープやレコード風のさりげないピッチ揺れでビンテージ感を追加 | [詳細](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | 音声の予測を学習し、残差の抽出や変化する共鳴音の生成に使います | [詳細](plugins/resonator.md#adaptive-prediction) |
@@ -573,6 +577,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Reverb    | Dattorro Plate Reverb | Dattorroアルゴリズムに基づくクラシックなプレートリバーブ | [詳細](plugins/reverb.md#dattorro-plate-reverb) |
 | Reverb    | FDN Reverb | リッチで密度の高いリバーブテクスチャを生成するフィードバック・ディレイ・ネットワーク・リバーブ | [詳細](plugins/reverb.md#fdn-reverb) |
 | Reverb    | IR Reverb | 取り込んだ部屋や機器のインパルス応答を使うコンボリューションリバーブ | [詳細](plugins/reverb.md#ir-reverb) |
+| Reverb    | Room Tuning Reverb | 保存した部屋の主座席で予測される響きを音楽に加える | [詳細](plugins/reverb.md#room-tuning-reverb) |
 | Reverb    | RS Reverb | 自然な拡散を伴うランダム散乱リバーブ | [詳細](plugins/reverb.md#rs-reverb) |
 | Saturation| Bandwidth Extender | 検出または指定したカットオフより上に高域成分を生成 | [詳細](plugins/saturation.md#bandwidth-extender) |
 | Saturation| Bass Extender | 適した低域成分から1オクターブ下の低音を生成 | [詳細](plugins/saturation.md#bass-extender) |
@@ -590,6 +595,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Multiband Balance | 5バンド周波数依存のステレオバランス制御 | [詳細](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | L/R位相差とBalanceで選んだ周波数成分をブーストまたはカット | [詳細](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | 音をDirect、Diffuse、Residualに分けて柔軟にマルチチャンネルへルーティング | [詳細](plugins/spatial.md#spatial-mapper) |
+| Spatial   | Speaker Virtualizer | ヘッドホンで前方の左右にスピーカーを置いたような聴こえ方を再現 | [詳細](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | 極性反転ステレオからモノラルを経て拡張ステレオまでステレオ幅を制御 | [詳細](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | （インストール済みのプラグイン） | インストール済みの VST 3 エフェクトと VST 3 インストゥルメントを、デスクトップ版でネイティブのオーディオドライバーを使って動かす。VST is a registered trademark of Steinberg Media Technologies GmbH. | [詳細](vst3.md) |
 | Others    | Distortion Correction | EffeTuneでの測定結果を使って、お使いのスピーカーの歪みを低減 | [詳細](plugins/others.md#distortion-correction) |

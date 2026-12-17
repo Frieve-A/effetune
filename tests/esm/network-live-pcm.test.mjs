@@ -24,7 +24,7 @@ test('live PCM negotiation preserves frame origin and converts interleaved sampl
     contextManager: { ensurePipelineSourceConnected: () => true, releasePipelineSource() {}, audioManager: {} } };
   const live = new NetworkLivePcm(player, {}, { createNode: () => ({ port, connect() {}, disconnect() {} }),
     fetchStream: async () => ({ ok: true, body: { getReader: () => reader }, headers: { get: key =>
-      key === 'Content-Type' ? 'application/vnd.effetune.live-pcm-v1' : 'connection' } }) });
+      key === 'X-EffeTune-Live-Format' ? null : key === 'Content-Type' ? 'application/vnd.effetune.live-pcm-v1' : 'connection' } }) });
   assert.equal(await live.start({ playbackUrl: 'http://127.0.0.1/live', liveSessionId: 'session' }), true);
   assert.deepEqual(packets, [{ startFrame: 0, count: 4096, left: -1, right: 0.5 },
     { startFrame: 4096, count: 2048, left: 0, right: 0 }]);
@@ -47,7 +47,7 @@ test('a live start that fails after the stream opened releases its connection an
     createNode: () => { const node = { disconnected: false, closed: false, connect() {},
       disconnect() { this.disconnected = true; }, port: { close() { node.closed = true; } } }; nodes.push(node); return node; },
     fetchStream: async (_url, { signal }) => { signals.push(signal); return { ok: true, body: { getReader() {} },
-      headers: { get: key => key === 'Content-Type' ? 'application/vnd.effetune.live-pcm-v1' : 'connection' } }; } });
+      headers: { get: key => key === 'X-EffeTune-Live-Format' ? null : key === 'Content-Type' ? 'application/vnd.effetune.live-pcm-v1' : 'connection' } }; } });
   const entry = { playbackUrl: 'http://127.0.0.1/live', liveSessionId: 'session' };
 
   assert.equal(await live.start(entry), false, 'a context that cannot resume fails the start');

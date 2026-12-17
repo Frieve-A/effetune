@@ -191,7 +191,7 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 O aplicativo desktop abre com a janela maximizada na primeira execução. Nas próximas vezes, restaura o tamanho, a posição e o estado de maximização anteriores da janela.
 
-Ao abrir o aplicativo pela primeira vez, um breve tour mostra onde reproduzir música, adicionar efeitos e ajustar o som. Você pode revê-lo a qualquer momento com **Conhecer o aplicativo** no menu de configurações, no menu **Ajuda** do aplicativo desktop ou pelo botão de menu no celular.
+Ao abrir o aplicativo pela primeira vez, um breve tour mostra onde reproduzir música, adicionar efeitos e ajustar o som. Você pode revê-lo a qualquer momento com **Conhecer o aplicativo** no menu de configurações, no menu **Ajuda** do aplicativo desktop ou pelo botão Mais no celular.
 
 ### Construindo Sua Cadeia de Efeitos
 
@@ -208,7 +208,7 @@ Ao abrir o aplicativo pela primeira vez, um breve tour mostra onde reproduzir m�
    - Shift+clique em um efeito Section para expandir/ocultar todos os efeitos dentro dessa seção
    - Shift+clique em outros efeitos para expandir/ocultar todos os efeitos, exceto a categoria Analyzer
    - Ctrl+clique para expandir/ocultar todos os efeitos
-   - No celular, abra a aba **Efeitos** e escolha **Recolher tudo** ou **Expandir tudo** no botão de menu
+   - No celular, abra a aba **Efeitos** e escolha **Recolher tudo** ou **Expandir tudo** no botão Mais
 6. Use o botão **ON** para desativar (bypass) efeitos individuais
 7. Clique no botão **?** para abrir sua documentação detalhada em uma nova aba
 8. Remova os efeitos utilizando o botão ×
@@ -234,7 +234,7 @@ Você pode organizar os arquivos de música armazenados no seu dispositivo em um
 
 Você pode apreciar visualizações baseadas na música que está tocando.
 
-Abra **Visualizer** pelo cabeçalho no PC, pela aba **Player** no celular ou pelo menu **Visualizar** do aplicativo desktop. Escolha um layout incluído ou selecione **Edit** para organizar gráficos de áudio, capa e informações da faixa. As mudanças valem na hora e voltam na próxima abertura; use o diálogo de predefinições para salvar uma cópia com nome. Passe o ponteiro sobre a exibição ou toque nela e selecione **⛶** para ocupar toda a janela do aplicativo. Consulte o [guia do Visualizer](visualizer.md) para edição, efeitos e opções de exibição.
+Abra **Visualizer** pelo cabeçalho no PC, pela aba **Visualizer** no celular ou pelo menu **Visualizar** do aplicativo desktop. Escolha um layout incluído ou selecione **Edit** para organizar gráficos de áudio, capa e informações da faixa. As mudanças valem na hora e voltam na próxima abertura; use o diálogo de predefinições para salvar uma cópia com nome. Passe o ponteiro sobre a exibição ou toque nela e selecione **⛶** para ocupar toda a janela do aplicativo. Consulte o [guia do Visualizer](visualizer.md) para edição, efeitos e opções de exibição.
 
 ### Usando predefinições
 
@@ -397,6 +397,8 @@ A edição da Microsoft Store recebe atualizações pela Microsoft Store. Em **C
 
 Meça seu sistema de áudio com um microfone para verificar a resposta em frequência, a resposta ao impulso, a distorção e o decaimento, e crie um EQ de correção que pode ser importado no EffeTune; consulte [Medição acústica](measurement.md) e o [guia do Pipeline Analyzer](pipeline-analyzer.md).
 
+Use o sensor de movimento do celular para medir a vibração de uma caixa de som ou prateleira e comparar os resultados antes e depois de instalar apoios isolantes.
+
 ### Ajuste acústico da sala
 
 Antes de mover as caixas ou os assentos, compare posições e tratamentos no [ajuste acústico da sala](room-tuning.md).
@@ -549,10 +551,12 @@ Se o recurso estiver disponível, anexe o arquivo de diagnóstico seguindo as in
 | Modulation | Doppler Distortion | Simula mudanças naturais e dinâmicas no som causadas por sutis movimentos do cone do alto-falante | [Detalhes](plugins/modulation.md#doppler-distortion) |
 | Modulation | Frequency Shifter | Desloca frequências, aplica modulação em anel ou efeito barber-pole | [Detalhes](plugins/modulation.md#frequency-shifter) |
 | Modulation | Just Intonation | Aproxima gravações de estudo e acompanhamentos MIDI da afinação justa | [Detalhes](plugins/modulation.md#just-intonation) |
+| Modulation | Mode Swap | Permite ouvir a mesma gravação em modo maior e menor | [Detalhes](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | Cria picos e vales móveis com varredura clássica ou barber-pole | [Detalhes](plugins/modulation.md#phaser) |
 | Modulation | Pitch Shifter | Sobe ou desce o pitch da música sem mudar o tempo | [Detalhes](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | Sobe ou desce o pitch com menos artefatos de fase para uma audição atenta | [Detalhes](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | Combina movimentos independentes de corneta e tambor | [Detalhes](plugins/modulation.md#rotary-speaker) |
+| Modulation | Swing | Antecipa ou atrasa os contratempos sem alterar a altura das notas | [Detalhes](plugins/modulation.md#swing) |
 | Modulation | Tremolo | Efeito de modulação baseado em volume | [Detalhes](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | Adiciona uma oscilação sutil de pitch no estilo fita ou disco para caráter vintage | [Detalhes](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | Aprende a prever o áudio para extrair o resíduo ou criar ressonâncias que evoluem | [Detalhes](plugins/resonator.md#adaptive-prediction) |
@@ -566,6 +570,7 @@ Se o recurso estiver disponível, anexe o arquivo de diagnóstico seguindo as in
 | Reverb    | Dattorro Plate Reverb | Reverb de placa clássico baseado no algoritmo Dattorro | [Detalhes](plugins/reverb.md#dattorro-plate-reverb) |
 | Reverb    | FDN Reverb | Reverberação de rede de atraso com feedback que produz texturas de reverb ricas e densas | [Detalhes](plugins/reverb.md#fdn-reverb) |
 | Reverb    | IR Reverb | Reverb por convolução com respostas ao impulso importadas de salas e equipamentos | [Detalhes](plugins/reverb.md#ir-reverb) |
+| Reverb    | Room Tuning Reverb | Ouça a reverberação prevista no assento principal de uma sala salva | [Detalhes](plugins/reverb.md#room-tuning-reverb) |
 | Reverb    | RS Reverb | Reverberação por espalhamento randômico com difusão natural | [Detalhes](plugins/reverb.md#rs-reverb) |
 | Saturation| Bandwidth Extender | Gera conteúdo de alta frequência acima de um corte detectado ou especificado | [Detalhes](plugins/saturation.md#bandwidth-extender) |
 | Saturation| Bass Extender | Gera graves uma oitava abaixo de conteúdo adequado | [Detalhes](plugins/saturation.md#bass-extender) |
@@ -583,6 +588,7 @@ Se o recurso estiver disponível, anexe o arquivo de diagnóstico seguindo as in
 | Spatial   | Multiband Balance | Controle de balanço estéreo dependente de frequência de 5 bandas | [Detalhes](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | Realça ou atenua componentes de frequência conforme a diferença de fase L/R e Balance | [Detalhes](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Separa o som Direct, Diffuse e Residual para roteamento multicanal flexível | [Detalhes](plugins/spatial.md#spatial-mapper) |
+| Spatial   | Speaker Virtualizer | Simula nos fones de ouvido um par de caixas de som estéreo à sua frente | [Detalhes](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | Controla a largura estéreo, do estéreo com polaridade invertida, passando pelo mono, até o estéreo ampliado | [Detalhes](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (plug-ins instalados) | Usa os efeitos VST 3 e os instrumentos VST 3 instalados com um driver de áudio nativo no aplicativo desktop. VST is a registered trademark of Steinberg Media Technologies GmbH. | [Detalhes](vst3.md) |
 | Others    | Distortion Correction | Reduz a distorção dos seus próprios alto-falantes com base em uma medição feita no EffeTune | [Detalhes](plugins/others.md#distortion-correction) |

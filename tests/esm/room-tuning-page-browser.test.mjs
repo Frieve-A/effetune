@@ -9,6 +9,7 @@ import { attachPlacement, worldPose } from '../../features/room-tuning/placement
 const entry = new URL('../../features/room-tuning/room-tuning.html', import.meta.url).href;
 const labels=JSON.parse(await readFile(new URL('../../features/room-tuning/locales/en.json5',import.meta.url),'utf8'));
 const layoutTab=labels.layoutTab??labels.layout;
+const newEnglishPage = (browser, options = {}) => browser.newPage({ ...options, locale: 'en-US' });
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
 const activeTab=(page,name)=>page.locator('#tabs .active').and(page.getByRole('button',{name,exact:true}));
 const layoutMode=(page,name)=>page.locator('#layout').getByRole('button',{name,exact:true});
@@ -47,10 +48,35 @@ async function importProject(page,project) {
     await page.waitForFunction(name=>document.querySelector('#projects').selectedOptions[0].text===name,project.name);
 }
 
+test('Room Tuning wraps each tab group together and restores single lines when widened', async t => {
+    const browser=await chromium.launch({args:['--allow-file-access-from-files']});
+    t.after(()=>browser.close());
+    const page=await browser.newPage({locale:'ja',viewport:{width:1440,height:900}});
+    await page.goto(entry);
+    await page.locator('dialog .actions button').first().click();
+    await page.locator('#graph-tabs button').first().waitFor();
+    await page.addStyleTag({content:'#tabs { width:260px } #graph-tabs { width:300px }'});
+    const groups=page.locator('nav');
+    const sizes=()=>groups.evaluateAll(navs=>navs.map(nav=>Array.from(nav.children,button=>{
+        const range=document.createRange();
+        range.selectNodeContents(button);
+        return {height:button.offsetHeight,textHeight:range.getBoundingClientRect().height};
+    })));
+    await page.waitForFunction(()=>document.querySelectorAll('nav.two-lines').length===2);
+    assert.deepEqual(await page.locator('#tabs button').allInnerTexts(),['1\n部屋','2\n物の配置','3\n最適化','4\n計画']);
+    const narrow=await sizes();
+    for(const group of narrow)assert.equal(new Set(group.map(b=>b.height)).size,1);
+    assert.ok(narrow[1][0].textHeight>narrow[1][1].textHeight);
+    await page.addStyleTag({content:'#tabs, #graph-tabs { width:500px }'});
+    await page.waitForFunction(()=>!document.querySelector('nav.two-lines'));
+    assert.deepEqual(await page.locator('#tabs button').allInnerTexts(),['1 部屋','2 物の配置','3 最適化','4 計画']);
+    (await sizes()).forEach((group,i)=>assert.ok(group.every(b=>b.height<narrow[i][0].height)));
+});
+
 test('the desktop prediction graph fills the available height and subwoofer controls survive reload', async t => {
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     t.after(()=>browser.close());
-    const page=await browser.newPage({viewport:{width:1920,height:1080},deviceScaleFactor:1});
+    const page=await newEnglishPage(browser,{viewport:{width:1920,height:1080},deviceScaleFactor:1});
     await createRoom(page);
     const graphSize=()=>page.locator('#graph-host').evaluate(graph=>{
         const rect=graph.getBoundingClientRect(),pane=graph.closest('#results');
@@ -65,7 +91,19 @@ test('the desktop prediction graph fills the available height and subwoofer cont
     await page.setViewportSize({width:1920,height:1080});
     const inspector=page.locator('#inspector');
     await click(page.locator('#tabs'),layoutTab);
-    await inspector.getByLabel(labels.add,{exact:true}).selectOption('subwoofer:subwoofer');
+    const category=inspector.getByLabel(labels.itemCategory,{exact:true});
+    const query=inspector.getByRole('searchbox');
+    const picker=inspector.getByLabel(labels.add,{exact:true});
+    await category.selectOption('acousticItems');
+    await query.fill('REFLECT');
+    assert.equal(await picker.inputValue(),'panel:reflector');
+    await query.fill('TV');
+    assert.ok(await inspector.getByRole('button',{name:labels.add,exact:true}).isDisabled());
+    await category.selectOption('equipment');
+    assert.equal(await picker.locator('option').count(),2);
+    await query.fill('');
+    await category.selectOption('allItems');
+    await picker.selectOption('subwoofer:subwoofer');
     await click(inspector,labels.add);
     const alignment=inspector.getByLabel(labels.subwooferAlignment);
     assert.equal(await alignment.inputValue(),'subwooferAutoDelay');
@@ -142,7 +180,7 @@ test('native dropdown rows follow the shared theme in the app and the room wizar
 test('Room Tuning creates a room model, compares layouts and exports the completed plan', { timeout: 180000 }, async () => {
     const browser = await chromium.launch({ args: ['--allow-file-access-from-files','--enable-unsafe-swiftshader'] });
     try {
-        const page = await browser.newPage({ viewport: { width: 1460, height: 860 } });
+        const page = await newEnglishPage(browser, { viewport: { width: 1460, height: 860 } });
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         await createRoom(page);
@@ -170,12 +208,15 @@ test('Room Tuning creates a room model, compares layouts and exports the complet
             RoomEngine.prototype.optimize=async function(project,options){
                 RoomEngine.prototype.optimize=original;
                 window.candidateEntryRequested=options.recommendation===false;
-                return {candidates:[],relaxations:[],treatments:[],returns:[]};
+                return {candidates:[],relaxations:[],...await this.treatments(project,options)};
             };
         });
         await click(inspector,labels.run);
         await page.waitForFunction(()=>window.candidateEntryRequested===true);
         await activeTab(page,labels.optimize).waitFor();
+        await inspector.getByRole('heading',{name:labels.treatments,exact:true}).waitFor();
+        assert.equal(await inspector.getByText(labels.noImprovement).count(),0);
+        assert.ok(!(await page.locator('#status').innerText()).includes(labels.noImprovement));
         assert.equal(await layoutMode(page,labels.current).getAttribute('aria-pressed'),'true');
         await click(tabs,labels.plan);
         await click(inspector,labels.tryPlan);
@@ -265,9 +306,16 @@ test('Room Tuning creates a room model, compares layouts and exports the complet
         const pendingSheet=page.waitForEvent('download');
         await projectAction(page,'worksheetExport');
         const worksheet=await pendingSheet;
-        assert.equal(worksheet.suggestedFilename(),saved.name+'-room-tuning.png');
-        const png=await readFile(await worksheet.path());
-        assert.deepEqual([...png.subarray(0,8)],[137,80,78,71,13,10,26,10]);
+        assert.equal(worksheet.suggestedFilename(),saved.name+'-room-tuning.html');
+        const sheet=await browser.newPage();
+        await sheet.emulateMedia({media:'print'});
+        await sheet.setContent(await readFile(await worksheet.path(),'utf8'));
+        assert.equal(await sheet.locator('h1').textContent(),saved.name+' · '+labels.worksheetTitle);
+        assert.ok(await sheet.locator('img').evaluate(img=>img.naturalWidth>0));
+        assert.equal(await sheet.locator('h2').first().textContent(),labels.stepLabel.replace('{number}','1'));
+        assert.ok(await sheet.locator('section p').count()>0);
+        assert.equal(await sheet.locator('section').first().evaluate(node=>getComputedStyle(node).breakInside),'avoid');
+        await sheet.close();
         const data=await exportedProject(page);
         assert.equal(data.format,'effetune-room-tuning-1');
         assert.ok(data.room.solids.length && data.objects.length >= 4);
@@ -278,7 +326,7 @@ test('Room Tuning creates a room model, compares layouts and exports the complet
 test('Room Tuning presents a single mobile view and graphs with the same project controls', { timeout: 45000 }, async () => {
     const browser = await chromium.launch({args:['--allow-file-access-from-files','--disable-webgl']});
     try {
-        const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+        const page=await newEnglishPage(browser,{viewport:{width:390,height:844},isMobile:true,hasTouch:true});
         await createRoom(page);
         assert.equal(await page.locator('#secondary-frame').isVisible(),false);
         const views=page.locator('#views');
@@ -344,7 +392,7 @@ test('Room Tuning presents a single mobile view and graphs with the same project
 test('Desktop touch controls support multi-selection and editing across projects', {timeout:60000}, async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files','--disable-webgl']});
     try {
-        const page=await browser.newPage({viewport:{width:1280,height:800},hasTouch:true});
+        const page=await newEnglishPage(browser,{viewport:{width:1280,height:800},hasTouch:true});
         await createRoom(page);
         assert.ok(await page.evaluate(()=>matchMedia('(any-pointer:coarse)').matches));
         assert.equal(await page.locator('body').evaluate(body=>body.classList.contains('layout-mobile')),false);
@@ -433,7 +481,7 @@ test('Desktop touch controls support multi-selection and editing across projects
 test('The touch split keeps both toolbars usable and the edit menu follows the active view',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files','--disable-webgl']});
     try {
-        const page=await browser.newPage({viewport:{width:1280,height:800},hasTouch:true});
+        const page=await newEnglishPage(browser,{viewport:{width:1280,height:800},hasTouch:true});
         await createRoom(page);
         await page.locator('#tabs').getByRole('button',{name:labels.room,exact:true}).tap();
         await page.locator('#secondary-kind').selectOption('ceiling');
@@ -495,7 +543,7 @@ test('Measurement returns through EffeTune and opens the originating room with t
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
         for(const mobile of [false,true]){
-            const page=await browser.newPage({
+            const page=await newEnglishPage(browser,{
                 viewport:mobile?{width:390,height:844}:{width:1320,height:820},isMobile:mobile,hasTouch:mobile,
             }),visited=[];
             page.on('framenavigated',frame=>{if(frame===page.mainFrame())visited.push(new URL(frame.url()).pathname);});
@@ -573,7 +621,7 @@ test('Measurement returns through EffeTune and opens the originating room with t
 test('The gabled listening-room wizard produces a feasible recommendation with cumulative steps and absorption guidance', {timeout:180000}, async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage({viewport:{width:1460,height:860}}), popup=page.getByRole('dialog');
+        const page=await newEnglishPage(browser,{viewport:{width:1460,height:860}}), popup=page.getByRole('dialog');
         await page.goto(entry);
         assert.equal(await page.locator('#projects option').count(),0);
         await popup.getByLabel('Project name').fill('Gabled listening room');
@@ -645,7 +693,7 @@ test('The gabled listening-room wizard produces a feasible recommendation with c
 test('Deleting the last room, cancelling setup and importing an exported room does not recreate the deleted entry',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage(),errors=[];
+        const page=await newEnglishPage(browser),errors=[];
         page.on('pageerror',error=>errors.push(error.message));
         await createRoom(page);
         const original=await exportedProject(page),popup=page.getByRole('dialog'),projects=page.locator('#projects');
@@ -677,7 +725,7 @@ test('Deleting the last room, cancelling setup and importing an exported room do
 test('A failed save keeps the edited room open until switching can save it',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage(),projects=page.locator('#projects'),popup=page.getByRole('dialog');
+        const page=await newEnglishPage(browser),projects=page.locator('#projects'),popup=page.getByRole('dialog');
         await createRoom(page);
         const original=await projects.inputValue();
         await projectAction(page,'duplicate');
@@ -709,7 +757,7 @@ test('A failed save keeps the edited room open until switching can save it',asyn
 test('Deleting a room skips unreadable projects and preserves their data when none can be opened',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage(),errors=[];
+        const page=await newEnglishPage(browser),errors=[];
         page.on('pageerror',error=>errors.push(error.message));
         await createRoom(page);
         const projects=page.locator('#projects'),popup=page.getByRole('dialog');
@@ -749,7 +797,7 @@ test('Deleting a room skips unreadable projects and preserves their data when no
 test('Saved rooms with legacy presets open on startup and switch without losing their layouts',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage(),errors=[];
+        const page=await newEnglishPage(browser),errors=[];
         page.on('pageerror',error=>errors.push(error.message));
         const legacy=createProject({name:'Office',width:6});
         legacy.optimization={preset:'imaging',symmetry:false};
@@ -780,7 +828,7 @@ test('Saved rooms with legacy presets open on startup and switch without losing 
 test('Escape and Close cancel room creation and explicit creation, copying and renaming use distinct names',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage(), popup=page.getByRole('dialog'), projects=page.locator('#projects');
+        const page=await newEnglishPage(browser), popup=page.getByRole('dialog'), projects=page.locator('#projects');
         await page.goto(entry);await popup.waitFor();await page.keyboard.press('Escape');
         const errors=[];
         page.on('pageerror',error=>errors.push(error.message));
@@ -824,7 +872,7 @@ test('Escape and Close cancel room creation and explicit creation, copying and r
 test('The first room wizard retains invalid geometry for correction and offers opening types when adding a wall opening',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage(), popup=page.getByRole('dialog'), errors=[];
+        const page=await newEnglishPage(browser), popup=page.getByRole('dialog'), errors=[];
         page.on('pageerror',error=>errors.push(error.message));
         await page.goto(entry);
         await popup.getByLabel('Project name').fill('Listening room with skylights');
@@ -861,7 +909,7 @@ test('The first room wizard retains invalid geometry for correction and offers o
 test('New room wizard applies the selected unit, home construction, and wall distances to Current and Plan',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage({viewport:{width:1320,height:820}});
+        const page=await newEnglishPage(browser,{viewport:{width:1320,height:820}});
         await page.goto(entry);
         const popup=page.getByRole('dialog');
         await popup.getByLabel(labels.unit,{exact:true}).selectOption('in');
@@ -894,7 +942,7 @@ test('New room wizard applies the selected unit, home construction, and wall dis
 test('The wizard accepts independently offset speakers and the toolbar edits objects',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage({viewport:{width:1440,height:900}});
+        const page=await newEnglishPage(browser,{viewport:{width:1440,height:900}});
         await page.goto(entry);
         const popup=page.getByRole('dialog');
         for(let i=0;i<3;i++)await click(popup,labels.next);
@@ -925,7 +973,7 @@ test('Room wizard and speaker inspector align related fields at desktop and mobi
     const browser = await chromium.launch({ args: ['--allow-file-access-from-files'] });
     try {
         for (const [width, height, actionHeight] of [[1680,26,26],[390,40,44]]) {
-            const page = await browser.newPage({ viewport: { width, height: 820 }, hasTouch: width === 390 });
+            const page = await newEnglishPage(browser, { viewport: { width, height: 820 }, hasTouch: width === 390 });
             await page.goto(entry);
             const wizard = page.getByRole('dialog');
             await wizard.waitFor();
@@ -959,7 +1007,7 @@ test('Room wizard and speaker inspector align related fields at desktop and mobi
 test('Room Tuning shows matching control increments and retains typed precision after reopening', async () => {
     const browser = await chromium.launch({args: ['--allow-file-access-from-files']});
     try {
-        const page = await browser.newPage();
+        const page = await newEnglishPage(browser);
         await createRoom(page);
         const tabs = page.locator('#tabs'), inspector = page.locator('#inspector');
         await click(tabs, labels.optimize);
@@ -1032,7 +1080,7 @@ test('Room Tuning shows matching control increments and retains typed precision 
 test('Room Tuning updates results while a key is held and reports invalid geometry without losing the edit history', async () => {
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage({viewport:{width:1360,height:800}});
+        const page=await newEnglishPage(browser,{viewport:{width:1360,height:800}});
         await createRoom(page);
         const inspector=page.locator('#inspector');
         await click(page.locator('#tabs'),'Room');
@@ -1099,7 +1147,7 @@ test('Room Tuning updates results while a key is held and reports invalid geomet
 test('Room Tuning pairs a saved response with its seat and removes the overlay when the speaker moves', async () => {
     const browser = await chromium.launch({args:['--allow-file-access-from-files']});
     try {
-        const page = await browser.newPage({viewport:{width:1400,height:800}});
+        const page = await newEnglishPage(browser,{viewport:{width:1400,height:800}});
         await createRoom(page);
         const secondarySeat = await page.evaluate(async () => {
             const {ProjectStore}=await import('./storage.js');
@@ -1295,10 +1343,34 @@ test('Room Tuning pairs a saved response with its seat and removes the overlay w
     } finally {await browser.close();}
 });
 
+test('removing excess absorption disables only the planned panel and preserves Current',async t=>{
+    const browser=await chromium.launch({args:['--allow-file-access-from-files']});
+    t.after(()=>browser.close());
+    const page=await newEnglishPage(browser);
+    await createRoom(page);
+    const p=createProject({name:'Short decay'});
+    for(const o of p.objects)o.mobility='fixed';
+    const [id]=addObject(p,'current','panel');
+    Object.assign(p.objects.find(o=>o.id===id),{width:3.6,height:2.4});
+    p.current[id].v=p.plan[id].v=0.05;
+    p.calibration={absorption:Array(6).fill(2),damping:1};
+    for(const key of Object.keys(p.optimization.weights))p.optimization.weights[key]=key==='reverb'?100:0;
+    await importProject(page,p);
+    await click(page.locator('#tabs'),labels.optimize);
+    await click(page.locator('#inspector'),labels.run);
+    const removal=page.locator('#inspector article').filter({hasText:labels.remove}).filter({hasText:labels.panel});
+    assert.ok(!(await removal.innerText()).includes(labels.effortMove));
+    await click(removal,labels.apply);
+    const result=await exportedProject(page);
+    assert.deepEqual(result.current[id],p.current[id]);
+    assert.deepEqual(result.plan[id],{...p.plan[id],off:true});
+    assert.equal(result.objects.length,p.objects.length);
+});
+
 test('Treatment cards refresh after a Plan edit and apply the displayed cumulative result', async () => {
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage();
+        const page=await newEnglishPage(browser);
         await createRoom(page);
         await page.evaluate(async()=>{
             const {RoomEngine}=await import('./engine.js'),{addObject}=await import('./model.js');
@@ -1356,7 +1428,7 @@ test('Treatment cards refresh after a Plan edit and apply the displayed cumulati
 test('Room Tuning recommends placement against the latest Plan edits',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files','--disable-webgl']});
     try{
-        const page=await browser.newPage({viewport:{width:1320,height:800}});await createRoom(page);
+        const page=await newEnglishPage(browser,{viewport:{width:1320,height:800}});await createRoom(page);
         await page.evaluate(async()=>{
             const {RoomEngine}=await import('./engine.js');
             window.placementSearches=0;
@@ -1417,7 +1489,7 @@ test('Room Tuning recommends placement against the latest Plan edits',async()=>{
 test('Room Tuning can finish or skip coordinated moves and discard an invalid or unavailable Plan',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage({viewport:{width:1320,height:800}});await createRoom(page);
+        const page=await newEnglishPage(browser,{viewport:{width:1320,height:800}});await createRoom(page);
         const swap=await page.evaluate(async()=>{
             const {createProject,addObject,setPlacement}=await import('./model.js');
             const p=createProject({name:'Exchange positions'}),left=p.objects.find(o=>o.channel==='L');
@@ -1468,7 +1540,7 @@ test('Room Tuning can finish or skip coordinated moves and discard an invalid or
 test('Movement limits apply to every member of the sofa and stereo units and changing a trap remounts it',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage();await createRoom(page);
+        const page=await newEnglishPage(browser);await createRoom(page);
         const tabs=page.locator('#tabs'),inspector=page.locator('#inspector');await click(tabs,'Optimize');
         const sofa=inspector.locator('details').filter({has:page.locator('summary',{hasText:'Sofa'})});
         await sofa.locator('summary').click();await sofa.getByLabel('Movement',{exact:true}).selectOption('free');
@@ -1495,7 +1567,7 @@ test('Movement limits apply to every member of the sofa and stereo units and cha
 test('Each map legend follows the active map scale, including the placement zero crossing',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{
-        const page=await browser.newPage({viewport:{width:1320,height:820}});await createRoom(page);
+        const page=await newEnglishPage(browser,{viewport:{width:1320,height:820}});await createRoom(page);
         await page.evaluate(async()=>{
             const {RoomEngine}=await import('./engine.js'),{mapGradient}=await import('./view-drawing.js');
             const {Dashboard}=await import('./dashboard.js'),render=Dashboard.prototype.render;
@@ -1561,7 +1633,7 @@ test('Each map legend follows the active map scale, including the placement zero
 test('The placement legend explains missing cells, preserves the selected map, and controls mesh density',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files','--disable-webgl']});
     try{
-        const page=await browser.newPage({viewport:{width:1320,height:820}});await createRoom(page);
+        const page=await newEnglishPage(browser,{viewport:{width:1320,height:820}});await createRoom(page);
         await page.evaluate(async()=>{
             const {RoomEngine}=await import('./engine.js');
             const {RoomView}=await import('./views.js'),setResults=RoomView.prototype.setResults;

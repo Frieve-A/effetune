@@ -1,0 +1,67 @@
+{
+  "defaults": {
+    "sampleRate": 48000,
+    "channels": 2,
+    "blockSize": 128,
+    "performanceBudgetMs": 2500
+  },
+  "cases": [
+    {
+      "id": "dry-impulse-lt0",
+      "stimulus": "imp",
+      "frames": 2048,
+      "blockSize": 1,
+      "params": { "lt": "0", "st": 0 },
+      "asset": {
+        "slot": 0, "format": 1, "channels": 4, "frames": 512, "topology": 3, "headBlock": 0, "rateDivider": 1,
+        "ir": { "kind": "sparse-decay-v1", "seed": 13201, "tapCount": 17 }
+      }
+    },
+    {
+      "id": "wet-noise-default-lt128",
+      "stimulus": "noise",
+      "frames": 4096,
+      "blockSize": 63,
+      "asset": {
+        "slot": 0, "format": 1, "channels": 4, "frames": 1024, "topology": 3, "headBlock": 128, "rateDivider": 1,
+        "ir": { "kind": "sparse-decay-v1", "seed": 13202, "tapCount": 31 }
+      }
+    },
+    {
+      "id": "gain-and-strength-events-lt256",
+      "stimulus": "sq50",
+      "frames": 4096,
+      "sampleRate": 44100,
+      "params": { "lt": "256", "fd": 147, "og": -6 },
+      "events": [
+        { "frame": 2048, "params": { "st": 0, "og": 3 } }
+      ],
+      "asset": {
+        "slot": 0, "format": 1, "channels": 4, "frames": 1024, "topology": 3, "headBlock": 256, "rateDivider": 1,
+        "ir": { "kind": "sparse-decay-v1", "seed": 13203, "tapCount": 23 }
+      }
+    },
+    {
+      "id": "mixed-sweep-lt512",
+      "stimulus": "sweep",
+      "frames": 8192,
+      "sampleRate": 96000,
+      "params": { "lt": "512", "fd": 320, "st": 50 },
+      "asset": {
+        "slot": 0, "format": 1, "channels": 4, "frames": 2048, "topology": 3, "headBlock": 512, "rateDivider": 1,
+        "ir": { "kind": "sparse-decay-v1", "seed": 13204, "tapCount": 29 }
+      }
+    },
+    {
+      "id": "wet-impulse-tail-lt1024",
+      "stimulus": "imp",
+      "frames": 12288,
+      "sampleRate": 192000,
+      "params": { "lt": "1024", "fd": 640 },
+      "asset": {
+        "slot": 0, "format": 1, "channels": 4, "frames": 8192, "topology": 3, "headBlock": 1024, "rateDivider": 1,
+        "ir": { "kind": "sparse-decay-v1", "seed": 13205, "tapCount": 37 }
+      }
+    }
+  ]
+}

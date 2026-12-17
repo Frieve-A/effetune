@@ -347,6 +347,48 @@ void liveControls() {
   if (silent)
     CHECK(u32(silent + 32u) == 0u && f32(silent + 40u) == 0.0f && f32(silent + 44u) == 0.0f);
 }
+void beatTimingContract(const std::vector<float> &signal, std::uint32_t rate) {
+  struct Replay {
+    Rd6Engine engine;
+    Rd6Decoder decoder;
+    std::vector<BeatEvent> forward, analysis;
+    std::vector<double> availability;
+    double now = 0.0;
+    static void tick(void *p, std::uint64_t, const float *, const float *outputs,
+                     const Rd6Decoder &) {
+      auto &self = *static_cast<Replay *>(p);
+      self.availability.push_back(self.now);
+      self.decoder.push(outputs[0], outputs + 2u, self.engine.silent());
+    }
+  };
+  auto replay = std::make_unique<Replay>();
+  DecoderLog raw;
+  replay->decoder.sink = {&raw, &DecoderLog::onForward, &DecoderLog::onAnalysis};
+  replay->decoder.prepare(40.0, 240.0);
+  replay->engine.sink = {
+      replay.get(),
+      [](void *p, const BeatEvent &e) { static_cast<Replay *>(p)->forward.push_back(e); },
+      [](void *p, const BeatEvent &e) { static_cast<Replay *>(p)->analysis.push_back(e); },
+      &Replay::tick};
+  replay->engine.prepare(rate, rate);
+  for (std::size_t i = 0u; i < signal.size(); ++i) {
+    replay->now = static_cast<double>(i + 1u) / rate;
+    replay->engine.sample(signal[i], replay->now);
+  }
+  auto compare = [&](const auto &events, const auto &decoded, double shift) {
+    CHECK(!events.empty() && events.size() == decoded.size());
+    for (std::size_t i = 0u; i < std::min(events.size(), decoded.size()); ++i) {
+      const auto &beat = events[i];
+      const auto &source = decoded[i];
+      const double unshifted = kBeatT0 + source.tick * kBeatDt;
+      CHECK(std::fabs(beat.time - unshifted - shift) < 1e-12);
+      CHECK(beat.tick == source.decision && beat.shown == source.shown);
+      CHECK(beat.emitted == replay->availability.at(static_cast<std::size_t>(source.decision)));
+    }
+  };
+  compare(replay->forward, raw.forward, 1.25 * kBeatDt);
+  compare(replay->analysis, raw.analysis, 0.0);
+}
 void provisionalTransport() {
   constexpr std::uint32_t rate = 48000u, frames = 128u, length = rate * 10u;
   std::vector<float> signal(length, 0.0f);
@@ -373,6 +415,7 @@ void provisionalTransport() {
     if ((eighth / 2u) % 2u != 0u)
       add(start, .2, [&](double t) { return .35 * noise() * std::exp(-t / .05); });
   }
+  beatTimingContract(signal, rate);
   struct Onset {
     std::array<std::uint8_t, 8> time;
     std::uint8_t band;

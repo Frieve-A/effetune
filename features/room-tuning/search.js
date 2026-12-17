@@ -1,9 +1,9 @@
 import { vec,add,sub,scale,dot,distance,containsAir,containsPointOnFace,surfaceFrame,volumeInAir } from './geometry.js';
-import { sceneObjects,baseGeometry,openingAt,modeKey,acousticSolids,absorptionShortfall } from './acoustics.js';
-import { displacesAir } from './materials.js';
+import { sceneObjects,baseGeometry,modeKey,acousticSolids,absorptionShortfall } from './acoustics.js';
+import { displacesAir,faceMaterial,materialBands,MATERIALS } from './materials.js';
 import { solveModes,modeSample } from './modal.js';
 import { predictRoom,robustChange,BASS_FREQUENCIES,seatMapSampler } from './prediction.js';
-import { mirrorSpeaker,moveObjects,seatsOnSofa } from './model.js';
+import { mirrorSpeaker,moveObjects,objectDimensions,seatsOnSofa } from './model.js';
 import { activeObjects,attachPlacement,attachmentTargets,axesFor,collides,edgeFragment,edgeStartRange,deg,isActive,LIMITED_TRAVEL,mobilityOrigin,nearestEdgeU,objectFaces,scenePlacement,supportFrame,translatePlacement,worldPose,wrapYaw } from './placement.js';
 import { displayDelta } from './display-values.js';
 
@@ -248,7 +248,7 @@ export async function optimizeRoom(project,tables,options={}) {
             const next=trimSuggestion(translated(p,g,target),project.plan,g.ids),key=JSON.stringify(next.plan);
             if(attempted.has(key) || !allowed(next,g.ids,true,project.plan)) continue;
             attempted.add(key);
-            if(displacesAir(g.object)) {
+            if(displacesAir(g.object,next.plan[g.object.id])) {
                 const shape=modeKey(next,'plan',options.mobile);
                 if(!seenSolids.has(shape)&&seenSolids.size>=4) continue;
                 seenSolids.add(shape);
@@ -298,7 +298,7 @@ export async function optimizeRoom(project,tables,options={}) {
             const trials=[];
             for(const target of possible(relaxed,trial,0.22,project.plan)) {
                 const next=trimSuggestion(translated(relaxed,trial,target),relaxed.plan,g.ids);
-                if(!allowed(next,g.ids,true,project.plan) || displacesAir(o)) continue;
+                if(!allowed(next,g.ids,true,project.plan) || displacesAir(o,next.plan[o.id])) continue;
                 const pred=evaluate(next,quick);
                 if(!pred.invalidReason) trials.push({next,score:pred.score});
             }
@@ -316,50 +316,60 @@ export async function optimizeRoom(project,tables,options={}) {
     }
     const selected=options.recommendation?candidates[0]:null;
     const treatmentBase=selected?.prediction??baseline;
-    const reverbOnly=Boolean(options.recommendation);
     const treatmentTrial=(p,opts)=>evaluate(p,tables.get(modeKey(p,'plan',options.mobile))?.indices?
         {...opts,fixedSeats:quick.fixedSeats}:opts);
-    const treatment=project.optimization.moveOnly || options.cancelled?.() ||
-        (reverbOnly && !needsAbsorption(treatmentBase))?treatmentResult(treatmentBase):
-        await treat(selected?.project??project,treatmentTrial,exact,treatmentBase,{...options,reverbOnly});
+    const treatment=project.optimization.moveOnly || options.cancelled?.()?treatmentResult(treatmentBase):
+        await treat(selected?.project??project,treatmentTrial,exact,treatmentBase,options);
     return {...treatment,candidates:candidates.map(item=>item.candidate),relaxations:relaxations.sort((a,b)=>b.score-a.score).slice(0,2)};
 }
 
 function treatmentResult(prediction,treatments=[],returns=prediction.invalidReason?[]:[prediction.score]) {
     return {treatments,returns,absorptionShortfall:absorptionShortfall(prediction)};
 }
-const needsAbsorption=prediction=>prediction.physical.rt60>prediction.physical.targetMax;
 export function treatmentSearch(project,tables,options={}) {
     const evaluate=evaluator(tables);
     const baseline=evaluate(project,options);
-    if(project.optimization.moveOnly || baseline.invalidReason || (options.reverbOnly && !needsAbsorption(baseline)))
+    if(project.optimization.moveOnly || baseline.invalidReason)
         return treatmentResult(baseline);
     return treat(project,evaluate,p=>evaluate(p,options),baseline,options);
 }
 async function treat(project,evaluate,exact,baseline,options) {
     const geometry=baseGeometry(project),proposals=[],ids=new Set(project.objects.map(o=>o.id));
+    for(const object of activeObjects(project,'plan')) {
+        if(object.mobility==='fixed' || !['panel','diffuser','trap','curtain','rug'].includes(object.type)) continue;
+        proposals.push({object,placement:{...project.plan[object.id],off:true},effort:'move'});
+    }
     function propose(type,subtype,kind,faces,point,width,depth,height,household=false) {
         let n=proposals.length,id;
         do { id='treatment-'+type+'-'+n++; } while(ids.has(id));
         ids.add(id);
-        const placement=attachPlacement(geometry,kind,faces,point,{gap:type==='panel'?0.05:0},height);
+        const placement=attachPlacement(geometry,kind,faces,point,{gap:subtype==='panel'?0.05:0},height);
         if(!placement) return;
         if(kind==='face') placement.v-=height/2;
         const object={id,type,subtype,width,depth,height,mobility:'limited',varyHeight:false,minHeight:0,maxHeight:geometry.bounds.max.z};
         proposals.push({object,placement,effort:household?'household':'purchase'});
+    }
+    for(const opening of project.room.openings.filter(o=>o.type==='window')) {
+        const face=geometry.faces.find(f=>f.id===opening.faceId);
+        if(!face) continue;
+        const {origin,u,v}=surfaceFrame(face);
+        const center=add(origin,add(scale(u,opening.u),scale(v,opening.v)));
+        propose('curtain','thick','face',[face.id],center,opening.width,0.04,opening.height,true);
+    }
+    function wallTreatments(face,point) {
+        for(const [type,subtype] of [['panel','panel'],['panel','hybrid'],['diffuser','diffuser']])
+            propose(type,subtype,'face',[face.id],point,...objectDimensions(type,subtype));
     }
     for(const r of baseline.reflections) {
         const f=geometry.faces.find(face=>face.id===r.faceId && containsPointOnFace(face,r.point));
         if(!f) continue;
         if(f.normal.z< -0.65) propose('rug','rug','face',[f.id],r.point,1.2,0.015,1.6,true);
         else {
-            if(openingAt(project.room,f,r.point)?.type==='window')
-                propose('curtain','curtain','face',[f.id],r.point,1.0,0.05,1.5,true);
-            // Two displacing proposals give at most four distinct shapes, including the baseline.
+            // Limit expensive room geometry changes from new furniture.
             if(Math.abs(f.normal.z)<0.5 && !proposals.some(p=>p.object.subtype==='bookshelf' && equal(p.placement.faces,[f.id])) &&
                 proposals.filter(p=>p.object.subtype==='bookshelf').length<2)
                 propose('furniture','bookshelf','face',[f.id],r.point,0.7,0.25,1.0,true);
-            propose('panel','panel','face',[f.id],r.point,0.6,0.1,1.2);
+            wallTreatments(f,r.point);
         }
     }
     const scene=sceneObjects(project,'plan'),seat=scene.find(o=>o.type==='seat'),speaker=scene.find(o=>o.type==='speaker');
@@ -369,7 +379,17 @@ async function treat(project,evaluate,exact,baseline,options) {
             .map(f=>({f,d:dot(sub(f.vertices[0],seat.center),f.normal)}))
             .filter(({f,d})=>d>0 && containsPointOnFace(f,add(seat.center,scale(f.normal,d))))
             .sort((a,b)=>a.d-b.d)[0];
-        if(rear) propose('panel','panel','face',[rear.f.id],add(seat.center,scale(rear.f.normal,rear.d)),0.6,0.1,1.2);
+        if(rear) wallTreatments(rear.f,add(seat.center,scale(rear.f.normal,rear.d)));
+    }
+    if(baseline.physical.rt60<baseline.physical.targetMin) {
+        const reflector=materialBands({type:'panel',subtype:'reflector'});
+        for(const face of geometry.faces) {
+            const bands=MATERIALS[faceMaterial(project.room,face)];
+            if(Math.abs(face.normal.z)>=0.5 || bands[2]+bands[3]<=reflector[2]+reflector[3]) continue;
+            const size=objectDimensions('panel','reflector'),{u}=surfaceFrame(face);
+            for(const offset of [0,-size[0],size[0]])
+                propose('panel','reflector','face',[face.id],add(face.center,scale(u,offset)),...size);
+        }
     }
     for(const e of geometry.edges.filter(e=>e.concave!==false)) {
         const p=add(e.a,scale(sub(e.b,e.a),0.2));
@@ -382,17 +402,21 @@ async function treat(project,evaluate,exact,baseline,options) {
     for(let j=0;j<4;j++) {
         const trials=[];
         const quick={...options,dragging:true},quickBaseline=evaluate(current,quick);
+        // Avoid progressively drying out the room for small gains in other metrics.
+        const floor=Math.min(prev.physical.rt60,prev.physical.targetMin);
         for(const [i,proposal] of proposals.entries()) {
             if(i%5===0) {
                 await tick();
                 if(options.cancelled?.()) return treatmentResult(prev,treatments,returns);
             }
             const {object,placement}=proposal;
-            if(current.plan[object.id]) continue;
-            const next={...current,objects:[...current.objects,object],plan:{...current.plan,[object.id]:placement}};
-            if(!allowed(next,[object.id])) continue;
+            if(placement.off ? !isActive(current.plan[object.id]) : current.plan[object.id]) continue;
+            const objects=placement.off?current.objects:[...current.objects,object];
+            const next={...current,objects,plan:{...current.plan,[object.id]:placement}};
+            if(!placement.off && !allowed(next,[object.id])) continue;
             const pred=evaluate(next,quick);
-            const practical=pred.score+(proposal.effort==='household'?0.15:0);
+            if(prev.weights.reverb && displayDelta('rt60',floor,pred.physical.rt60)<0) continue;
+            const practical=pred.score+(proposal.effort==='purchase'?0:0.15);
             if(pred.score>quickBaseline.score) trials.push({proposal,next,practical});
         }
         let accepted=false;
@@ -408,7 +432,6 @@ async function treat(project,evaluate,exact,baseline,options) {
             break;
         }
         if(!accepted) break;
-        if(options.reverbOnly && !needsAbsorption(prev)) break;
     }
     return treatmentResult(prev,treatments,returns);
 }

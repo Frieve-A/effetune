@@ -18,6 +18,7 @@ import {
   LevelMeter,
   LoPassFilter,
   Matrix,
+  ModeSwap,
   Oscilloscope,
   PitchMeter,
   Phaser,
@@ -44,6 +45,41 @@ import {
   createEffect
 } from '../dist/generated-effects.js';
 import { normalizeChainDocument, packEffect } from '../dist/semantics.js';
+
+test('Mode Swap executes on a stereo pair and reports its latency', async () => {
+  const chain = await createChain([
+    new ModeSwap({ channel: '34' })
+  ], { variant: 'simd' });
+  const singleChannel = await createChain([new ModeSwap({ channel: 'left' })], { variant: 'simd' });
+  try {
+    await assert.rejects(chain.stream({ sampleRate: 50000, channels: 4 }), ValidationError);
+    await assert.rejects(singleChannel.stream({ sampleRate: 48000, channels: 2 }), ValidationError);
+    for (const [sampleRate, latency] of [
+      [44100, 11264], [48000, 11264], [88200, 22654], [96000, 22654],
+      [176400, 45434], [192000, 45434], [352800, 90994], [384000, 90994]
+    ]) {
+      const stream = await chain.stream({ sampleRate, channels: 4 });
+      try {
+        assert.equal(stream.latencySamples, latency);
+        const input = Array.from({ length: 4 }, (_, index) => {
+          const channel = new Float32Array(stream.latencySamples + 64);
+          channel[0] = (index + 1) / 16;
+          return channel;
+        });
+        const output = await stream.process(input);
+        for (const [index, channel] of output.entries()) {
+          assert.ok(channel.subarray(0, stream.latencySamples).every(sample => Math.abs(sample) < 1e-6));
+          assert.ok(Math.abs(channel[stream.latencySamples] - input[index][0]) < 1e-6);
+        }
+      } finally {
+        stream.close();
+      }
+    }
+  } finally {
+    chain.close();
+    singleChannel.close();
+  }
+});
 
 function constantAudio(channels, frames, value = 1) {
   return Array.from({ length: channels }, () => new Float32Array(frames).fill(value));

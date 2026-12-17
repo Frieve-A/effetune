@@ -40,6 +40,14 @@ class ValidationAndEffectsTests(unittest.TestCase):
         with self.assertRaises(effetune.EffectError):
             effetune._generated_effects.create_effect("NotAnEffect")
 
+    def test_swing_sample_rates_and_delay(self) -> None:
+        chain = effetune.Chain([effetune.Swing(quarter_note=7, eighth_note=4, sixteenth_note=2)])
+        for rate in (44_100, 48_000, 88_200, 96_000, 176_400, 192_000):
+            with self.subTest(rate=rate), chain.stream(rate, channels=2) as stream:
+                self.assertEqual(stream.latency_samples, rate * 280 // 1000)
+        with self.assertRaises(effetune.ValidationError):
+            chain.stream(32_000, channels=2)
+
     def test_just_intonation_round_trip_and_pair_processing(self) -> None:
         effect = effetune.JustIntonation(key="F#", mode="Minor", channel="34")
         document = effetune.Chain([effect]).to_dict()
@@ -63,6 +71,47 @@ class ValidationAndEffectsTests(unittest.TestCase):
             output = stream.process(source)
         np.testing.assert_array_equal(np.argmax(np.abs(output), axis=1), [latency] * 4)
         np.testing.assert_allclose(output[:, latency], source[:, 0], atol=1e-6, rtol=0)
+
+    def test_mode_swap_pair_and_legacy_import(self) -> None:
+        for channel, expected, enabled in (
+            (None, "stereo", True), ("34", "34", True),
+            ("A", "all", False), ("L", "left", False),
+        ):
+            with self.subTest(channel=channel):
+                document, _ = effetune.import_legacy_preset({
+                    "pipeline": [{
+                        "name": "Mode Swap", "channel": channel,
+                        "parameters": {"im": "Minor", "ky": "F#"},
+                    }],
+                })
+                entry = document["chain"][0]
+                self.assertEqual(entry["channel"], expected)
+                self.assertEqual(entry["enabled"], enabled)
+                self.assertEqual(entry["parameters"], {
+                    "inputMode": "Minor", "key": "F#", "minorScale": "Natural",
+                })
+
+        updated, _ = effetune.import_legacy_preset({
+            "plugins": [{"nm": "Mode Swap", "im": "Major", "ky": "F#", "ms": "Melodic", "ch": "34"}],
+        })
+        self.assertEqual(updated["chain"][0]["parameters"], {
+            "inputMode": "Major", "key": "F#", "minorScale": "Melodic",
+        })
+        chain = effetune.Chain([
+            effetune.ModeSwap(input_mode="Major", key="F#", minor_scale="Melodic", channel="34"),
+        ])
+        self.assertEqual(chain.to_dict(), updated)
+        self.assertEqual(effetune.Chain.from_preset(json.dumps(updated)).to_dict(), updated)
+        with self.assertRaises(effetune.ValidationError):
+            chain.stream(50_000, channels=4)
+        with self.assertRaises(effetune.ValidationError):
+            effetune.Chain([effetune.ModeSwap(channel="left")]).stream(48_000, channels=2)
+        for sample_rate, latency in (
+            (44_100, 11264), (48_000, 11264), (88_200, 22654), (96_000, 22654),
+            (176_400, 45434), (192_000, 45434), (352_800, 90994), (384_000, 90994),
+        ):
+            with self.subTest(sample_rate=sample_rate), chain.stream(sample_rate, channels=4) as stream:
+                self.assertEqual(stream.latency_samples, latency)
 
     def test_generated_catalog_imports_and_constructs_all_approved_classes(self) -> None:
         self.assertEqual(len(EFFECT_CLASSES), len(EFFECT_METADATA["effects"]))

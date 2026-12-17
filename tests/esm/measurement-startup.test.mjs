@@ -15,6 +15,7 @@ test('measurement first display waits for translations and UI initialization', a
   const translationReady = new Promise(resolve => { finishTranslation = resolve; });
   const events = [];
   const initialize = runInNewContext(startup + '\ninitializeApp', {
+    window: { location: { hash: '' } },
     roomTuningContext: null,
     document: { body: { style: { removeProperty(property) {
       assert.equal(property, 'visibility');

@@ -1,5 +1,6 @@
 #include "../generated/cpp/RoomEqPluginParams.h"
 #include "../generated/cpp/SoundFontPlayerPluginParams.h"
+#include "../generated/cpp/TubeSimulatorPluginParams.h"
 #include "../plugins/others/soundfont_player/effects_fixture.h"
 #include "../plugins/others/soundfont_player/sf2_fixture.h"
 #include "allocation_guard.h"
@@ -873,6 +874,46 @@ void testOfflineCancelAndGeneration() {
   GRAPH_CHECK(blocked.offline(128u, 10.0) == ET_OK);
 }
 
+void testTubeSimulatorGraphInitialParameters() {
+  using Params = effetune::generated::TubeSimulatorPluginParams;
+  // 300B single-ended, with a fixed safety trim and Auto Gain Reduction disabled.
+  constexpr Params params{-42.0F, 2.0F, 0.0F,     250.0F, 10.0F,  10.0F,  0.0F,    100.0F,
+                          2.828F, 0.0F, 2.0F,     0.0F,   320.0F, 270.0F, 0.0F,    2.0F,
+                          1.0F,   8.0F, -12.776F, 0.0F,   0.0F,   400.0F, 1000.0F, 1.0F};
+  const auto packed = std::bit_cast<std::array<float, Params::kFloatCount>>(params);
+  for (bool offline : {false, true}) {
+    const auto engine = makeEngine();
+    const auto direct = et_instance_create(engine, "TubeSimulatorPlugin");
+    const auto tube = et_instance_create(engine, "TubeSimulatorPlugin");
+    for (auto instance : {direct, tube}) {
+      GRAPH_CHECK(et_instance_set_params(engine, instance, packed.data(), Params::kFloatCount,
+                                         Params::kHash, 0u) == ET_OK);
+    }
+    const auto bytes = descriptor({{tube, "tube", kEnabled | kUniformLatency}},
+                                  {{kEndpoint, 0u, "in", ""}, {0u, kEndpoint, "out", ""}});
+    GRAPH_CHECK(et_graph_configure(engine, bytes.data(),
+                                   static_cast<std::uint32_t>(bytes.size())) == ET_OK);
+    std::array<float, 256> expected;
+    expected.fill(0.25F);
+    GRAPH_CHECK(et_instance_process(engine, direct, expected.data(), 2u, 128u, 0.0) == ET_OK);
+    auto *audio = et_arena_combined_ptr(engine);
+    for (bool replay : {false, true}) {
+      if (replay)
+        GRAPH_CHECK(et_graph_reset(engine) == ET_OK);
+      std::fill_n(audio, expected.size(), 0.25F);
+      if (offline) {
+        std::uint32_t low = 0u, high = 0u;
+        GRAPH_CHECK(et_graph_prepare_offline(engine, &low, &high) == ET_OK);
+        GRAPH_CHECK(et_graph_process_offline(engine, 2u, 128u, 0.0, low, high) == ET_OK);
+      } else {
+        GRAPH_CHECK(et_graph_process(engine, 2u, 128u, 0.0) == ET_OK);
+      }
+      GRAPH_CHECK(std::equal(expected.begin(), expected.end(), audio));
+    }
+    et_engine_destroy(engine);
+  }
+}
+
 void testOfflinePipelineChannelRouting() {
   const auto chain = makeEngine(), graph = makeEngine();
   std::array<et_instance, 4> chain_nodes{}, graph_nodes{};
@@ -1172,6 +1213,7 @@ int main() {
   testUnicodeMixGroupAndEffectiveCapacity();
   testWorkspaceCapacityBoundary();
   testIrAuthoritativeLatencyAndOwnership();
+  testTubeSimulatorGraphInitialParameters();
   testOfflinePipelineChannelRouting();
   testOfflineNodeRetry();
   testOfflinePreparationFailure();

@@ -13,6 +13,7 @@ class MultiChannelPanelPlugin extends PluginBase {
         // Initialize channel parameters with defaults
         this.m = Array(this.MAX_CHANNELS).fill(false); // m1-m16: Mute for each channel
         this.s = Array(this.MAX_CHANNELS).fill(false); // s1-s16: Solo for each channel
+        this.p = Array(this.MAX_CHANNELS).fill(false); // p1-p16: Invert polarity independently of links
         this.v = Array(this.MAX_CHANNELS).fill(0.0);   // v1-v16: Volume for each channel (-20 to +10 dB)
         this.d = Array(this.MAX_CHANNELS).fill(0.0);   // d1-d16: Delay for each channel (0-30ms)
         this.l = Array(this.MAX_CHANNELS - 1).fill(false); // l1-l15: Link to next channel
@@ -37,7 +38,7 @@ class MultiChannelPanelPlugin extends PluginBase {
         // Register processor function that measures audio levels over 1/30 second window
         this.registerProcessor(`
             // This function processes audio data for multiple channels.
-            // It applies mute, solo, volume, and delay effects, and calculates peak levels for metering.
+            // It applies mute, solo, polarity, volume, and delay, and calculates peak levels for metering.
 
             // If the plugin is disabled, pass through the input data without modification.
             if (!parameters.enabled) return data;
@@ -55,6 +56,7 @@ class MultiChannelPanelPlugin extends PluginBase {
             // Get parameter arrays holding the current state for each channel.
             const muteStates = parameters.m;     // Array of mute states (boolean).
             const soloStates = parameters.s;     // Array of solo states (boolean).
+            const phaseStates = parameters.p;    // Array of polarity inversion states (boolean).
             const volumeLevelsDB = parameters.v; // Array of volume levels in dB.
             const delayTimesMs = parameters.d;   // Array of delay times in milliseconds.
 
@@ -125,7 +127,8 @@ class MultiChannelPanelPlugin extends PluginBase {
                 const channelVolumeDB = volumeLevelsDB[ch] ?? 0;
                 const channelDelayTimeMs = delayTimesMs[ch] ?? 0;
 
-                const targetGain = Math.pow(10, Math.fround(channelVolumeDB) / 20);
+                const gain = Math.pow(10, Math.fround(channelVolumeDB) / 20);
+                const targetGain = phaseStates?.[ch] ? -gain : gain;
 
                 // Access the delay buffer and its properties for the current channel.
                 const delayBuffer = context.delayBuffers[ch];
@@ -242,7 +245,7 @@ class MultiChannelPanelPlugin extends PluginBase {
 
     // Get current parameters
     _hasExtendedParameters() {
-        return [this.m, this.s, this.v, this.d].some(values => values.slice(8).some(Boolean)) ||
+        return [this.m, this.s, this.p, this.v, this.d].some(values => values.slice(8).some(Boolean)) ||
             this.l.slice(7).some(Boolean);
     }
 
@@ -263,6 +266,7 @@ class MultiChannelPanelPlugin extends PluginBase {
             type: this.constructor.name,
             m: this.m.slice(0, channels),      // Mute states
             s: this.s.slice(0, channels),      // Solo states
+            p: this.p.slice(0, channels),      // Polarity inversion states
             v: this.v.slice(0, channels),      // Volume values
             d: this.d.slice(0, channels),      // Delay values
             l: this.l.slice(0, channels - 1),      // Link states
@@ -270,18 +274,28 @@ class MultiChannelPanelPlugin extends PluginBase {
         };
     }
 
-    // Set parameters
+    // Preserve the original preset format when no channel is inverted.
+    getSerializableParameters() {
+        const params = super.getSerializableParameters();
+        if (!params.p.some(Boolean)) delete params.p;
+        return params;
+    }
+
+    setSerializedParameters(params) {
+        super.setSerializedParameters({ p: [], ...params });
+    }
+
     setParameters(params) {
         // Aggregate arrays replace the whole field; omitted upper entries are defaults.
         // Scalar edits and absent fields retain their existing state.
-        for (const key of ['m', 's', 'v', 'd', 'l']) {
+        for (const key of ['m', 's', 'p', 'v', 'd', 'l']) {
             if (Array.isArray(params[key])) {
                 const length = key === 'l' ? this.MAX_CHANNELS - 1 : this.MAX_CHANNELS;
                 this[key] = Array(length).fill(key === 'v' || key === 'd' ? 0 : false);
             }
         }
 
-        // Update mute states
+        // Update channel settings
         for (let i = 0; i < this.MAX_CHANNELS; i++) {
             const muteParam = params[`m${i + 1}`] !== undefined ? params[`m${i + 1}`] : params.m?.[i];
             if (muteParam !== undefined) {
@@ -291,6 +305,11 @@ class MultiChannelPanelPlugin extends PluginBase {
             const soloParam = params[`s${i + 1}`] !== undefined ? params[`s${i + 1}`] : params.s?.[i];
             if (soloParam !== undefined) {
                 this.s[i] = !!soloParam; // Convert to boolean
+            }
+
+            const phaseParam = params[`p${i + 1}`] ?? params.p?.[i];
+            if (phaseParam !== undefined) {
+                this.p[i] = !!phaseParam;
             }
 
             const volParam = params[`v${i + 1}`] !== undefined ? params[`v${i + 1}`] : params.v?.[i];
@@ -352,13 +371,17 @@ class MultiChannelPanelPlugin extends PluginBase {
         button.style.color = active ? (role === 'link' ? 'var(--et-on-accent)' : 'var(--et-on-status)') : '';
     }
 
-    // Update UI controls based on link status
+    // Polarity belongs to the individual speaker, including in a linked group.
+    _syncPhaseButton(channel) {
+        this.phaseButtons?.[channel]?.setAttribute('aria-pressed', this.p[channel]);
+    }
+
     updateUIControls() {
         this._updateChannelVisibility();
         if (!this.muteButtons || !this.soloButtons) return;
 
-        // Update control states based on link
         for (let ch = 0; ch < this.MAX_CHANNELS; ch++) {
+            this._syncPhaseButton(ch);
             // Find the linked group this channel belongs to
             const linkedGroup = this.findLinkedGroup(ch);
 
@@ -380,9 +403,6 @@ class MultiChannelPanelPlugin extends PluginBase {
     }
 
     // Push the whole model back into the hand-built channel controls.
-    // updateUIControls() above only recolours the followers of a link group, and
-    // setLink() only writes the volume/delay fields while a link is being
-    // established, so nothing else refreshes these on the inbound path.
     _syncChannelControls() {
         this._updateChannelVisibility();
         if (typeof document === 'undefined') return;
@@ -396,6 +416,8 @@ class MultiChannelPanelPlugin extends PluginBase {
             if (this.soloButtons && this.soloButtons[ch]) {
                 this._styleChannelButton(this.soloButtons[ch], this.s[ch], 'solo');
             }
+
+            this._syncPhaseButton(ch);
 
             if (this.linkButtons && this.linkButtons[ch]) {
                 this._styleChannelButton(this.linkButtons[ch], this.l[ch], 'link');
@@ -808,6 +830,7 @@ class MultiChannelPanelPlugin extends PluginBase {
         this.linkButtons = [];
         this.muteButtons = [];
         this.soloButtons = [];
+        this.phaseButtons = [];
 
         // Create channel controls
         for (let ch = 0; ch < this.MAX_CHANNELS; ch++) {
@@ -899,6 +922,20 @@ class MultiChannelPanelPlugin extends PluginBase {
             this.soloButtons[ch] = soloButton;
             controlsContainer.appendChild(soloButton);
 
+            const phaseButton = document.createElement('button');
+            phaseButton.className = 'multichannel-panel-phase-button';
+            phaseButton.textContent = 'Ø';
+            phaseButton.title = `Invert Polarity for Channel ${ch + 1}`;
+            phaseButton.setAttribute('aria-label', phaseButton.title);
+            phaseButton.addEventListener('click', () => {
+                this.p[ch] = !this.p[ch];
+                this._syncPhaseButton(ch);
+                this.updateParameters();
+            });
+            this.phaseButtons[ch] = phaseButton;
+            this._syncPhaseButton(ch);
+            controlsContainer.appendChild(phaseButton);
+
             row2.appendChild(controlsContainer);
 
             // Volume controls
@@ -934,7 +971,6 @@ class MultiChannelPanelPlugin extends PluginBase {
             volumeInput.value = this.v[ch];
             volumeInput.autocomplete = "off";
             volumeInput.title = `Volume for Channel ${ch + 1}`;
-            volumeInput.style.width = '50px';
             volumeInput.addEventListener('input', (e) => {
                 const value = parseFloat(e.target.value);
                 this.setVolume(ch, value);
@@ -976,7 +1012,6 @@ class MultiChannelPanelPlugin extends PluginBase {
             delayInput.value = this.d[ch];
             delayInput.autocomplete = "off";
             delayInput.title = `Delay for Channel ${ch + 1}`;
-            delayInput.style.width = '50px';
             delayInput.addEventListener('input', (e) => {
                 const value = parseFloat(e.target.value);
                 this.setDelay(ch, value);

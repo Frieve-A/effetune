@@ -211,7 +211,7 @@ bool Pipeline::configure(std::vector<PluginSettings> plugins,
     if (!settings.skip && !stage(slot, settings, created || slot.settings.skip))
       return false;
     if (created && slot.kernel) {
-      if (midiTarget(settings) && !midi.installMap(engine_, slot.kernel))
+      if (midiMapTarget(settings) && !midi.installMap(engine_, slot.kernel))
         return false;
       for (auto it = assets_.lower_bound({id, 0}); it != assets_.end() && it->first.first == id;
            ++it) {
@@ -318,7 +318,7 @@ void Pipeline::streamBoundary(BoundarySlice &slice) noexcept {
   for (auto &[id, slot] : slots_) {
     (void)id;
     const auto &type = slot.settings.type;
-    if (!slot.kernel || (type != "RhythmAnalyzerPlugin" && type != "NoteSpectrogramPlugin"))
+    if (!slot.kernel || !BoundarySlice::accepts(type))
       continue;
     Engine::PipelineTapLatency delay{};
     const unsigned upstream =
@@ -347,14 +347,16 @@ void Pipeline::traceOutputs(NetworkPaths &paths) const noexcept {
 void Pipeline::connectAnalysisSources() noexcept {
   for (const auto &[id, slot] : slots_) {
     (void)id;
-    if (!slot.kernel || slot.settings.type != "SFZNotePlayerPlugin")
+    if (!slot.kernel ||
+        (slot.settings.type != "SFZNotePlayerPlugin" && slot.settings.type != "SwingPlugin"))
       continue;
     auto source = instance(slot.settings.noteAnalysisSource);
     Engine::PipelineTapLatency a{}, b{};
     if (!source || !engine_.pipelineTapLatency(slot.kernel, a) ||
         !engine_.pipelineTapLatency(source, b) || a.input != b.input)
       source = 0;
-    engine_.setInstanceAnalysisSource(slot.kernel, source);
+    if (engine_.setInstanceAnalysisSource(slot.kernel, source) != ET_OK && source)
+      engine_.setInstanceAnalysisSource(slot.kernel, 0);
   }
 }
 unsigned Pipeline::remainingLatency(unsigned instance) const noexcept {
@@ -402,12 +404,22 @@ unsigned Pipeline::midiTargets(std::array<MidiScheduler::Instrument, 128> &targe
   return count;
 }
 bool Pipeline::prepareMidi() {
+  for (const auto &[id, slot] : slots_) {
+    if (slot.kernel && midiTransportEffect(slot.settings))
+      midi.prepareEffectTransport(engine_, slot.kernel);
+  }
   std::array<MidiScheduler::Instrument, 128> targets;
   const auto count = midiTargets(targets);
   return midi.prepare(engine_, {targets.data(), count});
 }
 void Pipeline::renderMidi(std::uint64_t frame, unsigned frames, unsigned rate) noexcept {
   for (auto &[id, slot] : slots_) {
+    if (midi.generation() && slot.kernel && midiTransportEffect(slot.settings)) {
+      Engine::PipelineTapLatency tap{};
+      if (!masterBypass_ && engine_.pipelineTapLatency(slot.kernel, tap))
+        midi.renderEffectTransport(engine_, slot.kernel, frame, frames, rate,
+                                   engine_.pipelineLatency() - tap.input);
+    }
     if (!slot.frozen || !slot.frozen->resume || !slot.kernel || masterBypass_ ||
         (assetState(id, 0) & 255) != ET_ASSET_STATE_ACTIVE)
       continue;

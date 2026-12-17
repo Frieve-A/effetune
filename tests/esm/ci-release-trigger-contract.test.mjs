@@ -118,6 +118,7 @@ test('central CI changes do not select unrelated product builds', () => {
   assert.match(dspCoreFilter, /plugins\/\*\*\/\*\.js/);
   assert.match(dspLibraryFilter, /dsp\/bindings\/\*\*/);
   assert.match(dspLibraryFilter, /tools\/repair-dsp-windows-wheel\.py/);
+  assert.match(dspLibraryFilter, /tools\/verify-wheel-tags\.py/);
   assert.doesNotMatch(dspCoreFilter, /repair-dsp-windows-wheel/);
   assert.doesNotMatch(openHomeFilter, /repair-dsp-windows-wheel/);
   assert.match(dspDocsFilter, /docs\/\*\*/);

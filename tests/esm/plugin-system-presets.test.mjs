@@ -76,6 +76,7 @@ const expectedTargetPresetIds = new Map([
     ['DynamicSaturationPlugin', [
         'subtle-cone-color', 'pushed-speaker', 'ragged-cone'
     ]],
+    ['SwingPlugin', ['light-swing', 'double-time', 'fine-swing', 'compound-swing', 'push-and-pull']],
     ['ChorusPlugin', [
         'classic-chorus', 'stereo-chorus', 'ensemble', 'flanger', 'jet-flanger', 'vibrato'
     ]],
@@ -187,10 +188,10 @@ const publicParameterKeys = plugin => Object.keys(plugin.getSerializableParamete
     .sort();
 
 test('plugin system presets have complete, valid, round-trippable parameter records', () => {
-    assert.equal(presetProviders.length, 30, 'system preset provider count');
+    assert.equal(presetProviders.length, 31, 'system preset provider count');
     const targetPresetCount = [...expectedTargetPresetIds.values()]
         .reduce((count, ids) => count + ids.length, 0);
-    assert.equal(targetPresetCount, 135);
+    assert.equal(targetPresetCount, 140);
 
     const providersByClass = new Map(presetProviders.map(provider => [provider.className, provider]));
     for (const [className, expectedIds] of expectedTargetPresetIds) {

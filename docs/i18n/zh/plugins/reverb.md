@@ -1,6 +1,6 @@
 ---
 title: "混响插件 - 卷积、大厅、板式与房间混响 - EffeTune"
-description: "包含 Dattorro Plate Reverb、FDN Reverb、IR Reverb 和 RS Reverb 的空间与混响效果。"
+description: "包含 Dattorro Plate Reverb、FDN Reverb、IR Reverb、Room Tuning Reverb 和 RS Reverb 的空间与混响效果。"
 lang: zh
 ---
 
@@ -13,6 +13,7 @@ lang: zh
 - [Dattorro Plate Reverb](#dattorro-plate-reverb) - 基于 Dattorro 算法的经典板式混响
 - [FDN Reverb](#fdn-reverb) - 带有高级扩散矩阵的反馈延迟网络混响
 - [IR Reverb](#ir-reverb) - 使用导入的声学脉冲响应的卷积混响
+- [Room Tuning Reverb](#room-tuning-reverb) - 试听已保存房间中主座位的预测混响
 - [RS Reverb](#rs-reverb) - 营造自然的房间氛围和空间感
 
 ## Dattorro Plate Reverb
@@ -322,6 +323,24 @@ IR Reverb 将信号与导入的脉冲响应（IR）进行卷积，再现房间�
 共享 URL 和预设会标识 IR，但不包含其音频数据。如果 IR 不可用，就不会产生湿声；请重新导入或选择该 IR，或改用替代的 IR。直达信号仍按 **Dry** 和 **Dry Level** 的设置输出。
 
 如需免费素材，可以先从约克大学的 [OpenAIR 库](https://www.openair.hosted.york.ac.uk/)、[EchoThief 下载页](https://www.echothief.com/downloads/)或 [Freesound](https://freesound.org/) 上的个人 IR 上传开始。“免费”并不代表没有限制：OpenAIR 在每个内容页上记录许可证，Freesound 的文件可能是 CC0、CC BY 或 CC BY-NC。请查看具体的下载页面，将作者、来源和许可证信息与文件一起保存，在需要时注明出处，并确认您打算进行的商业用途或再分发是被允许的。EffeTune 不会保存或验证许可证信息。
+
+## Room Tuning Reverb
+
+搬动沙发前，先用熟悉的音乐试听新位置的效果。插件为音乐加入左右主音箱在主座位处产生的反射声和混响，效果根据房间模型估算。左右声道独立处理，不模拟每只音箱的声音分别到达双耳的过程，也不包括低音炮。
+
+### 对比两种布局
+
+1. 在设置中打开[房间声学调校](../room-tuning.md)，切换到「**方案**」，把沙发往前移一点。更改会自动保存。
+2. 在插件的 **Room** 中选择该房间，将 **Layout** 设为 **Current**（现状）。首次选择每种布局时，插件会自动生成混响。插件底部的 **Active** 显示正在试听的布局。
+3. 播放一小段低音音符清晰分明的音乐，切换到 **Plan**（方案），听听哪些音的余韵更长。两种布局的混响都准备好后，只要不在 **Room** 中更换房间，就能在两者之间即时切换。
+
+修改房间并返回插件后，请查看 **Room**。如果没有选中房间，重新选择该房间即可自动生成混响。如果仍选中了同一房间，请选择要更新的布局，点击 **Update** 应用已保存的修改。生成失败时也可以点击 **Update** 重试。
+
+- **Wet Level** — 默认值为 0 dB，保留生成的脉冲响应的原始电平。调高可增强反射声。如果原声被盖住，可适当调低。
+- **Dry / Dry Level** — 开启 **Dry** 可保留原声，调高 **Dry Level** 可增大原声音量。关闭 **Dry** 可单独听混响。
+- **Pre Delay** — 调高可拉长原声与第一次反射声之间的间隔。建议先设为 0 ms，保留预测的时间差。
+
+预设引用生成的脉冲响应（IR）。要在其他设备或浏览器扩展中使用相同的混响，请恢复同时包含预设和 IR 的备份。如果缺少 IR，请从备份恢复或在应用中重新生成。扩展只能播放已保存的混响，无法生成混响。
 
 ## RS Reverb
 

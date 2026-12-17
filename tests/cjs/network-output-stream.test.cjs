@@ -344,6 +344,18 @@ function parseFlacFrames(buffer, start) {
   return frames;
 }
 
+test('live FLAC signals 192 kHz and 24 bits in STREAMINFO', async t => {
+  const chunks = [];
+  const encoder = await createFlacEncoder({ sampleRate: 192000, bitDepth: 24, onData: bytes => chunks.push(bytes) });
+  t.after(() => encoder.close());
+  for (let i = 0; i < 12; i++) encoder.write(new Int32Array(4096).fill(257));
+  await waitFor(() => Buffer.concat(chunks).length > 42);
+  const { streamInfo } = parseFlacHeader(Buffer.concat(chunks));
+  const format = streamInfo.readUInt32BE(10);
+  assert.equal(format >>> 12, 192000);
+  assert.equal(((format >>> 4) & 31) + 1, 24);
+});
+
 test('FLAC stream starts with STREAMINFO of unknown length and stays continuous across silence and audio', async t => {
   const server = await openServer(t, { encoderFactory: createFlacEncoder });
   const stream = server.createStream();

@@ -79,26 +79,42 @@ export function buildPerChannelPEQClipboardPayload(perChannelParameters, bandCou
         buildPEQEffect(peqParams, peqChannelTokenFor(channel), bandCount)), null, 2);
 }
 
+// Slots follow the output channels from Ch 1; channels past Ch 2 need the all-channel routing.
+function applySlotRouting(effect, index) {
+    if (index >= 2) effect.ch = 'A';
+}
+
 // Room EQ reads saved measurements by id; a multichannel measurement is exposed to it
 // as one virtual measurement per channel (see js/measurement-store/client.js).
 export function buildRoomEqClipboardPayload(measurement) {
     const effect = { nm: 'Room EQ', en: true };
     const channels = Array.isArray(measurement.outputChannels) ? measurement.outputChannels : [];
     if (channels.length > 1) {
-        let highestIndex = 0;
         for (const channel of channels) {
             const index = channelIndexOf(channel);
             effect[`ms${index}`] = `${measurement.id}::ch=${channel}`;
             effect[`mn${index}`] = `${measurement.name} [${channelDisplayLabel(channel)}]`;
-            if (index > highestIndex) highestIndex = index;
+            applySlotRouting(effect, index);
         }
-        // Slots follow the output channels from Ch 1; channels past Ch 2 need the all-channel routing.
-        if (highestIndex >= 2) effect.ch = 'A';
     } else {
         const channel = selectedPEQChannelToken(measurement);
         if (channel) effect.ch = channel;
         effect.ms = measurement.id;
         effect.mn = measurement.name;
+    }
+    return JSON.stringify([effect], null, 2);
+}
+
+export function buildMultiChannelPanelClipboardPayload({ channels, delayAvailable }, inverted = []) {
+    const length = Math.max(...channels.map(entry => entry.index)) + 1;
+    const effect = { nm: 'MultiChannel Panel', en: true, v: Array(length).fill(0) };
+    if (delayAvailable) effect.d = Array(length).fill(0);
+    if (inverted.length) effect.p = Array(length).fill(false);
+    for (const { channel, index, volumeDb, delayMs } of channels) {
+        applySlotRouting(effect, index);
+        effect.v[index] = volumeDb;
+        if (delayAvailable) effect.d[index] = delayMs;
+        if (effect.p) effect.p[index] = inverted.includes(channel);
     }
     return JSON.stringify([effect], null, 2);
 }

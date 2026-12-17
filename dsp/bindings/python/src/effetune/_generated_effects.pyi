@@ -234,6 +234,7 @@ class MultiChannelPanel(Effect):
         volume: tuple[float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float] = ...,
         delay: tuple[float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float] = ...,
         link: tuple[bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool] = ...,
+        invert_polarity: tuple[bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool] = ...,
         id: str | None = ...,
         enabled: bool = ...,
         channel: EffectChannel = ...,
@@ -1244,7 +1245,20 @@ class JustIntonation(Effect):
         self,
         *,
         key: Literal["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] = ...,
-        mode: Literal["Major", "Minor"] = ...,
+        mode: Literal["Major", "Minor", "Auto"] = ...,
+        id: str | None = ...,
+        enabled: bool = ...,
+        channel: EffectChannel = ...,
+    ) -> None: ...
+
+class ModeSwap(Effect):
+    effect_type: Literal["ModeSwap"]
+    def __init__(
+        self,
+        *,
+        input_mode: Literal["Auto", "Major", "Minor"] = ...,
+        key: Literal["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] = ...,
+        minor_scale: Literal["Natural", "Harmonic", "Melodic"] = ...,
         id: str | None = ...,
         enabled: bool = ...,
         channel: EffectChannel = ...,
@@ -1309,6 +1323,19 @@ class RotarySpeaker(Effect):
         doppler_depth: float = ...,
         amplitude_depth: float = ...,
         mix: float = ...,
+        id: str | None = ...,
+        enabled: bool = ...,
+        channel: EffectChannel = ...,
+    ) -> None: ...
+
+class Swing(Effect):
+    effect_type: Literal["Swing"]
+    def __init__(
+        self,
+        *,
+        quarter_note: float = ...,
+        eighth_note: float = ...,
+        sixteenth_note: float = ...,
         id: str | None = ...,
         enabled: bool = ...,
         channel: EffectChannel = ...,

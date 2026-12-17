@@ -67,7 +67,7 @@ function harness(t, { deferInitialLoad = false, allowStartupCapture = false, com
   Object.assign(mainWindow, {
     webContents: trusted, isDestroyed: () => false, isFullScreen: () => false,
     getContentBounds: () => ({ width: 1000, height: 800 }),
-    contentView: { addChildView() {}, removeChildView() {} }
+    contentView: { addChildView(view) { view.backgroundAtAttach = view.background; }, removeChildView() {} }
   });
   let settings = initialSettings || { bookmarks: [], startPage: '' };
   const opened = [];
@@ -101,6 +101,7 @@ function harness(t, { deferInitialLoad = false, allowStartupCapture = false, com
         views.push(this);
       }
       setBounds(value) { this.bounds = value; }
+      setBackgroundColor(color) { this.background = color; }
       setVisible(value) { this.visible = value; }
     },
     getSettings: () => settings,
@@ -181,6 +182,21 @@ test('browser context menus validate links and edit the browser page without inv
   wc.destroyed = true;
   item('menu.edit.copy').click();
   assert.equal(copies, 1);
+});
+
+test('Browser uses the latest theme before attachment and restores the page background after capture', async t => {
+  const { THEME_PRESETS } = await import('../../js/theme-registry.mjs');
+  const h = harness(t, { themePreset: THEME_PRESETS[1] });
+  const dark = THEME_PRESETS[0];
+  await h.controller.updateTheme(dark);
+  h.prepare();
+  const [view] = h.views;
+  assert.equal(view.backgroundAtAttach, dark.windowBackground);
+  view.webContents.emit('dom-ready');
+  assert.equal(view.background, dark.windowBackground);
+  await h.invoke('navigate', 'https://example.com/');
+  view.webContents.emit('dom-ready');
+  assert.equal(view.background, 'white');
 });
 
 test('Browser scrollbars follow theme changes and navigation with overridable, replaced styles', async t => {

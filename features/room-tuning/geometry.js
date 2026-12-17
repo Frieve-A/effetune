@@ -82,7 +82,7 @@ export function makeGeometrySolid(solid) {
         const u=unit(sub(translate(add(frameOrigin,frameU)),originWorld));
         const v=unit(sub(translate(add(frameOrigin,frameV)),originWorld));
         const normal=unit(cross(u,v));
-        faces.push({id:solid.id+'/'+id,solidId:solid.id,vertices:world,frame:{origin:originWorld,u,v,normal},normal,offset:dot(normal,world[0])});
+        faces.push({id:solid.id+'/'+id,solidId:solid.id,objectId:solid.objectId,vertices:world,frame:{origin:originWorld,u,v,normal},normal,offset:dot(normal,world[0])});
     }
     const cut=(p,except)=>tops.reduce((poly,t)=>t===except?poly:clip(poly,t.normal,t.offset),p);
     for(const triangle of triangles) {
@@ -169,18 +169,35 @@ function mergeConvex(faces) {
 export function resolveGeometry(solids) {
     prepared.delete(solids);
     const all=shapes(solids).flatMap(s=>s.faces);
+    // Furniture parts only cut polygons that reach their bounding box. Extending every
+    // leg's planes through the whole room would multiply unrelated reflection paths.
+    const parts=shapes(solids).filter(s=>s.solid.objectId).map(({faces})=>{
+        const vertices=faces.flatMap(f=>f.vertices);
+        const limits=['x','y','z'].map(axis=>{
+            const values=vertices.map(p=>p[axis]);
+            return {axis,min:Math.min(...values)-EPS,max:Math.max(...values)+EPS};
+        });
+        return {faces,overlaps:poly=>limits.every(({axis,min,max})=>
+            poly.some(v=>v[axis]>=min)&&poly.some(v=>v[axis]<=max))};
+    });
     const planes=[];
-    for(const f of all) if(!planes.some(p=>norm(cross(p.normal,f.normal))<EPS &&
+    for(const f of all) if(!f.objectId && !planes.some(p=>norm(cross(p.normal,f.normal))<EPS &&
         Math.abs(dot(p.normal,f.vertices[0])-p.offset)<EPS)) planes.push(f);
     const faces=[];
     for(let index=0;index<all.length;index++) {
         const f=all[index];
         let fragments=[f.vertices];
-        for(const p of planes) fragments=fragments.flatMap(poly=>{
+        const split=(poly,p)=>{
             const ds=poly.map(v=>dot(p.normal,v)-p.offset);
             return Math.min(...ds)<-EPS && Math.max(...ds)>EPS
                 ? [clip(poly,p.normal,p.offset),clip(poly,scale(p.normal,-1),-p.offset)] : [poly];
-        });
+        };
+        for(const p of planes) fragments=fragments.flatMap(poly=>split(poly,p));
+        for(const part of parts){
+            if(!part.overlaps(f.vertices)||part.faces[0].solidId===f.solidId)continue;
+            fragments=fragments.flatMap(poly=>part.overlaps(poly)?
+                part.faces.reduce((pieces,p)=>pieces.flatMap(piece=>split(piece,p)),[poly]):[poly]);
+        }
         for(let poly of fragments) {
             if(poly.length<3) continue;
             const m=measure(poly);
@@ -230,6 +247,8 @@ export function resolveGeometry(solids) {
 // recess even if every corner is in air. Clip actual air-boundary polygons to
 // its open interior; contact with a supporting face has zero penetration.
 export function volumeInAir(solids,geometry,faces) {
+    if(faces[0]?.part)return [...new Set(faces.map(f=>f.part))].every(part=>
+        volumeInAir(solids,geometry,part));
     const vertices=faces.flatMap(f=>f.vertices),center=scale(vertices.reduce(add,vec()),1/vertices.length);
     if(vertices.some(p=>!containsAir(solids,add(p,scale(sub(center,p),1e-5))))) return false;
     const planes=faces.map(f=>({normal:f.normal,offset:dot(f.normal,f.vertices[0])-4*EPS}));

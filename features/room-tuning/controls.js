@@ -21,6 +21,36 @@ export function button(key, activate, options = {}) {
     return node;
 }
 
+let tabObserver;
+export function setTabs(nav, buttons) {
+    for (const tab of buttons) {
+        const text = tab.lastChild;
+        const words = text.data.split(' ');
+        if (words.length < 2) continue;
+        const split = Math.floor(words.length / 2);
+        text.data = words.slice(0, split).join(' ') + ' ';
+        tab.append(element('span', words.slice(split).join(' '), 'tab-end'));
+    }
+    tabObserver ??= new ResizeObserver(entries => requestAnimationFrame(() => {
+        const range = document.createRange();
+        for (const { target } of entries) {
+            if (!target.clientWidth) continue;
+            // Measure the single-line layout even when the previous width required two lines.
+            target.classList.remove('two-lines');
+            const wrap = Array.from(target.children).some(tab => {
+                range.selectNodeContents(tab);
+                const style = getComputedStyle(tab);
+                const available = tab.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                return Math.round(range.getBoundingClientRect().width) > available;
+            });
+            target.classList.toggle('two-lines', wrap);
+        }
+    }));
+    tabObserver.unobserve(nav);
+    nav.replaceChildren(...buttons);
+    tabObserver.observe(nav);
+}
+
 export function infoTip(content, name='infoTip') {
     const wrapper=element('span',null,'info-tip');
     const panel=element('div',null,'info-tip-panel');

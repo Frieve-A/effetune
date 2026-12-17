@@ -25,8 +25,8 @@ function loadMediabunny() {
   return mediabunnyPromise;
 }
 
-function createFlacEncoder({ onData, onError, load = loadMediabunny }) {
-  return createLiveFlacEncoder({ onData: bytes => onData(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)), onError, load });
+function createFlacEncoder({ onData, onError, sampleRate, bitDepth, load = loadMediabunny }) {
+  return createLiveFlacEncoder({ onData: bytes => onData(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)), onError, load, sampleRate, bitDepth });
 }
 
 // Writes the same PCM as an endless RIFF/WAVE stream: a header with unknown (0xFFFFFFFF) sizes followed by raw
@@ -61,9 +61,9 @@ function createEncoder({ contentType, ...options }) {
 }
 
 class LiveStream extends EventEmitter {
-  constructor(server, contentType) {
+  constructor(server, contentType, sampleRate, bitDepth) {
     super();
-    this.server = server; this.contentType = contentType;
+    Object.assign(this, { server, contentType, sampleRate, bitDepth });
     this.token = crypto.randomBytes(16).toString('hex');
     this.connection = null; this.closed = false;
   }
@@ -114,7 +114,7 @@ class LiveStream extends EventEmitter {
     }
     let encoder;
     try {
-      encoder = await this.server.encoderFactory({ contentType: this.contentType, onData: data => this.send(connection, data), onError: error => { this.server.onDiagnostic('encoder-error', error); this.drop(connection, true); } });
+      encoder = await this.server.encoderFactory({ contentType: this.contentType, sampleRate: this.sampleRate, bitDepth: this.bitDepth, onData: data => this.send(connection, data), onError: error => { this.server.onDiagnostic('encoder-error', error); this.drop(connection, true); } });
     } catch (error) {
       this.server.onDiagnostic('encoder-unavailable', error);
       this.drop(connection, false); return;
@@ -153,7 +153,7 @@ class LiveStream extends EventEmitter {
     this.emit('feedback', { ...request, receivedAt: now,
       routeRevision: source?.revision ?? null,
       transportMs: packet ? sampledAt - packet.writtenAt : null,
-      ingressMs: source ? packet.writtenAt - tapAt - source.delayFrames * 1000 / SAMPLE_RATE : null,
+      ingressMs: source ? packet.writtenAt - tapAt - source.delayFrames * 1000 / this.sampleRate : null,
       uncertaintyMs: elapsed / 2 + (source?.uncertaintyMs ?? 0)
     });
     return {};
@@ -202,8 +202,8 @@ class LiveStreamServer extends EventEmitter {
     const server = this.server; this.server = null;
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
   }
-  createStream({ contentType = 'audio/flac' } = {}) {
-    const stream = new LiveStream(this, contentType);
+  createStream({ contentType = 'audio/flac', sampleRate = SAMPLE_RATE, bitDepth = 16 } = {}) {
+    const stream = new LiveStream(this, contentType, sampleRate, bitDepth);
     this.streams.set(stream.token, stream);
     return stream;
   }
@@ -220,6 +220,10 @@ class LiveStreamServer extends EventEmitter {
     const pcm = stream.contentType !== WAV_MIME_TYPE && req.headers.accept === LIVE_PCM_TYPE;
     // No Content-Length and no chunked encoding: the body runs until the connection closes (Range requests are ignored).
     res.useChunkedEncodingByDefault = false; res.sendDate = false;
+    if (pcm && (stream.sampleRate !== SAMPLE_RATE || stream.bitDepth !== 16)) {
+      if (req.headers['x-effetune-live-format'] !== 'variable') { res.writeHead(406); res.end(); return; }
+      res.setHeader('X-EffeTune-Live-Format', `${stream.sampleRate}/${stream.bitDepth}`);
+    }
     res.setHeader('Content-Type', pcm ? LIVE_PCM_TYPE : stream.contentType);
     res.setHeader('contentFeatures.dlna.org', DLNA_FEATURES);
     res.setHeader('transferMode.dlna.org', 'Streaming');

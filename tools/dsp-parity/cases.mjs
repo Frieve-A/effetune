@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STIMULUS_IDS } from './stimuli.mjs';
+import { ALL_STIMULUS_IDS, STIMULUS_IDS } from './stimuli.mjs';
 
 export const DEFAULT_REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const DEFAULT_BLOCK_SIZE = 128;
@@ -323,7 +323,7 @@ export async function loadCaseMatrix(schema, schemaPath, options = {}) {
 }
 
 export function validateCase(testCase) {
-  if (!STIMULUS_IDS.includes(testCase.stimulus)) throw new Error(`Case ${testCase.id} has unknown stimulus ${testCase.stimulus}`);
+  if (!ALL_STIMULUS_IDS.includes(testCase.stimulus)) throw new Error(`Case ${testCase.id} has unknown stimulus ${testCase.stimulus}`);
   for (const key of ['sampleRate', 'frames', 'channels', 'blockSize']) {
     if (!Number.isInteger(testCase[key]) || testCase[key] <= 0) throw new Error(`Case ${testCase.id} has invalid ${key}: ${testCase[key]}`);
   }

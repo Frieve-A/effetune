@@ -13,6 +13,9 @@ export const STIMULUS_IDS = Object.freeze([
   'step'
 ]);
 
+// Explicit rhythmic cases only. Keep the default eight stimuli unchanged.
+export const ALL_STIMULUS_IDS = Object.freeze([...STIMULUS_IDS, 'swingBeat']);
+
 export class XorShift64 {
   constructor(seed = DEFAULT_NOISE_SEED) {
     const normalized = BigInt(seed) & MASK_64;
@@ -57,6 +60,32 @@ function fillChannel(output, channel, frames, valueAt) {
   }
 }
 
+// Match the 120 BPM percussion pattern used by the native beat tracker tests.
+function fillSwingBeat(samples, rate) {
+  let seed = 0x1234567;
+  const noise = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2147483648 - 1;
+  };
+  for (let eighth = 0; ; eighth++) {
+    const first = Math.round(eighth * 0.25 * rate);
+    if (first >= samples.length) break;
+    const add = (duration, voice) => {
+      const count = Math.min(Math.round(duration * rate), samples.length - first);
+      for (let i = 0; i < count; i++) samples[first + i] += voice(i / rate);
+    };
+    add(0.04, t => 0.12 * noise() * Math.exp(-t / 0.012));
+    if (eighth % 2) continue;
+    add(0.3, t => 0.7 * Math.sin(2 * Math.PI * (50 * t + 1.8 * (1 - Math.exp(-t / 0.03)))) *
+      Math.exp(-t / 0.12));
+    if (eighth % 4 === 2) add(0.2, t => 0.35 * noise() * Math.exp(-t / 0.05));
+  }
+  // Keep a quiet signal between hits so silence detection does not reset tracking.
+  for (let i = 0; i < samples.length; i++) {
+    samples[i] += Math.fround(0.01 * ((i % 240) / 120 - 1));
+  }
+}
+
 export function generateStimulus({
   id,
   sampleRate = 48000,
@@ -65,8 +94,8 @@ export function generateStimulus({
   caseIndex = 0,
   seed = noiseSeedForCase(caseIndex)
 }) {
-  if (!STIMULUS_IDS.includes(id)) {
-    throw new Error(`Unknown DSP parity stimulus "${id}". Expected one of: ${STIMULUS_IDS.join(', ')}`);
+  if (!ALL_STIMULUS_IDS.includes(id)) {
+    throw new Error(`Unknown DSP parity stimulus "${id}". Expected one of: ${ALL_STIMULUS_IDS.join(', ')}`);
   }
   assertPositiveInteger('sampleRate', sampleRate);
   assertPositiveInteger('frames', frames);
@@ -78,6 +107,14 @@ export function generateStimulus({
   const minusThreeDb = 10 ** (-3 / 20);
 
   if (id === 'silence') return output;
+
+  if (id === 'swingBeat') {
+    fillSwingBeat(output.subarray(0, frames), sampleRate);
+    for (let channel = 1; channel < channels; channel++) {
+      output.copyWithin(channel * frames, 0, frames);
+    }
+    return output;
+  }
 
   if (id === 'imp') {
     for (let channel = 0; channel < channels; channel++) {

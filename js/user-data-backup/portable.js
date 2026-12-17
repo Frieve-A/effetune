@@ -3,6 +3,7 @@ import { sha256IrBytes } from '../ir-library/ir-library-id.js';
 import { IR_LIBRARY_MAX_ORIGINAL_BYTES } from '../ir-library/ir-library-limits.js';
 import { numberedIrOriginalNames } from '../ir-library/ir-library-name.js';
 import { validateLayout } from '../visualizer/visualizer-model.js';
+import { measurementKind } from '../../features/measurement/measurement-model.js';
 
 export const KINDS = ['pipeline', 'plugin', 'visualizer', 'ir', 'measurement'];
 export const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
@@ -53,7 +54,7 @@ export function references(item) {
     };
     for (const { name, params } of pluginParameters(item)) {
         if (!record(params)) throw new Error('This preset contains invalid effect settings.');
-        if (name === 'IR Reverb') add('ir', params, 'ir');
+        if (name === 'IR Reverb' || name === 'Room Tuning Reverb') add('ir', params, 'ir');
         if (name === 'Room EQ') {
             if (Array.isArray(params.ms)) {
                 params.ms.forEach((_, index) => add('measurement', params.ms, index,
@@ -169,7 +170,7 @@ export function decodeFloat32(bytes) {
 const FLOAT32_ENCODING = 'float32le';
 
 function* legacyMeasurementPayloads(data) {
-    if (data.measurement.speakerModel !== undefined) {
+    if (measurementKind(data.measurement) === 'distortion') {
         yield { target: data.measurement, key: 'speakerModel', model: true };
     }
     for (const target of data.impulseResponses) yield { target, key: 'data', model: false };
@@ -187,10 +188,11 @@ export function* measurementPayloads(data, format = 'raw') {
     if (data.impulseResponses.some(response => !isSamples(response?.data))) {
         throw new Error('The measurement impulse response is missing.');
     }
+    const distortion = measurementKind(data.measurement) === 'distortion';
     function* visit(target) {
         for (const [key, value] of Object.entries(target)) {
             if (value === undefined) continue;
-            const model = target === data.measurement && key === 'speakerModel';
+            const model = distortion && target === data.measurement && key === 'speakerModel';
             if (model || isSamples(value)) yield { target, key, model };
             else if (value !== null && typeof value === 'object') yield* visit(value);
         }

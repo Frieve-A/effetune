@@ -107,8 +107,9 @@ export async function createPipelineModels(preset, manager, sampleRate = 48000) 
             applySerializedState(plugin, state);
             const parameters = plugin.getParameters({ sampleRate, outputChannelCount: 2, commitSampleRate: true });
             const prepared = typeof plugin.createOfflineDspState === 'function'
-                ? await plugin.createOfflineDspState({ sampleRate, outputChannelCount: 2 }) : null;
-            if (plugin.externalAssetInfo?.missing || (plugin.externalAssetInfo?.ids?.length && !prepared?.assets?.size)) {
+                ? await plugin.createOfflineDspState({ sampleRate, outputChannelCount: 2, extensionPlayback: true }) : null;
+            const asset = plugin.externalAssetInfo;
+            if (!prepared?.dryOnly && (asset?.missing || (asset?.ids?.length && !prepared?.assets?.size))) {
                 throw new Error('An impulse response is missing. Import its file in IR Reverb, then load this preset again.');
             }
             if (prepared?.assets) {

@@ -23,6 +23,20 @@ Set **Output Device Channels** to match your output device: **6** for 5.1 or **8
 
 For a multichannel system, select **All Channels** to measure all outputs together, or select individual **Output Channel** entries to measure them one at a time. Under **Advanced Settings**, choose **Off**, **Same for All Channels**, or **Per Channel** for sweep bandwidth. With **Per Channel**, use **Channel to Configure** to set each selected output channel's frequency range. During level adjustment, **Channel Mode** starts at **Automatic Rotation**; select a specific test-signal channel or **Manual** when needed.
 
+### Matching Speaker Levels and Arrival Times
+
+To match speaker levels and arrival times at the listening position, select each output you want to align under **Output Channel** and measure them in a single run. For a subwoofer, set **Sweep Bandwidth** to **Per Channel** and use the range it plays. If you need to measure again, repeat the full set to keep the timing comparable.
+
+Under **Correction** in the results, click **Copy MultiChannel Panel Settings**. Click an empty area of the **Effect Pipeline** and paste with Ctrl+V (⌘V on Mac). Place the new **MultiChannel Panel** after effects that route channels, such as Bass Management. If you are replacing a previous alignment, remove its MultiChannel Panel. The settings lower louder channels and delay earlier arrivals, using the quietest channel and the latest arrival as the references.
+
+Delay settings need at least one measurement point with timing information for every selected channel. If timing is unavailable, the copied settings omit delay. To include delay settings, measure again in the desktop app. If your browser lists the system default under **Audio Output Device**, you can also set the device you want to use as the operating system's default output, then choose that option and measure again.
+
+The copy also checks relative polarity using the first full-range channel with a usable saved impulse response at every measurement point as the reference. It compares the first 2 ms after each channel’s sound arrives in the 500 Hz to 4 kHz band. A channel is set to invert only if the correlation is −0.8 or lower at every point. A single point is enough. Subwoofers and channels with missing or inconclusive waveforms keep their original polarity.
+
+If the copied settings invert any channels, the notification lists them. Use **Ø** in **MultiChannel Panel** to review or change each channel’s polarity. The result can reflect speaker design and room acoustics as well as wiring.
+
+You can import a multichannel impulse response WAV or a measurement JSON that preserves timing information. To confirm the alignment, see [Measuring with the Effect Pipeline](#measuring-with-the-effect-pipeline).
+
 ## Importing an Impulse Response
 
 If you already have an impulse-response WAV file, choose **Import** and select it. EffeTune saves each WAV channel as a measurement result that can be used in **Room EQ** and other measurement-based features.
@@ -73,6 +87,23 @@ For an accurate result, the microphone should hear nothing but the test signal, 
 
 **Using the result.** Add Distortion Correction at the end of the Effect Pipeline and choose the saved measurement in its **Measurement** list. Or click **Copy Distortion Correction settings**, click an empty area of the Effect Pipeline and paste (Ctrl+V).
 
+## Measuring Vibration
+
+Use your phone’s motion sensor to find which frequencies make a surface vibrate. Put the phone on a speaker cabinet to measure cabinet vibration, or on a shelf to see how much vibration reaches it. To check whether isolation pads or other damping material help, measure before and after fitting them.
+
+1. Place the phone flat and steady. Silence notifications that vibrate. For both measurements, use the same phone, app or browser, position, orientation, case, and playback volume.
+2. Open **Acoustic Measurement**, choose **+ New Measurement**, then choose **Measure vibration**. Record on the Android or iOS app or in the [phone’s web browser over HTTPS](https://effetune.frieve.com/features/measurement/measurement.html#vibration). The Android app can detect smaller vibrations than the browser.
+3. In **Play the test tones**, select a device in **Audio Output Device** on Android or where the menu appears. On iOS, tap **Choose output**. Select a channel that can reproduce bass. The test uses 26 frequencies from 20 to 395 Hz, stepping down from 395 Hz and then back up. Start quietly and stay below your usual listening level, even if the lowest tones are hard to hear. The tones bypass the effect pipeline.
+
+   Use external speakers for measurement because the phone’s own speaker shakes the sensor directly. Connect your phone to external audio equipment, or play the tones from EffeTune on your computer and record on your phone. Scan the computer’s QR code to open the web measurement page on the phone.
+4. Start the test tones, then start recording on the phone. Recording takes about 94 seconds. Leave the phone still until it ends. Save the result to compare it with another measurement. If you played the tones on a different device, stop them there when the recording ends.
+
+During recording, the live **Vibration (dB)** graph shows how the overall vibration level changes over time. As in the results, 0 dB corresponds to 1 m/s². Watch for jumps in the level if the phone is bumped or something else shakes the surface.
+
+The range you can measure depends on your phone’s sensor sensitivity, especially at higher frequencies.
+
+Keep a copy of each result by exporting it as JSON from **Measurement Details**. Import the files into **Acoustic Measurement** on your computer to view and compare them there.
+
 ## Reading and Exporting Results
 
 Results of a frequency-response measurement have five tabs; results of a speaker distortion measurement have six: **Distortion**, **Diagnosis**, **Single Tones**, **Harmonics**, **Level & Noise**, and **Measurement Details**. Frequency averages can include several points or outputs; the impulse, distortion, and waterfall tabs select one saved point and output. When switching from an average, the last valid individual selection is restored, or the first available record is selected. Returning to frequency response restores its selection. A measurement with all outputs playing together describes their combined response.
@@ -95,6 +126,17 @@ New measurements use an exponential sine sweep (ESS). Start with a low output le
 **Clock difference between the output and input devices.** When playback and recording use different audio devices, their clocks can run at slightly different speeds, so the recording comes out a tiny fraction longer or shorter than what was played. When **Synchronous Averaging** is 2 or more, EffeTune measures this difference from the spacing of the repeated sweeps and resamples the recording onto the playback timing before analysis. A [speaker distortion measurement](#measuring-speaker-distortion) does the same with its repeated test signal. With a single sweep there is nothing to compare, so the difference cannot be measured and is not corrected.
 
 To simulate the active pipeline's frequency, phase, group delay, impulse response, distortion, and decay—including up to four selected outputs and optional saved speaker responses—see the [Pipeline Analyzer guide](pipeline-analyzer.md). Use [Measuring with the Effect Pipeline](#measuring-with-the-effect-pipeline) to confirm the result with a microphone.
+
+### Reading Vibration Results
+
+The **Vibration** graph shows vibration level by frequency. Its vertical axis is in dB, with 1 m/s² equal to 0 dB. The acceleration readings are uncalibrated. Use them to compare measurements made under the same conditions.
+
+- A point on the curve shows a measurable vibration. The thin line shows the detection limit at each frequency.
+- A ▼ at the detection limit means the vibration was too small to measure. A gap means the measurement could not provide a reliable reading at that frequency.
+
+In **Compare with**, choose the measurement you made before the change. The lower graph subtracts that measurement from the current one. Negative values mean less vibration. ▼ and ▲ show the minimum decrease or increase when one reading is below the detection limit. ○ means **No change** within the uncertainty of the readings. The summary counts the frequencies with a decrease, an increase, or no change and lists where vibration decreased.
+
+**No change** accounts for variation and noise within each measurement. Placing the phone again can cause a larger difference. To estimate how much, repeat a measurement under the same conditions, lifting and replacing the phone between runs.
 
 ### Reading the Distortion Diagnosis
 

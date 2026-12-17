@@ -2,44 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { loadFirPlugin, repoRoot } from '../helpers/fir-plugin-test-utils.mjs';
 import {
   prepareCrosstalkPlant,
   validateCrosstalkSources
 } from '../../js/crosstalk-cancellation/design-core.js';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-
-function elementStub() {
-  return {
-    addEventListener() {}, appendChild() {}, append() {}, remove() {}, replaceChildren() {},
-    setAttribute() {}, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
-    style: { setProperty() {} }, children: [], dataset: {}, options: [], value: '',
-    querySelector() { return null; }, querySelectorAll() { return []; }
-  };
-}
-
-async function loadPlugin() {
-  const document = {
-    body: elementStub(), documentElement: elementStub(), visibilityState: 'visible',
-    createElement: elementStub, getElementById() { return null; }, querySelector() { return null; },
-    querySelectorAll() { return []; }, addEventListener() {}, removeEventListener() {}
-  };
-  const sandbox = {
-    window: {}, document, console, structuredClone,
-    MutationObserver: class { observe() {} disconnect() {} },
-    IntersectionObserver: class { observe() {} disconnect() {} },
-    performance: { now: () => 0 }, requestAnimationFrame: () => 0, cancelAnimationFrame() {},
-    setTimeout, clearTimeout, setInterval, clearInterval
-  };
-  sandbox.window.window = sandbox.window;
-  sandbox.window.document = document;
-  const context = vm.createContext(sandbox);
-  for (const file of ['plugins/plugin-base.js', 'plugins/spatial/crosstalk_cancellation.js']) {
-    vm.runInContext(await fs.readFile(path.join(repoRoot, file), 'utf8'), context, { filename: file });
-  }
-  return context.window.CrosstalkCancellationPlugin;
+function loadPlugin() {
+  return loadFirPlugin('spatial/crosstalk_cancellation', 'CrosstalkCancellationPlugin');
 }
 
 function designResult(config, payload = new ArrayBuffer(64)) {

@@ -32,6 +32,15 @@ test('Note sources request chord/key analysis only when their current display ne
         const initial = check(notes, false);
         notes.params.ck = true;
         const enabled = check(notes, true);
+        const staff = createItem('live-staff', 'staff');
+        assert.equal(staff.params.spelling, 'auto');
+        assert.equal(check(staff, true), enabled);
+        staff.params.spelling = 'signature';
+        assert.equal(check(staff, true), enabled);
+        staff.params.spelling = 'flat';
+        check(staff, false);
+        staff.params.chordLane = true;
+        check(staff, true);
         assert.notEqual(enabled, initial, 'Enabling analysis changes the source configuration');
         notes.params.ck = false;
         assert.notEqual(check(notes, false), enabled, 'Disabling analysis stops requesting the detector');
@@ -112,6 +121,19 @@ test('Prefer MIDI displays analyze audio while an open live MIDI input is silent
         assert.equal(published.at(-1).length, 0, 'A live performance replaces the audio analysis');
         live.apply({ status: 0x89, data1: 36, data2: 0, seconds: 1.1 });
 
+        const staff = createItem('live-staff', 'staff');
+        sources.setLayout({ items: [staff] });
+        assert.equal(published.at(-1).length, 0, 'Automatic spelling alone keeps MIDI playback analysis-free');
+        for (const spelling of ['auto', 'signature', 'flat']) {
+            staff.params.spelling = spelling;
+            staff.params.chordLane = spelling === 'flat';
+            sources.setLayout({ items: [staff, createItem('key', 'key')] });
+            assert.equal(sources.getFrame('staff').sourceKind, 'midi');
+            assert.equal(published.at(-1).length, 1);
+            assert.equal(sources.itemKeys.get('staff'), sources.itemKeys.get('key'));
+        }
+        sources.setLayout({ items: types.map(type => createItem(type, type)) });
+
         position = 10;
         assert.equal(sources.getFrame('notes').sourceKind, 'midi', 'The recent note trail keeps MIDI shown');
         position = 12;
@@ -154,8 +176,10 @@ test('Oscilloscope shares captures by trigger settings while display edits stay 
         subscriptions.get(source.tapId).callback({ snapshot });
         assert.equal(sources.getFrame('a'), snapshot);
         assert.equal(sources.getFrame('b'), snapshot);
+        const publications = published.length;
         sources.setLayout({ items: [{ ...first, params: { ...first.params,
             dl: -48, vo: 0.5, showAxes: true } }] });
+        assert.equal(published.length, publications, 'Display-only edits leave audio taps untouched');
         assert.equal(published.at(-1)[0].tapId, source.tapId);
         sources.setLayout({ items: [{ ...first, params: { ...first.params, tm: 'Normal' } }] });
         assert.notEqual(published.at(-1)[0].tapId, source.tapId);

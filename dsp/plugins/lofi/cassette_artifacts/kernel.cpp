@@ -73,15 +73,14 @@ constexpr double kCapstanSpeedPerPercent = 0.00905396;
 constexpr double kHubSpeedPerPercent = 0.00543237;
 constexpr double kFlutterSpeedPerPercent = 0.00633777;
 constexpr int kTransportIntegrationPoints = 1024;
-constexpr double kTransportBaseSeconds = 0.0035;
+constexpr double kTransportBaseSeconds = 0.010;
 // Ring sizing, CAL.TRANSPORT. Every term the delay line holds scales with the
 // host rate, so the length is chosen per rate in prepare(); kRingMaxLength is
-// this kernel's fixed capacity and kRingMinLength holds every rate up to
-// 192 kHz at the 2048 the shipped goldens were generated against.
-constexpr double kTransportPeakDeviationSeconds = 0.002861;
+// sized for 384 kHz. The measured excursion scales linearly with Wow/Flutter.
+constexpr double kTransportPeakDeviationSeconds = 3.0 * 0.002861;
 constexpr double kRingMarginSamples = 4.0;
 constexpr std::int32_t kRingMinLength = 2048;
-constexpr std::int32_t kRingMaxLength = 4096;
+constexpr std::int32_t kRingMaxLength = 8192;
 
 constexpr double kOsH1 = 0.31238803284111993;
 constexpr double kOsH3 = -0.089587837502923581;
@@ -349,7 +348,7 @@ double unsignedOf(std::int32_t state) noexcept {
 
 // Transport ring length for a host rate, mirroring the ring block of
 // plugins/lofi/cassette_artifacts.js expression for expression: the base
-// delay, the calibrated wf = 1 % peak excursion, the worst-case azimuth
+// delay, the calibrated wf = 3 % peak excursion, the worst-case azimuth
 // half-lag and the interpolator margin, rounded up to a power of two,
 // floored at kRingMinLength and capped at this kernel's capacity.
 std::int32_t transportRingLength(double sample_rate) noexcept {
@@ -560,7 +559,7 @@ public:
     // A read that is too deep runs off the far end of the ring: the same
     // interpolator reaches readFloor - 1, so the longest total delay has to
     // stay inside the ring. Both are safety nets: transportRingLength() sizes
-    // the ring per rate to hold the calibrated wf = 1 % peak with the azimuth
+    // the ring per rate to hold the calibrated wf = 3 % peak with the azimuth
     // lag and this margin already in it, so at every rate the application
     // offers the first limit is the binding one and neither engages on a
     // calibrated trajectory. What is left for them to catch is the flutter

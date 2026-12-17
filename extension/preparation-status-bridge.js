@@ -40,6 +40,11 @@ export function mirrorPreparationStatus(plugin, getStatuses) {
   const setStatus = plugin._setStatus.bind(plugin);
   const currentStatus = () => plugin._requestedAssetDefinition ? null : getStatuses()?.find(item =>
     item.id === plugin.id && item.settings === settingsKey(plugin));
+  // Playback-only assets need no local preparation in the editor.
+  if (plugin.setPreparationStatusSource) {
+    refreshers.set(plugin, plugin.setPreparationStatusSource(currentStatus));
+    return;
+  }
   // The editor owns preparation for its graph, but only the audio host can
   // confirm asset activation. Its operation revisions belong to another instance.
   plugin._setStatus = (message, state = '') => {

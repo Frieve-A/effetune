@@ -42,18 +42,18 @@ final class NetworkOutput implements AutoCloseable {
         volatile int latency = -1;
         volatile boolean measureAgain;
         volatile boolean finished;
-        private short[] ring;
-        private final short[] block = new short[4096];
+        private int[] ring;
+        private final int[] block = new int[4096];
         private int cursor, applied, desired, fade;
         private long inputFrame;
         private record Timing(long start, int length, double tap, long revision) {}
         private final ArrayDeque<Timing> history = new ArrayDeque<>();
         Session(Device device, NetworkStreamServer.Stream stream) { this.device = device; this.stream = stream; }
 
-        void write(short[] pcm, int frames, int delay, double tapMs, long revision) {
-            if (ring == null) ring = new short[(8 * RATE + 1) * 2];
+        void write(int[] pcm, int frames, int delay, double tapMs, long revision) {
+            if (ring == null) ring = new int[(8 * stream.rate + 1) * 2];
             history.addLast(new Timing(inputFrame, frames, tapMs, revision));
-            while (history.getFirst().start() + history.getFirst().length() <= inputFrame - 8L * RATE)
+            while (history.getFirst().start() + history.getFirst().length() <= inputFrame - 8L * stream.rate)
                 history.removeFirst();
             if (delay == 0 && applied == 0 && fade == 0) {
                 int samples = frames * 2, first = Math.min(samples, ring.length - cursor);
@@ -74,7 +74,7 @@ final class NetworkOutput implements AutoCloseable {
                 int old = (cursor - 2 * applied + length) % length;
                 if (fade > 0) fade--;
                 for (int ch = 0; ch < 2; ch++)
-                    block[offset + ch] = (short) ((ring[next + ch] * (256 - fade) + ring[old + ch] * fade) / 256);
+                    block[offset + ch] = ((ring[next + ch] * (256 - fade) + ring[old + ch] * fade) / 256);
                 if (fade == 0) applied = desired;
                 cursor += 2;
                 if (cursor == length) cursor = 0;
@@ -86,7 +86,7 @@ final class NetworkOutput implements AutoCloseable {
                     if (timing.start() >= source + frames) break;
                     if (timing.start() + timing.length() <= source) continue;
                     if (timing.start() <= source) {
-                        sourceMs = timing.tap() + (source - timing.start()) * 1000.0 / RATE;
+                        sourceMs = timing.tap() + (source - timing.start()) * 1000.0 / stream.rate;
                         sourceRevision = timing.revision();
                     } else if (sourceRevision != timing.revision() || !Double.isFinite(timing.tap())) {
                         sourceMs = Double.NaN; break;
@@ -100,6 +100,7 @@ final class NetworkOutput implements AutoCloseable {
 
     private final Context context;
     private final Handler control;
+    private final Runnable packetTick = this::drainPackets;
     private final SharedPreferences prefs;
     private final BiConsumer<String, JSONObject> send;
     private final Runnable foregroundChanged;
@@ -108,7 +109,7 @@ final class NetworkOutput implements AutoCloseable {
     private final Map<String, Session> sessions = new HashMap<>();
     private final Map<String, String> failures = new HashMap<>();
     private final Map<String, Long> retry = new HashMap<>();
-    private final short[] packet = new short[4096], quiet = new short[4096];
+    private final int[] packet = new int[4096], quiet = new int[4096];
     private final long[] indices = new long[4];
     private final double[] timing = new double[4];
     private CastSender.Discovery cast;
@@ -117,13 +118,15 @@ final class NetworkOutput implements AutoCloseable {
     private NativeEngine engine;
     private boolean enabled, picker, local = true, paused, activeReceive, attached, closed, forceReport;
     private boolean lastLocal = true, lastEnabled, parallel, delayPending;
+    private int selectedRate = RATE, selectedBits = 16, rate = RATE, bits = 16;
     private int localTrim, localMs, syncMs, syncRevision, localPathMs, physicalMs;
     private int appliedMs, delayId;
     private long previousPlanRevision = -1;
+    private long reportedTelemetryRoute = -1;
     private long generation, reportRevision = -1, routeRevision = -1, lastPacket, silenceAt, resyncUntil;
     private boolean marker, reachable;
     private long epoch = -1;
-    private short lastLeft, lastRight;
+    private int lastLeft, lastRight;
     private boolean concealing;
     private JSONArray targets = new JSONArray();
     private JSONObject snapshot;
@@ -154,8 +157,14 @@ final class NetworkOutput implements AutoCloseable {
         if (trim < -2000 || trim > 2000) throw new IllegalArgumentException("Invalid local trim");
         boolean nextEnabled = patch.has("enabled") ? patch.getBoolean("enabled") : enabled;
         boolean nextLocal = patch.has("localEnabled") ? patch.getBoolean("localEnabled") : local;
+        int nextRate = patch.has("sampleRate") ? patch.getInt("sampleRate") : selectedRate;
+        int nextBits = patch.has("bitDepth") ? patch.getInt("bitDepth") : selectedBits;
+        if ((nextRate != 0 && supportedRate(nextRate) != nextRate) || (nextBits != 16 && nextBits != 24))
+            throw new IllegalArgumentException("Invalid DLNA format");
+        selectedRate = nextRate;
+        selectedBits = nextBits;
         if (save) prefs.edit().putString("networkOutput", object("enabled", nextEnabled, "localEnabled", nextLocal,
-                "localTrimMs", trim, "targets", clean).toString()).apply();
+                "sampleRate", selectedRate, "bitDepth", selectedBits, "localTrimMs", trim, "targets", clean).toString()).apply();
         enabled = nextEnabled; local = nextLocal; localTrim = trim; targets = clean;
     }
 
@@ -206,7 +215,7 @@ final class NetworkOutput implements AutoCloseable {
                 break;
             }
             case "setSendPaused":
-                paused = args.getBoolean("paused"); require(owner.setNetworkOutput(attached, paused)); break;
+                paused = args.getBoolean("paused"); require(owner.setNetworkOutput(attached, paused, rate, bits)); break;
             case "updateRoute":
                 // Path lengths and packet clock anchors are already available inside the service.
                 double outputMs = args.optDouble("physicalOutputMs", -1);
@@ -266,7 +275,7 @@ final class NetworkOutput implements AutoCloseable {
             try {
                 if (server == null) server = new NetworkStreamServer();
                 Session s = new Session(device, server.new Stream(device.address(),
-                        device.type().equals("cast") ? "audio/wav" : "audio/flac"));
+                        device.type().equals("cast") ? "audio/wav" : "audio/flac", rate, bits));
                 sessions.put(id, s); failures.remove(id);
                 workers.execute(() -> play(s));
             } catch (Exception error) { failed(id, "startFailed", error); }
@@ -288,7 +297,7 @@ final class NetworkOutput implements AutoCloseable {
         @Override public void lost(String id) {
             devices.remove(id);
             Session s = sessions.get(id);
-            if (s != null) { failures.put(id, "offline"); s.stream.close(); }
+            if (s != null) { failures.putIfAbsent(id, "offline"); s.stream.close(); }
         }
     };
 
@@ -312,6 +321,12 @@ final class NetworkOutput implements AutoCloseable {
             s.stream.close();
             s.finished = true;
         });
+    }
+
+    // A latency change on the audio thread can advance the route after the pipeline
+    // edit was reported. Local playback otherwise skips reports until the next edit or track.
+    void observeTelemetryRoute(long revision) {
+        if (revision > reportedTelemetryRoute) forceReport = true;
     }
 
     void tick(NativeEngine owner, long revision, int[] outputStats, boolean secondBranch) {
@@ -338,34 +353,72 @@ final class NetworkOutput implements AutoCloseable {
         if (result < 0) throw new IllegalStateException("Native network command failed");
     }
 
+    private static int supportedRate(int requested) {
+        for (int value : new int[]{192000, 176400, 96000, 88200, 48000})
+            if (requested >= value) return value;
+        return RATE;
+    }
+
     private void update(NativeEngine owner, boolean tick) throws Exception {
         long now = SystemClock.elapsedRealtime();
         boolean allowed = Build.VERSION.SDK_INT < 37 ||
                 context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") == PackageManager.PERMISSION_GRANTED;
         if (owner != engine) {
-            engine = owner; attached = false; appliedMs = -1;
+            stopPacketReader();
+            engine = owner; appliedMs = -1;
             epoch = -1; lastLeft = lastRight = 0; concealing = false;
             if (generation > 0 || activeReceive) require(owner.setNetworkReceiveSession(activeReceive, generation));
             forceReport = true;
         }
+        boolean dlnaSelected = false;
+        for (int i = 0; i < targets.length(); i++) {
+            JSONObject target = targets.getJSONObject(i);
+            dlnaSelected |= target.getBoolean("enabled") && target.getString("type").equals("upnp");
+        }
+        int nextRate = !dlnaSelected ? RATE : selectedRate == 0 ? supportedRate(owner.getSampleRate()) : selectedRate;
+        int nextBits = dlnaSelected ? selectedBits : 16;
+        if (nextRate != rate || nextBits != bits) {
+            if (attached) require(engine.setNetworkOutput(false, paused, rate, bits));
+            stopPacketReader();
+            rate = nextRate;
+            bits = nextBits;
+            for (Session session : sessions.values()) session.stream.close();
+            retry.keySet().removeIf(id -> !"taken".equals(failures.get(id)));
+        }
         reconcile(allowed, now);
         boolean active = sending();
         if (active != attached) {
-            require(engine.setNetworkOutput(active, paused));
-            attached = active; lastPacket = silenceAt = now;
-            epoch = -1; lastLeft = lastRight = 0; concealing = false;
+            require(engine.setNetworkOutput(active, paused, rate, bits));
+            if (active) {
+                attached = true; lastPacket = silenceAt = now;
+                epoch = -1; lastLeft = lastRight = 0; concealing = false;
+                control.post(packetTick);
+            } else stopPacketReader();
         }
-        if (attached && tick) {
+        reportAndPlan(tick, active);
+    }
+
+    void stopPacketReader() {
+        control.removeCallbacks(packetTick);
+        attached = false;
+    }
+
+    private void drainPackets() {
+        // Eight 2048-frame credits last only 85 ms at 192 kHz. Schedule before waiting for audio-thread ACKs.
+        control.postDelayed(packetTick, 20);
+        try {
+            long now = SystemClock.elapsedRealtime();
             boolean received = false;
             for (int i = 0; i < 8 && engine.popNetworkPacket(packet, indices, timing); i++) {
+                now = SystemClock.elapsedRealtime();
                 try {
                     double tap = indices[2] == indices[3] && timing[2] > 0 ?
                             now + (timing[0] - timing[3]) * 1000.0 / timing[2] : Double.NaN;
                     if (concealing || (epoch >= 0 && indices[0] != epoch)) {
                         for (int f = 0; f < 128; f++) {
                             int gain = f + 1;
-                            packet[2 * f] = (short) ((lastLeft * (128 - gain) + packet[2 * f] * gain) / 128);
-                            packet[2 * f + 1] = (short) ((lastRight * (128 - gain) + packet[2 * f + 1] * gain) / 128);
+                            packet[2 * f] = ((lastLeft * (128 - gain) + packet[2 * f] * gain) / 128);
+                            packet[2 * f + 1] = ((lastRight * (128 - gain) + packet[2 * f + 1] * gain) / 128);
                         }
                     }
                     epoch = indices[0]; concealing = false;
@@ -376,24 +429,27 @@ final class NetworkOutput implements AutoCloseable {
             }
             if (received) lastPacket = silenceAt = now;
             else if (now - lastPacket >= 250) {
-                int count = (int) (Math.min(1000, now - silenceAt) * RATE / 1000);
+                int count = (int) (Math.min(1000, now - silenceAt) * rate / 1000);
                 silenceAt = now;
                 while (count > 0) {
                     int n = Math.min(count, quiet.length / 2);
                     if (!concealing) {
                         for (int f = 0; f < Math.min(n, 128); f++) {
-                            quiet[2 * f] = (short) (lastLeft * (127 - f) / 128);
-                            quiet[2 * f + 1] = (short) (lastRight * (127 - f) / 128);
+                            quiet[2 * f] = (lastLeft * (127 - f) / 128);
+                            quiet[2 * f + 1] = (lastRight * (127 - f) / 128);
                         }
                     }
                     feed(quiet, n, Double.NaN, -1); count -= n;
                     if (!concealing) {
-                        Arrays.fill(quiet, 0, 256, (short) 0);
+                        Arrays.fill(quiet, 0, 256, 0);
                         concealing = true; lastLeft = lastRight = 0;
                     }
                 }
             }
-        }
+        } catch (RuntimeException error) { Log.w("EffeTuneNetwork", "Network packet drain failed", error); }
+    }
+
+    private void reportAndPlan(boolean tick, boolean active) throws Exception {
         if (forceReport || (tick && (enabled || activeReceive || delayPending))) {
             String report = engine.readNetworkReports(forceReport);
             forceReport = false;
@@ -405,7 +461,10 @@ final class NetworkOutput implements AutoCloseable {
                         delayPending = false;
                         msg.put("syncDelayMs", syncMs).put("syncRevision", syncRevision);
                     }
-                    if (msg.optString("type").equals("networkRoute")) marker = !msg.isNull("sendId");
+                    if (msg.optString("type").equals("networkRoute")) {
+                        reportedTelemetryRoute = msg.getLong("revision");
+                        marker = !msg.isNull("sendId");
+                    }
                     if (msg.optString("type").equals("networkPaths")) {
                         JSONObject tap = msg.optJSONObject("send");
                         reachable = tap != null && !tap.isNull("localSamples");
@@ -453,13 +512,13 @@ final class NetworkOutput implements AutoCloseable {
         localMs = nextLocal; syncMs = goal; previousPlanRevision = planRevision;
     }
 
-    private void feed(short[] samples, int frames, double tap, long revision) {
+    private void feed(int[] samples, int frames, double tap, long revision) {
         for (int i = 0; i < targets.length(); i++) {
             JSONObject t = targets.optJSONObject(i);
             Session s = sessions.get(t.optString("id"));
             if (s == null || s.stream.closed) continue;
             int delayMs = Math.max(0, Math.min(8000, syncMs - latency(s) + t.optInt("trimMs")));
-            s.write(samples, frames, (int) Math.round(delayMs * RATE / 1000.0), tap, revision);
+            s.write(samples, frames, (int) Math.round(delayMs * rate / 1000.0), tap, revision);
         }
     }
 
@@ -489,7 +548,7 @@ final class NetworkOutput implements AutoCloseable {
             if (marker && enabled && t.optBoolean("enabled")) {
                 int ms = syncMs - latency(s) + t.optInt("trimMs");
                 boolean limited = ms > 8000 || (local && reachable && syncMs + localTrim - localPathMs - physicalMs > 8000);
-                boolean settled = !limited && measured(s) && s.fade == 0 && s.applied == Math.round(ms * RATE / 1000.0)
+                boolean settled = !limited && measured(s) && s.fade == 0 && s.applied == Math.round(ms * rate / 1000.0)
                         && (!local || !reachable || physicalMs > 0);
                 allMeasured &= settled;
                 if (settled) arrival = Math.max(arrival, latency(s) + ms);
@@ -502,7 +561,7 @@ final class NetworkOutput implements AutoCloseable {
         rows.sort(Comparator.comparing((JSONObject t) -> t.optString("name"), String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(t -> t.optString("id")));
         if (!syncing || SystemClock.elapsedRealtime() >= resyncUntil) resyncUntil = 0;
-        JSONObject result = object("enabled", enabled, "localEnabled", local, "localTrimMs", localTrim, "localDelayMs", localMs,
+        JSONObject result = object("enabled", enabled, "localEnabled", local, "sampleRate", selectedRate, "bitDepth", selectedBits, "localTrimMs", localTrim, "localDelayMs", localMs,
                 "syncDelayMs", syncMs, "syncRevision", syncRevision, "syncing", syncing, "resyncing", resyncUntil != 0,
                 "targets", new JSONArray(rows));
         if (marker && enabled && syncMs > 0) {
@@ -515,6 +574,7 @@ final class NetworkOutput implements AutoCloseable {
 
     @Override public void close() {
         closed = true;
+        stopPacketReader();
         if (cast != null) cast.close();
         if (upnp != null) upnp.close();
         if (server != null) server.close();

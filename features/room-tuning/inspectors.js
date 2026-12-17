@@ -1,16 +1,25 @@
 import { addObject, addSolid, changeRoomElement, mountKind, moveObjects, placeByWalls, rebuildRoom, removeObjects, roomCommand,
     roomGeometry, seatsOnSofa, setActive, setObjectPlacement, solidDimensions, updateObject, wallMeasurements } from './model.js';
 import { attachPlacement, attachmentTargets, canDisable, detachPlacement, edgeFragment, isActive,
-    LIMITED_TRAVEL, worldPose } from './placement.js';
+    LIMITED_TRAVEL, rotatedPlacement, worldPose } from './placement.js';
 import { dot,sub } from './geometry.js';
 import { faceLabel, roomSelectionLabel } from './face-labels.js';
-import { actions, button, check, element, label, lengthField, number, objectName, select, wizard } from './controls.js';
+import { choices, actions, button, check, element, label, lengthField, number, objectName, select, wizard } from './controls.js';
 import { displayText } from './display-values.js';
 import { speakerRadiations, subwooferDelayMax, subwooferGainMax } from './validation.js';
 
 const materials=['materialDefault','concrete','brick','plaster','wood','plywood','glass','tile','carpet'];
-const categories={speaker:['pair'],subwoofer:['subwoofer'],seat:['seat'],furniture:['sofa','table','bookshelf','cabinet'],
-    curtain:['thick','thin'],rug:['rug'],panel:['panel'],trap:['triangular','trihedral','membrane'],diffuser:['diffuser'],exclusion:['exclusion']};
+const groups={
+    equipment:{speaker:['pair'],subwoofer:['subwoofer'],furniture:['stand','rack','tv','tvStand']},
+    seating:{seat:['seat'],furniture:['sofa','chair','bench','bed','cushion']},
+    furniture:{furniture:['table','desk','bookshelf','cabinet','partition']},
+    acousticItems:{panel:['panel','freestanding','reflector','hybrid'],diffuser:['diffuser','skyline'],
+        trap:['triangular','trihedral','membrane']},
+    coverings:{curtain:['thick','thin','blind'],rug:['rug','tatami']},
+    exclusion:{exclusion:['exclusion']}
+};
+const catalog=Object.entries(groups).flatMap(([group,types])=>Object.entries(types).flatMap(([type,subtypes])=>
+    subtypes.map(subtype=>({group,type,subtype,id:type+':'+subtype}))));
 const subtypeLabel=key=>label(({pair:'speakerPair',main:'mainSeat'})[key] || key);
 export function faceName(project,id) {
     return faceLabel(project,id,label);
@@ -178,10 +187,36 @@ export function roomPanel(host,session,{shared,invalid}) {
 
 export function layoutPanel(host,session,{shared,report}) {
     const p=session.project, layout=session.layout;
-    addChoice(host,'add',Object.entries(categories).flatMap(([k,types])=>types.map(a=>[k+':'+a,subtypeLabel(a)])),choice=>{
-        const [type,subtype]=choice.split(':');let ids;
+    const filters=session.itemFilters??={group:'allItems',query:'',item:catalog[0].id};
+    const search=element('input',null,'item-search');
+    search.type='search';
+    search.placeholder=label('findItem');
+    search.setAttribute('aria-label',search.placeholder);
+    search.value=filters.query;
+    host.append(search);
+    select(host,label('itemCategory'),['allItems',...Object.keys(groups)].map(k=>[k,label(k)]),
+        filters.group,value=>{filters.group=value;refresh();});
+    const picker=select(host,label('add'),[],null,value=>{filters.item=value;});
+    picker.classList.add('item-picker');
+    const add=button('add',()=>{
+        const [type,subtype]=picker.value.split(':');let ids;
         session.edit(p=>{ids=addObject(p,layout,type,subtype);});session.setSelection(ids);
     });
+    actions(host,add).classList.add('item-add-actions');
+    const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/\s/g,'');
+    function refresh(){
+        const query=normalize(filters.query);
+        const items=catalog.filter(({group,subtype,type})=>(filters.group==='allItems'||group===filters.group)&&
+            [subtypeLabel(subtype),type==='panel'?'':label(type),label(group),subtype].some(text=>normalize(text).includes(query)));
+        filters.item=items.find(item=>item.id===filters.item)?.id??items[0]?.id??'';
+        picker.disabled=add.disabled=!items.length;
+        choices(picker,items.length?items.map(({id,subtype})=>[id,subtypeLabel(subtype)]):[['',label('noItems')]],filters.item);
+    }
+    search.oninput=()=>{filters.query=search.value;refresh();};
+    search.onkeydown=event=>{
+        if(event.key==='Enter'&&!event.isComposing&&!add.disabled){event.preventDefault();add.click();}
+    };
+    refresh();
     host.append(element('h2',label('objects')));
     const list=element('div',null,'object-list');host.append(list);
     for(const obj of p.objects.filter(o=>p[layout][o.id])) {
@@ -216,7 +251,7 @@ function objectInspector(host,session,obj,shared) {
     host.append(element('h2',objectName(p,obj,place)));
     const change=next=>session.edit(p=>setObjectPlacement(p,layout,obj.id,next));
     const update=(key,v)=>{session.edit(p=>updateObject(p,layout,obj.id,{[key]:v}));shared();};
-    const subtype=categories[obj.type];
+    const subtype=catalog.filter(item=>item.type===obj.type).map(item=>item.subtype);
     if(subtype.length>1)select(host,label('type'),subtype.map(k=>[k,subtypeLabel(k)]),obj.subtype,v=>update('subtype',v));
     if(obj.type!=='seat'){
         const mobile=document.body.classList.contains('layout-mobile');
@@ -238,9 +273,11 @@ function objectInspector(host,session,obj,shared) {
                 session.edit(p=>updateObject(p,layout,obj.id,{aim:v})));
             select(host,label('speakerRadiation'),speakerRadiations.map(k=>[k,label('radiation_'+k)]),obj.radiation??'box',v=>update('radiation',v));
         }
-        angleField(host,aim==='seat'?'aimOffset':'yaw',place.yaw,v=>change({...place,yaw:v}));
-        if(obj.type==='speaker' || mountKind(obj.type,obj.subtype)!=='free')angleField(host,'pitch',place.pitch,v=>change({...place,pitch:v}));
-        if(mountKind(obj.type,obj.subtype)!=='free')angleField(host,'roll',place.roll,v=>change({...place,roll:v}));
+        const rotate=key=>v=>change(rotatedPlacement(obj,place,{[key]:v},geometry));
+        const fullRotation=obj.type==='furniture' || mountKind(obj.type,obj.subtype)!=='free';
+        angleField(host,aim==='seat'?'aimOffset':'yaw',place.yaw,rotate('yaw'));
+        if(obj.type==='speaker' || fullRotation)angleField(host,'pitch',place.pitch,rotate('pitch'));
+        if(fullRotation)angleField(host,'roll',place.roll,rotate('roll'));
         const refs=wallMeasurements(p,layout,obj,session.wallDrag?.id===obj.id?session.wallDrag.ids:undefined);
         if(refs.length)host.append(element('small',label('nearestObjectFace')));
         refs.forEach((ref,i)=>lengthField(host,p,faceName(p,ref.faceId),ref.clearance,v=>{

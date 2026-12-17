@@ -5,6 +5,30 @@
 
 // __ETDSP_BINDING_INJECT_START__
 const MIDI_EVENT_BYTES = 24;
+
+// Both app hosts must agree on which analysis still represents the consumer's input.
+// The final latency check belongs to the host, after its routing plan is available.
+function findUpstreamAnalysisSource(active, index, isDisplayOnly, isReady) {
+    const consumer = active[index];
+    const swing = consumer.type === 'SwingPlugin';
+    const sourceType = swing ? 'RhythmAnalyzerPlugin' : 'NoteSpectrogramPlugin';
+    for (let i = index - 1; i >= 0; i--) {
+        const source = active[i];
+        if (source.type === sourceType) {
+            const params = source.parameters;
+            const compatible = swing
+                ? (params?.mn ?? 40) === 40 && (params?.mx ?? 240) === 240 && !params?.ck
+                : params?.mn === consumer.parameters?.mn && params?.mx === consumer.parameters?.mx;
+            if (compatible && source.inputBus === consumer.inputBus &&
+                source.channel === consumer.channel && isReady(source)) return source;
+            if (!swing) return null;
+        }
+        if (source.outputBus === consumer.inputBus &&
+            !(source.inputBus === source.outputBus && isDisplayOnly(source))) break;
+    }
+    return null;
+}
+
 const SFZ_STREAM_REQUEST_CAPACITY = 4096;
 const SFZ_STREAM_REQUEST_BYTES = 24;
 const SFZ_STREAM_PCM_BYTES = 4096 * 2 * 4;
@@ -619,7 +643,7 @@ class DspEngineBinding {
         let instanceId = 0;
         try {
             instanceId = this.exports.et_instance_create(this.engine, namePtr) >>> 0;
-            if (instanceId && typeName === 'SoundFontPlayerPlugin') {
+            if (instanceId && (typeName === 'SoundFontPlayerPlugin' || typeName === 'SwingPlugin')) {
                 this._midiTransportInstances.add(instanceId);
                 if (this._midiTransportPoints && this.exports.et_instance_set_midi_transport_map) {
                     const result = this.exports.et_instance_set_midi_transport_map(this.engine, instanceId,
@@ -1630,6 +1654,8 @@ class MidiFrameScheduler {
         this.speed = 1;
         this.gain = 1;
         this.clockReceipt = {};
+        this.effectAnchors = [];
+        this.maxEffectDelay = 0;
     }
 
     configure({ timeline = this.timeline, position = 0, anchorFrame = 0, speed = 1,
@@ -1637,7 +1663,12 @@ class MidiFrameScheduler {
         if (!Number.isInteger(generation) || generation < this.generation) return false;
         if (!Number.isFinite(position) || !Number.isFinite(anchorFrame) ||
             !Number.isFinite(speed) || speed <= 0 || !Number.isFinite(gain)) return false;
-        if (this.timeline !== timeline) this.transportPoints = midiTransportPoints(timeline);
+        // The drain message clones the outgoing song. Reinstalling its map would
+        // reset the clock while delayed audio from that song is still in flight.
+        if (this.timeline !== timeline && (mode !== 'drain' || !this.transportPoints)) {
+            this.transportPoints = midiTransportPoints(timeline);
+        }
+        if (mode !== 'drain') this.effectAnchors.length = 0;
         this.timeline = timeline;
         this.position = position;
         this.anchorFrame = anchorFrame;
@@ -1652,6 +1683,7 @@ class MidiFrameScheduler {
         this.mode = mode;
         this.input = null;
         this.pauseRequest = null;
+        if (playing && this.transportPoints?.length) this.recordEffectAnchor();
         for (const state of this.instances.values()) {
             state.generation = -1;
             state.inputFrozen = state.inputResume = false;
@@ -1803,6 +1835,7 @@ class MidiFrameScheduler {
         this.playing = true;
         this.preparing = false;
         this.anchorFrame = anchorFrame;
+        if (this.transportPoints?.length) this.recordEffectAnchor();
         return true;
     }
 
@@ -1823,6 +1856,7 @@ class MidiFrameScheduler {
         const request = this.pauseRequest;
         for (const state of this.instances.values()) if (state.enabled && !state.paused) return null;
         this.position = request.position;
+        this.effectEnd = request.position;
         this.playing = false;
         this.preparing = false;
         this.mode = 'pause';
@@ -1835,6 +1869,7 @@ class MidiFrameScheduler {
         this.position = position;
         this.anchorFrame = anchorFrame;
         this.speed = speed;
+        if (this.playing && this.transportPoints?.length) this.recordEffectAnchor();
         for (const state of this.instances.values()) state.retime = true;
         return true;
     }
@@ -1904,6 +1939,37 @@ class MidiFrameScheduler {
     currentPosition(frame, delay = 0) {
         if (!this.playing || frame <= this.anchorFrame + delay) return this.position;
         return this.position + (frame - this.anchorFrame - delay) / this.sampleRate * this.speed;
+    }
+
+    // Keep prior rates until audio already in the pipeline reaches the last delayed effect.
+    recordEffectAnchor() {
+        const anchors = this.effectAnchors;
+        const oldest = this.anchorFrame - this.maxEffectDelay;
+        while (anchors.length && anchors.at(-1).frame >= this.anchorFrame) anchors.pop();
+        while (anchors.length > 1 && anchors[1].frame <= oldest) anchors.shift();
+        anchors.push({ frame: this.anchorFrame, position: this.position, speed: this.speed });
+        this.effectEnd = this.timeline.duration;
+    }
+
+    // Effects follow the input audio, without registering as MIDI event destinations.
+    // The anchor is relative to this block so playback may start partway through it.
+    syncEffectTransport(binding, instanceId, frame, frames, delay) {
+        if (delay > this.maxEffectDelay) this.maxEffectDelay = delay;
+        const sourceFrame = frame - delay;
+        const anchors = this.effectAnchors;
+        let index = anchors.length - 1;
+        while (index > 0 && anchors[index].frame >= sourceFrame + frames) index--;
+        const anchor = anchors[index];
+        const duration = this.pauseRequest?.position ?? (anchor ? this.effectEnd : 0);
+        const speed = anchor?.speed ?? 1;
+        const elapsed = anchor ? sourceFrame - anchor.frame : 0;
+        const position = anchor ? anchor.position + Math.max(0, elapsed) / this.sampleRate * speed : 0;
+        const playing = position < duration && this.transportPoints?.length;
+        const offset = playing && elapsed < 0 ? -elapsed : 0;
+        if (binding.instanceSetMidiTransport(instanceId, offset, position, speed, duration,
+            playing ? 3 : 0) !== 0) {
+            throw new Error('MIDI effect transport update failed');
+        }
     }
 
     send(binding, state, flags = 0) {
@@ -2365,7 +2431,8 @@ const FIR_CONVOLVER_PLUGIN_TYPES = new Set([
     'GroupDelayPEQPlugin',
     'CrosstalkCancellationPlugin',
     'HeadphoneEQPlugin',
-    'RoomEqPlugin'
+    'RoomEqPlugin',
+    'SpeakerVirtualizerPlugin'
 ]);
 const ET_DSP_MAX_CHANNELS = 16;
 const ET_DSP_DEFAULT_MAX_FRAMES = 128;
@@ -2377,14 +2444,14 @@ const NETWORK_OUTPUT_DELAY_CAPACITY_MS = 8000;
 const NETWORK_OUTPUT_RESAMPLER_TAPS = 64;
 const NETWORK_OUTPUT_RESAMPLER_PHASES = 1024;
 
-// Fixed-ratio windowed-sinc resampler from the context rate to 44.1 kHz for the
+// Fixed-ratio windowed-sinc resampler from the context rate to the selected rate for the
 // Network Output feed (64 taps, 1024 phases, Blackman window, per-phase unity gain).
 class NetworkOutputResampler {
-    constructor(sampleRate, maxFrameCount) {
+    constructor(sampleRate, maxFrameCount, outputRate = NETWORK_OUTPUT_SAMPLE_RATE) {
         const taps = NETWORK_OUTPUT_RESAMPLER_TAPS;
         const phases = NETWORK_OUTPUT_RESAMPLER_PHASES;
-        const cutoff = 0.94 * (sampleRate > NETWORK_OUTPUT_SAMPLE_RATE
-            ? NETWORK_OUTPUT_SAMPLE_RATE / sampleRate : 1);
+        const cutoff = 0.94 * (sampleRate > outputRate
+            ? outputRate / sampleRate : 1);
         this.coefficients = new Float32Array(taps * phases);
         for (let phase = 0; phase < phases; phase++) {
             let sum = 0;
@@ -2400,7 +2467,7 @@ class NetworkOutputResampler {
             }
             for (let tap = 0; tap < taps; tap++) this.coefficients[phase * taps + tap] /= sum;
         }
-        this.step = sampleRate / NETWORK_OUTPUT_SAMPLE_RATE;
+        this.step = sampleRate / outputRate;
         // The ring keeps every block plus the kernel span around the read position.
         let ringFrames = 1;
         while (ringFrames < maxFrameCount + 2 * taps) ringFrames <<= 1;
@@ -2455,10 +2522,12 @@ class NetworkOutputResampler {
         return rendered;
     }
 }
-// Plugin type whose analysis restarts at each track start of the player's playback.
+// Plugins whose analysis restarts when playback reaches the next track.
 const ET_STREAM_BOUNDARY_ACTIONS = Object.freeze({
     RhythmAnalyzerPlugin: 'streamBoundaryInstance',
-    NoteSpectrogramPlugin: 'streamBoundaryInstance'
+    NoteSpectrogramPlugin: 'streamBoundaryInstance',
+    JustIntonationPlugin: 'streamBoundaryInstance',
+    ModeSwapPlugin: 'streamBoundaryInstance'
 });
 const ET_DSP_ERR_ARGS = -1;
 const ET_DSP_TELEMETRY_BYTES = 256 * 1024;
@@ -3450,8 +3519,8 @@ class PluginProcessor extends AudioWorkletProcessor {
             this.networkSkippedIds = skippedIds;
             if (this.networkRouteReceiveActive !== this.networkReceiveSession.active) {
                 this.networkOutput.packetFill = 0;
-                if (this.networkOutput.port && globalThis.sampleRate !== NETWORK_OUTPUT_SAMPLE_RATE) {
-                    this.networkOutput.resampler = new NetworkOutputResampler(globalThis.sampleRate, this.maxFrameCount);
+                if (this.networkOutput.port && globalThis.sampleRate !== this.networkOutput.rate) {
+                    this.networkOutput.resampler = new NetworkOutputResampler(globalThis.sampleRate, this.maxFrameCount, this.networkOutput.rate);
                 }
                 this.networkOutput.resamplerOrigin = null;
                 this.networkRouteReceiveActive = this.networkReceiveSession.active;
@@ -3495,26 +3564,34 @@ class PluginProcessor extends AudioWorkletProcessor {
         }
     }
 
-    setNetworkOutputPort(port) {
+    setNetworkOutputPort(port, rate = NETWORK_OUTPUT_SAMPLE_RATE, bits = 16) {
         const feed = this.networkOutput;
         if (feed.port && feed.port !== port) feed.port.close();
         feed.port = port;
+        feed.rate = rate;
+        feed.bits = bits;
         feed.outstandingPackets.clear();
         if (port) {
             port.onmessage = ({ data }) => {
-                if (feed.port !== port || data?.type !== 'pcm-ack' ||
+                if (feed.port === port && data?.type === 'setNetworkOutputPort' &&
+                    [44100, 48000, 88200, 96000, 176400, 192000].includes(data.sampleRate) &&
+                    (data.bitDepth === 16 || data.bitDepth === 24)) {
+                    this.setNetworkOutputPort(port, data.sampleRate, data.bitDepth);
+                    return;
+                }
+                if (feed.port !== port || data?.type !== 'pcm-ack'  ||
                     !Number.isSafeInteger(data.sourceEpoch) || !Number.isSafeInteger(data.sourceFrame)) return;
                 feed.outstandingPackets.delete(`${data.sourceEpoch}:${data.sourceFrame}`);
             };
         }
-        feed.packet = port ? new Int16Array(NETWORK_OUTPUT_PACKET_FRAMES * 2) : null;
+        feed.packet = port ? new (bits === 24 ? Int32Array : Int16Array)(NETWORK_OUTPUT_PACKET_FRAMES * 2) : null;
         feed.packetFill = 0;
         feed.sourceEpoch++;
         feed.sourceFrame = 0;
         feed.sourceActive = false;
         feed.resamplerOrigin = null;
-        feed.resampler = port && globalThis.sampleRate !== NETWORK_OUTPUT_SAMPLE_RATE
-            ? new NetworkOutputResampler(globalThis.sampleRate, this.maxFrameCount)
+        feed.resampler = port && globalThis.sampleRate !== rate
+            ? new NetworkOutputResampler(globalThis.sampleRate, this.maxFrameCount, rate)
             : null;
     }
 
@@ -3658,16 +3735,22 @@ class PluginProcessor extends AudioWorkletProcessor {
             const rawRight = right[frame];
             const l = rawLeft < -1 ? -1 : rawLeft > 1 ? 1 : rawLeft;
             const r = rawRight < -1 ? -1 : rawRight > 1 ? 1 : rawRight;
-            packet[fill++] = Math.round(l < 0 ? l * 0x8000 : l * 0x7fff);
-            packet[fill++] = Math.round(r < 0 ? r * 0x8000 : r * 0x7fff);
+            if (feed.bits === 24) {
+                packet[fill++] = l >= 8388607 / 8388608 ? 8388607 : Math.round(l * 8388608);
+                packet[fill++] = r >= 8388607 / 8388608 ? 8388607 : Math.round(r * 8388608);
+            } else {
+                packet[fill++] = Math.round(l < 0 ? l * 0x8000 : l * 0x7fff);
+                packet[fill++] = Math.round(r < 0 ? r * 0x8000 : r * 0x7fff);
+            }
             if (fill === packet.length) {
-                // Post a structured clone (8 KiB) instead of transferring the buffer: a message that
+                // Post a structured clone instead of transferring the buffer: a message that
                 // carries a transferred ArrayBuffer arrives empty at Electron's MessagePortMain, so the
                 // host would never see PCM. The packet buffer is reused for the next packet.
                 feed.outstandingPackets.add(`${feed.sourceEpoch}:${feed.sourceFrame}`);
                 feed.port.postMessage({
                     type: 'pcm',
-                    sampleRate: NETWORK_OUTPUT_SAMPLE_RATE,
+                    sampleRate: feed.rate,
+                    bitDepth: feed.bits,
                     channelCount: 2,
                     frames: NETWORK_OUTPUT_PACKET_FRAMES,
                     sourceEpoch: feed.sourceEpoch,
@@ -3905,7 +3988,7 @@ class PluginProcessor extends AudioWorkletProcessor {
         boundary[kind] = true;
     }
 
-    // Note Spectrogram retains its existing quantum-aligned boundary. Rhythm handles finite
+    // Note Spectrogram and Mode Swap reset at quantum boundaries. Rhythm handles finite
     // input at the exact sample in processRhythmStreamBlock, after upstream delay compensation.
     applyStreamBoundaries(blockSize, processingCompleted = false) {
         const boundaries = this.streamBoundaries;
@@ -6312,7 +6395,7 @@ class PluginProcessor extends AudioWorkletProcessor {
         }
         if (this.dspLive && this.dspBinding) {
             for (const plugin of (this.executionPlugins || this.plugins)) {
-                if (plugin.type !== 'SFZNotePlayerPlugin') continue;
+                if (plugin.type !== 'SFZNotePlayerPlugin' && plugin.type !== 'SwingPlugin') continue;
                 const entry = this.wasmInstances.get(plugin.id);
                 if (!entry?.ready) continue;
                 const producer = this.wasmInstances.get(analysisSources.get(plugin.id));
@@ -6441,26 +6524,13 @@ class PluginProcessor extends AudioWorkletProcessor {
                 active.push(plugin);
             }
         }
+        const ready = plugin => this.wasmInstances.get(plugin.id)?.ready &&
+            !pluginExecutionUnsupportedReason(plugin, this.dspSampleRate, this.outputChannelCount);
         for (let index = 0; index < active.length; index++) {
             const consumer = active[index];
-            if (consumer.type !== 'SFZNotePlayerPlugin' ||
-                !this.wasmInstances.get(consumer.id)?.ready ||
-                pluginExecutionUnsupportedReason(consumer, this.dspSampleRate, this.outputChannelCount)) continue;
-            for (let upstream = index - 1; upstream >= 0; upstream--) {
-                const producer = active[upstream];
-                if (producer.type !== 'NoteSpectrogramPlugin') continue;
-                if (this.wasmInstances.get(producer.id)?.ready &&
-                    !pluginExecutionUnsupportedReason(producer, this.dspSampleRate, this.outputChannelCount) &&
-                    producer.inputBus === consumer.inputBus && producer.channel === consumer.channel &&
-                    producer.parameters?.mn === consumer.parameters?.mn &&
-                    producer.parameters?.mx === consumer.parameters?.mx &&
-                    active.slice(upstream + 1, index).every(plugin =>
-                        plugin.outputBus !== consumer.inputBus ||
-                        (plugin.inputBus === plugin.outputBus && this.isPureDisplayDsp(plugin)))) {
-                    sources.set(consumer.id, producer.id);
-                }
-                break;
-            }
+            if ((consumer.type !== 'SFZNotePlayerPlugin' && consumer.type !== 'SwingPlugin') || !ready(consumer)) continue;
+            const producer = findUpstreamAnalysisSource(active, index, plugin => this.isPureDisplayDsp(plugin), ready);
+            if (producer) sources.set(consumer.id, producer.id);
         }
         return sources;
     }
@@ -8259,6 +8329,12 @@ class PluginProcessor extends AudioWorkletProcessor {
                 if (!this.dspLive && this.iosAudioUnits.size === 0) break;
                 if (plugin.type === 'SectionPlugin') { sectionEnabled = plugin.enabled !== false; continue; }
                 if (scheduler.generation === 0) continue;
+                if (plugin.type === 'SwingPlugin' && this.dspLive && this.dspBinding) {
+                    const entry = this.wasmInstances.get(plugin.id);
+                    const delay = this.dspLatencyPlan?.tapPositions?.[plugin.id]?.input ?? 0;
+                    if (entry) scheduler.syncEffectTransport(this.dspBinding, entry.id, frame, frames, delay);
+                    continue;
+                }
                 if (plugin.iosAudioUnit && plugin.parameters?.kd === 'inst') {
                     const delay = this.dspLatencyPlan?.tapPositions?.[plugin.id]?.input ?? 0;
                     if (!this.stageIOSAudioUnitMidi(plugin, frame, frames, delay)) prepared = false;

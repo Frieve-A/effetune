@@ -428,10 +428,15 @@ void sendNetworkPackets(Session &session) {
   auto *io = session.io();
   NetworkPacket packet;
   while (io && io->sender.pop(packet)) {
-    std::vector<std::uint8_t> bytes(sizeof(packet.pcm));
-    std::memcpy(bytes.data(), packet.pcm.data(), bytes.size());
+    std::vector<std::uint8_t> bytes(packet.bitDepth == 24 ? sizeof(packet.pcm24)
+                                                          : sizeof(packet.pcm));
+    if (packet.bitDepth == 24)
+      std::memcpy(bytes.data(), packet.pcm24.data(), bytes.size());
+    else
+      std::memcpy(bytes.data(), packet.pcm.data(), bytes.size());
     Object metadata{{"type", "pcm"},
-                    {"sampleRate", double(NetworkPacket::sampleRate)},
+                    {"sampleRate", double(packet.sampleRate)},
+                    {"bitDepth", double(packet.bitDepth)},
                     {"channelCount", 2.0},
                     {"frames", double(NetworkPacket::frames)},
                     {"sourceEpoch", double(packet.sourceEpoch)},
@@ -542,9 +547,10 @@ bool handleAudioIo(DeviceHost &device, Session &session, Frame &frame, std::stri
       s.io()->inputEnabled = enabled;
     });
   } else if (type == "setNetworkOutputPort") {
-    return device.submit([attached = m.GetBool("attached").value_or(false)](Session &s) {
-      s.io()->sender.setAttached(attached);
-    });
+    const auto rate = readNumber(m, "sampleRate", 44100);
+    const auto bits = readNumber(m, "bitDepth", 16);
+    return device.submit([attached = m.GetBool("attached").value_or(false), rate,
+                          bits](Session &s) { s.io()->sender.setAttached(attached, rate, bits); });
   } else if (type == "setNetworkOutputSendPaused") {
     return device.submit(
         [paused = m.GetBool("paused").value_or(false)](Session &s) { s.io()->paused = paused; });

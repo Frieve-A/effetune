@@ -107,7 +107,7 @@ export class IOSAudioEngine {
         const control = session.links[0];
         if (port) {
             port.onmessage = ({ data }) => {
-                if (data?.type === 'pcm-ack') this.queue(session, control, { ...data, endpointEpoch });
+                if (data?.type === 'pcm-ack' || data?.type === 'setNetworkOutputPort') this.queue(session, control, { ...data, endpointEpoch });
             };
         }
         this.queue(session, control, { type: 'setNetworkOutputPort', attached: Boolean(port), endpointEpoch });

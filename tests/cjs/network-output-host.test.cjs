@@ -131,7 +131,7 @@ test('network output configuration rejects malformed values with TypeError', asy
   const valid = { enabled: true, localTrimMs: -2000, targets: [target('a', 'upnp', 'A', { trimMs: 2000 })] };
   assert.deepEqual(normalizeConfiguration(valid), { ...valid, localEnabled: true });
   for (const bad of [
-    null, [], { ...valid, enabled: 1 }, { ...valid, localEnabled: 0 }, { ...valid, localTrimMs: 2001 }, { ...valid, localTrimMs: 1.5 }, { ...valid, targets: {} },
+    null, [], { ...valid, sampleRate: 384000 }, { ...valid, bitDepth: 32 }, { ...valid, enabled: 1 }, { ...valid, localEnabled: 0 }, { ...valid, localTrimMs: 2001 }, { ...valid, localTrimMs: 1.5 }, { ...valid, targets: {} },
     { ...valid, targets: [null] }, { ...valid, targets: [target('', 'upnp', 'A')] }, { ...valid, targets: [target('a', 'airplay', 'A')] },
     { ...valid, targets: [target('a', 'upnp', 'A', { trimMs: -1 })] }, { ...valid, targets: [target('a', 'upnp', 'A', { trimMs: 2001 })] },
     { ...valid, targets: [target('a', 'upnp', 'A', { enabled: 'yes' })] }, { ...valid, targets: [target('a', 'upnp', 'A'), target('a', 'cast', 'B')] }
@@ -146,6 +146,20 @@ test('network output configuration rejects malformed values with TypeError', asy
   await assert.rejects(host.setConfiguration({ enabled: true }), TypeError);
   assert.deepEqual(host.getStatus(), { enabled: false, localEnabled: true, localTrimMs: 0, localDelayMs: 0,
     syncDelayMs: 0, syncRevision: 0, syncing: false, resyncing: false, targets: [] });
+});
+
+test('DLNA timing follows the processing rate and retains 24-bit samples across a delay', async () => {
+  const { host } = createHarness();
+  const targets = [target('uuid:b', 'upnp', 'Bedroom', { trimMs: 1 })];
+  await host.setConfiguration({ enabled: true, localTrimMs: 0, sampleRate: 0, bitDepth: 24, targets });
+  host.handlePortMessage({ ...pcm(1, 0), contextSampleRate: 192000, bitDepth: 24, data: new Int32Array(2).buffer });
+  await host.operation;
+  const { delay } = host.sessions.get('uuid:b');
+  assert.equal(delay.frames, 192);
+  const samples = new Int32Array(386);
+  samples[0] = -8388607;
+  assert.equal(delay.process(samples)[384], -8388607);
+  await host.dispose();
 });
 
 test('opening the picker discovers devices without starting disabled network output', async () => {
@@ -261,7 +275,53 @@ test('UPnP targets stream through SetAVTransportURI and Play, then follow the re
   assert.deepEqual(harness.log.at(-1), ['cast-discovery-stop']);
 });
 
-test('a target taken by another app is not restarted when its device disappears and reappears', async () => {
+test('a DLNA format change checks for a takeover before the next transport poll', async () => {
+  const { host, discovery, streams, states, soaps } = createHarness();
+  const device = upnpDevice('uuid:b', 'Bedroom');
+  discovery.devices.set(device.id, device);
+  const config = { enabled: true, localTrimMs: 0, targets: [target(device.id, 'upnp', device.name)] };
+  await host.setConfiguration(config);
+  await settle();
+  device.state.uri = 'http://192.168.1.77/other.mp3';
+  device.state.failActions = ['GetPositionInfo'];
+  const media = Promise.withResolvers();
+  const soap = host.upnp.soap;
+  host.upnp.soap = async (service, action, args) => {
+    if (action === 'GetMediaInfo') await media.promise;
+    return soap(service, action, args);
+  };
+  const changing = host.setConfiguration({ ...config, bitDepth: 24 });
+  await settle();
+  host.handlePortMessage({ ...pcm(1, 0), bitDepth: 24, data: new Int32Array(2).buffer });
+  assert.equal(streams[0].writes.length, 0);
+  media.resolve();
+  await changing;
+  await settle();
+  assert.deepEqual(states(), [['uuid:b', 'unreachable', 'taken']]);
+  assert.equal(soaps('Stop').length, 0);
+  assert.equal(soaps('SetAVTransportURI').length, 1);
+  assert.equal(soaps('Play').length, 1);
+  assert.equal(streams[0].closed, true);
+  await host.dispose();
+});
+
+test('a DLNA format change restarts a receiver that does not report its URI', async () => {
+  const { host, discovery, soaps } = createHarness();
+  const device = upnpDevice('uuid:b', 'Bedroom');
+  device.state.failActions = ['GetPositionInfo', 'GetMediaInfo'];
+  discovery.devices.set(device.id, device);
+  const config = { enabled: true, localTrimMs: 0, targets: [target(device.id, 'upnp', device.name)] };
+  await host.setConfiguration(config);
+  await settle();
+  await host.setConfiguration({ ...config, bitDepth: 24 });
+  await settle();
+  assert.equal(soaps('Stop').length, 1);
+  assert.equal(soaps('SetAVTransportURI').length, 2);
+  assert.equal(soaps('Play').length, 2);
+  await host.dispose();
+});
+
+test('a paused foreign URI stays blocked through rediscovery and DLNA format changes until explicitly retried', async () => {
   const harness = createHarness();
   const { host, discovery, clock, states, soaps } = harness;
   const device = upnpDevice('uuid:b', 'Bedroom');
@@ -269,6 +329,7 @@ test('a target taken by another app is not restarted when its device disappears 
   await host.setConfiguration({ enabled: true, localTrimMs: 0, targets: [target('uuid:b', 'upnp', 'Bedroom')] });
   await settle();
   await clock.advance(2000);
+  device.state.transport = 'PAUSED_PLAYBACK';
   device.state.uri = 'http://192.168.1.77/other.mp3';
   await clock.advance(2000);
   assert.deepEqual(states(), [['uuid:b', 'unreachable', 'taken']]);
@@ -283,6 +344,21 @@ test('a target taken by another app is not restarted when its device disappears 
   await clock.advance(10_000);
   assert.equal(soaps('SetAVTransportURI').length, loads);
   assert.deepEqual(states(), [['uuid:b', 'unreachable', 'taken']]);
+
+  await host.setConfiguration({ enabled: true, localTrimMs: 0, sampleRate: 0, bitDepth: 24,
+    targets: [target('uuid:b', 'upnp', 'Bedroom')] });
+  host.handlePortMessage({ ...pcm(1, 0), contextSampleRate: 192000, bitDepth: 24, data: new Int32Array(2).buffer });
+  await host.operation;
+  await settle();
+  assert.equal(soaps('SetAVTransportURI').length, loads);
+  assert.equal(soaps('Stop').length, 0);
+  assert.deepEqual(states(), [['uuid:b', 'unreachable', 'taken']]);
+  await host.resync();
+  await settle();
+  assert.equal(soaps('SetAVTransportURI').length, loads + 1);
+  const { delay } = host.sessions.get('uuid:b');
+  assert.equal(delay.sampleRate, 192000);
+  assert.equal(delay.Samples, Int32Array);
   await host.dispose();
 });
 

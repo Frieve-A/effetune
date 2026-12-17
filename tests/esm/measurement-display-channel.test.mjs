@@ -23,7 +23,7 @@ test('measurement output channels use output-specific display labels', () => {
     assert.equal(display.formatOutputChannelInfo('multi'), i18n.t('option:multiChannel') || 'Multiple Channels');
 });
 
-test('channel PEQ visibility requires a response for every measured channel', async () => {
+test('channel PEQ and MultiChannel Panel require a response for every measured channel', async () => {
     const complete = {
         outputChannel: 'multi',
         outputChannels: ['left', '2'],
@@ -54,9 +54,11 @@ test('channel PEQ visibility requires a response for every measured channel', as
         appendChild() {}
     };
     const copyButton = { hidden: false };
+    const panelButton = { hidden: false };
     const documentStub = {
         getElementById: id => id === 'resultsChannelFilter' ? filter
-            : id === 'copyChannelPEQBtn' ? copyButton : null,
+            : id === 'copyChannelPEQBtn' ? copyButton
+            : id === 'copyMultiChannelPanelBtn' ? panelButton : null,
         createElement: () => ({
             className: '',
             dataset: {},
@@ -68,8 +70,42 @@ test('channel PEQ visibility requires a response for every measured channel', as
     await withGlobals({ document: documentStub }, async () => {
         display.updateChannelFilter(empty);
         assert.equal(copyButton.hidden, true);
+        assert.equal(panelButton.hidden, true);
         display.updateChannelFilter(complete);
         assert.equal(copyButton.hidden, false);
+        assert.equal(panelButton.hidden, false);
+        const { correctionHandler } = new UIManager();
+        correctionHandler.syncCorrectionAvailability({ ...complete, effectPipeline: {} });
+        assert.equal(panelButton.disabled, true);
+        correctionHandler.syncCorrectionAvailability(complete);
+        assert.equal(panelButton.disabled, false);
+        display.updateChannelFilter({ outputChannel: 'left' });
+        assert.equal(panelButton.hidden, true);
+    });
+});
+
+test('panel polarity ignores late reads and allows copying when IR data is unavailable', async t => {
+    const button = { hidden: false };
+    const display = new MeasurementDisplay({});
+    const pending = new Map();
+    t.mock.method(dataStorage, 'getImpulseResponses', id => new Promise(resolve => pending.set(id, resolve)));
+    const measurement = id => ({
+        id, outputChannels: ['left', 'right'],
+        points: [{ channels: [{ channel: 'left', irId: 1, ir: { stored: true } }] }]
+    });
+    await withGlobals({ document: { getElementById: () => button } }, async () => {
+        const previous = display.preparePanelPolarity(measurement('previous'));
+        const selected = measurement('selected');
+        const current = display.preparePanelPolarity(selected);
+        pending.get('previous')([]);
+        await previous;
+        assert.equal(button.disabled, true);
+        pending.get('selected')([]);
+        await current;
+        assert.equal(button.disabled, false);
+        assert.deepEqual(display.panelPolarity.inverted, []);
+        await display.preparePanelPolarity(selected);
+        assert.equal(dataStorage.getImpulseResponses.mock.callCount(), 2);
     });
 });
 

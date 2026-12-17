@@ -103,6 +103,18 @@ export async function runIrReverbWasmBrowserSmoke({ browser, baseURL }) {
           `${artifact}/${topologyCase}: analytical route ratio`);
       }
     }
+    const room = await page.evaluate(() => window.__irReverbWasmSmoke.runWetCapture({
+      artifact: 'effetune-dsp.simd.wasm', roomTuning: true, powerTailGate: true
+    }));
+    assert.equal(room.assetState, 3);
+    assert.equal(room.power.tail.state, 'active');
+    assert.equal(room.power.tail.outputActive, true);
+    assert.equal(room.power.tail.processingDirective, 'full-process');
+    assert.ok(room.power.tail.wasmProcessQuanta > 0);
+    assert.equal(room.power.postTailTransition.tailSilent, true);
+    assert.equal(room.power.postTailTransition.state, 'monitoring');
+    assert.equal(room.power.postTailTransition.contextState, 'suspended');
+    assert.equal(room.power.postTailTransition.resumedOutput, true);
     assert.deepEqual(browserErrors, []);
   } finally {
     await page.close();

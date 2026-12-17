@@ -1,4 +1,28 @@
 const MIDI_EVENT_BYTES = 24;
+
+// Both app hosts must agree on which analysis still represents the consumer's input.
+// The final latency check belongs to the host, after its routing plan is available.
+export function findUpstreamAnalysisSource(active, index, isDisplayOnly, isReady) {
+    const consumer = active[index];
+    const swing = consumer.type === 'SwingPlugin';
+    const sourceType = swing ? 'RhythmAnalyzerPlugin' : 'NoteSpectrogramPlugin';
+    for (let i = index - 1; i >= 0; i--) {
+        const source = active[i];
+        if (source.type === sourceType) {
+            const params = source.parameters;
+            const compatible = swing
+                ? (params?.mn ?? 40) === 40 && (params?.mx ?? 240) === 240 && !params?.ck
+                : params?.mn === consumer.parameters?.mn && params?.mx === consumer.parameters?.mx;
+            if (compatible && source.inputBus === consumer.inputBus &&
+                source.channel === consumer.channel && isReady(source)) return source;
+            if (!swing) return null;
+        }
+        if (source.outputBus === consumer.inputBus &&
+            !(source.inputBus === source.outputBus && isDisplayOnly(source))) break;
+    }
+    return null;
+}
+
 const SFZ_STREAM_REQUEST_CAPACITY = 4096;
 const SFZ_STREAM_REQUEST_BYTES = 24;
 const SFZ_STREAM_PCM_BYTES = 4096 * 2 * 4;
@@ -613,7 +637,7 @@ export class DspEngineBinding {
         let instanceId = 0;
         try {
             instanceId = this.exports.et_instance_create(this.engine, namePtr) >>> 0;
-            if (instanceId && typeName === 'SoundFontPlayerPlugin') {
+            if (instanceId && (typeName === 'SoundFontPlayerPlugin' || typeName === 'SwingPlugin')) {
                 this._midiTransportInstances.add(instanceId);
                 if (this._midiTransportPoints && this.exports.et_instance_set_midi_transport_map) {
                     const result = this.exports.et_instance_set_midi_transport_map(this.engine, instanceId,

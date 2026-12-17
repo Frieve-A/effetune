@@ -184,7 +184,7 @@ FIR design पारंपरिक filters की resonance के बिना
 
 ## MultiChannel Panel
 
-कई audio channels को अलग-अलग manage करने वाला comprehensive control panel। यह plugin 16 channels तक volume, mute, solo और delay पर पूरा control देता है, और हर channel के लिए visual level meter दिखाता है।
+इस पैनल में आप अधिकतम 16 ऑडियो चैनलों के लिए वॉल्यूम, म्यूट, सोलो, डिले और पोलैरिटी की सेटिंग अलग-अलग बदल सकते हैं। हर चैनल का अपना लेवल मीटर है।
 
 नीचे छिपे चैनल देखने के लिए पैनल के अंदर स्क्रॉल करें।
 
@@ -193,6 +193,8 @@ FIR design पारंपरिक filters की resonance के बिना
 - अलग channels के बीच custom volume balance बनाने के लिए
 - किसी खास channel पर individual delay लगाने की जरूरत हो
 - कई channels के levels एक साथ monitor करने के लिए
+
+EffeTune में आप [ध्वनिक मापन से स्पीकरों का वॉल्यूम, डिले और सापेक्ष पोलैरिटी सेट कर सकते हैं](../measurement.md#स्पीकरों-का-वॉल्यूम-और-आवाज़-पहुँचने-का-समय-मिलाना)।
 
 ### विशेषताएं
 - 16 audio channels तक individual controls
@@ -210,6 +212,8 @@ FIR design पारंपरिक filters की resonance के बिना
   - किसी भी channel को solo करने पर केवल soloed channels बजते हैं
   - कई channels एक साथ solo किए जा सकते हैं
 
+- **Ø** - चैनल के सिग्नल की पोलैरिटी उलटता है। यह आयताकार बटन **M** और **S** के दाईं ओर है और शुरू में बंद रहता है। लिंक किए गए चैनलों पर भी इसे अलग-अलग सेट कर सकते हैं।
+
 - **Volume** - individual channel loudness समायोजित करता है (-20dB से +10dB)
   - slider या direct value input से fine control
   - linked channels में समान volume रहता है
@@ -220,9 +224,7 @@ FIR design पारंपरिक filters की resonance के बिना
   - channels के बीच phase adjustment की अनुमति देता है
 
 #### चैनल लिंकिंग
-- **Link** - synchronized control के लिए adjacent channels को जोड़ता है
-  - एक linked channel में बदलाव सभी connected channels को प्रभावित करता है
-  - linked channel groups में consistent settings बनाए रखता है
+- **Link** - बगल के चैनलों पर म्यूट, सोलो, वॉल्यूम और डिले की सेटिंग एक साथ बदलता है
   - stereo pairs या multi-channel groups के लिए उपयोगी
 
 ### विज़ुअल मॉनिटरिंग
@@ -237,6 +239,7 @@ FIR design पारंपरिक filters की resonance के बिना
 ### व्यावहारिक उपयोग
 - surround sound या multi-speaker playback balance करना
 - speakers अलग दूरी पर हों तो speaker timing match करना
+- किसी एक स्पीकर की पोलैरिटी उलटकर सभी स्पीकरों की मिली-जुली आवाज़ की तुलना करना
 - setup के दौरान individual speakers को अस्थायी रूप से mute या solo करना
 - आसान adjustment के लिए stereo pairs या speaker groups link करना
 

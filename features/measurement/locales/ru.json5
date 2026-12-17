@@ -423,7 +423,7 @@
   "button:leaveWithoutSaving": "Выйти без сохранения",
   "button:stay": "Остаться",
   "title:stopMeasurement": "Остановить измерение?",
-  "message:stopMeasurement": "Измерение ещё выполняется. Если выйти сейчас, уже записанные тестовые сигналы будут удалены.",
+  "message:stopMeasurement": "Измерение ещё идёт. Если выйти сейчас, собранные данные будут потеряны.",
   "button:stopAndLeave": "Остановить и выйти",
   "label:resultTitle": "Результат:",
   "label:resultName": "Название:",
@@ -658,7 +658,7 @@
   "button:copyPEQ": "Скопировать настройки PEQ EffeTune в буфер обмена", // Button to copy PEQ settings
   "button:exportTxt": "Экспорт параметров коррекции (TXT)", // Button to export txt
   "button:exportCSV": "Экспорт параметров коррекции (CSV)", // Button to export CSV
-  "help:exportOptions": "Скопированные настройки коррекции частоты можно вставить в Effect Pipeline EffeTune с помощью Ctrl+V.", // Help text for export options
+  "help:exportOptions": "Чтобы вставить скопированные настройки, нажмите Ctrl+V (⌘V на Mac) в Effect Pipeline приложения EffeTune.", // Help text for export options
   "message:correctionUnavailablePipeline": "Это измерение уже включает обработку Effect Pipeline, поэтому по нему нельзя создать настройки коррекции.",
   "title:measurementDetails": "Детали измерения", // Title for measurement details section
   "label:onset": "Начало отклика",
@@ -805,9 +805,54 @@
   "button:copyRoomEq": "Копировать настройки Room EQ",
   "message:roomEqCopied": "Настройки Room EQ скопированы в буфер обмена. Вставьте их в Effect Pipeline EffeTune с помощью Ctrl+V.",
   "error:roomEqCopyFailed": "Не удалось скопировать настройки Room EQ. Проверьте доступ к буферу обмена и повторите попытку.",
+  "button:copyMultiChannelPanel": "Копировать настройки MultiChannel Panel",
+  "message:multiChannelPanelCopied": "Настройки MultiChannel Panel скопированы в буфер обмена. Вставьте их в Effect Pipeline EffeTune с помощью Ctrl+V (⌘V на Mac).",
+  "message:multiChannelPanelNoDelay": "Настройки скопированы без задержек, так как время прихода звука неизвестно. Для учёта задержек повторите измерение в настольном приложении. Если браузер позволяет выбрать системный выход по умолчанию, назначьте нужное устройство выходом по умолчанию в системе и повторите измерение, выбрав выход по умолчанию.",
+  "message:multiChannelPanelInverted": "В скопированных настройках для {channels} включена инверсия полярности.",
+  "message:multiChannelPanelClamped": "Некоторые настройки ограничены допустимым диапазоном панели (минимальный уровень −20 дБ, максимальная задержка 30 мс).",
+  "error:channelLevelsUnavailable": "Недостаточно данных для сравнения уровней каналов. Проверьте диапазон частот каждого канала или повторите измерение.",
+  "error:multiChannelPanelCopyFailed": "Не удалось скопировать настройки MultiChannel Panel. Проверьте доступ к буферу обмена и повторите попытку.",
   "button:redoChannel": "Повторить канал",
   "label:redoChannel": "Канал:",
   "label:calibrationAssignMode": "Назначение калибровки:",
   "option:calibrationCommon": "Общая",
-  "option:calibrationPerChannel": "По каналам"
+  "option:calibrationPerChannel": "По каналам",
+
+  // Vibration measurement
+  "title:vibration": "Вибрация",
+  "message:vibrationChoice": "Измеряйте смартфоном вибрацию корпуса колонки или полки. Сравнивайте результаты до и после установки виброизолирующих опор.",
+  "button:measureVibration": "Измерить вибрацию",
+  "title:vibrationPlayback": "Воспроизведение тестовых сигналов",
+  "message:vibrationPlayback": "Начните с малой громкости и не превышайте привычный уровень прослушивания. Эффекты к тестовым сигналам не применяются. Выберите канал, который воспроизводит низкие частоты.",
+  "option:vibrationChannel": "Выберите канал",
+  "button:vibrationPlay": "Включить тестовые сигналы",
+  "title:vibrationRecord": "Запись вибрации",
+  "message:vibrationRecord": "Воспроизводите сигналы на этом или другом устройстве. Используйте внешние колонки вместо динамика смартфона. Положите смартфон плашмя. В обоих измерениях сохраняйте его положение, ориентацию и громкость воспроизведения.",
+  "title:vibrationPhone": "Измерение смартфоном",
+  "message:vibrationPhone": "Чтобы измерить самые слабые вибрации, откройте раздел «Акустические измерения» в приложении EffeTune для Android и выберите «Новое измерение» → «Вибрация». Можно также отсканировать код и измерить вибрацию в браузере смартфона, но его чувствительность ниже.",
+  "message:vibrationCountdown": "Не трогайте смартфон. Запись начнётся через {seconds} с.",
+  "message:vibrationProgress": "Идёт запись вибрации… Осталось {seconds} с.",
+  "error:vibrationPlayback": "Не удалось воспроизвести сигналы. Проверьте устройство и канал вывода и попробуйте снова.",
+  "error:vibrationSensor": "Не удалось записать вибрацию на этом устройстве. Разрешите доступ к датчикам движения или попробуйте другой смартфон.",
+  "error:vibrationHidden": "Запись остановилась, потому что страница стала невидимой. Оставьте её открытой и попробуйте снова.",
+  "error:vibrationTiming": "Не удалось определить время воспроизведения сигналов. Слегка увеличьте громкость и повторите измерение.",
+  "message:vibrationComplete": "Сохраните это измерение, чтобы позже сравнить его с другим.",
+  "message:leaveVibrationUnsaved": "Измерение вибрации, сделанное {age}, ещё не сохранено. Если уйти со страницы сейчас, результат будет потерян.",
+  "analysis:vibrationCompare": "Сравнить с",
+  "analysis:vibrationLevel": "Вибрация (дБ)",
+  "analysis:vibrationDifference": "Изменение (дБ)",
+  "analysis:vibrationNow": "Текущее",
+  "analysis:vibrationOther": "Для сравнения",
+  "analysis:vibrationLimit": "Порог обнаружения",
+  "analysis:vibrationBelow": "Ниже порога обнаружения",
+  "analysis:vibrationUnchanged": "Без изменений",
+  "analysis:vibrationNote": "0 дБ = 1 м/с². Значения не откалиброваны. ▼ отмечает порог обнаружения, если вибрация слишком слаба для измерения. Пропуски означают, что надёжных результатов нет.",
+  "analysis:vibrationDeltaNote": "Из текущего значения вычтено значение для сравнения. ▼ и ▲ показывают минимальное снижение или повышение. ○ означает, что разница не выходит за пределы неопределённости измерений.",
+  "analysis:vibrationSummary": "Снижение {lower} · Повышение {higher} · Без изменений {same}",
+  "analysis:vibrationBands": "Снижение на частотах {bands}",
+  "analysis:vibrationCaution": "Такие измерения могут быть несопоставимы. Используйте один и тот же смартфон и то же приложение или браузер. Убедитесь, что сигналы воспроизводились.",
+  "analysis:vibrationWeak": "Удалось измерить лишь несколько частот. Попробуйте немного увеличить громкость или переставить смартфон.",
+  "analysis:vibrationCheck": "Убедитесь, что тестовые сигналы воспроизводились.",
+  "analysis:vibrationAndroidTip": "Приложение для Android обнаруживает более слабую вибрацию.",
+  "analysis:vibrationBrowser": "Веб-браузер"
 }

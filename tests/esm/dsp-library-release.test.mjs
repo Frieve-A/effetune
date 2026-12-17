@@ -62,6 +62,21 @@ test('every wheel runs export and Python golden checks with abi3 forward smoke',
   }
 });
 
+test('each wheel job checks its own Python tags before upload', () => {
+  for (const source of [ciWorkflow, workflow]) {
+    for (const job of ['linux', 'windows', 'macos-arm', 'macos-intel']) {
+      const steps = workflowJob(source, job);
+      for (const tag of ['cp310-cp310', 'cp311-cp311', 'cp312-abi3']) {
+        const directory = 'wheelhouse/' + tag.split('-')[0];
+        const build = steps.indexOf('output-dir: ' + directory);
+        const check = steps.indexOf('tools/verify-wheel-tags.py ' + directory + ' ' + tag);
+        const upload = steps.indexOf('uses: actions/upload-artifact', build);
+        assert.ok(build >= 0 && build < check && check < upload, job + ' ' + tag);
+      }
+    }
+  }
+});
+
 test('Windows CI and releases share the compiler-matched wheel repair command', () => {
   const windowsConfig = pythonProject.split('[tool.cibuildwheel.windows]')[1]?.split('\n[')[0];
   const repair = windowsConfig?.split(/\r?\n/).find(line => line.startsWith('repair-wheel-command'));

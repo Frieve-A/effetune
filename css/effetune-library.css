@@ -1789,6 +1789,41 @@ body.layout-mobile .library-paged-track-header {
   display: none;
 }
 
+.library-track-artwork {
+  display: none;
+}
+
+body.layout-mobile .library-paged-tracks .library-paged-row:has(> .library-track-artwork) {
+  position: relative;
+  padding-inline-start: 60px;
+}
+
+body.layout-mobile .library-track-artwork {
+  position: absolute;
+  inset-inline-start: 8px;
+  top: 6px;
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  background: var(--et-surface-17);
+  border-radius: 4px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.library-track-artwork:empty::before {
+  content: '♫';
+  color: var(--library-muted);
+  font-size: 20px;
+}
+
+.library-track-artwork img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 body.layout-mobile .library-paged-row {
   min-height: 56px;
   grid-template-columns: minmax(28px, auto) minmax(0, 1fr) 34px;

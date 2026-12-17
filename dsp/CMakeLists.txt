@@ -102,6 +102,10 @@ if(NOT EMSCRIPTEN)
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/analyzer/note_spectrogram/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/just_intonation/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/just_intonation/just_intonation_core.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/mode_swap/kernel.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/mode_swap/native_test.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/swing/kernel.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/swing/native_test.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/others/sfz_note_player/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/others/soundfont_player/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/others/speaker_distortion_correction/kernel.cpp"
@@ -131,6 +135,8 @@ endif()
 
 set_property(
   SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/plugins/analyzer/rhythm_analyzer/kernel.cpp"
+         "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/swing/kernel.cpp"
+         "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/swing/native_test.cpp"
   APPEND PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:MSVC>:/fp:strict>")
 
 if(BUILD_TESTING)
@@ -581,6 +587,11 @@ if((BUILD_TESTING AND NOT EMSCRIPTEN) OR ET_NATIVE_TEST_WARNING_CHECK)
     INCLUDE_DIRS core generated/cpp
     WRAP_MALLOC)
   et_add_dsp_test(
+    effetune_dsp_mode_swap_tests
+    SOURCES plugins/modulation/mode_swap/native_test.cpp
+    INCLUDE_DIRS core generated/cpp
+    WRAP_MALLOC)
+  et_add_dsp_test(
     effetune_dsp_phaser_tests
     SOURCES plugins/modulation/phaser/native_test.cpp
     INCLUDE_DIRS core generated/cpp
@@ -600,6 +611,12 @@ if((BUILD_TESTING AND NOT EMSCRIPTEN) OR ET_NATIVE_TEST_WARNING_CHECK)
     SOURCES plugins/modulation/rotary_speaker/native_test.cpp
     INCLUDE_DIRS core generated/cpp
     WRAP_MALLOC)
+  et_add_dsp_test(
+    effetune_dsp_swing_tests
+    SOURCES plugins/modulation/swing/native_test.cpp plugins/analyzer/rhythm_analyzer/kernel.cpp
+    INCLUDE_DIRS core generated/cpp
+    WRAP_MALLOC)
+  target_compile_definitions(effetune_dsp_swing_tests PRIVATE ET_RHYTHM_EVALUATION)
   et_add_dsp_test(
     effetune_dsp_am_radio_simulator_tests
     SOURCES plugins/lofi/am_radio_simulator/native_test.cpp
@@ -802,6 +819,11 @@ if((BUILD_TESTING AND NOT EMSCRIPTEN) OR ET_NATIVE_TEST_WARNING_CHECK)
     effetune_dsp_phase_select_eq_tests
     SOURCES plugins/spatial/phase_select_eq/native_test.cpp
     INCLUDE_DIRS core generated/cpp
+    WRAP_MALLOC)
+  et_add_dsp_test(
+    effetune_dsp_speaker_virtualizer_tests
+    SOURCES plugins/spatial/speaker_virtualizer/native_test.cpp
+    INCLUDE_DIRS test generated/cpp
     WRAP_MALLOC)
 
   if(CMAKE_BUILD_TYPE STREQUAL "Debug")

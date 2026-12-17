@@ -322,6 +322,9 @@
           "$ref": "#/$defs/JustIntonation"
         },
         {
+          "$ref": "#/$defs/ModeSwap"
+        },
+        {
           "$ref": "#/$defs/Phaser"
         },
         {
@@ -332,6 +335,9 @@
         },
         {
           "$ref": "#/$defs/RotarySpeaker"
+        },
+        {
+          "$ref": "#/$defs/Swing"
         },
         {
           "$ref": "#/$defs/Tremolo"
@@ -1569,6 +1575,32 @@
                 "type": "boolean"
               },
               "default": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ]
+            },
+            "invertPolarity": {
+              "type": "array",
+              "minItems": 16,
+              "maxItems": 16,
+              "items": {
+                "type": "boolean"
+              },
+              "default": [
+                false,
                 false,
                 false,
                 false,
@@ -5025,7 +5057,7 @@
             "wowFlutter": {
               "type": "number",
               "minimum": 0,
-              "maximum": 1,
+              "maximum": 3,
               "x-effetune-unit": "%",
               "default": 0.2
             },
@@ -7027,9 +7059,77 @@
               "type": "string",
               "enum": [
                 "Major",
+                "Minor",
+                "Auto"
+              ],
+              "default": "Auto"
+            }
+          }
+        }
+      }
+    },
+    "ModeSwap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "parameters"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "type": {
+          "const": "ModeSwap"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "channel": {
+          "$ref": "#/$defs/channel"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "inputMode": {
+              "type": "string",
+              "enum": [
+                "Auto",
+                "Major",
                 "Minor"
               ],
-              "default": "Major"
+              "default": "Auto"
+            },
+            "key": {
+              "type": "string",
+              "enum": [
+                "C",
+                "C#",
+                "D",
+                "D#",
+                "E",
+                "F",
+                "F#",
+                "G",
+                "G#",
+                "A",
+                "A#",
+                "B"
+              ],
+              "default": "C"
+            },
+            "minorScale": {
+              "type": "string",
+              "enum": [
+                "Natural",
+                "Harmonic",
+                "Melodic"
+              ],
+              "default": "Natural"
             }
           }
         }
@@ -7331,6 +7431,58 @@
               "maximum": 100,
               "x-effetune-unit": "%",
               "default": 70
+            }
+          }
+        }
+      }
+    },
+    "Swing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "parameters"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "type": {
+          "const": "Swing"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "channel": {
+          "$ref": "#/$defs/channel"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "quarterNote": {
+              "type": "number",
+              "minimum": -12.5,
+              "maximum": 12.5,
+              "x-effetune-unit": "%",
+              "default": 12.5
+            },
+            "eighthNote": {
+              "type": "number",
+              "minimum": -12.5,
+              "maximum": 12.5,
+              "x-effetune-unit": "%",
+              "default": 0
+            },
+            "sixteenthNote": {
+              "type": "number",
+              "minimum": -12.5,
+              "maximum": 12.5,
+              "x-effetune-unit": "%",
+              "default": 0
             }
           }
         }

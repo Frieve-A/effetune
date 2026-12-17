@@ -14,6 +14,8 @@ import Network
         var waiting: CheckedContinuation<String, Error>?
         let generation: String
         let mime: String
+        let rate: Int
+        let bits: Int
         var flacClients: [String: ObjectIdentifier] = [:]
         var waveFrames: [ObjectIdentifier: Int64] = [:]
         var lastCastPoll = 0.0
@@ -27,7 +29,9 @@ import Network
         var rawConnection: String?
         var rawSocket: ObjectIdentifier?
         var probe: (id: String, started: Double)?
-        init(id: String, peer: String, listener: NWListener, generation: String, mime: String) {
+        init(id: String, peer: String, listener: NWListener, generation: String, mime: String, rate: Int, bits: Int) {
+            self.rate = rate
+            self.bits = bits
             self.id = id
             self.peer = peer
             self.listener = listener
@@ -54,7 +58,11 @@ import Network
         if isCast && !cast.devices().contains(where: { $0["id"] == id && $0["address"] == peer }) {
             throw HostError.invalid
         }
-        let stream = Stream(id: id, peer: peer, listener: listener, generation: generation, mime: isCast ? "audio/wav" : mime)
+        let rate = args["sampleRate"] as? Int ?? 44100
+        let bits = args["bitDepth"] as? Int ?? 16
+        guard [44100, 48000, 88200, 96000, 176400, 192000].contains(rate), [16, 24].contains(bits),
+              (!isCast && mime != "audio/wav") || (rate == 44100 && bits == 16) else { throw HostError.invalid }
+        let stream = Stream(id: id, peer: peer, listener: listener, generation: generation, mime: isCast ? "audio/wav" : mime, rate: rate, bits: bits)
         streams[id] = stream
         listener.newConnectionHandler = { [weak self, weak stream] socket in
             Task { @MainActor in
@@ -133,15 +141,19 @@ import Network
                     }
                     let raw = lines.contains(where: { $0.lowercased() == "accept: application/vnd.effetune.live-pcm-v1" })
                     let connection = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-                    let type = raw ? "application/vnd.effetune.live-pcm-v1\r\nX-EffeTune-Live-Connection: " + connection : stream.mime
+                    let custom = raw && (stream.rate != 44100 || stream.bits != 16)
+                    if custom && !lines.contains(where: { $0.lowercased() == "x-effetune-live-format: variable" }) {
+                        socket.cancel()
+                        return
+                    }
+                    let format = custom ? "\r\nX-EffeTune-Live-Format: \(stream.rate)/\(stream.bits)" : ""
+                    let type = raw ? "application/vnd.effetune.live-pcm-v1\r\nX-EffeTune-Live-Connection: " + connection + format : stream.mime
                     var reply = Data(("HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\nConnection: close\r\nCache-Control: no-store\r\n" +
                         "Accept-Ranges: none\r\ntransferMode.dlna.org: Streaming\r\n\r\n").utf8)
                     if request[0] == "HEAD" {
                         socket.send(content: reply, completion: .contentProcessed { _ in socket.cancel() })
                         return
                     }
-                    // The WAV sizes are unknown until playback stops. The shared worklet supplies
-                    // stereo signed little-endian PCM at 44.1 kHz in 2048-frame packets.
                     if raw {
                         if let old = stream.rawSocket { stream.clients[old]?.cancel() }
                         stream.rawConnection = connection
@@ -211,7 +223,7 @@ import Network
             let suffix = ["dspMs", "softwareOutputMs", "physicalOutputMs"].compactMap { (body[$0] as? NSNumber)?.doubleValue }
             if suffix.count == 3 && suffix.allSatisfy({ $0.isFinite && (0...10000).contains($0) }),
                let segment = stream.timeline.last(where: { Double($0.start) < frames && frames <= Double($0.start + 2048) }) {
-                let tap = segment.tapTime + (frames - Double(segment.start)) / 44100
+                let tap = segment.tapTime + (frames - Double(segment.start)) / Double(stream.rate)
                 let latency = ((issued.started + now) * 0.5 - tap) * 1000 + suffix.reduce(0, +)
                 publishLatency(latency, stream: stream, revision: segment.revision)
             }
@@ -251,8 +263,10 @@ import Network
         let now = ProcessInfo.processInfo.systemUptime
         for item in packets {
             guard let id = item["id"] as? String, let stream = streams[id], item["generation"] as? String == stream.generation else { continue }
-            guard let base64 = item["pcm"] as? String, base64.count == 10924,
-                  let bytes = Data(base64Encoded: base64), bytes.count == 8192 else { throw HostError.invalid }
+            let size = stream.bits == 24 ? 16384 : 8192
+            guard let base64 = item["pcm"] as? String, base64.count <= (size + 2) / 3 * 4,
+                  let bytes = Data(base64Encoded: base64), !bytes.isEmpty, bytes.count <= size,
+                  bytes.count == size || (id.hasPrefix("cast:") && bytes.count % 4 == 0) else { throw HostError.invalid }
             if let key = stream.rawSocket, let socket = stream.clients[key] {
                 if revision >= 0 {
                     stream.timeline.append(.init(start: stream.rawFrames, tapTime: now - age / 1000, revision: revision))
@@ -264,7 +278,7 @@ import Network
             for key in Array(stream.waveFrames.keys) {
                 guard let socket = stream.clients[key] else { continue }
                 send(bytes, to: socket, stream: stream)
-                stream.waveFrames[key, default: 0] += 2048
+                stream.waveFrames[key, default: 0] += Int64(bytes.count / 4)
             }
             if id.hasPrefix("cast:"), now - stream.lastCastPoll >= 0.25,
                let key = stream.waveFrames.max(by: { $0.value < $1.value })?.key {

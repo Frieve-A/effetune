@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import { MidiFrameScheduler, validateMidiSchedule } from '../../js/midi/smf-scheduler.js';
-import { prepareOfflineMidiSession } from '../../js/audio/midi-offline.js';
+import { engineMidiTail, prepareOfflineMidiSession } from '../../js/audio/midi-offline.js';
 import { WebMetadataParser } from '../../js/library/scan/web-metadata-parser.js';
 import { parseSfz } from '../../js/sfz/parser.js';
 import { packSfzAsset, sfzAssetTailSeconds } from '../../js/sfz/asset.js';
@@ -26,6 +28,42 @@ function timedBinding() {
     };
     return host;
 }
+
+test('Swing follows the delayed MIDI input clock through seeks and speed changes without receiving notes', () => {
+    const scheduler = new MidiFrameScheduler(1000);
+    const calls = [];
+    const host = { instanceSetMidiTransport(...args) { calls.push(args); return 0; } };
+    const timeline = { duration: 5, events: [],
+        tempoMap: [{ seconds: 0, quarter: 0, microsecondsPerQuarter: 500000 }],
+        timeSignatures: [{ seconds: 0, quarter: 0, numerator: 4, denominator: 4 }] };
+    scheduler.configure({ timeline, generation: 1, position: 1, anchorFrame: 100, playing: true });
+    const sync = frame => scheduler.syncEffectTransport(host, 7, frame, 20, 25);
+    sync(96);
+    sync(375);
+    scheduler.setSpeed(2, 1.5, 600);
+    sync(600);
+    sync(620);
+    sync(875);
+    scheduler.configure({ generation: 2, position: 3, anchorFrame: 900, playing: true });
+    sync(925);
+    const points = scheduler.transportPoints;
+    scheduler.configure({ generation: 3, mode: 'drain', timeline: structuredClone(timeline) });
+    assert.equal(scheduler.transportPoints, points);
+    sync(2900);
+    sync(2925);
+    scheduler.configure({ generation: 4, position: 2, playing: false, timeline });
+    assert.notEqual(scheduler.transportPoints, points);
+    sync(3050);
+    scheduler.configureInput({ generation: 5, enabled: true, anchorFrame: 3100 });
+    sync(3125);
+    assert.deepEqual(calls, [
+        [7, 29, 1, 1, 5, 3], [7, 0, 1.25, 1, 5, 3], [7, 0, 1.475, 1, 5, 3],
+        [7, 5, 1.5, 2, 5, 3], [7, 0, 2, 2, 5, 3],
+        [7, 0, 3, 1, 5, 3], [7, 0, 4.975, 1, 5, 3], [7, 0, 5, 1, 5, 0],
+        [7, 0, 0, 1, 0, 0], [7, 0, 0, 1, 0, 0]
+    ]);
+    assert.equal(scheduler.instances.size, 0);
+});
 
 test('a live availability join hydrates all channel transactions without past notes or history clocks, then delivers only future events', () => {
     const scheduler = new MidiFrameScheduler(1000), host = timedBinding();
@@ -236,6 +274,28 @@ test('offline tail bounds include serial zero-feedback delays, regardless of tem
     const uncertain = prepareOfflineMidiSession(session, { events: [], duration: 1 }, [sfz, ...delays], 1000);
     assert.equal(uncertain.tailSeconds, 120);
     assert.equal(uncertain.tailLimitReached, true);
+});
+
+test('Swing MIDI exports allow for the final delayed window and count pipeline latency once', () => {
+    const context = { window: {}, PluginBase: class { registerProcessor() {} } };
+    vm.runInNewContext(readFileSync(new URL('../../plugins/modulation/swing.js', import.meta.url), 'utf8'), context);
+    const swing = Object.assign(new context.window.SwingPlugin(), { id: 2, enabled: true });
+    const asset = new Map([[0, { tailSeconds: .2 }]]);
+    class SoundFontPlayerPlugin {}
+    const sfz = Object.assign(new SoundFontPlayerPlugin(), {
+        id: 1, enabled: true, getParameters: () => ({}), getWasmAssets: () => asset
+    });
+    const session = { entries: new Map([
+        [sfz, { typeName: 'SoundFontPlayerPlugin', instanceId: 1, offlineAssetsReady: true }],
+        [swing, { typeName: 'SwingPlugin', instanceId: 2 }]
+    ]), binding: { ...binding(), instanceLatency: id => id === 2 ? 13440 : 0 } };
+    const timeline = { events: [], duration: 1 };
+    const web = prepareOfflineMidiSession(session, timeline, [sfz, swing], 48000);
+    const native = engineMidiTail(timeline, [sfz, swing], {}, 13440, 48000);
+    for (const result of [web, native]) {
+        assert.equal(result.tailLimitReached, false);
+        assert.ok(Math.abs(result.tailSeconds - (.2 + .28 + .26 + 1 / 48000)) < 1e-9);
+    }
 });
 
 test('offline tail proof includes bank Data Entry defaults and refuses unknown or infinite late voices', async () => {

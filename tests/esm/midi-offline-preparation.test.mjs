@@ -47,6 +47,20 @@ function fixture(slices = [1, 3]) {
     return { midi, session, binding, pending, calls, processed, processPending };
 }
 
+test('offline Swing follows only the upstream latency of the selected channels', () => {
+    const { session } = fixture([1]);
+    const plugins = [...session.entries.keys()];
+    for (const channel of ['L', 'R', 'A']) {
+        const plugin = { id: plugins.length + 1, enabled: true, channel, getParameters: () => ({}) };
+        plugins.push(plugin);
+        session.entries.set(plugin, { plugin, instanceId: plugin.id, typeName: 'SwingPlugin' });
+    }
+    session.binding.instanceLatency = id => id === 1 ? 0 : 13440;
+    const midi = prepareOfflineMidiSession(session, { duration: 2, events: [] }, plugins, 48000);
+    assert.deepEqual(midi.transportEffects.map(effect => effect.inputDelay), [0, 0, 13440]);
+    assert.deepEqual([...midi.scheduler.instances.keys()], [1]);
+});
+
 test('offline preparation waits for every instrument at source zero and starts live events once', async () => {
     const state = fixture();
     let configured = 0;

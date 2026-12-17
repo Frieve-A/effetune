@@ -14,6 +14,8 @@ playback:
     limited: [win]
   app-audio:
     limited: [mac-native]
+  dpad:
+    'yes': [web, desktop, android, ios]
 effects:
   pipeline:
     'yes': [all]
@@ -37,6 +39,11 @@ effects:
 tools:
   acoustic:
     'yes': [web, desktop, android, ios]
+  room-tuning:
+    'yes': [web, desktop, android, ios]
+  vibration:
+    'yes': [android, ios]
+    limited: [web, desktop]
   benchmark-native:
     'yes': [desktop, android, ios]
   offline:

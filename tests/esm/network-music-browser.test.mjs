@@ -52,6 +52,7 @@ test('real header and sole Player retain their geometry and destination ownershi
         import { StateManager } from './js/ui/audio-player/state-manager.js';
         import { NetworkMusicController } from './js/network-music/controller.js';
         import { NetworkMusicView } from './js/network-music/view.js';
+        import { MobileMenu } from './js/ui/mobile-menu.js';
         import { UIManager } from './js/ui-manager.js';
         import { openMusicFile } from './js/electron/presetIntegration.js';
         const commands = [];
@@ -62,7 +63,7 @@ test('real header and sole Player retain their geometry and destination ownershi
         local.stateManager = new StateManager(local);
         local.stateManager.updateState({ currentTrackName: 'Local song' });
         const uiManager = window.uiManager = Object.assign(Object.create(UIManager.prototype), {
-          audioPlayer: local, layoutMode: { isMobile: document.body.classList.contains('layout-mobile') },
+          audioPlayer: local, layoutMode: { onChange() {}, isMobile: document.body.classList.contains('layout-mobile') },
           t: key => 'JA:' + key, setError: (...args) => notifications.push(args),
           showTransientMessage: (...args) => messages.push(args)
         });
@@ -84,6 +85,10 @@ test('real header and sole Player retain their geometry and destination ownershi
         const view = uiManager.networkMusicView = new NetworkMusicView({ controller, uiManager });
         view.mount();
         UIManager.prototype.initOpenMusicButton.call(uiManager);
+        if (uiManager.layoutMode.isMobile) {
+          uiManager.mobileMenu = new MobileMenu(uiManager);
+          uiManager.mobileMenu.open();
+        }
         window.fixture = { local, controller, view, commands, localFiles, notifications, messages, api, container };
       `
     },
@@ -119,7 +124,10 @@ test('real header and sole Player retain their geometry and destination ownershi
       assert.deepEqual(await page.evaluate(() => fixture.notifications), [['networkMusic.error', true]]);
       assert.equal(await page.evaluate(() => fixture.messages.length), 1, 'failed discovery must not show success feedback');
       await page.evaluate(() => { fixture.notifications.length = 0; });
-      await page.locator('#openMusicButton').click();
+      if (mobile) {
+        await page.getByRole('menuitem', { name: 'JA:menu.file.openMusicFile' }).click();
+        await page.evaluate(() => uiManager.mobileMenu.open());
+      } else await page.locator('#openMusicButton').click();
       await page.waitForFunction(() => fixture.localFiles.length === 1);
       assert.deepEqual(await page.evaluate(() => fixture.localFiles), [{ files: [{ path: 'song.flac' }], append: false }]);
       await page.selectOption('.network-playback-target select', 'room');
@@ -171,15 +179,15 @@ test('real header and sole Player retain their geometry and destination ownershi
         await page.screenshot({ path: `${process.env.NETWORK_MUSIC_SCREENSHOT_DIR}/network-player-${width}.png`, fullPage: true });
       }
       assert.ok(geometry.select.left >= 0 && geometry.open.right <= width);
-      assert.equal(geometry.select.height, geometry.open.height);
-      assert.equal(geometry.refresh.height, geometry.open.height);
+      assert.equal(geometry.refresh.height, geometry.select.height);
       assert.equal(geometry.refresh.width, geometry.refresh.height);
       assert.equal(geometry.select.top + geometry.select.height / 2, geometry.refresh.top + geometry.refresh.height / 2);
       assert.ok(geometry.select.right < geometry.refresh.left);
       if (mobile) {
-        // The mobile header places the buttons on their own row below the destination controls.
-        assert.ok(geometry.refresh.bottom <= geometry.open.top, 'the buttons must not overlap the destination row');
+        assert.equal(geometry.open.width, 0);
+        assert.ok(geometry.refresh.right <= width);
       } else {
+        assert.equal(geometry.select.height, geometry.open.height);
         assert.equal(geometry.select.top + geometry.select.height / 2, geometry.open.top + geometry.open.height / 2);
         assert.ok(geometry.refresh.right < geometry.open.left);
       }
@@ -191,8 +199,13 @@ test('real header and sole Player retain their geometry and destination ownershi
       assert.equal(await page.locator('.network-playback-target select').getAttribute('title'), 'Bedroom PC — JA:networkMusic.playerDescription');
       assert.equal(await page.locator('.network-playback-target select').getAttribute('aria-label'), 'JA:networkMusic.player');
       assert.equal(await page.locator('.network-effects .pipeline-title, .network-effects form').count(), 0);
+      if (mobile) await page.evaluate(() => uiManager.mobileMenu.close());
       await page.locator('.play-pause-button').click();
-      await page.locator('#openMusicButton').click();
+      if (mobile) {
+        await page.evaluate(() => uiManager.mobileMenu.open());
+        await page.getByRole('menuitem', { name: 'JA:menu.file.openMusicFile' }).click();
+        await page.evaluate(() => uiManager.mobileMenu.open());
+      } else await page.locator('#openMusicButton').click();
       await page.waitForFunction(() => fixture.commands.length === 2);
       assert.deepEqual(await page.evaluate(() => fixture.commands.map(command => [command.playerId, command.action || command.operationKind])), [['room', 'pause'], ['room', 'play']]);
       assert.deepEqual(await page.evaluate(() => fixture.commands[1].filePaths), ['song.flac']);
@@ -214,6 +227,7 @@ test('real header and sole Player retain their geometry and destination ownershi
           throw Object.assign(new Error('connection lost'), { code: 'unavailable' });
         };
       });
+      if (mobile) await page.evaluate(() => uiManager.mobileMenu.close());
       await page.locator('.player-playlist-item').first().click();
       await page.waitForFunction(() => fixture.notifications.length === 1);
       await page.locator('.next-button').click();
@@ -237,7 +251,7 @@ test('real header and sole Player retain their geometry and destination ownershi
 
 test('network browsing uses the Music Library shell, rows and gestures while keeping source paging isolated', async () => {
   const tracks = [
-    { id: 'one', trackUid: 'one', title: 'Morning Light', artist: 'The Quartet', album: 'Open Skies', genre: 'Jazz', trackNo: 1, durationSec: 223, resources: [{ protocolInfo: 'http-get:*:audio/flac:*' }] },
+    { id: 'one', trackUid: 'one', artwork, title: 'Morning Light', artist: 'The Quartet', album: 'Open Skies', genre: 'Jazz', trackNo: 1, durationSec: 223, resources: [{ protocolInfo: 'http-get:*:audio/flac:*' }] },
     { id: 'two', trackUid: 'two', title: 'Across the Water', artist: 'The Quartet', album: 'Open Skies', genre: 'Jazz', trackNo: 2, durationSec: 187, resources: [{ protocolInfo: 'http-get:*:audio/mpeg:*' }] },
     { id: 'three', trackUid: 'three', title: 'Evening in the City', artist: 'Maya Bennett', album: 'Nightfall', genre: 'Soul', trackNo: 3, durationSec: 264 }
   ];
@@ -261,6 +275,7 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       const uiManager = window.uiManager = { t: key => key, setError: (...args) => notifications.push(args) };
       const manager = {
         createContext: async () => 'context', releaseContext: async () => {},
+        getArtworkThumbURL: async uid => tracks.find(track => track.trackUid === uid)?.artwork,
         queryTracks: async () => ({ rows: tracks, totalCount: tracks.length, nextCursor: null }),
         readContextPageAtOrdinal(request) {
           const query = library.getPagedQuery();
@@ -303,6 +318,7 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       const page = await browser.newPage({ viewport: { width, height } });
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
+      await page.route(artwork, route => route.fulfill({ contentType: 'image/png', body: readFileSync(new URL('../../images/icon_64x64.png', import.meta.url)) }));
       await page.setContent(`<!doctype html><html class="layout-${mobile ? 'mobile' : 'desktop'}"><body class="view-library layout-${mobile ? 'mobile' : 'desktop'}">${html.slice(html.indexOf('    <div class="title-container"'), html.indexOf('    <script type="module" src="js/startup.js"'))}</body></html>`);
       await page.addStyleTag({ content: css + read('../../css/effetune-library.css') });
       // Supply the host width normally established by the live pipeline layout.
@@ -348,6 +364,15 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       const original = {};
       for (const selector of ['.library-header', '.library-search', '.library-paged-row', '.library-folder-directory-row']) original[selector] = await metrics(`.library-main:not(.network-library-main) ${selector}`);
       const localMain = page.locator('.library-main:not(.network-library-main)');
+      const localCovers = localMain.locator('.library-track-artwork');
+      assert.equal(await localCovers.count(), mobile ? tracks.length : 0);
+      if (mobile) {
+        await localCovers.first().scrollIntoViewIfNeeded();
+        await localCovers.first().locator('img').waitFor({ timeout: 3000 });
+        assert.equal(await localCovers.first().locator('img').getAttribute('src'), artwork);
+        assert.equal((await localCovers.first().boundingBox()).height, 42);
+        await localMain.locator('.library-content').evaluate(element => { element.scrollTop = 0; });
+      }
       async function checkCatalogPageJump(ordinal, columns) {
         const visible = await page.evaluate(async ({ ordinal, columns }) => {
           const { library } = fixture;
@@ -625,6 +650,12 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
         const actual = await metrics(`.network-library-main ${selector}`);
         if (selector === '.library-folder-directory-row') { delete actual.grid; delete original[selector].grid; } // Network containers do not expose recursive track counts.
         assert.deepEqual(actual, original[selector], `${selector} must share the existing Library presentation at ${width}px`);
+      }
+      const covers = page.locator('.network-library-main .library-track-artwork');
+      assert.equal(await covers.count(), mobile ? tracks.length : 0);
+      if (mobile) {
+        assert.equal(await covers.first().locator('img').getAttribute('src'), artwork);
+        assert.equal((await covers.first().boundingBox()).width, 42);
       }
       assert.equal(await page.locator('.network-library-main .library-track-title-text').allTextContents().then(items => items.join('|')), tracks.map(track => track.title).join('|'));
       assert.equal(await page.locator('.network-library-row, .network-library-title, .network-library-header').count(), 0);
@@ -1130,7 +1161,7 @@ test('network browsing uses the Music Library shell, rows and gestures while kee
       await page.waitForFunction(() => fixture.routed.length === 1);
       assert.equal(await page.evaluate(() => fixture.routed[0].local.tracks.length), 3);
       assert.equal(await page.evaluate(() => fixture.routed[0].local.operation), 'play');
-      await page.selectOption('.network-playback-target select', 'room');
+      await page.evaluate(() => fixture.controller.selectPlayer('room'));
       await page.waitForFunction(() => fixture.controller.playerStates.has('room'));
       assert.equal(await page.evaluate(() => fixture.controller.selectedLibraryId), 'rich');
       assert.equal(await page.evaluate(() => fixture.routed.length), 1, 'selecting a player does not play the library');

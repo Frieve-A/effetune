@@ -2512,6 +2512,76 @@ test('measurement deletion updates the UI only after persistence succeeds and no
     });
 });
 
+test('deleting the selected history item during vibration setup only updates the saved result', async t => {
+    await withPatchedSingletons(t, async () => {
+        const remaining = { id: 'measurement-remaining' };
+        dataStorage.deleteMeasurement = async () => {
+            dataStorage.measurements = [remaining];
+            return true;
+        };
+        const manager = new UIManager();
+        manager.currentScreen = 'vibrationSetupScreen';
+        manager.selectedMeasurementId = 'measurement-delete';
+        let shownResult;
+        let destination;
+        manager.showScreen = screen => { destination = screen; };
+        manager.measurementDisplay.updateMeasurementList = () => {};
+        manager.measurementDisplay.updateSelectedMeasurementHighlight = () => {};
+        manager.measurementDisplay.displayMeasurementDetails = id => { shownResult = id; };
+
+        assert.equal(await manager.measurementDisplay.deleteMeasurement('measurement-delete'), true);
+        assert.equal(destination, undefined);
+        assert.equal(manager.selectedMeasurementId, remaining.id);
+        assert.equal(shownResult, remaining.id);
+    });
+});
+
+test('history deletion does not replace a vibration result that arrived while it was pending', async t => {
+    await withPatchedSingletons(t, async () => {
+        dataStorage.measurements = [{ id: 'measurement-remaining' }];
+        let resolveDelete;
+        dataStorage.deleteMeasurement = () => new Promise(resolve => { resolveDelete = resolve; });
+        const manager = new UIManager();
+        manager.selectedMeasurementId = 'measurement-delete';
+        manager.measurementDisplay.updateMeasurementList = () => {};
+        manager.measurementDisplay.updateSelectedMeasurementHighlight = () => {};
+        let shownResult;
+        manager.showScreen = () => {};
+        manager.measurementDisplay.displayMeasurementDetails = id => { shownResult = id; };
+
+        const deletion = manager.measurementDisplay.deleteMeasurement('measurement-delete');
+        const result = { name: 'Vibration', vibration: {} };
+        manager.unsavedSpeakerResult = result;
+        manager.selectedMeasurementId = null;
+        resolveDelete(true);
+
+        assert.equal(await deletion, true);
+        assert.equal(manager.selectedMeasurementId, null);
+        assert.equal(manager.unsavedSpeakerResult, result);
+        assert.equal(shownResult, undefined);
+    });
+});
+
+test('showing an unsaved vibration result clears the previous history highlight', async t => {
+    await withPatchedSingletons(t, async () => {
+        const classes = new Set(['selected']);
+        const item = { classList: { remove: name => classes.delete(name) } };
+        globalThis.document = {
+            querySelectorAll: selector => selector === '.measurement-item' ? [item] : [],
+            getElementById: () => ({ style: {} })
+        };
+        const manager = new UIManager();
+        manager.selectedMeasurementId = 'previous-vibration';
+        manager.showScreen = () => {};
+        manager.analysisController = { activeTab: 'vibration', refresh() {} };
+
+        manager.showSpeakerDistortionResult({ vibration: {} });
+
+        assert.equal(manager.selectedMeasurementId, null);
+        assert.equal(classes.has('selected'), false);
+    });
+});
+
 function impulseRecordForController(pointId) {
     return {
         measurementId: 'measurement-controller',

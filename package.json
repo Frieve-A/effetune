@@ -1,6 +1,6 @@
 {
   "name": "effetune",
-  "version": "2.22.0",
+  "version": "2.23.0",
   "private": true,
   "description": "Desktop Audio Effect Processor",
   "main": "electron/main.js",
@@ -419,10 +419,10 @@
     "npmRebuild": false
   },
   "dependencies": {
-    "@mediabunny/flac-encoder": "1.66.7",
+    "@mediabunny/flac-encoder": "1.66.8",
     "bonjour-service": "1.4.4",
     "electron-updater": "6.8.11",
-    "mediabunny": "1.66.7",
+    "mediabunny": "1.66.8",
     "music-metadata": "^13.3.0",
     "qrcode-generator": "^2.0.4",
     "strtok3": "^10.7.0",
@@ -436,6 +436,12 @@
       "global-agent": "4.1.8"
     },
     "@electron/asar": "4.3.4",
+    "app-builder-lib": {
+      "semver@~7.7.3": "7.8.6"
+    },
+    "electron-updater": {
+      "semver@~7.7.3": "7.8.6"
+    },
     "rimraf@2": {
       "glob": "14.0.9"
     }

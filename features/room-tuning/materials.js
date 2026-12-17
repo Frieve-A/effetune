@@ -11,11 +11,14 @@ export const MATERIALS={
     sofa:[0.27,0.42,0.59,0.67,0.68,0.67],person:[0.15,0.27,0.42,0.46,0.49,0.52],
     brick:[0.03,0.03,0.03,0.04,0.05,0.07],tile:[0.01,0.01,0.01,0.02,0.02,0.02],
     thinCurtain:[0.03,0.04,0.11,0.17,0.24,0.35],
+    hybrid:[.24,.58,.7,.54,.39,.32],blind:[.04,.06,.09,.13,.17,.21],
+    tatami:[.1,.16,.22,.31,.4,.44],
     open:[0.92,0.96,0.98,0.98,0.98,0.98]
 };
-export function displacesAir(object) {
+export function displacesAir(object,placement=object.placement) {
+    if(object.type==='panel'||object.type==='diffuser')return placement?.kind==='free';
     return object.type==='furniture' && (object.displacesAir===true ||
-        ['cabinet','bookshelf','wardrobe','storage','table','desk','rack','tvStand'].includes(object.subtype));
+        ['cabinet','bookshelf','wardrobe','storage','table','desk','rack','tvStand','stand','tv','bed','bench','chair','partition'].includes(object.subtype));
 }
 export function interpolateBand(values,f) {
     const t=Math.max(0,Math.min(values.length-1,Math.log2(f/OCTAVES[0])));
@@ -28,7 +31,8 @@ export function faceMaterial(room,face) {
 }
 export function materialBands(object) {
     if(object.type==='curtain' && object.subtype==='thin') return MATERIALS.thinCurtain;
-    const id=({door:'plywood',window:'glass',rug:'carpet',seat:'person',bed:'sofa',bookshelf:'diffuser'})[object.subtype] ||
+    const id=({door:'plywood',window:'glass',rug:'carpet',tatami:'tatami',seat:'person',
+        bed:'sofa',chair:'sofa',cushion:'sofa',tv:'glass',reflector:'plywood',bookshelf:'diffuser'})[object.subtype] ||
         ({door:'plywood',window:'glass',rug:'carpet',seat:'person'})[object.type] ||
         (MATERIALS[object.subtype]?object.subtype:object.type);
     return MATERIALS[id] || MATERIALS.wood;

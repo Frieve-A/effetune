@@ -23,6 +23,36 @@ import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class AndroidNetworkOutputTest {
+    @Test public void localPlaybackReportsNewTelemetryRouteWithoutAnotherServiceRevision() throws Exception {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Context context = new ContextWrapper(app) {
+            @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                return app.getSharedPreferences("local-telemetry-test", MODE_PRIVATE);
+            }
+        };
+        var routes = new java.util.ArrayList<Long>();
+        try (NativeEngine engine = new NativeEngine(48000, 256);
+             NetworkOutput output = new NetworkOutput(context, new Handler(Looper.getMainLooper()), (name, event) -> {
+                 if ("networkRoute".equals(event.optString("type"))) routes.add(event.optLong("revision"));
+             }, () -> {})) {
+            int[] stats = engine.observeOutput();
+            output.tick(engine, 1, stats, false);
+            output.tick(engine, 1, stats, false); // Acknowledge the initial local delay.
+            output.tick(engine, 2, stats, false); // Pipeline edit.
+            long previous = routes.get(routes.size() - 1);
+            routes.clear();
+            // Advance the native route independently of the service, as a deferred latency update does.
+            assertEquals(0, engine.setVisualSync(true));
+            output.observeTelemetryRoute(previous + 1);
+            output.tick(engine, 2, stats, false);
+            assertEquals(java.util.List.of(previous + 1), routes);
+            output.observeTelemetryRoute(previous);
+            output.observeTelemetryRoute(previous + 1);
+            output.tick(engine, 2, stats, false);
+            assertEquals(1, routes.size());
+        }
+    }
+
     @Test public void ownRendererIsUnavailableForOutputAndReconnect() throws Exception {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String prefsName = "network-output-test-" + UUID.randomUUID();

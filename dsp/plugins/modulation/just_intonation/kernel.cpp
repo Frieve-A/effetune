@@ -1,8 +1,10 @@
 #include "effetune/kernel.h"
 #include "../../analyzer/note_spectrogram/spectral_analysis.h"
+#include "../key_status.h"
 #include "JustIntonationPluginParams.h"
 #include "binary_io.h"
 #include "detector.h"
+#include "effetune/dsp/smoothing.h"
 #include "just_intonation_core.h"
 #include "nothrow_storage.h"
 #include "temperament.h"
@@ -60,14 +62,14 @@ public:
     input_[position_] = input;
     if (hostSample < kBridgeCenter || (hostSample - kBridgeCenter) % 2u != 0u)
       return false;
-    sample = convolve(input_, 0u, 1u);
+    sample = convolve(input_, downTaps_, 0u, 1u);
     return true;
   }
 
   CoreInput up(CoreInput correction, CoreTick hostSample, bool hasSample) noexcept {
     output_[position_] = hasSample ? correction : CoreInput{};
-    auto result =
-        convolve(output_, static_cast<std::uint32_t>((hostSample - kBridgeCenter) & 1u), 2u);
+    auto result = convolve(output_, upTaps_,
+                           static_cast<std::uint32_t>((hostSample - kBridgeCenter) & 1u), 2u);
     result.left *= 2.0F;
     result.right *= 2.0F;
     position_ = (position_ + 1u) % kBridgeTaps;
@@ -75,20 +77,33 @@ public:
   }
 
 private:
-  CoreInput convolve(const std::array<CoreInput, kBridgeTaps> &ring, std::uint32_t first,
+  CoreInput convolve(const std::array<CoreInput, kBridgeTaps> &ring,
+                     const std::array<float, kBridgeTaps> &taps, std::uint32_t first,
                      std::uint32_t step) const noexcept {
     CoreInput result{};
     for (auto tap = first; tap < kBridgeTaps; tap += step) {
       const auto &sample = ring[(position_ + kBridgeTaps - tap) % kBridgeTaps];
-      result.left += coefficients_[tap] * sample.left;
-      result.right += coefficients_[tap] * sample.right;
+      result.left += taps[tap] * sample.left;
+      result.right += taps[tap] * sample.right;
     }
     return result;
   }
 
+  // Only the correction traverses both filters. Fit the reciprocal of the downsampler
+  // so subtraction cancels the original partials. Symmetric minimax FIR, unit DC,
+  // 10 Hz grid: 0-4.3 kHz (1), above 4.3-8 kHz (0.0005), 24-48 kHz stop (0.15).
+  static constexpr std::array<float, kBridgeTaps> upTaps_ = {
+      4.553169128485e-04F,  1.713738078251e-03F,  2.476251916960e-03F,  -5.016987561248e-04F,
+      -8.226693607867e-03F, -1.384526770562e-02F, -5.596127826720e-03F, 1.779774948955e-02F,
+      3.492468222976e-02F,  1.609466038644e-02F,  -3.816390782595e-02F, -7.560598850250e-02F,
+      -2.710972540081e-02F, 1.210249736905e-01F,  2.912481427193e-01F,  3.666278123856e-01F,
+      2.912481427193e-01F,  1.210249736905e-01F,  -2.710972540081e-02F, -7.560598850250e-02F,
+      -3.816390782595e-02F, 1.609466038644e-02F,  3.492468222976e-02F,  1.779774948955e-02F,
+      -5.596127826720e-03F, -1.384526770562e-02F, -8.226693607867e-03F, -5.016987561248e-04F,
+      2.476251916960e-03F,  1.713738078251e-03F,  4.553169128485e-04F};
   // Remez, 96 kHz, 0 to 8 kHz passband and 20 to 48 kHz stopband (weights 1:100),
   // normalized for unity DC gain. The symmetric FIR adds 15 host samples each way.
-  static constexpr std::array<float, kBridgeTaps> coefficients_ = {
+  static constexpr std::array<float, kBridgeTaps> downTaps_ = {
       -0.00031684980675F, -0.0010996690076F, -0.0018520420688F, -0.0010603853356F,
       0.0027822733693F,   0.0088643251581F,  0.012417435546F,   0.0066155042076F,
       -0.011300898402F,   -0.033458541456F,  -0.040926036154F,  -0.013203682747F,
@@ -164,13 +179,19 @@ NoteFrame noteFrame(const std::uint8_t *activity, const std::uint8_t *cents, flo
 class JustIntonationKernel final : public PluginKernel {
   EFFETUNE_PARAMS(generated::JustIntonationPluginParams)
 
+  struct DelayedSample {
+    CoreInput input;
+    float mix;
+  };
+
   struct State {
     analyzer::RetuneSpectralAnalysis analysis;
     Detector detector;
     Core core;
     RateBridge bridge;
     std::array<CentRow, 2> temperament = temperamentRows();
-    std::vector<CoreInput> dry;
+    std::vector<DelayedSample> dry;
+    dsp::LinearSmoother mix;
     NothrowStorage<std::uint8_t> staging;
     ValidationData validation;
     std::array<float, kAnalyzerFrames> mono{};
@@ -179,6 +200,7 @@ class JustIntonationKernel final : public PluginKernel {
     bool pending = false;
     bool analysisTraceReady = false;
     bool parameterSync = true;
+    bool automatic = false;
     bool validationActive = false;
     CoreTick hostTick = 0u, coreTick = 0u;
     std::uint32_t monoCount = 0u, analysisFrames = 0u, dryIndex = 0u, channels = 0u;
@@ -186,6 +208,8 @@ class JustIntonationKernel final : public PluginKernel {
   };
 
 public:
+  JustIntonationKernel() { params_.mode = 2.0F; } // Auto
+
   void setInstanceSalt(std::uint32_t salt) noexcept override { salt_ = salt; }
 
   void prepare(const PrepareInfo &info) override {
@@ -222,7 +246,8 @@ public:
     s.core.setBudget(s.validation.budget);
     s.core.setTraceEnabled(s.validation.trace);
     s.bridge.reset();
-    std::fill(s.dry.begin(), s.dry.end(), CoreInput{});
+    std::fill(s.dry.begin(), s.dry.end(), DelayedSample{});
+    s.mix.reset(1.0);
     s.hostTick = s.coreTick = 0u;
     s.monoCount = s.analysisFrames = s.dryIndex = s.channels = 0u;
     s.thetaIndex = s.recordIndex = 0u;
@@ -230,6 +255,15 @@ public:
     s.validation.decisionCount = 0u;
     s.validation.decisionDropped = false;
     s.parameterSync = true;
+    s.automatic = false;
+  }
+
+  void streamBoundary() noexcept override {
+    if (state_ && state_->automatic) {
+      state_->analysis.restartChordKey();
+      state_->mix.reset();
+      state_->parameterSync = true;
+    }
   }
 
   void process(float *audio, std::uint32_t channels, std::uint32_t frames,
@@ -241,12 +275,15 @@ public:
       reset();
     s.channels = channels;
     if ((paramsDirty() || s.parameterSync) && s.validation.theta.size() == 0u)
-      s.parameterSync = !s.core.setTheta(parameterCents(), coreArrival(s.hostTick));
+      synchronizeTuning();
     for (auto i = 0u; i < frames; ++i) {
       const CoreInput input{audio[i], audio[channels == 2u ? frames + i : i]};
       const auto analysis = audioForAnalysis(input);
       const auto dry = s.dry[s.dryIndex];
-      s.dry[s.dryIndex] = input;
+      // A zero shift stops further phase rotation but retains the phase of held notes.
+      // Delay the mix with the dry samples so a track boundary cuts only the new track's
+      // correction.
+      s.dry[s.dryIndex] = {input, static_cast<float>(s.mix.next())};
       s.dryIndex = (s.dryIndex + 1u) % static_cast<std::uint32_t>(s.dry.size());
       if (s.validation.records.size() == 0u)
         analyze(analysis);
@@ -258,9 +295,9 @@ public:
       } else {
         correction = advance(analysis);
       }
-      audio[i] = withCorrection(dry.left, correction.left);
+      audio[i] = withCorrection(dry.input.left, dry.mix * correction.left);
       if (channels == 2u)
-        audio[frames + i] = withCorrection(dry.right, correction.right);
+        audio[frames + i] = withCorrection(dry.input.right, dry.mix * correction.right);
       ++s.hostTick;
     }
   }
@@ -327,9 +364,13 @@ public:
   }
 
   void writeTelemetry(TelemetryWriter &writer) noexcept override {
-    if (!state_ || !state_->validation.trace)
+    if (!state_)
       return;
     auto &s = *state_;
+    if (!s.validation.trace) {
+      writeKeyStatus(writer, rate_, latencySamples(), s.automatic ? s.analysis.currentKey() : 255u);
+      return;
+    }
     if (s.analysisTraceReady &&
         writer.write(kNoteRecordTelemetry, 1u, s.analyzerTrace.data(), kAnalysisRecordBytes))
       s.analysisTraceReady = false;
@@ -390,14 +431,32 @@ private:
     return std::isfinite(sum) ? sum : dry;
   }
 
-  CentRow parameterCents() const noexcept {
+  void synchronizeTuning() noexcept {
+    auto &s = *state_;
     const auto bounded = [](float value, float maximum) {
       return std::isfinite(value)
                  ? static_cast<std::uint32_t>(std::clamp(value, 0.0F, maximum) + 0.5F)
                  : 0u;
     };
-    const auto key = bounded(params_.key, 11.0F), mode = bounded(params_.mode, 1.0F);
-    return rotateTemperament(state_->temperament[mode], key);
+    const auto mode = bounded(params_.mode, 2.0F);
+    const bool automatic = mode == 2u;
+    s.analysis.configure(28u, 91u, automatic);
+    if (automatic && !s.automatic)
+      s.analysis.restartChordKey();
+    s.automatic = automatic;
+    const auto key = automatic ? s.analysis.currentKey() : mode * 12u + bounded(params_.key, 11.0F);
+    applyKey(key, s.hostTick);
+  }
+
+  void applyKey(std::uint32_t key, CoreTick arrival) noexcept {
+    auto &s = *state_;
+    // Keys 0-11 are major and 12-23 minor. No key and pending both mean zero shift.
+    const auto cents =
+        key < 24u ? rotateTemperament(s.temperament[key / 12u], key % 12u) : CentRow{};
+    s.parameterSync = !s.core.setTheta(cents, coreArrival(arrival));
+    const auto mix = key < 24u ? 1.0 : 0.0;
+    if (mix != s.mix.target())
+      s.mix.setTarget(mix, arrival == 0u ? 0u : rate_ / 200u);
   }
 
   CoreTick coreArrival(CoreTick hostArrival) const noexcept {
@@ -423,6 +482,8 @@ private:
     const auto record = s.analysis.takeRetuneRecord();
     if (record.empty())
       return;
+    if (s.automatic)
+      applyKey(s.analysis.currentKey(), arrival);
     using namespace analyzer;
     s.pendingNote =
         noteFrame(record.data() + kIntermediateOffset + 4u, record.data() + kPitchCentsOffset,

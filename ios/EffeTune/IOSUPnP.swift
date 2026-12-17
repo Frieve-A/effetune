@@ -167,7 +167,10 @@ final class IOSUPnP {
         request.allowsCellularAccess = false
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         let rawPCM = "application/vnd.effetune.live-pcm-v1"
-        if live { request.setValue(rawPCM, forHTTPHeaderField: "Accept") }
+        if live {
+            request.setValue(rawPCM, forHTTPHeaderField: "Accept")
+            request.setValue("variable", forHTTPHeaderField: "X-EffeTune-Live-Format")
+        }
         if let range {
             guard range.count <= 100, range.hasPrefix("bytes="),
                   range.dropFirst(6).allSatisfy({ "0123456789-".contains($0) }) else { return false }
@@ -196,6 +199,10 @@ final class IOSUPnP {
                       let connection = response.value(forHTTPHeaderField: "X-EffeTune-Live-Connection"),
                       connection.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil else { return false }
                 fields.append("X-EffeTune-Live-Connection: " + connection)
+                if let format = response.value(forHTTPHeaderField: "X-EffeTune-Live-Format") {
+                    guard format.range(of: "^[0-9]{5,6}/(16|24)$", options: .regularExpression) != nil else { return false }
+                    fields.append("X-EffeTune-Live-Format: " + format)
+                }
             }
             if response.statusCode == 206 {
                 guard let bounds = response.value(forHTTPHeaderField: "Content-Range"), bounds.count <= 100,

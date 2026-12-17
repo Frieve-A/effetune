@@ -9,11 +9,13 @@
 namespace effetune::audio {
 
 struct NetworkPacket {
-  static constexpr unsigned frames = 2048, sampleRate = 44100;
+  static constexpr unsigned frames = 2048;
+  unsigned sampleRate = 44100, bitDepth = 16;
   std::uint64_t sourceEpoch = 0, sourceFrame = 0, routeRevision = 0, routeRevisionEnd = 0;
   double contextFrame = 0, contextFrameStep = 1;
   unsigned contextSampleRate = 0;
   std::array<std::int16_t, 2 * frames> pcm{};
+  std::array<std::int32_t, 2 * frames> pcm24{};
 };
 
 // The audio thread writes up to eight unacknowledged packets. The control
@@ -21,7 +23,7 @@ struct NetworkPacket {
 class NetworkSender {
 public:
   NetworkSender(unsigned sampleRate, unsigned maxFrames);
-  void setAttached(bool attached) noexcept;
+  void setAttached(bool attached, unsigned rate = 44100, unsigned bits = 16) noexcept;
   void acknowledge(std::uint64_t epoch, std::uint64_t frame) noexcept;
   void render(const float *left, const float *right, unsigned frames, std::uint64_t contextFrame,
               std::uint64_t routeRevision, bool sendAllowed) noexcept;
@@ -41,7 +43,10 @@ private:
   std::uint64_t epoch_ = 0, sourceFrame_ = 0, origin_ = 0;
   double nextContextFrame_ = 0;
   bool attached_ = false, sending_ = false;
-  Resampler converter_;
+  static constexpr std::array<unsigned, 6> rates = {44100, 48000, 88200, 96000, 176400, 192000};
+  std::array<std::optional<Resampler>, rates.size()> converters_;
+  unsigned outputRate_ = 44100, bits_ = 16;
+  Resampler *converter_ = nullptr;
   std::vector<float> input_, converted_;
 };
 

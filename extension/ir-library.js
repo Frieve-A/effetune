@@ -65,7 +65,7 @@ export class ExtensionIrLibraryClient {
 
     async resolveDecodedPcm(irId, sampleRate, options = {}) {
         if (options.isCurrent?.() === false) return null;
-        const pcm = await this.request('resolveDecodedPcm', { irId, sampleRate });
+        const pcm = await this.request('resolveDecodedPcm', { irId, sampleRate, roomTuningOriginal: options.roomTuningOriginal === true });
         return options.isCurrent?.() === false ? null : pcm;
     }
 }
@@ -104,7 +104,13 @@ export class ExtensionIrLibraryHost {
             else if (method === 'updateAnalysis') value = await this.service.store.updateAnalysis(irId, args.analysis);
             else if (method === 'resolveDecodedPcm') {
                 if (!Number.isFinite(args.sampleRate) || args.sampleRate < 8000 || args.sampleRate > 384000) throw new Error('Invalid IR sample rate');
-                value = await this.service.resolveDecodedPcm(irId, args.sampleRate, this.adapters);
+                let adapters = this.adapters;
+                if (args.roomTuningOriginal === true) {
+                    const { decodeRoomIr, ROOM_IR_SAMPLE_RATE } = await import('../js/ir-library/room-tuning-ir.js');
+                    if (args.sampleRate !== ROOM_IR_SAMPLE_RATE) throw new Error('Invalid room IR sample rate');
+                    adapters = { decode: decodeRoomIr, resample: pcm => pcm, roomTuningOriginal: true };
+                }
+                value = await this.service.resolveDecodedPcm(irId, args.sampleRate, adapters);
             } else throw new Error('Unknown IR library operation');
             return { value, entries: this.service.list() };
         } finally { this.cancelled.delete(key); }

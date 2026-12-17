@@ -55,13 +55,17 @@ constexpr std::uint32_t kTrackingInitLead = 2u;
 constexpr std::uint32_t kClusterWorkCap = 4000u;
 constexpr std::uint32_t kMinimumLanes = 8u;
 constexpr std::uint32_t kRecoveryHops = 250u;
+// A 48 ms Hann window limits leakage across note changes while keeping
+// its first zero inside the isolation radius. Match the Gram window below.
+constexpr std::uint32_t kClusterHops = 24u;
+constexpr std::int64_t kClusterHalf = kClusterHops / 2;
 constexpr std::uint32_t kMomentHistory = 64u;
 constexpr std::uint32_t kModelHistory = 68u;
 constexpr std::uint32_t kRestatementHistory = 64u;
 constexpr std::int64_t kTrackingRadius = 20u * kCoreHop;
 constexpr std::int64_t kTrackingPeriod = 2 * kTrackingRadius;
 constexpr std::int64_t kFitLookahead = kTrackingRadius + 32;
-// Window hop g+31 uses model frequency g+30. Neither output path needs g+31.
+// Keep the pitch tracker on its existing timeline independently of the measurement windows.
 constexpr std::int64_t kCarrierLookahead = 30;
 constexpr std::array<double, 4> kTrackingEpochs{0.15, 0.30, 0.60, 1.20};
 constexpr double kAttackHalf = 0.005;
@@ -75,7 +79,10 @@ constexpr double kNoteHistory = 0.300;
 constexpr double kIsolationTail = 0.040;
 constexpr double kFrameRate = static_cast<double>(kCoreRate) / kCoreHop;
 constexpr double kIsolationRadius = 52.0;
-constexpr double kPairRadius = 4.0 / 0.128 + 2.0;
+constexpr double kPairRadius = 2.0 * kFrameRate / kClusterHops + 2.0;
+// About 12 ms at the 2 ms model hop. Keep a single noisy fit from moving a
+// partial across the pair boundary while its analysis window still overlaps.
+constexpr double kFrequencyBlend = 0.15;
 constexpr double kPhaseScale = 2.0 * dsp::kPi / kCoreRate;
 
 template <typename T, std::size_t Capacity> class Queue {
@@ -450,14 +457,14 @@ struct Core::State {
   std::array<std::array<Complex, kMaximumLanes>, kMaximumLanes> pairValue{};
   std::array<GramHistory, kMaximumPairs> gramHistory{};
   GroupPhase groupPhase;
-  std::array<Complex, 64> gramPhase{};
+  std::array<Complex, kClusterHops> gramPhase{};
   std::array<std::array<double, 7>, kTrackingPeriod> trackingWindow{};
   std::array<float, Scout::kWindow> scoutInput{};
   Scout scout;
   ScoutReservation pendingScout;
   double trackingWeight = 0.0;
   MomentWindow<40> isolatedWindow{true};
-  MomentWindow<64> clusterWindow{false};
+  MomentWindow<kClusterHops> clusterWindow{false};
   Queue<NoteDecision, kMaximumEdits> edits;
   TuningHistory tuning;
   ModelRateFilter rateFilter;
@@ -525,12 +532,18 @@ struct Core::State {
     return nullptr;
   }
 
-  void keepParent(const NoteDecision &decision) noexcept {
+  void rejectSplit(const NoteDecision &decision, const NoteDecision *sameTickEnd) noexcept {
     if (decision.kind != NoteKind::Split)
       return;
-    const auto *parent = findReleaseTarget(decision.parentId);
+    auto *parent = findReleaseTarget(decision.parentId);
     if (!parent)
       return;
+    // Ends are processed before starts. If the child already ended in this
+    // batch, no future event will release the parent through an alias.
+    if (sameTickEnd) {
+      release(*parent, decision.parentEnd, decision.publishTick);
+      return;
+    }
     // Only the latest refused split can receive a later release from the detector.
     for (auto &alias : aliases) {
       if (alias.original == decision.parentId || alias.replacement == parent->id) {
@@ -575,7 +588,7 @@ struct Core::State {
           sameTickEnd->kind == NoteKind::EditOff ? decision.start : sameTickEnd->end;
       const auto end = std::max(estimateEnd / kCoreRate, publication - kReleaseDeadline);
       if (end - start <= kShortNote) {
-        keepParent(decision);
+        rejectSplit(decision, sameTickEnd);
         return;
       }
     }
@@ -590,13 +603,13 @@ struct Core::State {
     const auto due = static_cast<CoreTick>(contribution) + outputLatency;
     if (budget == Budget::Zero || dispatch > static_cast<CoreTick>(contribution) + kModelDelay) {
       log(TraceKind::DeadlineMiss, decision, due);
-      keepParent(decision);
+      rejectSplit(decision, sameTickEnd);
       return;
     }
     auto *note = find(0u);
     if (!note) {
       log(TraceKind::PoolExhausted, decision, due);
-      keepParent(decision);
+      rejectSplit(decision, sameTickEnd);
       return;
     }
     const auto reference =
@@ -1100,7 +1113,8 @@ struct Core::State {
         const auto previousFrequency =
             previous.frame == frame - 1 ? previous.lane[j].frequency : center;
         const auto olderFrequency = earlier.frame == frame - 2 ? earlier.lane[j].frequency : center;
-        row.lane[j] = {nominal * centsRatio(track.seed[j] + fitted.offsets[j] + fitted.common),
+        const auto target = nominal * centsRatio(track.seed[j] + fitted.offsets[j] + fitted.common);
+        row.lane[j] = {previousFrequency + kFrequencyBlend * (target - previousFrequency),
                        previousPhase +
                            kPhaseScale * ((kCoreHop - 1u) * olderFrequency + previousFrequency)};
       }
@@ -1218,19 +1232,20 @@ struct Core::State {
     if (history.frame == frame - 1 && sameId(history.left, leftId) &&
         sameId(history.right, rightId) && frame % 256 != 0) {
       // Entering and departing samples have the same absolute Hann oscillator.
-      add(frame + 31, sample(frame + 31) - sample(frame - 33));
+      const auto entering = frame + kClusterHalf - 1;
+      add(entering, sample(entering) - sample(entering - kClusterHops));
     } else {
       history = {};
       history.left = leftId;
       history.right = rightId;
-      for (auto row = frame - 32; row < frame + 32; ++row)
+      for (auto row = frame - kClusterHalf; row < frame + kClusterHalf; ++row)
         add(row, sample(row));
     }
     history.frame = frame;
     const auto rotation = gramPhase[static_cast<CoreTick>(frame) % gramPhase.size()];
     const auto result =
         (history.plain + rotation.real() * history.cosine + rotation.imag() * history.sine) *
-        (1.0 / 64.0);
+        (1.0 / kClusterHops);
     return flip ? std::conj(result) : result;
   }
 
@@ -1250,8 +1265,10 @@ struct Core::State {
     ClusterMatrix gram{};
     std::array<ClusterVector, 2> source{};
     std::array<double, kClusterMembers> gain{};
+    double frequencySum = 0.0;
     for (std::uint32_t i = 0; i < size; ++i) {
       const auto slot = members[i];
+      frequencySum += candidate[slot].frequency;
       const auto &lane = lanes[selected[slot]];
       key[i] = lane.id;
       gain[i] = candidate[slot].gate * std::sqrt(std::max(0.0, 1.0 - lane.isolation));
@@ -1291,7 +1308,7 @@ struct Core::State {
     block->frame = frame;
     if (restart)
       logBlock(TraceKind::ClusterAdded, *block, frame);
-    block->solver.prepare(gram, size, restart);
+    block->solver.prepare(gram, size, restart, frequencySum / size);
     for (std::uint32_t channel = 0; channel < channels; ++channel) {
       const auto result = block->solver.solve(source[channel]);
       for (std::uint32_t i = 0; i < size; ++i) {
@@ -1307,27 +1324,33 @@ struct Core::State {
     const auto &initial = departing ? lane.coefficient : lane.previous;
     const auto &final = departing ? zero : lane.coefficient;
     const auto angle = departing ? lane.rotation : lane.previousRotation;
-    const auto drift =
-        departing ? lane.rotationRate : lane.previousRotationRate + lane.joinOffset / kCoreHop;
+    const auto drift = departing ? lane.rotationRate : lane.previousRotationRate;
+    const bool joining = !departing && lane.joinOffset != 0.0;
     const auto harmonic = lane.id.harmonic;
     const auto &track = tracking[noteIndex];
     const auto &cap = track.rotationCap[harmonic - 1u];
     const auto leftAllowed = track.capFrame == frame ? cap.previous : cap.eligible();
-    if (!leftAllowed || frame == 0 || (angle == 0.0 && drift == 0.0) ||
+    if (!leftAllowed || frame == 0 || (!joining && angle == 0.0 && drift == 0.0) ||
         (initial == zero && final == zero))
       return;
     const auto start = (frame - 1) * kCoreHop;
     const auto &note = notes[noteIndex];
     const auto phaseStep = modelPoint(noteIndex, harmonic, frame - 2).frequency * kPhaseScale;
     const auto phase0 = modelPoint(noteIndex, harmonic, frame - 1).phase;
-    const auto stride = oscillator(phaseStep);
-    const auto rotationStride = oscillator(drift);
+    // Crossfade the two rotations instead of sweeping through the phase difference
+    // in one hop. Both branches advance at the original pitch until the boundary.
+    const auto joinDelta = joining ? oscillator(lane.joinOffset) - 1.0 : Complex{};
+    const auto stride = oscillator(2.0 * phaseStep);
+    const auto rotationStride = oscillator(2.0 * drift);
     auto phase = oscillator(phase0);
     auto rotation = oscillator(angle);
     for (std::uint32_t j = 0; j < kCoreHop; j += 2u) {
       if (start + j >= note.firstContribution) {
-        const auto mix = static_cast<double>(j) / kCoreHop;
-        const auto factor = 2.0 * phase * (rotation - 1.0);
+        // Match the zero envelope slope of the held continuation at both ends.
+        const auto t = static_cast<double>(j) / kCoreHop;
+        const auto mix = t * t * (3.0 - 2.0 * t);
+        const auto blended = joining ? rotation + mix * (rotation * joinDelta) : rotation;
+        const auto factor = 2.0 * phase * (blended - 1.0);
         const auto l = initial[0] + mix * (final[0] - initial[0]);
         job.left[j] += (l * factor).real();
         if (channels == 2u) {
@@ -1336,8 +1359,6 @@ struct Core::State {
         }
       }
       phase *= stride;
-      phase *= stride;
-      rotation *= rotationStride;
       rotation *= rotationStride;
     }
   }
@@ -1413,7 +1434,8 @@ struct Core::State {
                        member.start,
                        member.midi,
                        member.publication,
-                       kPhaseScale * member.frequency * shift};
+                       kPhaseScale * member.frequency * shift,
+                       std::norm(lane.previous[0]) + std::norm(lane.previous[1])};
     }
     static_cast<void>(groupPhase.apply(std::span(groupLanes.data(), selectedCount),
                                        std::span(groupEdges.data(), edgeCount),
@@ -1423,7 +1445,6 @@ struct Core::State {
       auto &rotation = tracking[member.note].rotation[member.harmonic - 1u];
       auto &lane = lanes[selected[i]];
       const auto &result = groupOutput[i];
-      // Interpolate the shortest arc to the reference without replaying its accumulated turns.
       lane.joinOffset = std::remainder(result.joinOffset, 2.0 * dsp::kPi);
       lane.rotationRate = result.rate;
       lane.rotation = groupLanes[i].phaseBeforeCurrent + result.rate + result.joinOffset;
@@ -1945,7 +1966,7 @@ void Core::prepare(std::uint32_t channels, std::uint32_t salt, std::uint32_t lat
   }
   state_->trackingWeight = 1.0 / (0.35875 * kTrackingPeriod + 0.00006);
   for (std::uint32_t i = 0; i < state_->gramPhase.size(); ++i)
-    state_->gramPhase[i] = oscillator(i * (2.0 * dsp::kPi / 64.0));
+    state_->gramPhase[i] = oscillator(i * (2.0 * dsp::kPi / kClusterHops));
   state_->reset();
   if (!prewarm)
     return;

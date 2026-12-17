@@ -6,13 +6,11 @@ import {
   DEFAULT_CONTEXT_TTL_MS,
   DEFAULT_CONTEXT_WAL_CAP_BYTES,
   DEFAULT_MAX_CONTEXTS,
-  DIRECTORY_RESPONSE_BYTE_BUDGET,
   DURABLE_OPERATION_KINDS,
   MAX_ARTWORK_RAW_BYTES,
   MAX_CONTEXTS,
   MAX_CONTEXT_TTL_MS,
   MAX_CONTEXT_WAL_CAP_BYTES,
-  MAX_DIRECTORY_PATH_CHARACTERS,
   MAX_QUERY_LIMIT,
   MAX_RESPONSE_BYTES,
   MAX_WRITE_BATCH_ROWS,
@@ -35,6 +33,7 @@ import {
   assertSchemaSearchFields,
   beginArtworkUtilitySession,
   bindArtworkSourceDetails,
+  browseFolderChildren,
   claimArtworkSource,
   claimMetadataParse,
   claimMetadataParseBatch,
@@ -101,8 +100,6 @@ import {
   markScanEnumerationIneligible,
   normalizeBoundedInteger,
   normalizeContextQuery,
-  normalizeDirectoryPath,
-  normalizeQueryLimit,
   normalizeRelativePath,
   normalizeWriteLimit,
   optionalNullableNonNegativeInteger,
@@ -1380,90 +1377,6 @@ function updateDirectoryMembership(previous, next) {
       );
     }
   }
-}
-
-function browseFolderChildren(payload) {
-  assertAllowedFields(payload, ['folderId', 'path', 'limit', 'cursor'], 'invalidDirectoryBrowse');
-  const folderId = requireString(payload.folderId, 'folderId', 512);
-  const directoryPath = normalizeDirectoryPath(payload.path, 'path');
-  const limit = payload.limit === undefined ? MAX_QUERY_LIMIT : normalizeQueryLimit(payload.limit);
-  let cursor = null;
-  if (payload.cursor !== undefined && payload.cursor !== null) {
-    cursor = requireString(payload.cursor, 'cursor', MAX_DIRECTORY_PATH_CHARACTERS);
-    if (cursor.includes('/')) {
-      throw createCatalogError('invalidDirectoryBrowse', 'Folder cursor must be a single path segment');
-    }
-  }
-  const folder = catalogState.database.prepare(
-    "SELECT 1 AS present FROM folders WHERE id = ? AND status <> 'removed'"
-  ).get(folderId);
-  if (!folder) throw createCatalogError('folderNotFound', 'Music folder does not exist');
-  const nodeExists = directoryPath === '' || Boolean(catalogState.database.prepare(`
-    SELECT 1 AS present FROM directories WHERE folder_id = ? AND relative_path = ?
-  `).get(folderId, directoryPath));
-  const sql = cursor === null ? `
-    SELECT name, direct_track_count AS directTrackCount,
-      recursive_track_count AS recursiveTrackCount
-    FROM directories
-    WHERE folder_id = ? AND parent_path = ?
-    ORDER BY name
-    LIMIT ?
-  ` : `
-    SELECT name, direct_track_count AS directTrackCount,
-      recursive_track_count AS recursiveTrackCount
-    FROM directories
-    WHERE folder_id = ? AND parent_path = ? AND name > ?
-    ORDER BY name
-    LIMIT ?
-  `;
-  const rows = cursor === null
-    ? catalogState.database.prepare(sql).all(folderId, directoryPath, limit + 1)
-    : catalogState.database.prepare(sql).all(folderId, directoryPath, cursor, limit + 1);
-  const peekOnlyChild = catalogState.database.prepare(`
-    SELECT name, direct_track_count AS directTrackCount,
-      recursive_track_count AS recursiveTrackCount
-    FROM directories
-    WHERE folder_id = ? AND parent_path = ?
-    ORDER BY name
-    LIMIT 2
-  `);
-  const children = [];
-  let responseBytes = 128;
-  for (const row of rows) {
-    if (children.length >= limit) break;
-    const segments = [row.name];
-    let currentRelPath = directoryPath === '' ? row.name : `${directoryPath}/${row.name}`;
-    let directTrackCount = Number(row.directTrackCount);
-    let recursiveTrackCount = Number(row.recursiveTrackCount);
-    while (directTrackCount === 0 && segments.length < 64) {
-      const nestedRows = peekOnlyChild.all(folderId, currentRelPath);
-      if (nestedRows.length !== 1) break;
-      const nested = nestedRows[0];
-      const nestedRelPath = `${currentRelPath}/${nested.name}`;
-      if (nestedRelPath.length > MAX_DIRECTORY_PATH_CHARACTERS) break;
-      segments.push(nested.name);
-      currentRelPath = nestedRelPath;
-      directTrackCount = Number(nested.directTrackCount);
-      recursiveTrackCount = Number(nested.recursiveTrackCount);
-    }
-    const child = {
-      name: row.name,
-      segments,
-      directTrackCount,
-      recursiveTrackCount
-    };
-    const childBytes = utf8ByteLength(JSON.stringify(child)) + 1;
-    if (children.length > 0 && responseBytes + childBytes > DIRECTORY_RESPONSE_BYTE_BUDGET) break;
-    children.push(child);
-    responseBytes += childBytes;
-  }
-  const hasMore = rows.length > children.length;
-  return {
-    children,
-    hasMore,
-    cursor: hasMore && children.length > 0 ? children.at(-1).name : null,
-    nodeExists
-  };
 }
 
 function ensureRecentTrackUids(context) {

@@ -23,6 +23,7 @@
         <string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>NSMicrophoneUsageDescription</key><string>EffeTune uses the microphone to process live audio and measure your speakers.</string>
+    <key>NSMotionUsageDescription</key><string>EffeTune uses the accelerometer to measure vibrations where you place your device.</string>
     <key>NSLocalNetworkUsageDescription</key><string>EffeTune connects to music servers and audio devices you choose on your network.</string>
     <key>NSBonjourServices</key><array><string>_googlecast._tcp</string><string>_CC1AD845._googlecast._tcp</string></array>
     <key>NSAppTransportSecurity</key>

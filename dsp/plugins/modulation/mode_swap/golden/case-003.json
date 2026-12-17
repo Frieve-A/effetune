@@ -1,0 +1,30 @@
+{
+  "formatVersion": 1,
+  "type": "ModeSwapPlugin",
+  "id": "minor-target-tone-stereo-48k",
+  "stimulus": "sin1k",
+  "sampleRate": 48000,
+  "channels": 2,
+  "frameCount": 25601,
+  "blockSize": 63,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 2,
+  "seed": "0xeffe7a5c",
+  "params": {
+    "im": "Minor",
+    "ky": "G#",
+    "ms": "Natural"
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:1e557f8ef5355a0fe4e10fa25ffdd05fbc42223a45ad6592574941a357003140",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type ModeSwapPlugin --promote-production-native",
+  "outputFloats": 51202,
+  "byteLength": 204808,
+  "binary": "case-003.f32"
+}

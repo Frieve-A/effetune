@@ -423,7 +423,7 @@
   "button:leaveWithoutSaving": "不保存并离开",
   "button:stay": "留下",
   "title:stopMeasurement": "停止测量吗？",
-  "message:stopMeasurement": "测量仍在进行。现在离开，到目前为止录制的测试信号将被丢弃。",
+  "message:stopMeasurement": "测量仍在进行。现在离开将丢失已采集的数据。",
   "button:stopAndLeave": "停止并离开",
   "label:resultTitle": "结果：",
   "label:resultName": "名称：",
@@ -658,7 +658,7 @@
 "button:copyPEQ": "将 EffeTune PEQ 设置复制到剪贴板", // Button to copy PEQ settings
 "button:exportTxt": "导出校正参数（TXT）", // Button to export txt
 "button:exportCSV": "导出校正参数（CSV）", // Button to export CSV
-"help:exportOptions": "复制的频率校正设置可通过 Ctrl+V 粘贴到 EffeTune 的效果管道中。", // Help text for export options
+"help:exportOptions": "在 EffeTune 的效果管道中按 Ctrl+V（Mac 上按 ⌘V） 即可粘贴复制的设置。", // Help text for export options
 "message:correctionUnavailablePipeline": "此测量结果已包含效果管道的处理，因此无法用于创建校正设置。",
 "title:measurementDetails": "测量详情", // Title for measurement details section
 "label:onset": "起始点",
@@ -805,9 +805,54 @@
 "button:copyRoomEq": "复制 Room EQ 设置",
 "message:roomEqCopied": "Room EQ 设置已复制到剪贴板。请在 EffeTune 的效果管道中按 Ctrl+V 粘贴。",
 "error:roomEqCopyFailed": "无法复制 Room EQ 设置。请检查剪贴板访问权限后重试。",
+"button:copyMultiChannelPanel": "复制 MultiChannel Panel 设置",
+"message:multiChannelPanelCopied": "MultiChannel Panel 设置已复制到剪贴板。请在 EffeTune 的 Effect Pipeline 中按 Ctrl+V（Mac 上按 ⌘V） 粘贴。",
+"message:multiChannelPanelNoDelay": "由于缺少声音到达时间信息，复制的设置不含延迟。如需设置延迟，请使用桌面版应用重新测量。如果浏览器支持选择系统默认输出，也可以先将目标设备设为系统默认输出，再选择默认输出重新测量。",
+"message:multiChannelPanelInverted": "复制的设置会反转 {channels} 的极性。",
+"message:multiChannelPanelClamped": "部分设置超出面板允许的范围，已调整至相应的限值（音量最低 −20 dB，延迟最长 30 ms）。",
+"error:channelLevelsUnavailable": "数据不足，无法比较各通道的音量。请检查各通道的测量频率范围或重新测量。",
+"error:multiChannelPanelCopyFailed": "无法复制 MultiChannel Panel 设置。请检查剪贴板访问权限后重试。",
 "button:redoChannel": "重新测量通道",
 "label:redoChannel": "通道：",
 "label:calibrationAssignMode": "校准分配：",
 "option:calibrationCommon": "共用",
-"option:calibrationPerChannel": "按通道"
+"option:calibrationPerChannel": "按通道",
+
+// Vibration measurement
+"title:vibration": "振动",
+"message:vibrationChoice": "用手机测量扬声器或搁板的振动，比较安装隔振垫前后的结果。",
+"button:measureVibration": "测量振动",
+"title:vibrationPlayback": "播放测试音",
+"message:vibrationPlayback": "从低音量开始，确保音量低于平时的聆听音量。测试音不经过音效处理。请选择能够播放低音的声道。",
+"option:vibrationChannel": "选择声道",
+"button:vibrationPlay": "开始播放测试音",
+"title:vibrationRecord": "记录振动",
+"message:vibrationRecord": "可在本设备或另一台设备上播放测试音。请使用外接扬声器，避免使用手机自带的扬声器。将手机平放，两次测量的位置、朝向和播放音量应保持一致。",
+"title:vibrationPhone": "用手机测量",
+"message:vibrationPhone": "要测量更轻微的振动，请在 Android 版 EffeTune 中打开“声学特性测量”，选择“+ 新测量”→“振动”。也可以扫描此码在手机浏览器中测量，但灵敏度较低。",
+"message:vibrationCountdown": "请勿移动手机。{seconds} 秒后开始记录。",
+"message:vibrationProgress": "正在记录振动… 还剩 {seconds} 秒",
+"error:vibrationPlayback": "无法播放测试音。请检查输出设备和声道，再试一次。",
+"error:vibrationSensor": "此设备无法记录振动。请允许访问运动传感器，或换一部手机再试。",
+"error:vibrationHidden": "页面不再可见，记录已停止。请保持页面打开并重试。",
+"error:vibrationTiming": "未能确定测试音的播放时间。请稍微调高音量，再测一次。",
+"message:vibrationComplete": "请保存本次测量，以便之后与其他测量结果比较。",
+"message:leaveVibrationUnsaved": "{age}进行的振动测量尚未保存。现在离开将丢失结果。",
+"analysis:vibrationCompare": "比较对象",
+"analysis:vibrationLevel": "振动 (dB)",
+"analysis:vibrationDifference": "变化量 (dB)",
+"analysis:vibrationNow": "当前",
+"analysis:vibrationOther": "对照",
+"analysis:vibrationLimit": "检测下限",
+"analysis:vibrationBelow": "低于检测下限",
+"analysis:vibrationUnchanged": "无变化",
+"analysis:vibrationNote": "0 dB = 1 m/s²。数值未经校准。振动过小而无法测量时，▼ 标出检测下限。曲线断开表示该点的读数不可靠。",
+"analysis:vibrationDeltaNote": "用当前值减去对照值。▼ 和 ▲ 表示至少降低或升高了多少。○ 表示变化未超出测量的不确定范围。",
+"analysis:vibrationSummary": "降低 {lower} · 升高 {higher} · 无变化 {same}",
+"analysis:vibrationBands": "降低的频段 {bands}",
+"analysis:vibrationCaution": "这些测量可能无法直接比较。请使用同一设备、同一个应用或浏览器，并确认测试音确实已播放。",
+"analysis:vibrationWeak": "仅有少数频率测得结果。请尝试稍微调高音量，或换个位置放手机。",
+"analysis:vibrationCheck": "请确认测试音确实已播放。",
+"analysis:vibrationAndroidTip": "Android 版应用可以检出更轻微的振动。",
+"analysis:vibrationBrowser": "网页浏览器"
 }

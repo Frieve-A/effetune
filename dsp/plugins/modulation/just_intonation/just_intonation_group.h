@@ -25,6 +25,7 @@ struct GroupLane {
   std::uint8_t midi = 0u;
   CoreTick publication = 0u;
   double commonInputRate = 0.0;
+  double previousPower = 0.0;
 };
 
 struct GroupEdge {
@@ -126,7 +127,8 @@ public:
       auto &sum = sum_[find(index)];
       sum.rate += lane.gate * lane.commonInputRate;
       sum.gate += lane.gate;
-      if (sum.members == 0u || lane.gate > lanes[sum.ref].gate) {
+      // Keep the phase of the strongest ongoing partial when groups merge.
+      if (sum.members == 0u || lane.previousPower > lanes[sum.ref].previousPower) {
         sum.ref = index;
       }
       ++sum.members;
@@ -158,7 +160,9 @@ private:
   static constexpr std::size_t kLaneCapacity = 192u;
   static constexpr std::size_t kPairCapacity = 65536u;
   static constexpr std::uint64_t kRemoved = 1u;
-  static constexpr double kCoherent = 0.9;
+  // Lock rotations when roughly half the windowed power is shared. Independent
+  // rotations of unresolved partials can cancel a sustained note.
+  static constexpr double kCoherent = 0.7;
 
   struct Pair {
     std::uint64_t first = 0u, second = 0u;

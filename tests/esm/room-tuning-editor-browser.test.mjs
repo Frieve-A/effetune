@@ -122,6 +122,7 @@ test('Plan and perspective views share selection, pointer edits, camera state an
             const original=JSON.stringify(session.project),index=session.history.index;
             for(const key of ['ArrowRight','Delete'])roomKey(key);
             const hiddenSelectionKept=JSON.stringify(session.project)===original&&session.history.index===index;
+            view.fit(); // Restore the speaker's screen position after the unselected arrow pan.
             const before=walls(),vertical=before.findIndex((a,i)=>a.x===before[(i+1)%before.length].x);
             const wall={kind:'wall',id:before[vertical].edgeId,solidId:solid().id};
             session.setRoomSelection(wall);
@@ -174,17 +175,29 @@ test('Plan and perspective views share selection, pointer edits, camera state an
                 uploaded=Array.from(data);
                 return bufferData.call(this,target,data,usage);
             };
-            try{view.gl.render(projection,[{face:floor,color:'#888888',shell:true}]);}
+            try{view.gl.render(projection,[{face:floor,color:'#888888',shell:true}],view.scene);}
             finally{context.bufferData=bufferData;}
             const clipCoordinates=[floor.vertices[0],floor.vertices[1],floor.vertices[2]]
                 .flatMap(vertex=>projection.clipCoordinates(vertex));
-            const glCoordinates=uploaded.filter((value,index)=>index<24 && index%8<4);
-            return {eye:projection.eye,seat,target,focus:projection.target,clipCoordinates,glCoordinates};
+            const clip=context.getAttribLocation(view.gl.program,'clip');
+            const stride=context.getVertexAttrib(clip,context.VERTEX_ATTRIB_ARRAY_STRIDE)/Float32Array.BYTES_PER_ELEMENT;
+            const glCoordinates=uploaded.filter((value,index)=>index<3*stride && index%stride<4);
+            const floorPixel=material=>{
+                view.gl.render(projection,[{face:floor,color:'#888888',shell:true,material}],view.scene);
+                const rgba=new Uint8Array(4);
+                context.readPixels(Math.floor(context.drawingBufferWidth/2),10,1,1,context.RGBA,context.UNSIGNED_BYTE,rgba);
+                return [...rgba];
+            };
+            const wood=floorPixel('wood'),carpet=floorPixel('carpet');
+            view.render();
+            return {eye:projection.eye,seat,target,focus:projection.target,clipCoordinates,glCoordinates,wood,carpet};
         });
         for(const axis of ['x','y','z']){
             near(fromSeat.eye[axis],fromSeat.seat[axis]);
             near(fromSeat.focus[axis],fromSeat.target[axis]);
         }
+        assert.equal(fromSeat.wood[3],255);
+        assert.notDeepEqual(fromSeat.wood,fromSeat.carpet,'Changing the floor finish changes the rendered material');
         assert.equal(fromSeat.glCoordinates.length,12);
         fromSeat.glCoordinates.forEach((coordinate,index)=>near(coordinate,fromSeat.clipCoordinates[index]));
         await standard.selectOption('iso');
@@ -217,6 +230,8 @@ test('Plan and perspective views share selection, pointer edits, camera state an
             return {id,width:o.width,p:s.project.plan[id],c:s.project.current[id],count:s.project.objects.length};
         });
         const cabinet=await selected(),size=await handle('resize');
+        assert.deepEqual(await page.evaluate(()=>[...new Set(window.fixture.views[1].handles
+            .filter(h=>h.mode==='rotate').map(h=>h.rotation))].sort()),['pitch','roll','yaw']);
         await page.mouse.move(size.x,size.y);await page.mouse.down();await page.mouse.move(size.x+18,size.y-12,{steps:4});await page.mouse.up();
         assert.ok((await selected()).width>cabinet.width+0.1);
         const turn=await handle('rotate');
@@ -394,22 +409,20 @@ test('Plan and perspective views share selection, pointer edits, camera state an
                 const dx=h.screen.x-center.x,dy=h.screen.y-center.y,a=25*Math.PI/180;
                 return {from:[r.left+h.screen.x,r.top+h.screen.y],
                     to:[r.left+center.x+dx*Math.cos(a)+dy*Math.sin(a),r.top+center.y-dx*Math.sin(a)+dy*Math.cos(a)],
-                    center:entry.center,axes:entry.pose.axes,toward:v.projection.toward,right:v.projection.right,up:v.projection.up};
+                    pose:entry.pose,toward:v.projection.toward,right:v.projection.right,up:v.projection.up};
             },{type,reverse,id:panelId});
             await page.keyboard.down('Alt');await page.mouse.move(...gesture.from);await page.mouse.down();
             await page.mouse.move(...gesture.to,{steps:4});await page.mouse.up();await page.keyboard.up('Alt');
-            const after=await page.evaluate(id=>{
-                const e=window.fixture.views[0].scene.entries.find(o=>o.object.id===id);return {center:e.center,axes:e.pose.axes};
-            },panelId);
+            const after=await page.evaluate(id=>window.fixture.views[0].scene.entries.find(o=>o.object.id===id).pose,panelId);
             const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
             const a=25*Math.PI/180;
             for(const i of [0,1,2]){
-                const original=gesture.axes[i],now=after.axes[i],x=dot(original,gesture.right),y=dot(original,gesture.up);
+                const original=gesture.pose.axes[i],now=after.axes[i],x=dot(original,gesture.right),y=dot(original,gesture.up);
                 assert.ok(Math.abs(dot(now,gesture.toward)-dot(original,gesture.toward))<.001,type);
                 assert.ok(Math.abs(dot(now,gesture.right)-(x*Math.cos(a)-y*Math.sin(a)))<.04,type);
                 assert.ok(Math.abs(dot(now,gesture.up)-(x*Math.sin(a)+y*Math.cos(a)))<.04,type);
             }
-            for(const axis of ['x','y','z'])near(after.center[axis],gesture.center[axis]);
+            for(const axis of ['x','y','z'])near(after[axis],gesture.pose[axis]);
         }
         await page.evaluate(id=>{
             const {session,views}=window.fixture;views[0].setType('plan');
@@ -475,6 +488,148 @@ test('Plan and perspective views share selection, pointer edits, camera state an
         assert.deepEqual(errors,[]);
     } finally {await browser.close();}
 });
+test('Ctrl-wheel zooms only the view under the pointer, independently of keyboard focus and page zoom',async()=>{
+    const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
+    try{
+        const page=await browser.newPage({viewport:{width:1100,height:650}});
+        await openEditor(page);
+        const cdp=await page.context().newCDPSession(page);
+        await page.evaluate(()=>{
+            // Electron handles Ctrl-wheel on the document even when the browser default was cancelled.
+            document.body.style.zoom='1.1';
+            document.addEventListener('wheel',e=>{if(e.ctrlKey)document.body.style.zoom='1.2';});
+        });
+        await page.waitForFunction(()=>window.fixture.views.every(v=>
+            Math.abs(v.projection.width-v.canvas.getBoundingClientRect().width)<.01),null,{timeout:2000});
+        for(const index of [0,1]){
+            const point=await page.evaluate(i=>{
+                const {views}=window.fixture;
+                views[1-i].canvas.focus();
+                const r=views[i].canvas.getBoundingClientRect();
+                return {x:Math.round(r.left+125),y:Math.round(r.top+170)};
+            },index);
+            const state=()=>page.evaluate(({index,x,y})=>{
+                const {views}=window.fixture,v=views[index],r=v.canvas.getBoundingClientRect();
+                return {pageZoom:document.body.style.zoom,other:views[1-index].camera.zoom,
+                    anchor:v.projection.intersect({x:x-r.left,y:y-r.top},v.projection.target)};
+            },{index,...point});
+            const before=await state();
+            for(const deltaY of [-100,100]){
+                await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaX:0,deltaY,modifiers:2});
+                await page.waitForFunction(({index,deltaY})=>{
+                    const zoom=window.fixture.views[index].camera.zoom;
+                    return deltaY<0?zoom>1:Math.abs(zoom-1)<1e-6;
+                },{index,deltaY});
+                const after=await state();
+                assert.equal(after.pageZoom,before.pageZoom);
+                assert.equal(after.other,before.other);
+                for(const axis of ['x','y','z'])near(before.anchor[axis],after.anchor[axis]);
+            }
+        }
+    }finally{await browser.close();}
+});
+
+test('Right drags pan 2D views without editing, while a right click still opens the menu',async()=>{
+    const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
+    try{
+        const page=await browser.newPage({viewport:{width:1100,height:650}});
+        await openEditor(page);
+        const cdp=await page.context().newCDPSession(page);
+        const menu=page.getByRole('menu');
+        const camera=()=>page.evaluate(()=>window.fixture.views[0].camera);
+        const original=await page.evaluate(()=>{
+            const {session}=window.fixture;
+            session.setTab('room');session.setRoomSelection(null);
+            return session.project;
+        });
+        for(const type of ['plan','ceiling','front','side','section','3d']){
+            const {x,y}=await page.evaluate(type=>{
+                const v=window.fixture.views[0];v.setType(type);
+                const r=v.canvas.getBoundingClientRect();
+                return {x:Math.round(r.left+100),y:Math.round(r.top+140)};
+            },type);
+            if(type==='3d')await page.keyboard.down('Shift');
+            await page.mouse.move(x,y);await page.mouse.down({button:'right'});
+            if(type==='plan'){
+                // Also exercise platforms that dispatch contextmenu before the drag.
+                await page.evaluate(({x,y})=>window.fixture.views[0].canvas.dispatchEvent(
+                    new MouseEvent('contextmenu',{button:2,clientX:x,clientY:y,cancelable:true})),{x,y});
+            }
+            await page.mouse.move(x+10,y-5);
+            await page.evaluate(()=>{
+                const canvas=window.fixture.views[0].canvas;
+                window.panCursors=[];
+                window.cursorObserver=new MutationObserver(records=>{
+                    for(const record of records)window.panCursors.push(record.oldValue);
+                });
+                window.cursorObserver.observe(canvas,{attributeFilter:['style'],attributeOldValue:true});
+            });
+            await page.mouse.move(x+32,y-17,{steps:3});
+            const cursors=await page.evaluate(()=>{
+                window.cursorObserver.disconnect();
+                return [...window.panCursors,window.fixture.views[0].canvas.style.cssText];
+            });
+            assert.ok(cursors.every(style=>style.includes('cursor: grabbing')),cursors.join(', '));
+            await page.mouse.up({button:'right'});
+            if(type==='3d')await page.keyboard.up('Shift');
+            const pan=await camera();
+            assert.deepEqual([pan.panX,pan.panY],[32,-17],type);
+            assert.equal(await menu.count(),0);
+            const anchor=()=>page.evaluate(({x,y})=>{
+                const v=window.fixture.views[0],r=v.canvas.getBoundingClientRect();
+                return v.projection.intersect({x:x-r.left,y:y-r.top},v.projection.target);
+            },{x,y});
+            const before=await anchor();
+            await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:-100,modifiers:2});
+            await page.waitForFunction(()=>window.fixture.views[0].camera.zoom>1);
+            const after=await anchor();
+            for(const axis of ['x','y','z'])near(before[axis],after[axis]);
+            await page.keyboard.press('0');
+            await page.keyboard.press('ArrowRight');
+            assert.equal((await camera()).panX,20);
+            if(type!=='3d'){
+                await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:60,modifiers:8});
+                await page.waitForFunction(()=>window.fixture.views[0].camera.panX===-40);
+                assert.equal((await camera()).panY,0);
+            }
+        }
+        assert.deepEqual(await page.evaluate(()=>{
+            const {session}=window.fixture;return [session.project,session.roomSelection,session.canUndo];
+        }),[original,null,false]);
+        await page.mouse.click(120,150,{button:'right'});
+        await menu.waitFor();
+    }finally{await browser.close();}
+});
+
+test('3D wall openings show glass, wood or a clear passage and remain selectable',async()=>{
+    const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
+    try{
+        const page=await browser.newPage({viewport:{width:1100,height:650}});
+        await openEditor(page);
+        const pixels=await page.evaluate(()=>{
+            const {session,views:[,view]}=window.fixture;
+            session.project.objects=[];
+            session.setTab('room');
+            Object.assign(view.camera,{azimuth:0,elevation:.2});
+            const gl=view.gl.gl,rgba=new Uint8Array(4);
+            const opening={id:'test',faceId:'room/wall2',u:2,v:1.2,width:.9,height:1.6};
+            return ['window','door','open'].map(type=>{
+                session.project.room.openings=[{...opening,type}];
+                view.render();
+                const p=view.projection.project(view.scene.openings[0].center);
+                gl.readPixels(Math.floor(p.x*gl.drawingBufferWidth/view.projection.width),
+                    Math.floor((1-p.y/view.projection.height)*gl.drawingBufferHeight),1,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+                return {pixel:[...rgba],hit:view.roomHit(p)?.id};
+            });
+        });
+        const [glass,door,passage]=pixels.map(p=>p.pixel);
+        assert.ok(glass[2]>glass[0] && glass[3]===255);
+        assert.ok(door[0]>door[2] && door[3]===255);
+        assert.equal(passage[3],0);
+        assert.ok(pixels.every(p=>p.hit==='test'));
+    }finally{await browser.close();}
+});
+
 test('Floor and ceiling plans pick their own geometry and share the selected ceiling with elevations',async()=>{
     const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
     try{
@@ -489,8 +644,9 @@ test('Floor and ceiling plans pick their own geometry and share the selected cei
             };
             const face=ceiling.scene.geometry.faces.find(f=>f.id==='room/roof0');
             const sofa=session.project.objects.find(o=>o.subtype==='sofa');
-            return {top:session.project.room.solids[0].tops[0],model:JSON.stringify(session.project),
-                wall:point(floor,{x:4,y:2.1,z:0}),sofa:point(floor,floor.scene.entries.find(e=>e.object.id===sofa.id).center),
+            const center=floor.scene.entries.find(e=>e.object.id===sofa.id).center;
+            return {top:session.project.room.solids[0].tops[0],model:session.project,
+                wall:point(floor,{x:4,y:2.1,z:0}),sofa:point(floor,center),screen:floor.projection.project(center),
                 roof:point(ceiling,face.center)};
         });
         const drag=async(from,dx,dy)=>{
@@ -509,11 +665,24 @@ test('Floor and ceiling plans pick their own geometry and share the selected cei
         assert.deepEqual(await page.evaluate(()=>window.fixture.session.roomSelection),{kind:'top',solidId:'room',id:'roof0'});
         assert.ok(await page.evaluate(()=>window.fixture.views[0].handles.every(h=>!h.mode.startsWith('baseline'))));
         await page.mouse.move(...initial.sofa);
-        assert.ok(await page.locator('#a .rt-room-hover').isHidden());
+        assert.ok(await page.locator('#a .rt-room-hover').isVisible());
         await drag(initial.sofa,24,-14);
-        assert.deepEqual(await page.evaluate(()=>{
-            const {session}=window.fixture;return [session.roomSelection,session.history.index,JSON.stringify(session.project)];
-        }),[null,0,initial.model]);
+        const moved=await page.evaluate(()=>{
+            const {session,views:[view]}=window.fixture;
+            const room=session.project.room.solids[0];
+            return {room,selection:session.roomSelection,pixels:view.projection.pixels,
+                sofa:view.projection.project(view.scene.entries.find(e=>e.object.subtype==='sofa').center)};
+        });
+        const before=initial.model.room.solids[0];
+        assert.deepEqual(moved.selection,{kind:'solid',solidId:'room',id:'room'});
+        assert.deepEqual(moved.room,{...before,position:moved.room.position});
+        near((moved.room.position.x-before.position.x)*moved.pixels,24);
+        near((moved.room.position.y-before.position.y)*moved.pixels,14);
+        near(moved.room.position.z,before.position.z);
+        near(moved.sofa.x,initial.screen.x);
+        near(moved.sofa.y,initial.screen.y);
+        await page.keyboard.press('Control+z');
+        assert.deepEqual(await page.evaluate(()=>window.fixture.session.project),initial.model);
         await drag(initial.roof,16,11);
         assert.deepEqual(await top(),initial.top,'dragging the ceiling face selects without moving the baseline');
         const baseline=await page.evaluate(()=>{
@@ -541,7 +710,7 @@ test('Floor and ceiling plans pick their own geometry and share the selected cei
         assert.ok((await top()).height>initial.top.height+.05);
     }finally{await browser.close();}
 });
-test('Touch holds the selected overlapping object, pans and extends selections in the plan view',async()=>{
+test('Mouse and touch keep the selected overlapping object and allow explicit selection changes',async()=>{
     const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
     try{
         const page=await browser.newPage({viewport:{width:1100,height:650}});
@@ -578,6 +747,29 @@ test('Touch holds the selected overlapping object, pans and extends selections i
         const positions=()=>page.evaluate(ids=>ids.map(id=>window.fixture.session.project.current[id].x),[upper,lower,speaker]);
         const menu=page.getByRole('menu');
         const before=await positions();
+        await page.mouse.move(center.x,center.y);
+        await page.mouse.down();
+        await page.mouse.move(center.x+35,center.y,{steps:4});
+        await page.mouse.up();
+        const mouseMoved=await positions();
+        assert.deepEqual(await selected(),[lower]);
+        assert.equal(mouseMoved[0],before[0]);
+        assert.ok(mouseMoved[1]>before[1]+.1);
+        await page.keyboard.press('Control+z');
+        assert.deepEqual(await positions(),before);
+        await page.evaluate(id=>window.fixture.session.setSelection([id]),lower);
+        await page.mouse.click(center.x,center.y,{button:'right'});
+        await menu.waitFor();
+        assert.deepEqual(await selected(),[lower]);
+        await page.keyboard.press('Escape');
+        const cycleKey=process.platform==='darwin'?'Meta':'Control';
+        await page.keyboard.down(cycleKey);
+        await page.mouse.click(center.x,center.y);
+        assert.deepEqual(await selected(),[upper]);
+        await page.mouse.click(center.x,center.y);
+        await page.keyboard.up(cycleKey);
+        assert.deepEqual(await selected(),[lower]);
+
         await touch('touchStart',center);
         await touch('touchMove',{...center,x:center.x+6});
         await menu.waitFor();

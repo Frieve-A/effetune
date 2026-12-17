@@ -166,7 +166,7 @@ Lors de l’exportation d’une liste de lecture, activez **Chemins relatifs** s
 
 ## Musique sur votre réseau
 
-Utilisez **Library** pour parcourir cet appareil ou un serveur détecté, et le sélecteur d’appareils en haut de la fenêtre pour choisir où écouter la musique. Changer de bibliothèque ne modifie que la navigation et la recherche. L’ajout de dossiers, leur nouvelle analyse et les autres tâches locales sont proposés lorsque **Cet appareil** est sélectionné.
+Utilisez **Library** pour parcourir cet appareil ou un serveur détecté. Choisissez l’appareil de lecture en haut de la fenêtre sur ordinateur ou dans **Plus** sur mobile. Changer de bibliothèque ne modifie que la navigation et la recherche. L’ajout de dossiers, leur nouvelle analyse et les autres tâches locales sont proposés lorsque **Cet appareil** est sélectionné.
 
 Pour parcourir la bibliothèque d’un autre EffeTune, utilisez **Tracks**, **Albums**, **Artists**, **Genres**, **Subfolders**, **Files**, **Folders**, **Recently Added** et **Playlists** comme sur votre appareil. Recherchez dans la bibliothèque sélectionnée, triez ses listes et ouvrez un album, un artiste ou un genre pour afficher ses pistes. Dans **Folders**, utilisez **Tree** pour parcourir l’arborescence ou **Flat** pour afficher toutes les pistes du dossier sélectionné dans une seule liste. Seule la musique partagée apparaît. Vous pouvez parcourir et lire les playlists distantes ; modifiez-les sur l’appareil source.
 

@@ -88,7 +88,7 @@ public:
           return false;
         slot.kernel = track(pipeline_.create(slot, params));
         if (!slot.kernel || !pipeline_.stage(slot, params, true) ||
-            (midiTarget(params) && !pipeline_.midi.installMap(pipeline_.engine_, slot.kernel)) ||
+            (midiMapTarget(params) && !pipeline_.midi.installMap(pipeline_.engine_, slot.kernel)) ||
             pipeline_.engine_.setInstanceTap(slot.kernel, id) != ET_OK)
           return false;
         slot.holdAsset = true;

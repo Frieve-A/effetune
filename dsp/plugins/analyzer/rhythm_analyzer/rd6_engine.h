@@ -62,13 +62,25 @@ public:
     advanceEpoch();
   }
   void sample(float value, double availability) noexcept {
+    // Synchronous users also flush between ticks at the latest sample time.
     availability_ = availability;
-    decimator_.push(value, [this](float x) {
+    if (const auto *features = sampleFeatures(value, availability))
+      finishTick(features);
+  }
+  // Swing may defer inference until just before the first transition
+  // preparation at fill 64. Pushing samples does not overwrite the features.
+  [[nodiscard]] const float *sampleFeatures(float value, double availability) noexcept {
+    const float *features = nullptr;
+    decimator_.push(value, [this, availability, &features](float x) {
       frontend_.push(x);
       allZero_ = allZero_ && x == 0.0f;
       if (++fill_ != 256u) {
         if ((fill_ & 63u) == 0u && !cold_)
           decoder_.prepareTransitions(fill_ / 64u);
+        if (fill_ == 256u - TcFrontEnd::kTail && !cold_) {
+          decoder_.prepareTransitions(4u);
+          frontend_.preparePrefix();
+        }
         return;
       }
       fill_ = 0u;
@@ -84,25 +96,34 @@ public:
         cold_ = false;
         base_ = static_cast<std::int64_t>(ticks_);
       }
-      if (!cold_) {
-        const float *features = frontend_.features();
-        network_.push(features, outputs_.data());
-        decoder_.push(outputs_[0], outputs_.data() + 2u, silent_);
-        if (sink.tick != nullptr)
-          sink.tick(sink.context, ticks_, features, outputs_.data(), decoder_);
+      if (cold_) {
+        ++ticks_;
+        return;
       }
-      // Short digital gaps close presentation only. The existing one-second cold boundary
-      // clears both decoders together; quiet nonzero audio is handled only by the evidence gate.
+      availability_ = availability;
+      features = frontend_.features();
+      // Clear the frontend at the exact cold boundary, before new samples enter.
       if (quiet_ == 94u) {
-        decoder_.reset();
-        frontend_.reset();
-        network_.reset();
-        cold_ = true;
-        base_ = static_cast<std::int64_t>(ticks_ + 1u);
-        advanceEpoch();
+        finishTick(features);
+        features = nullptr;
       }
-      ++ticks_;
     });
+    return features;
+  }
+  void finishTick(const float *features) noexcept {
+    network_.push(features, outputs_.data());
+    decoder_.push(outputs_[0], outputs_.data() + 2u, silent_);
+    if (sink.tick != nullptr)
+      sink.tick(sink.context, ticks_, features, outputs_.data(), decoder_);
+    if (quiet_ == 94u) {
+      decoder_.reset();
+      frontend_.reset();
+      network_.reset();
+      cold_ = true;
+      base_ = static_cast<std::int64_t>(ticks_ + 1u);
+      advanceEpoch();
+    }
+    ++ticks_;
   }
   void flush() noexcept {
     if (!cold_)
@@ -168,8 +189,8 @@ private:
     anchor_.epoch = analysisEpoch_;
     historyCount_ = historyRead_ = 0u;
   }
-  BeatEvent convert(const Rd6Event &event) const noexcept {
-    return {kBeatT0 + (static_cast<double>(base_) + event.tick) * kBeatDt,
+  BeatEvent convert(const Rd6Event &event, double origin = kBeatT0) const noexcept {
+    return {origin + (static_cast<double>(base_) + event.tick) * kBeatDt,
             availability_,
             event.period * kBeatDt,
             0u,
@@ -180,7 +201,9 @@ private:
   }
   static void forwardEvent(void *self, const Rd6Event &event) noexcept {
     auto &engine = *static_cast<Rd6Engine *>(self);
-    auto value = engine.convert(event);
+    // Move phase-zero predictions toward the center of the beat region at a fixed offset.
+    constexpr double forwardOrigin = kBeatT0 + 1.25 * kBeatDt;
+    auto value = engine.convert(event, forwardOrigin);
     value.epoch = engine.eventEpoch_;
     value.index = engine.eventIndex_++;
     if (engine.sink.forward != nullptr)

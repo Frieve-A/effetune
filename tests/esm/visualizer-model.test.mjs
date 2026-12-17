@@ -779,11 +779,22 @@ test('system presets retain valid layouts for every aspect ratio', () => {
     const names = ['Mastering Console', 'Spectral Studio', 'Harmony Lab', 'Phosphor Scope', 'Hi-Fi Deck', 'Vintage VU',
         'Now Playing', 'Neon Pulse', 'Phase Galaxy', 'Chroma Mandala', 'Groove Lounge'];
     // Featured designs ship only in the aspect ratios they were composed for, after the shared set.
-    const featured = { '21:9': ['Fretboard', 'MIDI Monitor', 'Power Amp', 'Cinema Strip', 'Meter Bridge'], '16:9': ['Power Amp', 'Beat Stage', 'Lyric Stage', 'Counter Gallery', 'Listening Room'],
-        '4:3': ['Meter Bridge'], '1:1': ['Round Dials'], '9:16': ['Fretboard', 'MIDI Monitor', 'Round Dials', 'Beat Stage', 'Lyric Stage'] };
+    const featured = { '21:9': ['Fretboard', 'MIDI Monitor', 'Power Amp', 'Cinema Strip', 'Meter Bridge'], '16:9': ['Power Amp', 'Beat Stage', 'Lyric Stage', 'Counter Gallery', 'Listening Room', 'Nocturne', 'Nocturne Paper'],
+        '4:3': ['Meter Bridge'], '1:1': ['Round Dials'], '9:16': ['Fretboard', 'MIDI Monitor', 'Round Dials', 'Beat Stage', 'Lyric Stage', 'Nocturne', 'Nocturne Paper'] };
     for (const aspect of ASPECTS) {
         const presets = JSON.parse(readFileSync(new URL(`../../presets/visualizer/${ASPECT_FILES[aspect]}`, import.meta.url)));
         assert.deepEqual(Object.keys(presets), [...names, ...featured[aspect]]);
+        if (presets.Nocturne) {
+            const paper = presets['Nocturne Paper'];
+            assert.equal(paper.background.color, '#ffffff');
+            assert.equal(paper.background.themeColors['text-primary'], '#000000');
+            const staff = paper.items.find(item => item.type === 'live-staff');
+            assert.equal(staff.palette.mode, 'solid');
+            assert.equal(staff.palette.color, '#000000');
+            for (const layout of [presets.Nocturne, paper]) {
+                assert.equal(layout.items.find(item => item.type === 'live-staff').params.spelling, 'signature');
+            }
+        }
         const mastering = presets['Mastering Console'].items;
         const [right, left] = ['R', 'L'].map(channel => mastering.find(item => item.type === 'spectrum' && item.channel === channel));
         assert.deepEqual(left.rect, right.rect);
@@ -811,8 +822,8 @@ test('system presets retain valid layouts for every aspect ratio', () => {
             assert.equal(layoutsEqual(layout, edited), false);
         }
     }
-    assert.equal(count, 72);
-    for (const type of ['spectrum', 'spectrogram', 'stereo', 'level-meter', 'analog-meter', 'notes', 'chord', 'key', 'drums', 'chroma', 'phase', 'guitar', 'rhythm-analyzer', 'oscilloscope', 'lyrics', 'midi', 'midi-event-list'])
+    assert.equal(count, 76);
+    for (const type of ['spectrum', 'spectrogram', 'stereo', 'level-meter', 'analog-meter', 'notes', 'live-staff', 'chord', 'key', 'drums', 'chroma', 'phase', 'guitar', 'rhythm-analyzer', 'oscilloscope', 'lyrics', 'midi', 'midi-event-list'])
         assert.equal(types.has(type), true);
 });
 

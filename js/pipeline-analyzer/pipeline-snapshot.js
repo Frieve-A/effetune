@@ -2,10 +2,7 @@ import { getPipelineAnalyzerOutputCapacity } from './slot-policy.js';
 import { normalizeMeasurementSettings } from './mls.js';
 import { getPipelineAnalysisRequirements } from './analysis-requirements.js';
 import { SF2_TABLE_VERSION, SF2_TABLE_HEADER_WORDS } from '../sfz/asset.js';
-import {
-    getPluginExecutionChannelMode,
-    getPluginExecutionUnsupportedReason
-} from '../audio/plugin-execution-capabilities.js';
+import { getPluginFormatUnsupportedReason } from '../audio/plugin-execution-capabilities.js';
 import { selectOfflineEngine, collectPluginHostStates, predictPluginHostSkipped } from '../native/offline-engine.js';
 import { isIOSOfflineAudioUnit } from '../ios/plugin-host.js';
 
@@ -352,19 +349,7 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
         const type = pluginType(entry.plugin, entry.data);
         const requiresWasm = offlineDspAssetRequired || requirements.requiresWasm ||
             entry.data?.executionCapabilities?.requiresWasm === true;
-        const unsupportedReason = getPluginExecutionUnsupportedReason(
-            {
-                ...(entry.data?.executionCapabilities || {}),
-                requiresWasm
-            },
-            {
-                sampleRate: format.sampleRate,
-                channelMode: getPluginExecutionChannelMode(
-                    entry.data?.channel,
-                    format.channelCount
-                )
-            }
-        );
+        const unsupportedReason = getPluginFormatUnsupportedReason(entry.data, format);
         const expectsExecutionBypass = requiresWasm && unsupportedReason !== null;
         if (expectsExecutionBypass) {
             // Announce why the bypass is expected so the analysis accepts that exact reason.
@@ -387,6 +372,7 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
             ...entry,
             requirements,
             type,
+            expectsExecutionBypass,
             offlineDspAssetRequired,
             stagedAssetSignature: pendingAsset && offlineDspAssetRequired
                 ? entry.plugin.externalAssetInfo?.assetSignature : null
@@ -414,6 +400,18 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
     const assetRevisions = [];
     let assetSupportSamples = 1;
     for (const entry of executionEntries) {
+        if (entry.expectsExecutionBypass) continue;
+        if (options.prepareOriginalAssets && entry.plugin.offlineDspAssetFromOriginal) {
+            const { assets: prepared } = await entry.plugin.createOfflineDspState({
+                sampleRate: format.sampleRate, outputChannelCount: format.channelCount, isCurrent
+            });
+            guardCurrent(isCurrent);
+            for (const [slot, descriptor] of prepared) {
+                assets.push({ pluginId: entry.data.id, slot, ...descriptor });
+                assetSupportSamples += irAssetSupportSamples(descriptor);
+            }
+            continue;
+        }
         const desiredSlots = [...(entry.plugin?.getWasmAssets?.().keys?.() || [])];
         const requiredSlots = [...new Set([
             ...entry.requirements.requiredAssetSlots,

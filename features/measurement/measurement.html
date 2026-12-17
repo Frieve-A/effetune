@@ -266,6 +266,60 @@
                         <button id="measureSpeakerDistortionBtn" type="button" class="primary-btn" data-i18n="button:measureSpeakerDistortion">Measure speaker distortion</button>
                         <p id="speakerDistortionBusyMessage" class="explanation-text" data-i18n="message:speakerDistortionWaitForUpdate" hidden></p>
                     </div>
+                    <div class="measurement-choice-card">
+                        <h3 data-i18n="title:vibration">Vibration</h3>
+                        <p data-i18n="message:vibrationChoice"></p>
+                        <button id="measureVibrationBtn" type="button" class="primary-btn" data-i18n="button:measureVibration">Measure vibration</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="vibrationSetupScreen" class="screen speaker-distortion-screen" style="display: none;">
+                <div class="screen-header">
+                    <button id="vibrationBack" class="back-btn"><span class="back-arrow">&larr;</span> <span data-i18n="button:backSimple">Back</span></button>
+                    <h2 data-i18n="button:measureVibration">Measure vibration</h2>
+                </div>
+                <div id="vibrationSettings">
+                    <section class="speaker-distortion-card plugin-parameter-ui">
+                        <h3 data-i18n="title:vibrationPlayback"></h3>
+                        <div id="vibrationDeviceRow" class="form-group parameter-row" hidden>
+                            <label for="vibrationDevice"><span class="parameter-label-text" data-i18n="label:audioOutput"></span></label>
+                            <select id="vibrationDevice"></select>
+                            <button id="vibrationOutputRoute" type="button" data-i18n="label:showSystemAudioRoutes" hidden>Choose output</button>
+                        </div>
+                        <div class="form-group parameter-row">
+                            <label for="vibrationChannel"><span class="parameter-label-text" data-i18n="label:outputChannel"></span></label>
+                            <select id="vibrationChannel"></select>
+                        </div>
+                        <div class="form-group parameter-row">
+                            <label for="vibrationVolume"><span class="parameter-label-text" data-i18n="label:signalLevel"></span></label>
+                            <input type="range" id="vibrationVolume" min="-60" max="-6" value="-30" step="1">
+                            <output id="vibrationVolumeValue" for="vibrationVolume">-30 dB</output>
+                        </div>
+                        <p data-i18n="message:vibrationPlayback"></p>
+                        <button id="vibrationPlay" type="button" class="primary-btn" data-i18n="button:vibrationPlay" disabled></button>
+                    </section>
+                    <section id="vibrationRecorder" class="speaker-distortion-card">
+                        <h3 data-i18n="title:vibrationRecord"></h3>
+                        <p data-i18n="message:vibrationRecord"></p>
+                        <button id="vibrationStart" type="button" class="primary-btn" data-i18n="button:startMeasurement"></button>
+                    </section>
+                    <details id="vibrationPhone" class="speaker-distortion-card">
+                        <summary data-i18n="title:vibrationPhone"></summary>
+                        <p data-i18n="message:vibrationPhone"></p>
+                        <img src="images/vibration-qr.svg" width="180" height="180" alt="">
+                        <a href="https://effetune.frieve.com/features/measurement/measurement.html#vibration">https://effetune.frieve.com/features/measurement/measurement.html#vibration</a>
+                    </details>
+                </div>
+                <div id="vibrationRunning" hidden>
+                    <p id="vibrationStatus" role="status"></p>
+                    <progress id="vibrationProgress" class="speaker-distortion-run-progress" aria-labelledby="vibrationStatus"></progress>
+                    <div id="vibrationLive" hidden>
+                        <strong id="vibrationLiveLabel" data-i18n="analysis:vibrationLevel"></strong>
+                        <span id="vibrationLiveValue"></span>
+                        <canvas id="vibrationLiveGraph" role="img" aria-labelledby="vibrationLiveLabel vibrationLiveValue"></canvas>
+                    </div>
+                    <button id="vibrationCancel" type="button" class="secondary-btn" data-i18n="button:cancelMeasurement"></button>
                 </div>
             </div>
 
@@ -523,6 +577,7 @@
 <button id="diagnosisHarmonicsAnalysisTab" type="button" role="tab" data-analysis-tab="diagnosisHarmonics" aria-controls="diagnosisHarmonicsAnalysisPanel" aria-selected="false" tabindex="-1" class="tab-button" data-i18n="analysis:diagnosisHarmonics" hidden>Harmonics</button>
 <button id="diagnosisLevelAnalysisTab" type="button" role="tab" data-analysis-tab="diagnosisLevel" aria-controls="diagnosisLevelAnalysisPanel" aria-selected="false" tabindex="-1" class="tab-button" data-i18n="analysis:diagnosisLevel" hidden>Level &amp; Noise</button>
 <button id="waterfallAnalysisTab" type="button" role="tab" data-analysis-tab="waterfall" aria-controls="waterfallAnalysisPanel" aria-selected="false" tabindex="-1" class="tab-button" data-i18n="analysis:waterfall">Waterfall (3D)</button>
+<button id="vibrationAnalysisTab" type="button" role="tab" data-analysis-tab="vibration" aria-controls="vibrationAnalysisPanel" aria-selected="false" tabindex="-1" class="tab-button" data-i18n="title:vibration" hidden>Vibration</button>
 <button id="detailsAnalysisTab" type="button" role="tab" data-analysis-tab="details" aria-controls="detailsAnalysisPanel" aria-selected="false" tabindex="-1" class="tab-button" data-i18n="analysis:details">Measurement Details</button>
 </div>
 <p id="analysisTarget" class="analysis-target"></p>
@@ -577,8 +632,9 @@
                             <button id="copyPEQBtn" class="primary-btn" data-i18n="button:copyPEQ">Copy EffeTune PEQ settings to clipboard</button>
                             <button id="copyChannelPEQBtn" class="primary-btn" hidden data-i18n="button:copyChannelPEQ">Copy Channel PEQ Settings</button>
                             <button id="copyRoomEqBtn" class="primary-btn" data-i18n="button:copyRoomEq">Copy Room EQ Settings</button>
+                            <button id="copyMultiChannelPanelBtn" class="primary-btn" hidden data-i18n="button:copyMultiChannelPanel">Copy MultiChannel Panel Settings</button>
                         </div>
-                        <div class="explanation-text export-copy-help" data-i18n="help:exportOptions">The copied frequency correction settings can be pasted into EffeTune's Effect Pipeline by Ctrl+V.</div>
+                        <div class="explanation-text export-copy-help" data-i18n="help:exportOptions">Press Ctrl+V (⌘V on Mac) in EffeTune's Effect Pipeline to paste the copied settings.</div>
                         <div class="export-actions-row">
                             <button id="exportTxtBtn" class="secondary-btn" data-i18n="button:exportTxt">Export Correction Parameters (txt)</button>
                             <button id="exportCSVBtn" class="secondary-btn" data-i18n="button:exportCSV">Export Correction Parameters (CSV)</button>
@@ -635,6 +691,31 @@
                         <output id="waterfallAnalysisReadout" class="analysis-keyboard-readout" aria-live="polite"></output><details class="analysis-settings" open><summary data-i18n="analysis:display">Display settings</summary>
                             <div id="waterfallAnalysisSettings" class="analysis-settings-grid"></div></details><p id="waterfallAnalysisNote" class="explanation-text" data-i18n="analysis:waterfallNote"></p><p class="explanation-text" data-i18n="analysis:orbitHelp">Drag to rotate. Use the wheel or + / − to zoom. Shift + arrow keys rotate; Shift + Home resets the view.</p>
 <p class="explanation-text" data-i18n="analysis:readoutHelp">Point or touch the graph to read values. Focus the graph and use the arrow keys for keyboard reading.</p>
+</section>
+<section id="vibrationAnalysisPanel" data-analysis-panel="vibration" role="tabpanel" aria-labelledby="vibrationAnalysisTab" hidden>
+    <div class="diagnosis-control">
+        <label for="vibrationCompare" data-i18n="analysis:vibrationCompare"></label>
+        <select id="vibrationCompare"></select>
+    </div>
+    <p id="vibrationHint" class="diagnosis-note-warning"></p>
+    <p id="vibrationCaution" class="diagnosis-note-warning" data-i18n="analysis:vibrationCaution" hidden></p>
+    <div class="analysis-graph-header">
+        <h3 id="vibrationLevelHeading" data-i18n="analysis:vibrationLevel"></h3>
+        <button type="button" id="vibrationLevelCopy" class="secondary-btn" data-i18n="analysis:copyGraph">Copy image</button>
+    </div>
+    <p id="vibrationLevelStatus" class="analysis-image-status" role="status"></p>
+    <div class="diagnosis-chart-mount"><svg id="vibrationLevel" class="diagnosis-chart" role="img" tabindex="0" aria-labelledby="vibrationLevelHeading"></svg></div>
+    <p class="explanation-text" data-i18n="analysis:vibrationNote"></p>
+    <div id="vibrationComparison" hidden>
+        <p id="vibrationSummary" role="status"></p>
+        <div class="analysis-graph-header">
+            <h3 id="vibrationDeltaHeading" data-i18n="analysis:vibrationDifference"></h3>
+            <button type="button" id="vibrationDeltaCopy" class="secondary-btn" data-i18n="analysis:copyGraph">Copy image</button>
+        </div>
+        <p id="vibrationDeltaStatus" class="analysis-image-status" role="status"></p>
+        <div class="diagnosis-chart-mount"><svg id="vibrationDelta" class="diagnosis-chart" role="img" tabindex="0" aria-labelledby="vibrationDeltaHeading"></svg></div>
+        <p class="explanation-text" data-i18n="analysis:vibrationDeltaNote"></p>
+    </div>
 </section>
 <section id="detailsAnalysisPanel" data-analysis-panel="details" role="tabpanel" aria-labelledby="detailsAnalysisTab" hidden>
                     <div class="result-metadata">

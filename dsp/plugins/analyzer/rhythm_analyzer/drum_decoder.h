@@ -66,7 +66,7 @@ public:
     rate_ = rate;
     recurrenceInterval_ =
         std::max(1u, static_cast<unsigned>(rate / (100u * Inference::kRecurrentSlices)));
-    stageInterval_ = std::max(1u, static_cast<unsigned>(rate / 300.0));
+    inferenceDelay_ = 2u * std::max(1u, static_cast<unsigned>(rate / 300.0));
     setInstanceSalt(salt_);
     frontend_.prepare(rate);
     inference_.prepare();
@@ -85,7 +85,7 @@ public:
     delaySamples_ = static_cast<unsigned>(rate_ * (salt % 32u) / 4000.0);
   }
   double latency() const noexcept {
-    return .07 + frontend_.delay() + (delaySamples_ + 2u * stageInterval_) / rate_;
+    return .07 + frontend_.delay() + (delaySamples_ + inferenceDelay_) / rate_;
   }
   void push(float value) noexcept {
     if (--untilRecurrence_ == 0u) {
@@ -124,14 +124,19 @@ private:
       advanceStage();
     inference_.begin(feature_.data());
     stage_ = 1u;
-    untilStage_ = stageInterval_;
+    untilStage_ = stageOffset(stage_);
     pending_ = false;
   }
+  // Round each offset from the start so the last stage keeps the exact
+  // decoder deadline even when the intervals differ by one sample.
+  unsigned stageOffset(unsigned stage) const noexcept {
+    return stage * inferenceDelay_ / Inference::kFinalStage;
+  }
   void advanceStage() noexcept {
-    if (stage_ == 1u) {
-      inference_.advanceFirstLayer();
-      stage_ = 2u;
-      untilStage_ = stageInterval_;
+    if (stage_ < Inference::kFinalStage) {
+      inference_.advance(stage_);
+      untilStage_ = stageOffset(stage_ + 1u) - stageOffset(stage_);
+      ++stage_;
     } else {
       float logits[5];
       inference_.finish(logits);
@@ -161,7 +166,7 @@ private:
   double rate_ = 44100.0;
   std::uint32_t salt_ = 0u, delaySamples_ = 0u, remaining_ = 0u;
   unsigned recurrenceInterval_ = 1u, untilRecurrence_ = 1u;
-  unsigned stageInterval_ = 1u, untilStage_ = 0u, stage_ = 0u;
+  unsigned inferenceDelay_ = 2u, untilStage_ = 0u, stage_ = 0u;
   bool pending_ = false;
 };
 } // namespace effetune::plugins::analyzer::drum

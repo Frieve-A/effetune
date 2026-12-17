@@ -3,7 +3,7 @@
 Version: 0.22.0
 Python package: effetune
 npm package: @effetune/dsp
-Catalog entries: 114
+Catalog entries: 116
 
 Canonical resources:
 - https://effetune.frieve.com/dsp/

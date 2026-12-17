@@ -103,8 +103,9 @@ const MULTI_F0_NOTE_NAMES = [
 ];
 // Choose the fewest key-signature accidentals; six-accidental ties use sharps.
 const MULTI_F0_MAJOR_SIGNATURES = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5];
+const multiF0KeySignature = key => MULTI_F0_MAJOR_SIGNATURES[(key % 12 + (key < 12 ? 0 : 3)) % 12];
 const MULTI_F0_KEY_NOTE_NAMES = Array.from({ length: 24 }, (_, key) => {
-    const signature = MULTI_F0_MAJOR_SIGNATURES[(key % 12 + (key < 12 ? 0 : 3)) % 12];
+    const signature = multiF0KeySignature(key);
     const flat = signature < 0;
     const names = flat ? ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B']
         : [...MULTI_F0_NOTE_NAMES];
@@ -177,6 +178,8 @@ class NoteSpectrogramPlugin extends PluginBase {
     static noteColor = multiF0NoteColor;
     static noteNamesForKey = key => MULTI_F0_KEY_NOTE_NAMES[key] ?? MULTI_F0_NOTE_NAMES;
     static keyName = multiF0KeyName;
+    static keySignature = multiF0KeySignature;
+    static chordConfirmedLag = MULTI_F0_CHORD_CONFIRMED_LAG;
     static chordName = (chord, key) => multiF0DisplayChordName(chord, NoteSpectrogramPlugin.noteNamesForKey(key));
     static levelFloor = MULTI_F0_LEVEL_FLOOR;
 

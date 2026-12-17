@@ -252,6 +252,7 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
   function updateTheme(preset) {
     const css = browserScrollbarCSS(preset);
     if (css === scrollbarCSS || disposed) return Promise.resolve();
+    themePreset = preset;
     scrollbarCSS = css;
     return Promise.all([view?.webContents, auxiliary?.webContents]
       .filter(wc => wc && !wc.isDestroyed()).map(applyScrollbarStyle));
@@ -682,6 +683,17 @@ function createBrowserController({ mainWindow, WebContentsView, session, ipcMain
       partition.on('will-download', handleDownload);
     }
     view = new WebContentsView({ webPreferences: remotePreferences(true) });
+    if (themePreset) {
+      // Cover the native surface before its first frame and while capture starts on about:blank.
+      const target = view;
+      target.setBackgroundColor(themePreset.windowBackground);
+      target.webContents.on('dom-ready', function restorePageBackground() {
+        if (target.webContents.getURL() === 'about:blank') return;
+        target.webContents.off('dom-ready', restorePageBackground);
+        // Pages without a CSS background rely on Chromium's white canvas for black text.
+        target.setBackgroundColor('white');
+      });
+    }
     view.webContents.setAudioMuted(true);
     guardPage(view.webContents);
     mainWindow.contentView.addChildView(view);

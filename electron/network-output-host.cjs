@@ -1,13 +1,13 @@
 'use strict';
 
 const { EventEmitter } = require('node:events');
-const { LIVE_KIND, FEEDBACK_FRESHNESS_MS, validDelay } = require('./network-output-live.cjs');
+const { processingRate, networkFormat, dlnaFormat, LIVE_KIND, FEEDBACK_FRESHNESS_MS, validDelay } = require('./network-output-live.cjs');
 
+const { CastPcmConverter } = require('../js/ui/audio-player/live-pcm-core.js');
 const SAMPLE_RATE = 44100;
 const CHANNELS = 2;
 const { DelayLine, L0_MS, L0_MAX_MS, MAX_TRIM_MS, framesForMs, cappedDelay, planOutputDelays,
   packetSourceTiming, observeCastLatency, LATENCY_SAMPLES, LATENCY_TOLERANCE_MS } = require('../js/network-music/output-timing.js');
-const MAX_FRAME_HISTORY = SAMPLE_RATE * 10;
 const MAX_TIMING_UNCERTAINTY_MS = 175;
 const LIVE_LATENCY_TOLERANCE_MS = 25;
 const CAST_POLL_MS = 250;
@@ -15,7 +15,6 @@ const POLL_MS = 2000;
 const RETRY_MS = 30000;
 const SILENCE_AFTER_MS = 250;
 const SILENCE_TICK_MS = 20;
-const MAX_SILENCE_FRAMES = SAMPLE_RATE;
 const MAX_DROPS = 3;
 const CAST_START_TIMEOUT_MS = 15000;
 const RESYNC_TIMEOUT_MS = 30000;
@@ -66,7 +65,9 @@ function normalizeConfiguration(input) {
     ids.add(id);
     return Object.freeze({ id, type, name, enabled: targetEnabled, trimMs });
   });
-  return Object.freeze({ enabled, localEnabled, localTrimMs, targets: Object.freeze(normalized) });
+  const format = dlnaFormat(input);
+  const custom = format.sampleRate !== SAMPLE_RATE || format.bitDepth !== 16;
+  return Object.freeze({ enabled, localEnabled, localTrimMs, ...(custom ? format : {}), targets: Object.freeze(normalized) });
 }
 
 // A saved configuration is trusted only after validation; a damaged settings
@@ -94,6 +95,9 @@ class NetworkOutputHost extends EventEmitter {
     this.streamServer = streamServer ?? new (require('./network-output-stream.cjs').LiveStreamServer)({ onDiagnostic, clockNow });
     this.createCastSession = createCastSession ?? (options => new (require('./cast-sender.cjs').CastSession)(options));
     this.config = DEFAULT_CONFIGURATION;
+    this.sampleRate = SAMPLE_RATE;
+    this.bitDepth = 16;
+    this.contextRate = SAMPLE_RATE;
     this.pickerOpen = false;
     this.sessions = new Map();
     this.operation = Promise.resolve();
@@ -169,7 +173,7 @@ class NetworkOutputHost extends EventEmitter {
     const { enabled, localEnabled, localTrimMs } = this.config;
     const syncDelayMs = plan?.goal ?? (enabled && this.config.targets.some(target => target.enabled) ? this.baseDelayMs() : 0);
     const localDelayMs = plan?.localDelayMs ?? (syncDelayMs > 0 ? Math.max(0, syncDelayMs + localTrimMs - this.localOutputMs) : 0);
-    return Object.freeze({ enabled, localEnabled, localTrimMs, localDelayMs, syncDelayMs, syncRevision: this.syncRevision,
+    return Object.freeze({ ...this.config, enabled, localEnabled, localTrimMs, localDelayMs, syncDelayMs, syncRevision: this.syncRevision,
       syncing, resyncing: this.resyncTimer !== null,
       ...(plan ? { networkTiming: { measured: plan.measured, arrivalMs: plan.arrivalMs, revision: this.liveRoute.revision } } : {}),
       targets: Object.freeze(targets) });
@@ -224,7 +228,7 @@ class NetworkOutputHost extends EventEmitter {
     for (const session of this.sessions.values()) {
       const delayMs = base - (session.latencyMs ?? L0_MS) + session.target.trimMs;
       const live = plan?.targets.get(session.id);
-      const frames = live?.frames ?? framesForMs(cappedDelay(delayMs));
+      const frames = live?.frames ?? framesForMs(cappedDelay(delayMs), session.delay.sampleRate);
       session.delay.setDelay(frames, true);
     }
     const key = plan ? JSON.stringify([this.liveRoute.revision, plan.localDelayMs, ...[...plan.targets].map(([id, target]) => [id, target.frames, target.known])]) : null;
@@ -299,8 +303,37 @@ class NetworkOutputHost extends EventEmitter {
     return this.enqueue(async () => {
       if (this.disposed) return;
       this.config = config;
+      await this.updateFormat();
       await this.reconcile();
     });
+  }
+
+  async updateFormat() {
+    const { sampleRate: rate, bitDepth: bits } = networkFormat(this.config, this.contextRate);
+    if (this.sampleRate === rate && this.bitDepth === bits) return;
+    // Keep accepting only the old PCM format until all old streams have closed.
+    await Promise.all([...this.sessions.values()].map(async session => {
+      if (session.type === 'upnp' && session.url) {
+        const transport = this.upnp.service(this.discovery.devices.get(session.id), 'AVTransport');
+        if (transport && await this.isUpnpTaken(transport, session.url)) this.fail(session, 'taken');
+      }
+      if (session.note !== 'taken') await this.removeSession(session, { stop: true });
+    }));
+    this.sampleRate = rate;
+    this.bitDepth = bits;
+    this.castConverter = null;
+    this.stopSilenceFill();
+    this.sourceEpoch = null;
+    this.hasSourceAudio = this.silenceActive = false;
+    this.resumeFadeRemaining = this.epochFadeRemaining = 0;
+    this.packetTiming.length = this.feedFrame = 0;
+    this.sendFormat();
+    for (const session of this.sessions.values()) session.delay = this.createDelay(session.target);
+  }
+
+  sendFormat() {
+    this.rendererPort?.postMessage?.({ type: 'setNetworkOutputPort', attached: true,
+      sampleRate: this.sampleRate, bitDepth: this.bitDepth });
   }
 
   attachRendererPort(port) {
@@ -315,6 +348,7 @@ class NetworkOutputHost extends EventEmitter {
       port.on('message', this.portMessageListener);
       port.on('close', this.portCloseListener);
       port.start();
+      if (this.sampleRate !== SAMPLE_RATE || this.bitDepth !== 16) this.sendFormat();
     });
   }
 
@@ -442,6 +476,12 @@ class NetworkOutputHost extends EventEmitter {
     }
   }
 
+  createDelay(target) {
+    const rate = target.type === 'cast' ? SAMPLE_RATE : this.sampleRate;
+    const bits = target.type === 'cast' ? 16 : this.bitDepth;
+    return new DelayLine(framesForMs(target.trimMs, rate), rate, bits);
+  }
+
   async reconcile() {
     this.updateDiscovery();
     const wanted = new Map(this.isActive() ? this.config.targets.filter(target => target.enabled).map(target => [target.id, target]) : []);
@@ -451,7 +491,8 @@ class NetworkOutputHost extends EventEmitter {
     for (const target of wanted.values()) {
       let session = this.sessions.get(target.id);
       if (!session) {
-        session = { id: target.id, type: target.type, target, delay: new DelayLine(framesForMs(target.trimMs)), generation: 0, phase: 'idle', state: 'searching', note: null,
+        const delay = this.createDelay(target);
+        session = { id: target.id, type: target.type, target, delay, generation: 0, phase: 'idle', state: 'searching', note: null,
           url: '', stream: null, cast: null, castApp: null, launchedApp: null, launched: false, mediaSessionId: null,
           latencyMs: null, heldLatencyMs: null, latencySamples: [], latencyCandidate: null, resyncing: false, castMediaRevision: 0, castPlayerState: null, liveMeasurement: null, measurementTimer: null,
           failures: 0, pollTimer: null, polling: false, retryTimer: null, startTimer: null };
@@ -598,7 +639,8 @@ class NetworkOutputHost extends EventEmitter {
   }
 
   openStream(session, contentType, hostAddress) {
-    const stream = this.streamServer.createStream({ contentType });
+    const stream = this.streamServer.createStream(session.type === 'cast' ? { contentType }
+      : { contentType, sampleRate: this.sampleRate, bitDepth: this.bitDepth });
     session.stream = stream;
     session.url = stream.url(hostAddress);
     stream.on('overflow', () => {
@@ -649,7 +691,7 @@ class NetworkOutputHost extends EventEmitter {
     this.openStream(session, mime, hostAddress);
     const url = session.url;
     const metadata = this.upnp.didl([this.upnp.didlItem({ id: 'effetune-network-output', title: 'EffeTune', uri: url,
-      protocolInfo: `http-get:*:${mime}:${DLNA_FEATURES}`, streamKind: LIVE_KIND })]);
+      sampleRate: this.sampleRate, bitDepth: this.bitDepth, protocolInfo: `http-get:*:${mime}:${DLNA_FEATURES}`, streamKind: LIVE_KIND })]);
     const transport = this.upnp.service(device, 'AVTransport');
     await this.upnp.soap(transport, 'SetAVTransportURI', { InstanceID: 0, CurrentURI: url, CurrentURIMetaData: metadata });
     if (!this.isCurrent(session, generation)) return;
@@ -659,6 +701,15 @@ class NetworkOutputHost extends EventEmitter {
     session.pollTimer.unref?.();
   }
 
+  async isUpnpTaken(transport, url) {
+    const [position, media] = await Promise.all([
+      this.upnp.soap(transport, 'GetPositionInfo', { InstanceID: 0 }).catch(() => null),
+      this.upnp.soap(transport, 'GetMediaInfo', { InstanceID: 0 }).catch(() => null)
+    ]);
+    const uri = position?.TrackURI || media?.CurrentURI;
+    return Boolean(uri && uri !== url);
+  }
+
   async pollUpnp(session) {
     if (session.polling) return;
     const generation = session.generation;
@@ -666,21 +717,17 @@ class NetworkOutputHost extends EventEmitter {
     if (!transport) return;
     session.polling = true;
     try {
-      const [info, position, media] = await Promise.all([
+      const [info, taken] = await Promise.all([
         this.upnp.soap(transport, 'GetTransportInfo', { InstanceID: 0 }),
-        this.upnp.soap(transport, 'GetPositionInfo', { InstanceID: 0 }).catch(() => ({})),
-        this.upnp.soap(transport, 'GetMediaInfo', { InstanceID: 0 }).catch(() => ({}))
+        this.isUpnpTaken(transport, session.url)
       ]);
       if (!this.isCurrent(session, generation)) return;
-      const uri = position.TrackURI || media.CurrentURI || '';
+      if (taken) { this.fail(session, 'taken'); return; }
       const state = info.CurrentTransportState;
       if (state === 'STOPPED' || state === 'NO_MEDIA_PRESENT') {
-        // Only a different, non-empty URI means another controller took the renderer; any other stop resumes.
-        if (uri && uri !== session.url) this.fail(session, 'taken');
-        else this.handleDrop(session, `UPnP playback ended (${state})`);
+        this.handleDrop(session, `UPnP playback ended (${state})`);
       } else if (state === 'PLAYING') {
-        if (uri && uri !== session.url) this.fail(session, 'taken');
-        else { session.failures = 0; this.setState(session, 'playing'); this.completeResync(session); }
+        session.failures = 0; this.setState(session, 'playing'); this.completeResync(session);
       }
     } catch (error) {
       // A single lost SOAP reply is tolerated; repeated failures without observed playback take the target offline.
@@ -836,10 +883,23 @@ class NetworkOutputHost extends EventEmitter {
   // ---- PCM clock ----------------------------------------------------------
 
   handlePortMessage(message, port = this.rendererPort) {
-    if (message?.type !== 'pcm' || message.sampleRate !== SAMPLE_RATE || message.channelCount !== CHANNELS ||
-        !(message.data instanceof ArrayBuffer) || message.data.byteLength % (CHANNELS * 2) !== 0 ||
-        message.data.byteLength === 0 || message.data.byteLength > 8192 * CHANNELS * 2) return;
-    let samples = new Int16Array(message.data);
+    if (message?.type !== 'pcm' || message.channelCount !== CHANNELS) return;
+    const Samples = this.bitDepth === 24 ? Int32Array : Int16Array;
+    const stride = CHANNELS * Samples.BYTES_PER_ELEMENT;
+    if (message.sampleRate !== this.sampleRate || (message.bitDepth ?? 16) !== this.bitDepth ||
+        !(message.data instanceof ArrayBuffer) || message.data.byteLength % stride !== 0 ||
+        message.data.byteLength === 0 || message.data.byteLength > 8192 * stride) return;
+    if (Number.isFinite(message.contextSampleRate)) {
+      const rate = processingRate(message.contextSampleRate);
+      if (rate !== this.contextRate) {
+        this.contextRate = rate;
+        if (this.config.sampleRate === 0) void this.enqueue(async () => {
+          await this.updateFormat();
+          await this.reconcile();
+        });
+      }
+    }
+    let samples = new Samples(message.data);
     let timing = this.packetSourceTiming(message);
     const { sourceEpoch, sourceFrame } = message;
     if (sourceEpoch !== undefined || sourceFrame !== undefined) {
@@ -866,7 +926,7 @@ class NetworkOutputHost extends EventEmitter {
         if (!this.lateRun || sourceFrame !== this.lateRun.end) this.lateRun = { startedAt: now, start: sourceFrame, end };
         else this.lateRun.end = end;
         const elapsed = now - this.lateRun.startedAt;
-        const audioMs = (end - this.lateRun.start) * 1000 / SAMPLE_RATE;
+        const audioMs = (end - this.lateRun.start) * 1000 / this.sampleRate;
         if (elapsed < 250 || audioMs < elapsed * 0.7 || audioMs > elapsed * 1.5 + 50) return;
         // A frozen audio context can resume in the same epoch. Rebase only after paced input confirms it is live.
         this.sourceNextFrame = sourceFrame;
@@ -878,7 +938,7 @@ class NetworkOutputHost extends EventEmitter {
         if (timing) timing = { ...timing, firstFrameTimeMs: timing.firstFrameTimeMs + skip * timing.frameDurationMs };
       }
       const gap = sourceFrame + skip - this.sourceNextFrame;
-      if (gap > 0 && gap <= MAX_SILENCE_FRAMES) this.feedConcealment(gap);
+      if (gap > 0 && gap <= this.sampleRate) this.feedConcealment(gap);
       this.sourceNextFrame = end;
     }
     this.stopSilenceFill();
@@ -920,13 +980,18 @@ class NetworkOutputHost extends EventEmitter {
     const frames = samples.length / CHANNELS;
     this.feedFrame += frames;
     if (sourceTiming) this.packetTiming.push({ ...sourceTiming, start, end: this.feedFrame });
-    while (this.packetTiming[0]?.end < start - MAX_FRAME_HISTORY) this.packetTiming.shift();
+    while (this.packetTiming[0]?.end < start - this.sampleRate * 10) this.packetTiming.shift();
     let delaySettled = false;
+    let castSamples;
     for (const session of this.sessions.values()) {
       if (!session.stream) continue;
       const { delay } = session;
       const unstable = delay.nextFrames === null ? Math.min(frames, delay.remaining) : frames;
-      const data = delay.process(samples);
+      if (session.type === 'cast' && !castSamples) {
+        this.castConverter ??= new CastPcmConverter(this.sampleRate, this.bitDepth);
+        castSamples = this.castConverter.process(samples);
+      }
+      const data = delay.process(session.type === 'cast' ? castSamples : samples);
       const timing = session.stream.connection?.pcm ? this.delayedPacketTiming(start, frames, delay.frames, unstable) : [];
       session.stream.write(data, timing);
       if (unstable > 0 && !delay.remaining && delay.nextFrames === null) delaySettled = true;
@@ -967,11 +1032,11 @@ class NetworkOutputHost extends EventEmitter {
   }
 
   fillSilence() {
-    const due = Math.floor((this.clockNow() - this.silenceAnchor) * SAMPLE_RATE / 1000) - this.silenceFrames;
+    const due = Math.floor((this.clockNow() - this.silenceAnchor) * this.sampleRate / 1000) - this.silenceFrames;
     if (due <= 0) return;
     // Account for the whole gap but never emit more than one second at once (e.g. after sleep).
     this.silenceFrames += due;
-    const frames = due > MAX_SILENCE_FRAMES ? MAX_SILENCE_FRAMES : due;
+    const frames = due > this.sampleRate ? this.sampleRate : due;
     this.feedConcealment(frames);
     if (this.sourceEpoch !== null) this.sourceNextFrame += frames;
   }
@@ -979,7 +1044,7 @@ class NetworkOutputHost extends EventEmitter {
   feedConcealment(frames) {
     this.resumeFadeRemaining = 0;
     this.epochFadeRemaining = 0;
-    const samples = new Int16Array(frames * CHANNELS);
+    const samples = this.bitDepth === 24 ? new Int32Array(frames * CHANNELS) : new Int16Array(frames * CHANNELS);
     if (!this.silenceActive) {
       for (let frame = 0; frame < Math.min(128, frames); frame++) {
         const gain = 1 - (frame + 1) / 128;

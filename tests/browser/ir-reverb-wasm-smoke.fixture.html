@@ -137,7 +137,8 @@
       powerTailGate = false,
       topologyCase = 'mono',
       assetPresent = true,
-      dryEnabled = false
+      dryEnabled = false,
+      roomTuning = false
     } = {}) {
       const resources = [];
       let observer;
@@ -195,36 +196,43 @@
         });
         node.port.postMessage({ type: 'dspModule', bytes, simd: artifact.includes('.simd.') }, [bytes]);
         const dspReady = await observer.waitFor(message => message?.type === 'dspReady');
-        if (!dspReady.kernels.some(kernel => kernel.name === 'IRReverbPlugin')) {
-          throw new Error(`${artifact} does not expose IRReverbPlugin.`);
+        const pluginType = roomTuning ? 'RoomTuningReverbPlugin' : 'IRReverbPlugin';
+        if (!dspReady.kernels.some(kernel => kernel.name === pluginType)) {
+          throw new Error(`${artifact} does not expose ${pluginType}.`);
         }
 
-        const packer = DSP_PARAM_PACKERS.get('IRReverbPlugin');
-        const asset = topologyAsset(topologyCase);
+        const packer = DSP_PARAM_PACKERS.get(pluginType);
+        const asset = roomTuning
+          ? { ...topologyAsset('mono'), channelMode: 'indep', topology: IR_ASSET_TOPOLOGY.independent,
+            channels: [createSyntheticIr(), createSyntheticIr()] }
+          : topologyAsset(topologyCase);
+        const channel = roomTuning ? null : 'A';
         const parameters = {
           enabled: true,
           cm: asset.channelMode,
           lt: '128',
           cr: 'auto',
           dw: 0,
+          de: !roomTuning || dryEnabled,
           dl: assetPresent || !dryEnabled ? -96 : -6,
           pd: 0,
           inputBus: 0,
           outputBus: 0,
-          channel: 'A'
+          channel
         };
         const plugin = {
           id: PLUGIN_ID,
-          type: 'IRReverbPlugin',
+          type: pluginType,
           enabled: true,
           inputBus: 0,
           outputBus: 0,
-          channel: 'A',
+          channel,
+          ...(roomTuning && { executionCapabilities: { requiresWasm: true, supportedChannelModes: ['stereo-pair'] } }),
           parameters,
           wasmParams: packer.pack(parameters),
           wasmParamsHash: packer.hash
         };
-        node.port.postMessage({ type: 'dspEnableTypes', types: ['IRReverbPlugin'] });
+        node.port.postMessage({ type: 'dspEnableTypes', types: [pluginType] });
         node.port.postMessage({ type: 'updatePlugins', plugins: [plugin], masterBypass: false });
 
         let assetActive = null;
@@ -328,6 +336,29 @@
             contextState: context.state,
             monitoringQuanta: monitoring.counters.monitoringQuanta - tail.counters.monitoringQuanta
           };
+          if (roomTuning) {
+            node.port.postMessage({
+              type: 'prepareTemporalStateAndResume', origin: 'deliberate',
+              commandId: 2, skipEpoch: 1, resumeCommandId: 3,
+              ownerOperationId: 'room-resume', ackCommandId: 'room-resume-ack',
+              elapsedContinuity: 'unknown', suspendedElapsedMs: 0,
+              resumeSampleRate: context.sampleRate, ...identity
+            });
+            await context.resume();
+            const resumeAck = await observer.waitFor(message =>
+              message?.type === 'temporalStateResumed' && message.resumeCommandId === 3);
+            const capturedBeforeResume = captured[0].length;
+            captureEnabled = true;
+            const resumedSource = new AudioBufferSourceNode(context, { buffer: sourceBuffer });
+            resumedSource.connect(node);
+            resumedSource.start();
+            resources.push(() => resumedSource.disconnect());
+            await wait(250);
+            captureEnabled = false;
+            const resumed = await requestObservation(node, observer, identity, 5);
+            postTailTransition.resumedOutput = resumeAck.state === 'acknowledged' && resumed.state === 'active' &&
+              captured[0].slice(capturedBeforeResume).some(value => Math.abs(value) > 1e-5);
+          }
         }
 
         const peaks = new Array(CHANNEL_COUNT).fill(0);

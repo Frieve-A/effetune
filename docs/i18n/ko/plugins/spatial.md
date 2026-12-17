@@ -1,6 +1,6 @@
 ---
 title: "공간 오디오 플러그인 - 크로스피드, 크로스토크 캔슬레이션, 스테레오 폭 조절, 업믹스 - EffeTune"
-description: "Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper, Stereo Blend를 포함한 공간 오디오 플러그인입니다."
+description: "Crossfeed Filter, Crosstalk Cancellation, MS Matrix, Multiband Balance, Phase Select EQ, Spatial Mapper, Speaker Virtualizer, Stereo Blend를 포함한 공간 오디오 플러그인입니다."
 lang: ko
 ---
 
@@ -16,6 +16,7 @@ lang: ko
 - [Multiband Balance](#multiband-balance) - 5밴드 주파수 의존 스테레오 밸런스 제어
 - [Phase Select EQ](#phase-select-eq) - L/R 위상차와 Balance로 선택한 주파수 성분을 부스트 또는 컷
 - [Spatial Mapper](#spatial-mapper) - 소리를 Direct, Diffuse, Residual로 분리해 각 성분을 채널에 라우팅
+- [Speaker Virtualizer](#speaker-virtualizer) - 헤드폰으로 정면에 놓인 스테레오 스피커 한 쌍의 소리를 재현
 - [Stereo Blend](#stereo-blend) - Side 극성이 반전된 스테레오부터 모노, 향상된 스테레오까지 스테레오 폭 제어
 
 ## Crossfeed Filter
@@ -367,6 +368,28 @@ Spatial Mapper는 주파수 분석으로 인한 지연을 추가합니다. EffeT
 - **Component Routing / Direct**: Direct 그리드를 선택하고 출력 게인을 설정합니다.
 - **Component Routing / Diffuse**: Diffuse 그리드를 선택하고 출력 게인을 설정합니다.
 - **Component Routing / Residual**: Residual 그리드를 선택하고 출력 게인을 설정합니다.
+
+## Speaker Virtualizer
+
+헤드폰이나 이어폰으로 음악을 들을 때 소리가 머릿속에서 들린다면 Speaker Virtualizer를 사용해 보세요. 실측한 머리전달함수(HRTF)를 이용해 앞쪽 좌우 스피커에서 각각 양쪽 귀로 소리가 전달되는 과정을 재현합니다. 직접 측정하거나 데이터를 추가로 내려받을 필요가 없습니다. 좌우가 지나치게 분리된 느낌만 줄이고 싶다면 고음을 줄이고 약간 지연시킨 소리를 반대쪽에 섞는 [Crossfeed Filter](#crossfeed-filter)도 좋습니다.
+
+보컬이 중앙에 있는 곡을 틀고 **Head**를 **KU100**, **Speaker Angle**을 30°, **Room**을 0%로 설정하세요. Head를 바꿔 가며 목소리가 정면에 안정적으로 맺히는 항목을 찾으세요. 울림이 부족하면 **Room**을 10%로 올려 보세요.
+
+### 매개변수
+
+- **Head** — 더미 헤드(KU100, KEMAR) 또는 사람(Subject 1–18)의 측정 데이터를 선택합니다. 선택에 따라 음색과 소리가 들리는 방향이 달라집니다.
+- **Speaker Angle** — 정면을 기준으로 각 스피커의 각도를 20°부터 60°까지 10° 간격으로 설정합니다. 각도가 클수록 두 스피커 사이가 벌어집니다.
+- **Head Size** — 소리가 양쪽 귀에 도달하는 시간 차이를 조절합니다. 100%에서는 실측값을 유지합니다. 값을 높이면 시간 차이가 커져 소리가 더 바깥쪽에서 들릴 수 있습니다.
+- **Tone Correction** — 0%에서는 음색을 보정하지 않습니다. 100%에 가까울수록 중앙에서 들리는 소리의 주파수 응답에서 넓은 대역에 걸친 굴곡을 줄입니다.
+- **Room** — 초기 반사음과 잔향을 더합니다. 0%에서는 직접음만 들립니다.
+- **Room Decay** — 잔향이 사라지는 시간을 밀리초 단위로 설정합니다. 값이 클수록 여운이 길어집니다. Room이 0%보다 클 때만 조절할 수 있습니다.
+- **Strength** — 원래 스테레오 소리(0%)와 가상 스피커 소리(100%)의 혼합 비율을 조절합니다.
+- **Output Gain** — 먼저 0 dB로 들어 보세요. 바이패스 상태와 비슷한 음량이 되도록 자동으로 보정하지만 곡에 따라 음량 차이가 남을 수 있습니다. 소리가 찌그러지면 값을 낮추세요.
+- **Latency** — 값이 작을수록 처리 지연이 짧아집니다. 재생이 끊기면 값을 높여 보세요. 0샘플에서도 필터의 고정 지연이 더해집니다.
+
+설정을 바꾼 뒤에는 가상 스피커 준비가 끝나면 비교하세요. 샘플 수와 밀리초로 표시되는 지연에는 필터의 고정 지연도 포함됩니다. 효과가 우회되면 스테레오 한 쌍을 사용 중인지, 샘플 레이트가 44.1, 48, 88.2, 96, 176.4 또는 192 kHz인지 확인하세요.
+
+측정 데이터 출처 — [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 
 ## Stereo Blend
 

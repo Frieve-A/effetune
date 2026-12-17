@@ -32,6 +32,7 @@ features:
   url-presets: Changer de préréglage selon le site web
   system-audio: Capturer le son du système sous Windows
   app-audio: Capturer le son d’une application sur Mac
+  dpad: Parcourir les menus et les commandes avec les flèches du clavier ou de la télécommande
   pipeline: Créer des chaînes d’effets
   multichannel: Traitement et sortie multicanal
   fir-room-eq: Corriger le son avec Room EQ à partir d’une mesure
@@ -41,6 +42,8 @@ features:
   resampling-quality: Qualité du rééchantillonnage
   exclusive: Sortie WASAPI en mode exclusif
   acoustic: Mesurer la réponse des enceintes avec un microphone
+  room-tuning: Réglage acoustique de la pièce
+  vibration: Mesurer les vibrations avec un téléphone
   benchmark-native: Mesurer les performances du DSP natif dans l’application
   offline: Traiter des fichiers audio par lots
   presets: Sauvegarder et restaurer les préréglages de l’application
@@ -57,6 +60,10 @@ effect_notes:
   measurement: Importez la mesure dans l’extension. Avec la bibliothèque DSP, fournissez les données de correction préparées au préalable.
   distortion: Pour utiliser Distortion Correction dans l’extension, importez une mesure compatible de la distorsion de l’enceinte.
   just-intonation: Utilisez une fréquence de traitement de 48 ou 96 kHz. Dans l’application, choisissez le réglage Stereo par défaut (également compatible avec une sortie mono) ou une paire stéréo. Si vous choisissez All ou un seul canal, l’effet est contourné. Dans la bibliothèque DSP, utilisez un signal mono ou stéréo, ou sélectionnez une paire stéréo dans un signal multicanal.
+  mode-swap: Utilisez un signal mono ou une paire stéréo à 44,1, 48, 88,2, 96, 176,4, 192, 352,8 ou 384 kHz.
+  swing: Choisissez une fréquence de traitement de 44,1, 48, 88,2, 96, 176,4 ou 192 kHz.
+  room-tuning-reverb: Sélectionnez une paire stéréo. L’extension peut reproduire une réverbération enregistrée, mais ne peut pas en générer. Restaurez une sauvegarde contenant le préréglage et sa réponse impulsionnelle (IR).
+  speaker-virtualizer: Utilisez une paire stéréo à 44,1, 48, 88,2, 96, 176,4 ou 192 kHz.
   bass-extender: Utilisez une fréquence d’échantillonnage de 44,1, 48, 88,2, 96, 176,4 ou 192 kHz pour le traitement. Dans l’application, choisissez le réglage Stereo par défaut (également compatible avec une sortie mono) ou une paire stéréo. Avec la bibliothèque DSP, utilisez un ou deux canaux d’entrée.
   soundfont-note: L’extension ne peut pas appliquer de preset dans lequel une banque d’instruments est sélectionnée. Elle ne permet pas non plus le chargement en continu des échantillons nécessaire à la lecture habituelle des banques SF2/SF3.
   hosted-au: L’application iOS prend en charge les effets et instruments AUv3 en mono ou en stéréo.
@@ -68,6 +75,7 @@ notes:
   fir-room-eq: L’extension peut importer une mesure. Avec la bibliothèque DSP, fournissez une réponse impulsionnelle de correction préparée au préalable.
   visualizer: L’extension visualise le son sans afficher les informations du morceau ni la pochette.
   audio-unit: Sur iOS, installez une application qui fournit l’effet ou l’instrument AUv3 souhaité. Chaque module prend en charge un ou deux canaux.
+  vibration: L’enregistrement nécessite un téléphone muni d’un capteur de mouvement. Le navigateur du téléphone est moins sensible que l’application Android. Un ordinateur peut lire les signaux de test et comparer des résultats importés.
   offline: Sur Android et dans la version iOS en développement, gardez l’application au premier plan pendant le traitement. La bibliothèque DSP comprend un outil Python en ligne de commande pour le traitement par lots.
   receive: Sur iOS, autorisez l’accès au réseau local. La détection automatique nécessite une version signée avec l’autorisation de communiquer en multidiffusion. Avec un contrôleur compatible, vous pouvez aussi saisir manuellement l’URL de description de l’appareil.
   airplay: La détection des appareils sur le réseau nécessite Bonjour ou Avahi. Sur iOS, utilisez le sélecteur de sortie du système pour envoyer le son vers des enceintes AirPlay. L’application iOS ne reçoit pas le son par AirPlay.

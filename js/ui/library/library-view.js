@@ -1916,6 +1916,13 @@ export class LibraryView {
           nextRows.set(ordinal, element);
           elements.push(element);
         }
+        if (this.pagedArtworkLoader && isMobileLayout()) {
+          for (const [ordinal, element] of renderedTrackRows) {
+            if (nextRows.get(ordinal) === element) continue;
+            const artwork = element.querySelector('.library-track-artwork');
+            if (artwork) this.pagedArtworkLoader.unobserve(artwork);
+          }
+        }
         rowLayer.replaceChildren(...elements);
         renderedTrackRows = nextRows;
         renderedTrackRangeKey = rangeKey;
@@ -2709,6 +2716,9 @@ export class LibraryView {
           <button type="button" class="library-icon-button library-paged-item-remove" aria-label="${escapeHtml(this.t('library.action.removeFromPlaylist'))}">${ICONS.trash}</button>
         </span>` : ''}
       `;
+      if (isMobileLayout() && trackUid && !unresolvedPlaylistItem) {
+        this.pagedArtworkLoader?.observe(row.querySelector('.library-track-artwork'), trackUid);
+      }
       row.querySelector('.library-paged-favorite')?.addEventListener('click', event => {
         event.preventDefault();
         event.stopPropagation();

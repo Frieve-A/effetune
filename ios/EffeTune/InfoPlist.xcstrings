@@ -65,6 +65,70 @@
         }
       }
     },
+    "NSMotionUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune uses the accelerometer to measure vibrations where you place your device."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末を置いた場所の振動を測定するために、加速度センサーを使用します。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم EffeTune مقياس التسارع لقياس الاهتزازات في المكان الذي تضع فيه جهازك."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune usa el acelerómetro para medir las vibraciones en el lugar donde colocas el dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune utilise l’accéléromètre pour mesurer les vibrations à l’endroit où vous posez votre appareil."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune आपके डिवाइस के एक्सेलेरोमीटर से उस जगह के कंपन को मापता है जहाँ आप डिवाइस रखते हैं।"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune은 기기를 놓은 곳의 진동을 측정하기 위해 가속도 센서를 사용합니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O EffeTune usa o acelerômetro para medir as vibrações no local onde você coloca o dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune использует акселерометр для измерения вибраций в том месте, куда вы положили устройство."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EffeTune 使用加速度传感器测量设备放置处的振动。"
+          }
+        }
+      }
+    },
     "NSLocalNetworkUsageDescription": {
       "localizations": {
         "en": {

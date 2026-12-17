@@ -59,10 +59,13 @@ async function loadPluginClasses() {
     .map(([, relativePath, className]) => ({ className, relativePath: `${relativePath.trim()}.js` }));
   const classes = new Map();
   for (const entry of entries) {
-    vm.runInContext(await fs.readFile(path.join(pluginRoot, entry.relativePath), 'utf8'), context, {
-      filename: `plugins/${entry.relativePath}`
+    const filename = path.join(pluginRoot, entry.relativePath);
+    vm.runInContext(await fs.readFile(filename, 'utf8'), context, {
+      filename, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER
     });
-    classes.set(entry.className, context.window[entry.className]);
+    const Plugin = context.window[entry.className];
+    await Plugin?.loadDefinition?.();
+    classes.set(entry.className, Plugin);
   }
   return classes;
 }
@@ -199,6 +202,7 @@ test('ParamAdapter reachability matches the frozen exclusions for every generate
         continue;
       }
       const plugin = new Plugin();
+      plugin.audioHostActive = false;
       prepareDependentPhaseRegion(plugin, descriptor);
       const resolved = adapter.resolve(type, descriptor.key, descriptor.element);
       assert.ok(resolved, `${id} must remain assignable`);
@@ -212,7 +216,7 @@ test('ParamAdapter reachability matches the frozen exclusions for every generate
       assert.equal(changed, true, `${id} must change through the adapter`);
     }
   }
-  assert.equal(descriptorCount, 1041);
+  assert.equal(descriptorCount, 1069);
   assert.deepEqual(observedUnassignable, UNASSIGNABLE_DESCRIPTORS);
 });
 
