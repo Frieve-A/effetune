@@ -47,6 +47,7 @@ try {
   assert.equal(frames, 8192);
   for (const rate of [44100, 48000]) {
     const core = new LivePcmCore(rate);
+    const fadeFrames = Math.ceil(rate * 0.005);
     for (const chunk of chunks) assert.equal(core.push(chunk), true);
     const outputs = [new Float32Array(128), new Float32Array(128)];
     let checked = 0;
@@ -61,7 +62,8 @@ try {
         // A linear ramp has an exact independent interpolation reference away
         // from its discontinuities and the source's initial filter boundary.
         if (position >= 64 && cyclePosition >= 64 && cyclePosition < 447) {
-          const expected = (cyclePosition * 32 - 8160) / 32768;
+          const gain = Math.min(1, (block * outputs[0].length + frame + 1) / fadeFrames);
+          const expected = (cyclePosition * 32 - 8160) / 32768 * gain;
           assert.ok(Math.abs(outputs[0][frame] - expected) < 0.00002,
             `Native producer samples changed during ${rate} Hz live resampling`);
           checked += 1;

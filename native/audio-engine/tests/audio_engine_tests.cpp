@@ -771,9 +771,10 @@ bool restartsAutoKeyAtFileBoundary(const char *type, const std::vector<float> &p
   const unsigned boundary = quantum * 512 * (rate / 48000);
   Session session;
   const auto *kernel = effetune::registry::find(type);
-  if (!kernel || !session.open({rate, 0, 2, quantum}) ||
-      !session.pipeline()->configure({{1, type, kernel->paramsHash, params, {}, false}},
-                                     descriptor({1})))
+  if (!kernel || !session.open({rate, 0, 2, quantum}))
+    return false;
+  const PluginSettings settings{1, type, kernel->paramsHash, params, {}, false};
+  if (!session.pipeline()->configure({settings}, descriptor({1})))
     return false;
   const unsigned latency = session.latency();
   if (latency != expectedLatency)

@@ -175,9 +175,9 @@
     {
       "name": "mingw-w64-ucrt-x86_64-libplist",
       "base": "mingw-w64-libplist",
-      "version": "2.7.0-4",
-      "file": "mingw-w64-ucrt-x86_64-libplist-2.7.0-4-any.pkg.tar.zst",
-      "sha256": "665607c34dbf923ebb820d78b376db59de4d2d3874a45d70f24f51eb1d64f127",
+      "version": "2.8.1-1",
+      "file": "mingw-w64-ucrt-x86_64-libplist-2.8.1-1-any.pkg.tar.zst",
+      "sha256": "b77fa0555341a57d9d6481e68db264910cdfb4e83947c9714fcd1e060c215db8",
       "license": "spdx:GPL-2.0-or-later AND spdx:LGPL-2.1-or-later"
     },
     {
@@ -342,9 +342,9 @@
       "sha256": "ed46bb1b524ad9bd9d843091bf7b18ab23e5cd21fef6de743c8c943bdc11dabe"
     },
     {
-      "name": "mingw-w64-libplist-2.7.0-4.src.tar.zst",
-      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libplist-2.7.0-4.src.tar.zst",
-      "sha256": "0170254ac2a3e4fa0c88ec974a4e6d6a1e1b91d3da14d91b9b147a336c09a015"
+      "name": "mingw-w64-libplist-2.8.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libplist-2.8.1-1.src.tar.zst",
+      "sha256": "ba405afd354a86d56ce808419da8b82b1e70adf70f34ddd9d703e021e034b96b"
     },
     {
       "name": "mingw-w64-openssl-4.1.1-2.src.tar.zst",
