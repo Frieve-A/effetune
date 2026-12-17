@@ -1564,6 +1564,105 @@ test('Movement limits apply to every member of the sofa and stereo units and cha
     }finally{await browser.close();}
 });
 
+test('Hovering room and object rows locates each item in both views without changing the selection',async t=>{
+    // Repeated pixel reads can switch the canvas from GPU to CPU rasterization mid-comparison.
+    const browser=await chromium.launch({args:['--allow-file-access-from-files','--disable-accelerated-2d-canvas']});
+    t.after(()=>browser.close());
+    const page=await newEnglishPage(browser,{viewport:{width:1500,height:920}}),errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    await createRoom(page);
+    await importProject(page,createProject({name:'Two rooms',connected:true}));
+    await page.locator('#overlay').selectOption('layout');
+    const tabs=page.locator('#tabs'),list=page.locator('#inspector .object-list');
+    const items=list.locator('button:not(.object-toggle)'),views=page.locator('#views .rt-overlay');
+    assert.equal(await page.locator('#secondary-kind').inputValue(),'3d');
+    // Compare the positions of the changed pixels for the two speakers and the two rooms.
+    const highlightX=(reset=false)=>views.evaluateAll((canvases,reset)=>canvases.map(canvas=>{
+        const {width,height}=canvas;
+        const pixels=new Uint32Array(canvas.getContext('2d').getImageData(0,0,width,height).data.buffer);
+        if(reset)canvas.beforeHover=pixels;
+        let sum=0,count=0;
+        for(let i=0;i<pixels.length;i++)if(pixels[i]!==canvas.beforeHover[i]){sum+=i%width;count++;}
+        return count?sum/count:null;
+    }),reset);
+    for(const tab of [layoutTab,labels.room]){
+        await click(tabs,tab);
+        await highlightX(true);
+        await items.first().hover();
+        const left=await highlightX();
+        await items.nth(1).hover();
+        const right=await highlightX();
+        assert.ok(left.every((x,i)=>x!==null && x<right[i]),tab);
+        assert.equal(await list.locator('.active').count(),0);
+        await tabs.hover();
+        assert.deepEqual(await highlightX(),[null,null]);
+        await items.first().click();
+        await items.nth(1).hover();
+        assert.deepEqual(await list.locator('.active').allTextContents(),[await items.first().textContent()]);
+    }
+    // A hidden secondary view still has the previous tab's scene.
+    await click(tabs,layoutTab);
+    await page.locator('#two-views').click();
+    await click(tabs,labels.room);
+    await items.nth(1).hover();
+    assert.deepEqual(errors,[]);
+});
+
+test('Hovering a reflection bar highlights its path in the floor plan and 3D until the pointer leaves',async t=>{
+    const browser=await chromium.launch({args:['--allow-file-access-from-files']});
+    t.after(()=>browser.close());
+    const page=await newEnglishPage(browser,{viewport:{width:1500,height:920},deviceScaleFactor:1.5});
+    await createRoom(page);
+    await page.evaluate(async()=>{
+        const {Dashboard}=await import('./dashboard.js'),render=Dashboard.prototype.render;
+        Dashboard.prototype.render=function(){
+            window.dashboard=this;
+            return render.call(this);
+        };
+    });
+    await page.locator('#overlay').selectOption('reflections');
+    await click(page.locator('#graph-tabs'),labels.reflectionGraph);
+    const {x,top,delay,types}=await page.evaluate(()=>{
+        const {page,graph}=window.dashboard;
+        const reflections=page.visiblePrediction().reflections;
+        const floor=reflections.filter(r=>r.faceId==='room/floor');
+        // Equal delays within one channel must still identify the face drawn on top.
+        const ceiling=reflections.find(r=>r.source==='L' && r.faceId==='room/roof0');
+        ceiling.delayMs=floor[0].delayMs;
+        page.visiblePrediction().reflections=[ceiling,...reflections.filter(r=>r!==ceiling)];
+        window.dashboard.render();
+        // The symmetric speakers have the same delay, but their bars are drawn four pixels apart.
+        const {x,y}=graph.transforms;
+        for(const view of page.views){
+            const ctx=view.context,lineTo=ctx.lineTo,clearRect=ctx.clearRect;
+            const points=floor.map(r=>({...view.projection.project(r.point),source:r.source}));
+            ctx.clearRect=function(...args){view.highlighted=[];clearRect.apply(this,args);};
+            ctx.lineTo=function(x,y){
+                const point=points.find(p=>p.x===x && p.y===y);
+                if(point && this.lineWidth>2)view.highlighted.push(point.source);
+                lineTo.call(this,x,y);
+            };
+        }
+        const {delayMs,levelDb}=floor[0];
+        return {x:x(delayMs),top:y(levelDb),delay:delayMs.toFixed(2)+' ms',types:page.views.map(v=>v.type)};
+    });
+    assert.deepEqual(types,['plan','3d']);
+    const graph=page.locator('#graph-host canvas');
+    const highlighted=()=>page.evaluate(()=>window.dashboard.page.views.map(v=>v.highlighted));
+    await graph.hover({position:{x:x-2,y:top+30}});
+    assert.deepEqual(await highlighted(),[['L'],['L']]);
+    const leftRow=page.locator('#graph-host .graph-readout-legend .graph-readout-row').filter({hasText:labels.L});
+    await leftRow.filter({hasText:/Floor · .* dB/}).waitFor();
+    await graph.hover({position:{x:x+2,y:top+30}});
+    assert.deepEqual(await highlighted(),[['R'],['R']]);
+    assert.equal(await page.locator('#graph-host .graph-readout-active .graph-readout-legend .graph-readout-cursor').textContent(),delay);
+    await graph.hover({position:{x:x+2,y:top-20}});
+    assert.deepEqual(await highlighted(),[[],[]]);
+    await graph.hover({position:{x:x-2,y:top+30}});
+    await page.locator('#graph-tabs').hover();
+    assert.deepEqual(await highlighted(),[[],[]]);
+});
+
 test('Each map legend follows the active map scale, including the placement zero crossing',async()=>{
     const browser=await chromium.launch({args:['--allow-file-access-from-files']});
     try{

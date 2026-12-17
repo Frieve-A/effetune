@@ -56,11 +56,16 @@ function predictionGuideLink() {
 export class Dashboard {
     constructor(page) {
         this.page=page;this.kind='response';this.seat=null;this.source='combined';this.full=false;this.mode=null;
+        this.hoveredReflection=null;
         this.graph=new RoomGraph(byId('graph-host'),hz=>{
             if(this.kind!=='decay')return;
             const mode=nearestDecayMode(this.page.visiblePrediction(),hz);
             if(!mode)return;
             this.selectMode(mode.index);
+        },reflection=>{
+            if(reflection===this.hoveredReflection)return;
+            this.hoveredReflection=reflection;
+            if(page.overlay==='reflections')page.updateOverlay();
         });
     }
     selectMode(index) {

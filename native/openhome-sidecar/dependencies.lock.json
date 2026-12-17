@@ -3,9 +3,9 @@
   "archives": [
     {
       "name": "ohNet",
-      "commit": "aa58492fc8c7bc2e8a655187123e1292da36a4ba",
-      "url": "https://codeload.github.com/openhome/ohNet/zip/aa58492fc8c7bc2e8a655187123e1292da36a4ba",
-      "sha256": "771275775669f0c290f6138f7f64356e5c86724228224bee4bda131e6aaf0987",
+      "commit": "b6236ad581c5c72b8368a50645373e277c8873a2",
+      "url": "https://codeload.github.com/openhome/ohNet/zip/b6236ad581c5c72b8368a50645373e277c8873a2",
+      "sha256": "e79bc77495e3fdf51e11b6ecdc5920e6d8a9742103e0329595d4a203c5f4cb9a",
       "license": "MIT with separately licensed bundled components",
       "licenseFiles": [
         "License.txt",

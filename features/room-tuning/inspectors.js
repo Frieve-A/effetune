@@ -85,6 +85,16 @@ export function mobilityControls(host,session,obj,layout=session.layout) {
     }
 }
 
+function bindListHover(row,session,target) {
+    const hover=(event,value)=>{
+        if(event.pointerType!=='mouse')return;
+        session.listHover=value;
+        session.notify('listHover');
+    };
+    row.onpointerenter=event=>hover(event,target);
+    row.onpointerleave=row.onpointercancel=event=>hover(event,null);
+}
+
 export function roomPanel(host,session,{shared,invalid}) {
     const p=session.project,r=p.room;
     const edit=fn=>{
@@ -104,6 +114,7 @@ export function roomPanel(host,session,{shared,invalid}) {
         const selection={kind:'solid',solidId:s.id,id:s.id};
         const item=button(s.role,()=>session.setRoomSelection(selection));
         item.textContent=roomSelectionLabel(p,selection,label);
+        bindListHover(item,session,selection);
         item.classList.toggle('active',session.roomSelection?.solidId===s.id); list.append(item);
     });
     for(const [title,kinds] of [['addAir',['air','recess','coffer','dormer']],['addSolid',['solid','beam','column','stage','soffit']]]) {
@@ -222,6 +233,7 @@ export function layoutPanel(host,session,{shared,report}) {
     for(const obj of p.objects.filter(o=>p[layout][o.id])) {
         const placement=p[layout][obj.id],name=objectName(p,obj,placement),on=isActive(placement);
         const row=element('div',null,on?'object-row':'object-row is-off');
+        bindListHover(row,session,{objectId:obj.id});
         const item=button(obj.type,event=>{
             if(event.shiftKey||session.multiSelect)session.toggleSelection(obj.id);
             else session.setSelection([obj.id]);

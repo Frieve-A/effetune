@@ -422,8 +422,9 @@ export function drawScene(view) {
     const invalid = entry => isActive(entry.placement) && (!entry.valid || entry.placement.detached);
     const targets=scene.room;
     const emphasized=sel=>sel && (sameRoomPart(sel,view.hover?.selection)||sameRoomPart(sel,session.roomSelection));
+    const roomFaceActive=face=>face.solidId===session.listHover?.solidId || emphasized(face.selection);
     if (in3D) {
-        const tinted=new Set(targets?.faces.filter(f=>emphasized(f.selection)).map(f=>f.id));
+        const tinted=new Set(targets?.faces.filter(roomFaceActive).map(f=>f.id));
         view.gl.render(projection, [...geometry.faces.flatMap(face=>nearFace(face,projection)?[]:
             roomSurfaces(project.room,face,tinted.has(face.id),accent)),
             ...entries.flatMap(e=>{
@@ -434,8 +435,9 @@ export function drawScene(view) {
             })],scene);
     } else if(targets) {
         for(const f of targets.faces.slice().sort((a,b)=>proj(b.center).depth-proj(a.center).depth)) {
-            ctx.globalAlpha=emphasized(f.selection) ? .32 : 1;
-            path(f.vertices,emphasized(f.selection)?accent:palette(f.selection?'surface-22':'surface-14'),true,true);
+            const active=roomFaceActive(f);
+            ctx.globalAlpha=active ? .32 : 1;
+            path(f.vertices,active?accent:palette(f.selection?'surface-22':'surface-14'),true,true);
         }
         ctx.globalAlpha=1;
     } else {
@@ -477,6 +479,7 @@ export function drawScene(view) {
     for (const o of targets||in3D?[]:openings) {
         ctx.setLineDash([4, 3]); path(clip(o.vertices).visible, palette('warning'), false, true); ctx.setLineDash([]);
     }
+    const facesCamera=face=>in3D ? dot(face.normal,sub(projection.eye,face.center))>0 : dot(face.normal,projection.toward)>1e-7;
     for (const entry of (view.type==='ceiling'?[]:entries.slice()).sort((a, b) => proj(b.center).depth - proj(a.center).depth)) {
         const selected = !roomTab && session.selection.includes(entry.object.id);
         const active=isActive(entry.placement), rug=entry.object.type==='rug';
@@ -486,8 +489,7 @@ export function drawScene(view) {
         const reference=roomTab&&!in3D;
         let any = false;
         for (const face of entry.faces) {
-            if (dot(face.normal, sub(projection.eye, face.center)) <= 0 && in3D) continue;
-            if (!in3D && dot(face.normal, projection.toward) <= 1e-7) continue;
+            if (!facesCamera(face)) continue;
             const { visible } = clip(face.vertices);
             if (!visible.length) continue;
             any = true;
@@ -533,6 +535,22 @@ export function drawScene(view) {
             }else label(ctx,p,name,text);
         }
     }
+    // Draw over overlapping objects, including those rendered entirely by WebGL.
+    if(session.listHover?.objectId) {
+        const entry=entries.find(e=>e.object.id===session.listHover.objectId);
+        ctx.save();
+        ctx.lineWidth=3;
+        ctx.lineJoin='round';
+        for(const face of entry?.faces || []) {
+            if(!facesCamera(face))continue;
+            const {visible}=clip(face.vertices);
+            ctx.globalAlpha=.25;
+            path(visible,accent,true,true);
+            ctx.globalAlpha=1;
+            path(visible,accent,false,true);
+        }
+        ctx.restore();
+    }
     const selection=roomTab?[]:entries.filter(entry=>session.selection.includes(entry.object.id));
     const visibleSelection=selection.length>1?selection.flatMap(entry=>entry.corners.filter(visible).map(proj)):[];
     if(visibleSelection.length){
@@ -544,16 +562,38 @@ export function drawScene(view) {
         ctx.restore();
     }
     if (view.results.overlay === 'reflections') {
-        const labels = [];
-        for (const r of view.results.prediction?.reflections || []) {
+        const labels = [], avoid = [];
+        const { prediction, hoveredReflection } = view.results;
+        const reflections = prediction?.reflections || [];
+        // Only the displayed layout has paths in this view. Draw the hovered path last.
+        const highlight = reflections.includes(hoveredReflection) ? hoveredReflection : null;
+        const paths = highlight ? [...reflections.filter(r => r !== highlight), highlight] : reflections;
+        for (const r of paths) {
             if (!r.from || !r.to || !r.point) continue;
-            ctx.globalAlpha = Math.max(0.25, Math.min(1, 1 + r.levelDb / 36));
+            const active = r === highlight;
+            ctx.save();
+            if (active) {
+                ctx.lineWidth = 3.5;
+                ctx.lineJoin = 'round';
+            } else {
+                ctx.globalAlpha = Math.max(0.25, Math.min(1, 1 + r.levelDb / 36));
+                if (highlight) ctx.globalAlpha *= .45;
+            }
             if (r.treated) ctx.setLineDash([4, 4]);
-            path([r.from, r.point, r.to], palette('warning')); ctx.setLineDash([]); ctx.globalAlpha = 1;
-            if(visible(r.point))labels.push({ ...proj(r.point), strength: r.levelDb, color: text,
-                text: displayText('delayMs', r.delayMs) + ' ms / ' + displayText('decibels', r.levelDb) + ' dB' });
+            path([r.from, r.point, r.to], active ? accent : palette('warning'));
+            if ((!highlight || active) && visible(r.point)) {
+                const { x,y } = proj(r.point);
+                if (active) {
+                    ctx.fillStyle = accent;
+                    ctx.beginPath(); ctx.arc(x,y,4,0,2*Math.PI); ctx.fill();
+                    avoid.push({left:x-4,right:x+4,top:y-4,bottom:y+4});
+                }
+                labels.push({ x,y, strength:r.levelDb, color:active ? accent : text,
+                    text: displayText('delayMs', r.delayMs) + ' ms / ' + displayText('decibels', r.levelDb) + ' dB' });
+            }
+            ctx.restore();
         }
-        drawCanvasLabels(ctx, labels, projection.width, projection.height, palette('graph-base'));
+        drawCanvasLabels(ctx, labels, projection.width, projection.height, palette('graph-base'),avoid);
     } else if (view.results.overlay === 'layout' && !roomTab) {
         const active=entries.filter(e=>isActive(e.placement));
         const pair = active.filter(e => e.object.type === 'speaker'), seat = active.find(e => e.object.type === 'seat');
@@ -632,7 +672,7 @@ export function drawScene(view) {
     if (roomTab) {
         for(const edge of targets.lines) {
             const {selection}=edge,ridge=selection.kind==='ridge',opening=selection.kind==='opening';
-            const active=emphasized(selection);
+            const active=selection.solidId===session.listHover?.solidId || emphasized(selection);
             if(in3D && opening && !active)continue;
             ctx.lineWidth=active?3:edge.cut?2.5:1.5;
             if(opening||ridge)ctx.setLineDash([5,3]);

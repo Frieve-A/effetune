@@ -73,7 +73,7 @@ export function graphData(kind, datasets, { seat, source, full, measured, return
                 const reflections = prediction.reflections.filter(r => r.source === channel).sort((a,b) => a.delayMs - b.delayMs);
                 if (reflections.length) lines.push({ name:name + ' · ' + label(channel),
                     xs:reflections.map(r => r.delayMs), ys:reflections.map(r => r.levelDb),
-                    barLabels:reflections.map(r=>faceName?.(r.faceId)), bars:true });
+                    barLabels:reflections.map(r=>faceName?.(r.faceId)), bars:true, reflections });
             }
         } else if (kind === 'reverb') {
             yTitle = 'time'; domain = [50, 10000];
@@ -127,7 +127,7 @@ function verticalScale(lines,domain,time,height) {
 }
 
 export class RoomGraph {
-    constructor(host, onPick) {
+    constructor(host, onPick, onReflectionHover) {
         this.host = host;
         this.canvas = element('canvas');
         host.replaceChildren(this.canvas);
@@ -135,12 +135,36 @@ export class RoomGraph {
             read:x => this.read(x), onLegendHover:i => { this.highlight = i; this.draw(); } });
         this.observer = new ResizeObserver(() => this.draw());
         this.observer.observe(host);
+        this.reflectionBars = [];
+        this.hoveredBar = null;
+        this.onReflectionHover = onReflectionHover;
+        const hover = point => {
+            this.pointer = point;
+            if (this.reflectionBarAtPointer() !== this.hoveredBar) this.draw();
+        };
+        this.canvas.onpointermove = event => {
+            if (event.pointerType === 'touch' || !this.reflectionBars.length) return;
+            hover({ x:event.offsetX, y:event.offsetY });
+        };
+        this.canvas.onpointerleave = this.canvas.onpointercancel = () => hover(null);
         this.canvas.onclick = event => {
             if (!onPick || !this.transforms) return;
             const x = event.clientX - this.canvas.getBoundingClientRect().left;
             if(x>this.transforms.plotWidth)return;
             onPick(this.transforms.inverse(x));
         };
+    }
+    reflectionBarAtPointer() {
+        if (!this.pointer) return null;
+        let closest = null, distance = 3;
+        for (const bar of this.reflectionBars) {
+            const dx = Math.abs(this.pointer.x - bar.x);
+            if (dx <= distance && this.pointer.y >= bar.top && this.pointer.y <= bar.bottom) {
+                closest = bar;
+                distance = dx;
+            }
+        }
+        return closest;
     }
     update(data, title) {
         this.data = data; this.title = title;
@@ -150,7 +174,12 @@ export class RoomGraph {
         this.draw();
     }
     draw() {
-        if (!this.data || !this.host.clientWidth || !this.host.clientHeight) return;
+        this.reflectionBars.length = 0;
+        if (!this.data || !this.host.clientWidth || !this.host.clientHeight) {
+            this.hoveredBar = this.pointer = null;
+            this.onReflectionHover?.(null);
+            return;
+        }
         const { lines, domain, xTitle, yTitle, transition, independentMeasuredAxis } = this.data;
         const w = this.host.clientWidth, h = this.host.clientHeight, dpr = window.devicePixelRatio || 1;
         const canvas = this.canvas;
@@ -209,11 +238,15 @@ export class RoomGraph {
                 if (!Number.isFinite(s.ys[i])) {last=null;continue;}
                 const xx=x(s.xs[i]),yy=y(s.ys[i],s);
                 if (s.bars) {
+                    const barX=xx+barOffset;
                     ctx.globalAlpha=opacity*(s.barOpacity?.[i]??1);
                     ctx.lineWidth=s.barSelected?.[i]?3.5:1.7;
-                    ctx.beginPath();ctx.moveTo(xx+barOffset,barBaseline);ctx.lineTo(xx+barOffset,yy);ctx.stroke();
-                    if (s.barLabels?.[i] && (s.barOpacity?.[i]??1)>.4) barLabels.push({ x: xx+barOffset, y: yy-9,
-                        strength: s.ys[i], text: s.barLabels[i], color: color('text-primary') });
+                    ctx.beginPath();ctx.moveTo(barX,barBaseline);ctx.lineTo(barX,yy);ctx.stroke();
+                    const caption = s.barLabels?.[i] && (s.barOpacity?.[i]??1)>.4 ? { x:barX, y:yy-9,
+                        strength:s.ys[i], text:s.barLabels[i], color:color('text-primary') } : null;
+                    if (caption) barLabels.push(caption);
+                    if (s.reflections) this.reflectionBars.push({ x:barX, top:yy, bottom:barBaseline,
+                        line:s, index:i, reflection:s.reflections[i], color:seriesColor(s,index), caption });
                 }
                 else if(s.points&&!s.connectPoints){ctx.beginPath();ctx.arc(xx,yy,3,0,2*Math.PI);ctx.fill();}
                 else if (last===null) ctx.moveTo(xx,yy);
@@ -230,6 +263,13 @@ export class RoomGraph {
                 ctx.fill();
             }
         });
+        const hovered = this.hoveredBar = this.reflectionBarAtPointer();
+        if (hovered) {
+            if (hovered.caption) hovered.caption.strength = Infinity;
+            ctx.strokeStyle = hovered.color;
+            ctx.lineWidth = 3.5;
+            ctx.beginPath(); ctx.moveTo(hovered.x,hovered.bottom); ctx.lineTo(hovered.x,hovered.top); ctx.stroke();
+        }
         ctx.restore();
         ctx.globalAlpha=1;
         drawCanvasLabels(ctx, barLabels, plotWidth, h, color('graph-base'));
@@ -246,14 +286,15 @@ export class RoomGraph {
         ctx.fillText(label(xTitle),plotWidth/2,h-3);
         ctx.save();ctx.translate(13,h/2);ctx.rotate(-Math.PI/2);ctx.fillText(label(yTitle),0,0);ctx.restore();
         this.readout.refresh();
+        this.onReflectionHover?.(hovered?.reflection ?? null);
     }
     read(x) {
         if (!this.transforms) return null;
         const { inverse,dpr,y,plotWidth }=this.transforms;
         if(x/dpr>plotWidth)return null;
-        const at=inverse(x/dpr);
+        const at=this.hoveredBar?.reflection.delayMs ?? inverse(x/dpr);
         const rows=this.data.lines.flatMap((line,i)=>{
-            const value=nearest(line.xs,at);
+            const value=line===this.hoveredBar?.line ? this.hoveredBar.index : nearest(line.xs,at);
             if((line.spread||line.responseBand) && Number.isFinite(line.low[value]) && Number.isFinite(line.high[value]))
                 return [{label:line.name,color:seriesColor(line,i),
                     value:line.spread?format(line.high[value]-line.low[value])+' dB':
@@ -264,8 +305,10 @@ export class RoomGraph {
             const face=line.barLabels?.[value];
             const unit=this.data.yTitle==='time'?' s':this.data.yTitle==='level'?' dB':'';
             const detail=face||(line.points?format(line.xs[value])+(this.data.xTitle==='delay'?' ms':' Hz'):'');
-            return [{label:detail?line.name+' · '+detail:line.name,color:seriesColor(line,i),
-                value:window.GraphReadout.format.number(v,1)+unit,y:y(v,line)*dpr}];
+            // The legend matches rows by their fixed series name.
+            const reading=window.GraphReadout.format.number(v,1)+unit;
+            return [{label:line.name,color:seriesColor(line,i),
+                value:detail?detail+' · '+reading:reading,y:y(v,line)*dpr}];
         });
         const cursor=this.data.xTitle==='delay'?at.toFixed(2)+' ms':
             format(at)+(this.data.xTitle==='frequency'?' Hz':'');

@@ -7,7 +7,7 @@ lang: en
 # Version History
 
 ### Version 2.23.0 (Dec 18, 2026)
-- Added Mode Swap, Speaker Virtualizer and Swing effects
+- Added Mode Swap, Room Tuning Reverb, Speaker Virtualizer and Swing effects
 - Added Live Staff to the Visualizer
 - Added various new items to the room tuning function
 - Added per-channel polarity inversion to MultiChannel Panel and automatic level, delay, and relative polarity settings from multichannel acoustic measurements

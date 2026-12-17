@@ -60,13 +60,13 @@ dependencies {
         add("androidLintTool", "org.bouncycastle:bcprov-jdk18on:1.87")
         add("androidLintTool", "org.bouncycastle:bcutil-jdk18on:1.87")
     }
-    implementation("androidx.core:core:1.19.1")
+    implementation("androidx.core:core:1.20.0")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.google.oboe:oboe:1.11.2")
     implementation("io.netty:netty-codec-http:4.2.22.Final")
     implementation("io.netty:netty-handler:4.2.22.Final")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }

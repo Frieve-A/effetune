@@ -1,4 +1,4 @@
-self.EFFECTUNE_CACHE_VERSION = "effetune-v2.23.0-cc0ac19886520928";
+self.EFFECTUNE_CACHE_VERSION = "effetune-v2.23.0-023e61ab7a67737e";
 self.EFFECTUNE_PRECACHE_URLS = [
   "./LICENSE",
   "./css/asset-library.css",
@@ -1531,7 +1531,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./plugins/delay/delay.js": "sha256-UPk1EK3eLjd3xHjfZCJGRtVzisZHj+xOLZ4EOwO1JT0=",
   "./plugins/delay/time_alignment.js": "sha256-rK+j4Kh33SD5hNZOhZIKyw6V0xp5y0EKyK7hcfXpKiE=",
   "./plugins/dsp/NOTICE.txt": "sha256-OmBuU9te3J7wcn/C4afkZScKBKY1Ho3+TVTE95LT+Jc=",
-  "./plugins/dsp/effetune-dsp.meta.json": "sha256-iCV5B6d0aaSAFsGycyXSUCG3yaU0H7ckQ7gGc74h1A4=",
+  "./plugins/dsp/effetune-dsp.meta.json": "sha256-CmEShECkwC2bzXJJ4DuOeGyg+/g6HDTnbVEbjOMOciw=",
   "./plugins/dsp/effetune-dsp.simd.wasm": "sha256-wze24Zm+78bgcVwCfCZ6T/kOtYUiS1hAkOVKvu8/Gh0=",
   "./plugins/dsp/effetune-dsp.wasm": "sha256-PafS6+zOJdE+h+iydYSFW33SshibXlq8rX5/LjCDzsw=",
   "./plugins/dynamics/attack_tonal_balance.js": "sha256-WcU6H57lF5AVkHNfI7F4S7O7LVmKwIsSe0SLFPJ0t9o=",

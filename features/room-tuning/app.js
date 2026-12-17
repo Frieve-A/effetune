@@ -373,7 +373,7 @@ class RoomPage {
         for(const button of this.commandButtons)button.disabled=disabled[button.dataset.command];
     }
     changed(reason){
-        if(reason==='grid')return;
+        if(reason==='grid'||reason==='listHover')return;
         if(reason==='clipboard'){this.layout();return;}
         this.dragging=reason==='preview';
         if(reason==='preview'||reason==='commit'){
@@ -507,7 +507,7 @@ class RoomPage {
         byId('overlay').value=this.pressureRequested?'pressure':['layout','reflections','placement'].includes(plain)?plain:'layout';
         byId('views').classList.toggle('is-preview',Boolean(this.preview));
         const step=this.session.tab==='plan'?this.session.stepPreview:null;
-        const results={prediction,preview:this.preview,step,map:null,overlay:plain};
+        const results={prediction,preview:this.preview,step,map:null,overlay:plain,hoveredReflection:this.graph.hoveredReflection};
         const matching=show&&this.map?.kind===kind&&this.map.id===id&&this.map.layout===this.session.layout&&
             (kind!=='pressure'||this.map.modeIndex===this.graph.mode);
         const object=show&&kind==='placement'?this.session.project.objects.find(o=>o.id===id):null;
@@ -589,6 +589,8 @@ class RoomPage {
             return control;
         }));
         const focusedWeight=document.activeElement?.dataset.weight;
+        // Replacing a hovered row does not fire pointerleave.
+        s.listHover=null;
         host.replaceChildren();
         if(tab==='room')host.append(element('small',label('sharedRoom'),'shared-room'));
         else if(mobile()&&tab!=='graphs')host.append(element('small',label('editingLayout')+' · '+label(s.layout),'editing-layout'));

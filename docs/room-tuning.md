@@ -48,6 +48,7 @@ In a 2D view, choose a **Snap grid** spacing, a fraction of a building module, o
 
 | To do this | Use this control |
 |---|---|
+| Locate a room or object | Hover over a row in the **Room geometry** or **Objects** list to highlight the corresponding room or object in the views. Your selection stays the same. |
 | Select objects | Click or tap to select. Shift-click to add or remove an object, or turn on **Multi-select** and tap it in the drawing or object list. Drag from empty space to draw a selection box with the mouse, or use one finger in a 2D view with **Multi-select** on. Tap empty space to clear the selection. For overlapping objects, Ctrl/Cmd-click to cycle through them or choose one from the list. You can drag the selected object even when another object is in front of it. |
 | Move or resize | Drag the object or its handles with the mouse or one finger. To move a group, drag a selected object. Hold Shift for proportions, Ctrl/Cmd for resizing from the center, or Alt to disable snapping. With the grid off, Alt-drag duplicates eligible objects. On a touchscreen, use **Duplicate** in the edit menu, then drag the copy. Arrow keys move one grid step, or 1 cm with the grid off. Hold Shift for ten steps. |
 | Rotate or enter exact dimensions | Drag the rotation handle with the mouse or one finger. Shift snaps to 15°. Use the inspector for exact positions, dimensions, angles and distances from walls. |
@@ -60,7 +61,9 @@ In a 2D view, choose a **Snap grid** spacing, a fraction of a building module, o
 
 Select a movable object to see the placement map. The colours show how the score would change from the object's present position. The legend shows which end of the scale is better. A dotted outline marks the movement range on the floor plan. The ★ marks the best spot within that range. Faded cells are outside it. Uncoloured cells are unavailable under the placement rules, and the legend gives the most common reason when available. For a symmetric speaker pair, the map evaluates mirrored moves. A sofa and its seats move together. In the view toolbar, choose **Fine** under **Mesh** for more detail at the cost of a longer calculation. Solid furniture uses a coarse mesh. Switch to an elevation to compare heights.
 
-**First reflections** shows paths through reflecting surfaces, their delays and levels. **Seat map** compares bass with the main seat. Select a mode in **Bass decay** to see where pressure is strongest and check the relative level at the main seat. When the prediction identifies the direction of a lingering resonance, select that explanation to inspect its pressure map.
+**First reflections** shows the path, delay and level of each reflection. In the **Reflections** graph, hover over a vertical line for the displayed layout to highlight the corresponding path in the floor plan and 3D view.
+
+**Seat map** compares bass with the main seat. Select a mode in **Bass decay** to see where pressure is strongest and check the relative level at the main seat. When the prediction identifies the direction of a lingering resonance, select that explanation to inspect its pressure map.
 
 Use **Response** to locate bass dips by frequency, **Seats** to compare listening positions, **Reflections** to see how soon sound reflects off each surface, **Reverb** to compare decay times across frequency bands and **Bass decay** to find lingering low notes. Choose a seat and source when reading a response.
 

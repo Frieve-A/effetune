@@ -77,7 +77,7 @@ export class RoomView {
             if (!copies.length) return;
             e.preventDefault();s.edit(p=>{s.selection=pasteObjects(p,s.layout,copies,s.grid||0.05);});
         },{signal:this.events.signal});
-        this.unsub=session.subscribe(()=>this.render());
+        this.unsub=session.subscribe((_,reason)=>reason==='listHover'?this.redraw():this.render());
         this.observer=new ResizeObserver(()=>this.render()); this.observer.observe(this.canvas);
         this.theme=new MutationObserver(()=>{ window.ThemePalette?.refresh?.(); this.heat=null; this.render(); });
         this.theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
@@ -338,7 +338,10 @@ export class RoomView {
                 this.type==='ceiling'&&target.selection.kind==='top'&&target.mode==='room'?'pointer':'move';
         } else this.canvas.style.cursor=this.drag?.mode==='pan'?'grabbing':this.hand||this.space?'grab':'default';
         if(previous===target || previous?.mode===target?.mode&&sameRoomPart(previous?.selection,target?.selection))return;
-        if(this.scene && this.message.hidden) {
+        this.redraw();
+    }
+    redraw() {
+        if(this.scene && this.message.hidden && this.canvas.clientWidth) {
             this.context.clearRect(0,0,this.projection.width,this.projection.height);
             drawScene(this);
         }
