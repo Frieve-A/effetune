@@ -175,7 +175,7 @@ export function parseMusicXml(input, { fileName = '', fallbackTitle } = {}) {
                     if (sound && (sound.attributes.dacapo === 'yes' || ['dalsegno', 'tocoda', 'fine'].some(key => sound.attributes[key]))) fail('unsupported');
                     const offset = number(sound, 'offset', number(item, 'offset')) / divisions;
                     let tempo = Number(sound?.attributes.tempo ?? 0);
-                    const metronome = child(child(item, 'direction-type'), 'metronome');
+                    const metronome = children(item, 'direction-type').map(type => child(type, 'metronome')).find(Boolean);
                     if (!tempo && metronome) {
                         const units = { whole: 4, half: 2, quarter: 1, eighth: .5, '16th': .25, '32nd': .125 };
                         const unit = units[text(metronome, 'beat-unit')];
@@ -235,6 +235,7 @@ export function parseMusicXml(input, { fileName = '', fallbackTitle } = {}) {
                         if (!Number.isInteger(shared.repeat) || shared.repeat < 1 || shared.repeat > 16) fail('unsupported');
                     }
                     if (ending?.attributes.type === 'start') {
+                        if (!ending.attributes.number) fail();
                         shared.endings = ending.attributes.number.split(',').map(Number);
                         if (!shared.endings.every(value => Number.isInteger(value) && value >= 1 && value <= 16)) fail('unsupported');
                     }
