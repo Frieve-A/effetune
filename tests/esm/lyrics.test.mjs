@@ -226,3 +226,12 @@ test('bounded lyrics truncate oversized payloads below the metadata worker JSON 
   assert.ok(many.lines.length <= 2048);
   assert.ok(new TextEncoder().encode(JSON.stringify({ lyrics: many })).byteLength < 512 * 1024);
 });
+
+test('LRC keeps long parenthetical phrases literal and still applies readings nested inside them', () => {
+  assert.deepEqual(parseLrc('[00:01]世界地図(タケコプタ)\n[00:02]夢(四次元[よじげん]ポケット～)\n[00:03]瞳(め)\n[00:04]漢字（かんじ）').lines, [
+    { time: 1, text: '世界地図(タケコプタ)' },
+    { time: 2, text: '夢(四次元ポケット～)', ruby: [{ start: 2, end: 5, text: 'よじげん' }] },
+    { time: 3, text: '瞳', ruby: [{ start: 0, end: 1, text: 'め' }] },
+    { time: 4, text: '漢字（かんじ）' }
+  ]);
+});
