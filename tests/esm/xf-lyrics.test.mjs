@@ -338,3 +338,62 @@ test('escaped characters inside XF ruby spans stay in the reading and out of pla
         { start: 1, end: 2, text: 'p\\q' }
     ]);
 });
+
+test('XF readings follow Yamaha character rules while parenthetical phrases stay literal text', () => {
+    const messages = [
+        ...cue(0, '$Lyrc:1:0:ZZ'), ...cue(0, '&s'),
+        ...lyric(0, '今[いま]'), ...lyric(0, 'す'), ...lyric(0, 'ぐ'), ...lyric(0, '(どこでもドア～)'),
+        ...lyric(0, '/'),
+        ...lyric(0, '今'), ...lyric(0, '日(きょ'), ...lyric(0, 'う)'),
+        ...lyric(0, '/'),
+        ...lyric(0, 'えがいてる(えがいてる)'),
+        ...lyric(0, '/'),
+        ...lyric(0, '白[しろ]か黒[くろ]かで決[き]めた(オセロ!)'),
+        ...lyric(0, '/'),
+        ...lyric(0, '0か100しかないの?(極[きょく]論[ろん]!)'),
+        ...lyric(0, '/'),
+        ...lyric(0, '（四次元[よじげん]ポケット～）'),
+        ...lyric(0, '/'),
+        ...lyric(0, '見[み](つけたら)'),
+        ...lyric(0, '/'),
+        ...lyric(0, '身体中[か'), ...lyric(0, 'ら'), ...lyric(0, 'だ'), ...lyric(0, 'じゅ'), ...lyric(0, 'う]'),
+        0, 255, 47, 0
+    ];
+    const track = [0, 255, 81, 3, 7, 161, 32, 0, 255, 47, 0];
+    const song = parseSmf(Buffer.concat([Buffer.from('4d546864000000060000000101e0', 'hex'),
+        chunk('MTrk', track), chunk('XFKM', messages)]), { fileName: 'rules.mid' });
+    const lines = getMidiLyricsData(song).lines.filter(line => line.text);
+    assert.deepEqual(lines.map(line => line.text), [
+        '今すぐ(どこでもドア～)', '今日', 'えがいてる(えがいてる)', '白か黒かで決めた(オセロ!)',
+        '0か100しかないの?(極論!)', '（四次元ポケット～）', '見(つけたら)', '身体中'
+    ]);
+    assert.deepEqual(lines[0].ruby, [{ start: 0, end: 1, text: 'いま' }]);
+    assert.deepEqual(lines[1].ruby, [{ start: 0, end: 2, text: 'きょう' }]);
+    assert.equal(lines[2].ruby, undefined);
+    assert.deepEqual(lines[3].ruby, [
+        { start: 0, end: 1, text: 'しろ' }, { start: 2, end: 3, text: 'くろ' }, { start: 5, end: 6, text: 'き' }
+    ]);
+    assert.deepEqual(lines[4].ruby, [
+        { start: 12, end: 13, text: 'きょく' }, { start: 13, end: 14, text: 'ろん' }
+    ]);
+    assert.deepEqual(lines[5].ruby, [{ start: 1, end: 4, text: 'よじげん' }]);
+    assert.deepEqual(lines[6].ruby, [{ start: 0, end: 1, text: 'み' }]);
+    assert.deepEqual(lines[7].ruby, [{ start: 0, end: 3, text: 'からだじゅう' }]);
+});
+
+test('unclosed XF readings and parenthetical phrases across events stay visible text', () => {
+    const messages = [
+        ...cue(0, '$Lyrc:1:0:ZZ'), ...cue(0, '&s'),
+        ...lyric(0, '(バ'), ...lyric(0, 'イ'), ...lyric(0, 'バイ alright!'), ...lyric(0, '/'),
+        ...lyric(0, '未[み'), ...lyric(0, '完'), ...lyric(0, '/'),
+        ...lyric(0, '終(お'), ...lyric(0, '/'), ...lyric(0, 'わり)'), ...lyric(0, '/'),
+        ...lyric(0, '漢(か'),
+        0, 255, 47, 0
+    ];
+    const track = [0, 255, 81, 3, 7, 161, 32, 0, 255, 47, 0];
+    const song = parseSmf(Buffer.concat([Buffer.from('4d546864000000060000000101e0', 'hex'),
+        chunk('MTrk', track), chunk('XFKM', messages)]), { fileName: 'unclosed.mid' });
+    const lines = getMidiLyricsData(song).lines.filter(line => line.text);
+    assert.deepEqual(lines.map(line => line.text), ['(バイバイ alright!', '未[み完', '終(お', 'わり)', '漢(か']);
+    assert.ok(lines.every(line => !line.ruby?.length));
+});
