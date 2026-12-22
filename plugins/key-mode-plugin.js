@@ -3,11 +3,12 @@ class KeyModePlugin extends PluginBase {
     static KEYS = Object.freeze(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']);
     static MODES = Object.freeze(['Auto', 'Major', 'Minor']);
 
-    constructor(name, description, modeField, modeLabel) {
+    constructor(name, description, modeField, modeLabel, modeOptions = KeyModePlugin.MODES) {
         super(name, description);
         this._modeField = modeField;
         this._modeLabel = modeLabel;
-        this[modeField] = 'Auto';
+        this._modeOptions = modeOptions;
+        this[modeField] = modeOptions[0];
         this.ky = 'C';
         this.executionState = { state: 'pending', reason: null };
         this._latencyMs = null;
@@ -20,9 +21,17 @@ class KeyModePlugin extends PluginBase {
         return { type: this.constructor.name, [field]: this[field], ky: this.ky, enabled: this.enabled };
     }
 
+    _isAutomatic() {
+        return this[this._modeField] === 'Auto';
+    }
+
+    _isKeySelectable() {
+        return !this._isAutomatic();
+    }
+
     setParameters(params) {
         const field = this._modeField;
-        this[field] = this.isAllowedEnum(params[field], KeyModePlugin.MODES, this[field]);
+        this[field] = this.isAllowedEnum(params[field], this._modeOptions, this[field]);
         this.ky = this.isAllowedEnum(params.ky, KeyModePlugin.KEYS, this.ky);
         if (params.enabled !== undefined) this.enabled = params.enabled !== false;
         this.syncUIControls();
@@ -55,7 +64,7 @@ class KeyModePlugin extends PluginBase {
             if (!rate) return;
             const latency = payload.getUint32(4, true) * 1000 / rate;
             const key = payload.getUint32(8, true);
-            const detected = this.enabled && this[this._modeField] === 'Auto' && key < 24 ? key : null;
+            const detected = this.enabled && this._isAutomatic() && key < 24 ? key : null;
             if (latency === this._latencyMs && detected === this._detectedKey) return;
             this._latencyMs = latency;
             this._detectedKey = detected;
@@ -75,7 +84,7 @@ class KeyModePlugin extends PluginBase {
         let text = `Latency: ${latency}`;
         if (state === 'bypassed') {
             text = this._executionStatusText(reason);
-        } else if (this[this._modeField] === 'Auto') {
+        } else if (this._isAutomatic()) {
             const key = this._detectedKey;
             const name = key === null ? '—' : `${KeyModePlugin.KEYS[key % 12]} ${key < 12 ? 'Major' : 'Minor'}`;
             text += ` · Key: ${name}`;
@@ -88,7 +97,8 @@ class KeyModePlugin extends PluginBase {
         const container = document.createElement('div');
         container.className = 'plugin-parameter-ui';
         const field = this._modeField;
-        container.appendChild(this.createRadioGroup(this._modeLabel, KeyModePlugin.MODES, this[field],
+        const createModeControl = this._modeOptions.length > 3 ? this.createSelectControl : this.createRadioGroup;
+        container.appendChild(createModeControl.call(this, this._modeLabel, this._modeOptions, this[field],
             value => this.setParameters({ [field]: value }), field));
         const key = this.createRadioGroup('Key', KeyModePlugin.KEYS, this.ky,
             value => this.setParameters({ ky: value }), 'ky');
@@ -101,8 +111,8 @@ class KeyModePlugin extends PluginBase {
 
         const keyRadios = key.querySelectorAll('input');
         const refresh = () => {
-            const automatic = this[field] === 'Auto';
-            for (const radio of keyRadios) radio.disabled = automatic;
+            const automatic = this._isAutomatic();
+            for (const radio of keyRadios) radio.disabled = !this._isKeySelectable();
             if (!automatic || !this.enabled) this._detectedKey = null;
             this._renderStatusMessage();
         };

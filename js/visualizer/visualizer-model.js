@@ -7,7 +7,7 @@ export const ASPECT_FILES = Object.freeze({
 });
 
 export const NOTE_TEXT_TYPES = ['key', 'chord'];
-export const VISUAL_TYPES = ['spectrum', 'spectrogram', 'oscilloscope', 'stereo', 'level-meter', 'notes', 'live-staff', 'midi', 'midi-event-list', ...NOTE_TEXT_TYPES, 'guitar', 'drums', 'chroma', 'phase', 'analog-meter', 'rhythm-analyzer'];
+export const VISUAL_TYPES = ['spectrum', 'spectrogram', 'oscilloscope', 'stereo', 'level-meter', 'notes', 'live-staff', 'midi', 'midi-event-list', ...NOTE_TEXT_TYPES, 'guitar', 'drums', 'chroma', 'phase', 'analog-meter', 'rhythm-analyzer', 'tuning-meter'];
 // Analyzer graphics (ticks, lines, labels, peak marks) are drawn in these 1280-wide units,
 // so the same geometry looks identical regardless of the output canvas size or window scale.
 export const REFERENCE_WIDTH = 1280;
@@ -608,6 +608,13 @@ export function normalizeParams(type, input) {
         dc: choice(params.dc, [0, 1, 2, 3, 4], 0),
         ...Object.fromEntries(Object.entries(METER_APPEARANCE_RULES).map(([key, rule]) =>
             [key, rule(key === 'hubSize' && params[key] === undefined && params.showHub === false ? 0 : params[key])])),
+        showAxes: params.showAxes !== false,
+        showAxisNumbers: params.showAxisNumbers !== false
+    };
+    if (type === 'tuning-meter') return {
+        rf: Math.round(number(params.rf, 440, 400, 480)),
+        av: Math.round(number(params.av, 10, 2, 60)),
+        showReadout: params.showReadout !== false,
         showAxes: params.showAxes !== false,
         showAxisNumbers: params.showAxisNumbers !== false
     };

@@ -13,6 +13,8 @@ import {
   DspBenchmarkPluginUnavailableError,
   DspBenchmarkUnavailableError,
   configureFirBenchmarkWorkload,
+  configureMusicBenchmarkWorkload,
+  createMusicBenchmarkInput,
   createBandwidthExtenderBenchmarkInput,
   createFirCrossoverBenchmarkAssets,
   createIrReverbBenchmarkAssets,
@@ -338,6 +340,31 @@ test('Bandwidth Extender benchmark uses its active WASM workload contract', asyn
   assert.equal(first.every(Number.isFinite), true);
   assert.ok(first.some(sample => sample !== 0));
   runtime.close();
+});
+
+test('music benchmarks activate pitch and rhythm processing with a block-aligned stereo riff', () => {
+  for (const [name, key, value] of [
+    ['Harmonic EQ', 'g1', 3], ['F0 Saturation', 'mx', 50], ['Mode Swap', 'im', 'Major'],
+    ['Just Intonation', 'md', 'Major'], ['Pitch Correction', 'sc', 'Auto'], ['Swing', 'am4', 12.5]
+  ]) {
+    const plugin = { name, setParameters(params) { Object.assign(this, params); } };
+    const workload = configureMusicBenchmarkWorkload(plugin);
+    assert.equal(plugin[key], value);
+    assert.match(workload.note, /120 BPM/);
+  }
+  const input = createMusicBenchmarkInput(44100, 128);
+  assert.equal(input.length, Math.ceil(88200 / 128) * 256);
+  assert.ok(input.every(sample => Math.abs(sample) < 1));
+  assert.ok(input.subarray(0, 128).some(sample => sample !== 0));
+  assert.notDeepEqual(input.subarray(0, 128), input.subarray(128, 256));
+});
+
+test('Room Tuning Reverb uses separate left and right IRs', () => {
+  const asset = createIrReverbBenchmarkAssets({ sampleRate: 96000, channelMode: 'indep' }).get(0);
+  const view = new DataView(asset.payload);
+  assert.equal(view.getUint32(4, true), 2);
+  assert.equal(view.getUint32(16, true), IR_ASSET_TOPOLOGY.independent);
+  assert.equal(view.getFloat32(32 + BENCHMARK_IR_REVERB_FRAMES * 4, true), 1);
 });
 
 test('IR Reverb benchmark assets contain a 256K-sample four-channel true-stereo IR', () => {

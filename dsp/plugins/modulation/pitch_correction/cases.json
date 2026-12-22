@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "id": "zero-amount-tone-stereo-48k",
+      "stimulus": "sin1k",
+      "sampleRate": 48000,
+      "channelMode": "stereo",
+      "frames": 25601,
+      "blockSize": 127,
+      "params": { "am": 0, "sp": 0 }
+    },
+    {
+      "id": "chromatic-tone-mono-44k",
+      "stimulus": "sin1k",
+      "sampleRate": 44100,
+      "channelMode": "mono",
+      "frames": 38401,
+      "blockSize": 37,
+      "params": { "am": 100, "sp": 0, "sc": "Chromatic" }
+    },
+    {
+      "id": "fixed-scale-tone-stereo-96k",
+      "stimulus": "sin1k",
+      "sampleRate": 96000,
+      "channelMode": "stereo",
+      "frames": 76801,
+      "blockSize": 128,
+      "params": { "am": 100, "sp": 250, "sc": "Ionian", "ky": "C", "rf": 442 },
+      "events": [{ "frame": 40001, "params": { "sp": 0, "sc": "Dorian" } }]
+    },
+    {
+      "id": "auto-delayed-impulse-mono-352k",
+      "stimulus": "imp",
+      "sampleRate": 352800,
+      "channelMode": "mono",
+      "frames": 176401,
+      "blockSize": 63,
+      "params": { "sc": "Auto" }
+    }
+  ]
+}

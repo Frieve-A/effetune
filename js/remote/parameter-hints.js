@@ -7,6 +7,8 @@
 // Kept out of the plugin files so that editing a description does not change the plugin
 // source hashes the DSP parity goldens record.
 
+import { SPEAKER_VIRTUALIZER_LAYOUTS, SURROUND_ANGLES, REAR_ANGLES, HEIGHT_ANGLES } from '../speaker-virtualizer/layouts.js';
+
 const SOUNDFONT_PRESET_HINT = Object.freeze({
     control: 'number', min: -1, max: 8388607, step: 1, unit: '', scale: 'linear', integer: true
 });
@@ -233,6 +235,11 @@ export const PARAMETER_HINTS = Object.freeze({
         fl: { control: 'select', label: 'Filter Length', options: [{ value: 'Short', label: 'Short' }, { value: 'Long', label: 'Long' }] }
     }),
     SpeakerVirtualizerPlugin: Object.freeze({
+        ly: { control: 'select', label: 'Layout', options: Object.keys(SPEAKER_VIRTUALIZER_LAYOUTS).map(value => ({ value, label: value })), description: 'Virtual speaker arrangement. Multi-channel layouts require enough Output Channels, process all layout channels, and write the binaural result to Ch 1 and 2.' },
+        su: { control: 'select', label: 'Surround Angle', options: SURROUND_ANGLES.map(value => ({ value, label: `${value}°` })), description: 'Horizontal angle of the surround speakers. The effect ignores it in 2.0; set it explicitly with Layout when needed.' },
+        ra: { control: 'select', label: 'Rear Angle', options: REAR_ANGLES.map(value => ({ value, label: `${value}°` })), description: 'Horizontal angle of the rear speakers in 7.1 and 9.1 layouts.' },
+        ha: { control: 'select', label: 'Height Angle', options: HEIGHT_ANGLES.map(value => ({ value, label: `+${value}°` })), description: 'Elevation above ear level of the height speakers in layouts with height channels.' },
+        lg: { control: 'number', label: 'LFE Gain', min: -24, max: 24, step: 0.1, unit: 'dB', scale: 'linear', description: 'Gain applied to the LFE signal added equally to both ears. The effect adds no automatic +10 dB boost.' },
         fd: { format: 'internal', label: 'Filter Delay', description: 'Derived from the processing sample rate and ignored when set.' }
     }),
     SpectrogramPlugin: Object.freeze({

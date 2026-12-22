@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { TelemetryFrameType } from '../../js/audio/telemetry-hub.js';
 
 // Classic-script fixtures must register the adapter's display classes before it initializes.
-export const analyzerDisplayDependencies = [
+export const analyzerDisplayDependencies = `window.TelemetryFrameType = ${JSON.stringify(TelemetryFrameType)};\n` + [
   ['visualizer-midi', 'midiChannelRgb'],
   ['visualizer-drums', 'DrumsDisplay'],
   ['visualizer-live-staff', 'LiveStaffDisplay'],

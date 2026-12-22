@@ -1,4 +1,5 @@
 const MULTI_F0_TAP_FRAME = 24;
+const MULTI_F0_ONE_HOP_FRAME = 38;
 const MULTI_F0_TELEMETRY_VERSION = 6;
 const MULTI_F0_PAYLOAD_HEADER_BYTES = 32;
 // A frame may carry the revised confidences of the frame this many hops earlier.
@@ -36,7 +37,7 @@ const MULTI_F0_COLORS = [
 ];
 const MULTI_F0_TIMBRE_FRAME = 31;
 const MULTI_F0_CHORD_KEY_FRAME = 32;
-const MULTI_F0_CHORD_CONFIRMED_LAG = 11;
+
 const MULTI_F0_CHORD_LANE_HEIGHT = 36;
 const MULTI_F0_CHORD_FONT_SIZE = 28;
 const MULTI_F0_CHORD_SUFFIXES = ['', 'm', 'dim', 'aug', 'maj7', 'm7', '7', 'dim7', 'm7b5', 'sus2', 'sus4'];
@@ -171,6 +172,332 @@ function multiF0DisplayChordName(chord, names) {
     return chord.replace(/(^|\/)([A-G]#?)/g, (_, prefix, note) => prefix + names[MULTI_F0_NOTE_NAMES.indexOf(note)]);
 }
 
+// A 20 ms hop and one hop of analysis delay put the 160 ms estimate seven columns back.
+// Keep the display history separate from the latest chord used by other consumers.
+class MultiF0ChordHistory {
+    // Each field fits in one nibble. Three 255 values encode the no-chord label as 0xfff.
+    static encode({ root, quality, bass }) {
+        return ((root & 15) << 8) | ((quality & 15) << 4) | (bass & 15);
+    }
+
+    add(chord, weight) {
+        this.roots[chord >> 8] += weight;
+        this.basses[chord & 15] += weight;
+        let slot = 0;
+        while (slot < this.count && this.candidates[slot] !== chord) slot++;
+        if (slot === this.count) {
+            this.candidates[slot] = chord;
+            this.votes[slot] = 0;
+            this.count++;
+        }
+        this.votes[slot] += weight;
+    }
+
+    winner() {
+        let best = -1, choice;
+        for (let slot = 0; slot < this.count; slot++) {
+            const chord = this.candidates[slot];
+            const score = this.votes[slot] + this.roots[chord >> 8] + this.basses[chord & 15];
+            // Prefer the more recently introduced chord on a tie.
+            if (score >= best) {
+                best = score;
+                choice = chord;
+            }
+        }
+        return choice;
+    }
+
+    immediate = new Uint16Array(23);
+    confirmed = new Uint16Array(19);
+    earlyNames = new Array(21).fill(null);
+    revisedCount = 0;
+    candidates = new Uint16Array(14);
+    votes = new Uint8Array(14);
+    roots = new Uint8Array(16);
+    basses = new Uint8Array(16);
+    length = 0;
+
+    get revisionLength() {
+        return this.earlyNames.length + this.revisedCount;
+    }
+
+    nameAt(age, previous) {
+        if (age < this.earlyNames.length) return this.earlyNames[age] ?? previous;
+        if (age < this.revisionLength && previous !== null) return this.pathNames[(this.step + 7 - age) & 127];
+        return previous;
+    }
+
+    static fadeRevisions(display, resolved, baseSerial, count, now, draw) {
+        const fades = display.chordHistoryFades ??= [];
+        const revised = display.chordRevisedColumns;
+        if (revised?.size && display.chordDrawnRuns) {
+            const revisedSerials = [...revised];
+            for (const old of display.chordDrawnRuns) {
+                if (!revisedSerials.some(serial => serial >= old.begin && serial < old.end)) continue;
+                const begin = old.begin - baseSerial, end = old.end - baseSerial;
+                const overlaps = resolved.filter(s => s.end > begin && s.begin < end);
+                if (!overlaps.length || overlaps.some(s => s.name === old.name)) continue;
+                for (let k = fades.length - 1; k >= 0; k--) {
+                    if (fades[k].begin < old.end && fades[k].end > old.begin) fades.splice(k, 1);
+                }
+                fades.push({ ...old, start: now });
+            }
+        }
+        revised?.clear();
+        for (let k = fades.length - 1; k >= 0; k--) {
+            const fade = fades[k];
+            const alpha = fade.opacity * (1 - (now - fade.start) / 150);
+            const begin = Math.max(0, fade.begin - baseSerial), end = Math.min(count, fade.end - baseSerial);
+            if (alpha <= 0 || alpha > 1 || begin >= end || !resolved.some(s => s.end > begin && s.begin < end)) {
+                fades.splice(k, 1);
+                continue;
+            }
+            draw(fade.name, begin, end, alpha);
+        }
+    }
+
+    // Absorb labels too short to fit and join matching neighbors within a continuous run.
+    static resolve(spans, nameAt) {
+        const support = (a, b) => {
+            const root = s => s.slice(0, s[1] === '#' ? 2 : 1);
+            const bass = s => s.includes('/') ? s.split('/')[1] : root(s);
+            const quality = s => s.split('/')[0].slice(root(s).length);
+            return 2 * (root(a) === root(b)) + 2 * (bass(a) === bass(b)) + (quality(a) === quality(b));
+        };
+        const resolved = [];
+        let pending = null;
+        for (const item of spans) {
+            item.anchor = item.end;
+            const previous = resolved.at(-1);
+            const connected = previous && previous.end === item.begin;
+            if (pending !== null && pending.end !== item.begin) pending = null;
+            // Use the same threshold for a given run while it scrolls.
+            if (!item.live && item.begin > 0 && !item.fits) {
+                if (connected) previous.end = item.end;
+                else if (item.begin > 0) {
+                    if (!pending) pending = {begin:item.begin, end:item.end};
+                    else pending.end = item.end;
+                }
+                continue;
+            }
+            if (pending) {
+                if (!item.live || item.fits) item.begin = pending.begin;
+                pending = null;
+            }
+            if (connected && previous.name === item.name) {
+                if (item.live) {
+                    item.begin = previous.begin;
+                    resolved.pop();
+                    resolved.push(item);
+                } else previous.anchor = previous.end = item.end;
+            } else resolved.push(item);
+        }
+        for (let i = 1; i < resolved.length; i++) {
+            const prev = resolved[i - 1], next = resolved[i];
+            if (prev.end !== next.begin || prev.live || next.live) continue;
+            const slack = prev.end - prev.anchor;
+            if (slack > 0) {
+                const source = nameAt(prev.anchor);
+                const transfer = support(next.name, source) > support(prev.name, source) ? slack : 0;
+                prev.end = next.begin -= transfer;
+            }
+        }
+        return resolved;
+    }
+
+    select() {
+        this.roots.fill(0);
+        this.basses.fill(0);
+        this.count = 0;
+        let anchor, previous, latest;
+        for (let hop = 0; hop < 9; hop++) {
+            // Immediate evidence peaks at 80 ms. Confirmed evidence gains weight later.
+            this.add(this.immediate[14 + hop], hop < 4 ? hop + 1 : 9 - hop);
+            if (hop >= 4) this.add(this.confirmed[10 + hop], hop - 3);
+            if (hop === 6) anchor = this.winner();
+            if (hop === 7) previous = this.winner();
+            if (hop === 8) latest = this.winner();
+        }
+        // Replace a different bass only if the two later readings agree and the root holds.
+        if ((latest & 15) !== (anchor & 15) && (latest !== previous || (latest >> 8) !== (anchor >> 8))) {
+            return anchor;
+        }
+        return latest;
+    }
+
+    // Duration-constrained Viterbi search. A change costs seven perfect
+    // observations and the shortest settled segment is 12 hops (240 ms).
+    // Re-score the active labels only. An alternative can replace several
+    // old segments when later evidence changes the best route.
+    pathLabels = new Uint16Array(128);
+    pathStarts = new Int32Array(128);
+    pathTotals = new Float64Array(12);
+    pathNames = new Array(128);
+    paths = Array.from({ length: 27 }, () => ({ label: 0, seen: 0, window: 0, score: 0, start: 0 }));
+    pathCount = 0;
+    step = -1;
+    sectionStart = 0;
+    pathInput = new Uint16Array(12);
+
+    // Align the fast stream at +3 with the fused label at +7.
+    support(label, index) {
+        const x = this.immediate[index], y = this.pathInput[index - 7];
+        return (x === label ? 1 : 0) + ((x >> 8) === (label >> 8) ? 1 : 0) +
+            ((x & 15) === (label & 15) ? 1 : 0) +
+            (y === label ? 1 : 0) + ((y >> 8) === (label >> 8) ? 1 : 0) +
+            ((y & 15) === (label & 15) ? 1 : 0);
+    }
+
+    consider(label, first) {
+        if (label === 0xfff) return;
+        for (let k = 0; k < this.pathCount; k++) {
+            const path = this.paths[k];
+            if (path.label !== label) continue;
+            path.seen = this.step;
+            return;
+        }
+        const path = this.paths[this.pathCount++];
+        path.label = label;
+        path.seen = this.step;
+        path.score = -Infinity;
+        path.window = 0;
+        for (let i = first; i < 18; i++) path.window += this.support(label, i);
+    }
+
+    revise(chord) {
+        if (this.length === 8) {
+            this.step = -1;
+            this.pathCount = this.sectionStart = 0;
+        }
+        const t = ++this.step, slot = t & 127, n = t - this.sectionStart + 1;
+        if (chord === 0xfff) {
+            this.pathLabels[slot] = chord;
+            this.pathStarts[slot] = t;
+            this.sectionStart = t + 1;
+            this.pathCount = 0;
+        } else {
+            this.pathInput.copyWithin(0, 1);
+            this.pathInput[11] = chord;
+            const first = n < 12 ? 19 - n : 7;
+            this.consider(this.immediate[18], first);
+            this.consider(chord, first);
+            const prior = n <= 12 ? 0 : n < 24 ? -Infinity : this.pathTotals[t % 12] - 42;
+            let best = -Infinity;
+            for (let k = 0; k < this.pathCount; k++) {
+                const path = this.paths[k];
+                const vote = this.support(path.label, 18);
+                path.score += vote;
+                path.window += vote;
+                if (path.window + prior > path.score) {
+                    path.score = path.window + prior;
+                    path.start = n <= 12 ? this.sectionStart : t - 11;
+                }
+                if (path.score > best) {
+                    best = path.score;
+                    this.pathLabels[slot] = path.label;
+                    this.pathStarts[slot] = path.start;
+                }
+                if (n >= 12) path.window -= this.support(path.label, 7);
+            }
+            this.pathTotals[t % 12] = best;
+            for (let k = this.pathCount - 1; k >= 0; k--) {
+                const path = this.paths[k];
+                if (path.seen > t - 12 || path.label === this.pathLabels[slot]) continue;
+                this.paths[k] = this.paths[--this.pathCount];
+                this.paths[this.pathCount] = path;
+            }
+        }
+        if (t < 14) return;
+        const same = this.pathStarts[slot] === this.pathStarts[(t - 1) & 127] &&
+            this.pathLabels[slot] === this.pathLabels[(t - 1) & 127];
+        const limit = same ? t - 14 : t < 127 ? 0 : t - 127;
+        let end = t;
+        while (end >= limit) {
+            const start = this.pathStarts[end & 127];
+            if (start <= t - 14) {
+                const label = this.pathLabels[end & 127];
+                if (label !== this.lastLabel) {
+                    this.lastLabel = label;
+                    this.lastName = label === 0xfff ? '' : multiF0ChordName(label >> 8, (label >> 4) & 15, label & 15);
+                }
+                const left = start < limit ? limit : start;
+                for (let j = end > t - 14 ? t - 14 : end; j >= left; j--) this.pathNames[j & 127] = this.lastName;
+            }
+            end = start - 1;
+        }
+        this.revisedCount = t - limit - 13;
+    }
+
+
+    // Estimate each visible column with observations available now. Keep
+    // these provisional labels separate from the longer-lived decoder.
+    refresh(immediate, confirmed) {
+        const names = this.earlyNames;
+        if (this.length === 1) names.fill(null);
+        else names.copyWithin(18, 17, 20);
+        const anchors = this.anchors ??= new Array(9);
+        anchors.copyWithin(1, 0, 8);
+        const recent = this.recentConfirmed ??= new Array(14);
+        recent.copyWithin(1, 0, 13);
+        recent[0] = confirmed.name;
+        names[0] = immediate.name;
+        if (this.length > 1) names[1] = immediate.name;
+        if (this.length > 2) names[2] = immediate.name;
+        const fast = this.immediate[22];
+        for (let age = 3; age <= 17 && age < this.length; age++) {
+            // Anchor the persistent label near the target's response peak.
+            const offset = age < 5 ? 0 : age - 4;
+            const slow = this.confirmed[18 - offset];
+            if (fast === slow) {
+                names[age] = immediate.name;
+                if (age === 9) anchors[0] = names[age];
+                continue;
+            }
+            // The six fast observations just after the target discriminate
+            // between an early stable reading and the newest interpretation.
+            const prior = age < 5 ? 0 : age === 5 ? 1 : 2;
+            let margin = -prior;
+            if ((fast >> 8) !== (slow >> 8)) margin -= prior;
+            if ((fast & 15) !== (slow & 15)) margin -= prior;
+            const start = 23 - age;
+            const end = age < 7 ? 22 : start + 6;
+            for (let i = start; i < end; i++) {
+                const h = this.immediate[i];
+                if (h === fast) margin++;
+                if (h === slow) margin--;
+                if ((h >> 8) === (fast >> 8)) margin++;
+                if ((h >> 8) === (slow >> 8)) margin--;
+                if ((h & 15) === (fast & 15)) margin++;
+                if ((h & 15) === (slow & 15)) margin--;
+            }
+            // Keep a fast observation near the target when the persistent
+            // decoder later corroborates it.
+            const supported = age > 9 && anchors[age - 9] === confirmed.name;
+            names[age] = margin >= 0 ? immediate.name : supported ? confirmed.name : recent[offset];
+            if (age === 9) anchors[0] = names[age];
+        }
+    }
+
+
+
+    push({ generation, frameIndex, immediate, confirmed }) {
+        if (this.generation !== generation || ((frameIndex - this.frameIndex) >>> 0) !== 1) this.length = 0;
+        this.generation = generation;
+        this.frameIndex = frameIndex;
+        this.revisedCount = 0;
+        this.immediate.copyWithin(0, 1);
+        this.confirmed.copyWithin(0, 1);
+        this.immediate[22] = MultiF0ChordHistory.encode(immediate);
+        this.confirmed[18] = MultiF0ChordHistory.encode(confirmed);
+        if (this.length < 24) this.length++;
+        this.refresh(immediate, confirmed);
+        if (this.length < 8) return confirmed.name;
+        const chord = this.length < 9 ? this.confirmed[18] : this.select();
+        this.revise(chord);
+        return chord === 0xfff ? '' : multiF0ChordName(chord >> 8, (chord >> 4) & 15, chord & 15);
+    }
+}
+
 class NoteSpectrogramPlugin extends PluginBase {
     // Switch to 'Winner' here to restore the strongest-class color without changing saved settings.
     static timbreColorMode = 'Probability';
@@ -179,7 +506,7 @@ class NoteSpectrogramPlugin extends PluginBase {
     static noteNamesForKey = key => MULTI_F0_KEY_NOTE_NAMES[key] ?? MULTI_F0_NOTE_NAMES;
     static keyName = multiF0KeyName;
     static keySignature = multiF0KeySignature;
-    static chordConfirmedLag = MULTI_F0_CHORD_CONFIRMED_LAG;
+    static ChordHistory = MultiF0ChordHistory;
     static chordName = (chord, key) => multiF0DisplayChordName(chord, NoteSpectrogramPlugin.noteNamesForKey(key));
     static levelFloor = MULTI_F0_LEVEL_FLOOR;
 
@@ -244,6 +571,7 @@ class NoteSpectrogramPlugin extends PluginBase {
         this.notationNames = MULTI_F0_NOTE_NAMES;
         this.overallKey = null;
         this.lastChordKeyFrameIndex = null;
+        this.chordHistory = null;
         this.timbreNotes = new Map();
         this.timbreByPitch = Array.from({ length: MULTI_F0_NOTE_COUNT }, () => []);
         this.timbreDirtyRanges = [];
@@ -432,10 +760,17 @@ class NoteSpectrogramPlugin extends PluginBase {
     }
 
     clearChordKeyHistory() {
+        this.chordReadoutFade = null;
+        this.chordHistoryFades = null;
+        this.chordExitFades = null;
+        this.chordDrawnRuns = null;
+        this.chordRevisedColumns = null;
         this.confirmedChords?.fill(null);
+        this.displayChords?.fill(null);
         this.localKey = 24;
         this.overallKey = null;
         this.lastChordKeyFrameIndex = null;
+        this.chordHistory = null;
         this._setNotationKey(24);
     }
 
@@ -484,14 +819,26 @@ class NoteSpectrogramPlugin extends PluginBase {
         const snapshot = this.parseChordKeyTelemetryFrame(frame);
         if (!snapshot || snapshot.generation !== this.activeGeneration ||
             (frame.source && frame.source !== this.telemetrySource)) return;
-        const { frameIndex, confirmed, localKey, overallKey } = snapshot;
+        const { frameIndex, localKey, overallKey } = snapshot;
         if (this.lastChordKeyFrameIndex !== null &&
             !isNewerMultiF0Counter(frameIndex, this.lastChordKeyFrameIndex)) return;
-        const confirmedFrame = (frameIndex - MULTI_F0_CHORD_CONFIRMED_LAG) >>> 0;
-        for (let column = 0; column < MULTI_F0_HISTORY_WIDTH; column++) {
+        const history = this.chordHistory ??= new MultiF0ChordHistory();
+        history.push(snapshot);
+        for (let j = 1; j <= MULTI_F0_HISTORY_WIDTH; j++) {
+            const column = (this.writeColumn - j + MULTI_F0_HISTORY_WIDTH) % MULTI_F0_HISTORY_WIDTH;
             const owner = this.columnFrames[column];
             if (owner === 0xffffffff) continue;
-            if (owner === confirmedFrame) this.confirmedChords[column] = confirmed.name;
+            const age = (frameIndex - owner) >>> 0;
+            if (age >= history.revisionLength && age < 0x80000000) break;
+            const previous = this.confirmedChords[column];
+            this.confirmedChords[column] = history.nameAt(age, previous);
+            if (previous !== null && previous !== this.confirmedChords[column] && this.chordDrawnRuns?.length) {
+                const distance = (this.writeColumn - 1 - column + MULTI_F0_HISTORY_WIDTH) % MULTI_F0_HISTORY_WIDTH;
+                const serial = this.columnSerial - 1 - distance;
+                if (this.chordDrawnRuns.some(run => serial >= run.begin && serial < run.end)) {
+                    (this.chordRevisedColumns ??= new Set()).add(serial);
+                }
+            }
         }
         this.localKey = localKey;
         this.overallKey = overallKey;
@@ -749,7 +1096,9 @@ class NoteSpectrogramPlugin extends PluginBase {
     }
 
     getWorkletPluginData(parameters = this.getParameters()) {
-        return super.getWorkletPluginData({ ...parameters, te: this.noteEventsEnabled() });
+        const pd = parameters.enabled !== false;
+        return super.getWorkletPluginData({ ...parameters, te: this.noteEventsEnabled(),
+            pd, hp: pd && parameters.pr === 'High' });
     }
 
     _setupMessageHandler() {
@@ -790,7 +1139,8 @@ class NoteSpectrogramPlugin extends PluginBase {
             for (const [type, handler] of [
                 [MULTI_F0_TAP_FRAME, this._boundTelemetry],
                 [MULTI_F0_TIMBRE_FRAME, this._boundTimbreTelemetry],
-                [MULTI_F0_CHORD_KEY_FRAME, this._boundChordKeyTelemetry]
+                [MULTI_F0_CHORD_KEY_FRAME, this._boundChordKeyTelemetry],
+                [MULTI_F0_ONE_HOP_FRAME, this._boundTelemetry]
             ]) {
                 const unsubscribe = hub.subscribe(tapId, type, handler);
                 if (typeof unsubscribe !== 'function') {
@@ -830,6 +1180,36 @@ class NoteSpectrogramPlugin extends PluginBase {
         } catch (error) {
             // Ignore stale telemetry subscription cleanup failures.
         }
+    }
+
+    // A one-hop correction can only change the previous row of the current stream.
+    // Wait for the regular two-hop revision when the new evidence is ambiguous.
+    static oneHopLevels(frame, source, generation, lastIndex, record) {
+        const data = frame.payload;
+        if (!record || record.oneHop || (frame.source ?? null) !== (source ?? null) ||
+            frame.formatVersion !== 1 || data?.byteLength !== 12 + 2 * MULTI_F0_NOTE_COUNT ||
+            typeof data.getUint32 !== 'function' || typeof data.getUint8 !== 'function' ||
+            data.getUint32(0, true) !== generation || data.getUint32(4, true) !== lastIndex ||
+            data.getUint32(8, true) !== record.frameIndex || record.frameIndex !== ((lastIndex - 1) >>> 0)) return null;
+
+        let levels = null;
+        for (let note = 0; note < MULTI_F0_NOTE_COUNT; note++) {
+            const bin = data.getUint8(12 + note * 2);
+            if (bin >= MULTI_F0_FINE_DIVISIONS) return null;
+            const score = data.getUint8(13 + note * 2) / 256;
+            const first = note * MULTI_F0_FINE_DIVISIONS;
+            const end = first + MULTI_F0_FINE_DIVISIONS;
+            let active = false;
+            for (let i = first; i < end; i++) {
+                if (record.levels[i] >= 0.5) active = true;
+            }
+            if (active ? score > 0.20 : score < 0.70) continue;
+            levels ??= record.levels.slice();
+            levels.fill(0, first, end);
+            levels[first + bin] = score;
+        }
+        record.oneHop = true;
+        return levels;
     }
 
     parseTelemetryFrame(frame) {
@@ -1136,6 +1516,9 @@ class NoteSpectrogramPlugin extends PluginBase {
         const advance = previousPosition === null ? MULTI_F0_HISTORY_WIDTH : Math.floor(total);
         this.columnPhase = previousPosition === null ? 0 : total - advance;
         const first = this.writeColumn;
+        const previousChord = !rebuild && snapshot.chord?.name
+            ? this.confirmedChords[(first + MULTI_F0_HISTORY_WIDTH - 1) % MULTI_F0_HISTORY_WIDTH]
+            : null;
         const notes = [...snapshot.history, ...snapshot.notes];
         for (let offset = 0; offset < Math.max(1, advance); offset++) {
             const latest = advance === 0 || offset === advance - 1;
@@ -1149,7 +1532,7 @@ class NoteSpectrogramPlugin extends PluginBase {
             this.pitchCentsHistory.fill(0, column * MULTI_F0_NOTE_COUNT,
                 (column + 1) * MULTI_F0_NOTE_COUNT);
             this.midiChannelHistory.fill(0, column * MULTI_F0_NOTE_COUNT, (column + 1) * MULTI_F0_NOTE_COUNT);
-            this.confirmedChords[column] = latest ? snapshot.chord?.name ?? null : null;
+            this.confirmedChords[column] = latest ? snapshot.chord?.name ?? null : previousChord;
             this.volumeFrameEnds[column] = 1;
             for (const note of notes) {
                 const noteEnd = note.end ?? position + period;
@@ -1204,6 +1587,12 @@ class NoteSpectrogramPlugin extends PluginBase {
             this.lastFrameIndex = null;
             return;
         }
+        if (frame.frameType === MULTI_F0_ONE_HOP_FRAME) {
+            const levels = NoteSpectrogramPlugin.oneHopLevels(frame, this.telemetrySource,
+                this.activeGeneration, this.lastFrameIndex, this.frameRecords.at(-2));
+            if (levels) this._applyFrameRevision(this.lastFrameIndex, { age: 1, levels });
+            return;
+        }
         const snapshot = this.parseTelemetryFrame(frame);
         if (!snapshot || !this.history || !this.intensity) return;
         if (frame.source && frame.source !== this.telemetrySource) {
@@ -1254,12 +1643,15 @@ class NoteSpectrogramPlugin extends PluginBase {
         this._updateVolumeState(snapshot, (this.lastFrameIndex === null ? 1 : delta) *
             snapshot.hopSeconds);
 
+        const earlyAge = this.chordHistory?.generation === snapshot.generation ?
+            (this.chordHistory.frameIndex - snapshot.frameIndex) >>> 0 : 21;
+        const provisional = earlyAge < 21 ? this.chordHistory.earlyNames[earlyAge] : null;
         if (advance === 0) {
             const column = (this.writeColumn + MULTI_F0_HISTORY_WIDTH - 1) %
                 MULTI_F0_HISTORY_WIDTH;
             const historyOffset = column * MULTI_F0_PITCH_COUNT;
             this.columnFrames[column] = snapshot.frameIndex;
-            this.confirmedChords[column] = null;
+            this.confirmedChords[column] = provisional;
             this._mergeFramePitches(column, snapshot.levels, snapshot.pitchCents);
             for (let pitch = 0; pitch < MULTI_F0_PITCH_COUNT; pitch++) {
                 if (this.levelIntensity[pitch] > this.levelHistory[historyOffset + pitch]) {
@@ -1288,6 +1680,7 @@ class NoteSpectrogramPlugin extends PluginBase {
                     const source = (destination + MULTI_F0_HISTORY_WIDTH - 1) %
                         MULTI_F0_HISTORY_WIDTH;
                     this.columnFrames[destination] = this.columnFrames[source];
+                    this.confirmedChords[destination] = this.confirmedChords[source];
                     this.pitchCentsHistory.copyWithin(
                         destination * MULTI_F0_NOTE_COUNT,
                         source * MULTI_F0_NOTE_COUNT,
@@ -1331,7 +1724,7 @@ class NoteSpectrogramPlugin extends PluginBase {
             }
             const latestColumn = (startColumn + advance - 1) % MULTI_F0_HISTORY_WIDTH;
             this.columnFrames[latestColumn] = snapshot.frameIndex;
-            this.confirmedChords[latestColumn] = null;
+            this.confirmedChords[latestColumn] = provisional;
             this.history.set(this.intensity, latestColumn * MULTI_F0_PITCH_COUNT);
             this.pitchCentsHistory.set(snapshot.pitchCents, latestColumn * MULTI_F0_NOTE_COUNT);
             this.levelHistory.set(this.levelIntensity, latestColumn * MULTI_F0_PITCH_COUNT);
@@ -1347,7 +1740,7 @@ class NoteSpectrogramPlugin extends PluginBase {
         this.frameRecords.push({ frameIndex: snapshot.frameIndex, levels: snapshot.levels,
             pitchCents: snapshot.pitchCents, start: serial, end: serial });
         for (const revision of snapshot.revisions) {
-            this._applyFrameRevision((snapshot.frameIndex - revision.age) >>> 0, revision.levels);
+            this._applyFrameRevision(snapshot.frameIndex, revision);
         }
         // Keep the frames that can still be revised and any older frame that
         // shares a column with them; frames own contiguous, ordered columns.
@@ -1387,13 +1780,52 @@ class NoteSpectrogramPlugin extends PluginBase {
         }
     }
 
-    // Rewrites the columns of a recorded frame with its revised confidences.
-    // Each column is the max of the frames that merged into it. Recorded frames
-    // span at most a few hundred milliseconds, so they are always displayed.
-    // Frames that were dropped or are no longer recorded are ignored.
-    _applyFrameRevision(frameIndex, levels) {
+    // Dampen reversals in provisional opacity without changing the first or final image.
+    // Only the roll's decoded copy is modified, never the shared telemetry payload.
+    _shadeRevision(previous, levels) {
+        for (let midi = this.mn; midi <= this.mx; midi++) {
+            const first = (midi - MULTI_F0_FIRST_MIDI) * MULTI_F0_FINE_DIVISIONS;
+            const end = first + MULTI_F0_FINE_DIVISIONS;
+            let best = first;
+            let prior = previous[first];
+            for (let i = first + 1; i < end; i++) {
+                if (levels[i] > levels[best]) best = i;
+                if (previous[i] > prior) prior = previous[i];
+            }
+            const peak = levels[best];
+            if (peak === 0 || peak === 1) continue;
+
+            // Soften reillumination more than fading, then restore midtone contrast.
+            const weight = peak > prior ? 1.2 : 0.66;
+            const value = peak + weight * peak * (1 - peak) * (prior - peak);
+            const alpha = Math.fround(value + 0.32 * value * (1 - value) * (value - 0.5));
+            if ((alpha >= 0.5) !== (peak >= 0.5) ||
+                (alpha >= MULTI_F0_MIN_VISIBLE_ALPHA) !== (peak >= MULTI_F0_MIN_VISIBLE_ALPHA)) continue;
+
+            // Scale the whole note together. Rounding must not move its first maximum.
+            const scale = alpha / peak;
+            let tied = false;
+            for (let i = first; i < best; i++) {
+                if (Math.fround(levels[i] * scale) >= alpha) tied = true;
+            }
+            if (tied) continue;
+            for (let i = first; i < end; i++) levels[i] = i === best ? alpha : levels[i] * scale;
+        }
+    }
+
+    // Rewrite each column with the maxima of all the frames that merged into it.
+    _applyFrameRevision(currentIndex, { age, levels }) {
+        const frameIndex = (currentIndex - age) >>> 0;
         const record = this.frameRecords.find(entry => entry.frameIndex === frameIndex);
         if (!record) return;
+        // Keep the normal opacity sequence independent of the optional one-hop correction.
+        if (age === 1) {
+            record.initialLevels = record.levels;
+        } else if (MULTI_F0_INTERMEDIATE_AGES.includes(age) &&
+            record === this.frameRecords[this.frameRecords.length - 1 - age]) {
+            this._shadeRevision(record.initialLevels ?? record.levels, levels);
+            record.initialLevels = null;
+        }
         record.levels = levels;
         for (let serial = record.start; serial <= record.end; serial++) {
             const offset = (serial % MULTI_F0_HISTORY_WIDTH) * MULTI_F0_PITCH_COUNT;
@@ -1625,6 +2057,11 @@ class NoteSpectrogramPlugin extends PluginBase {
     }
 
     stopAnimation() {
+        this.chordReadoutFade = null;
+        this.chordHistoryFades = null;
+        this.chordExitFades = null;
+        this.chordDrawnRuns = null;
+        this.chordRevisedColumns = null;
         this.scrollTime = this.getDisplayTime();
         this.scrollWallTime = null;
         this.scrollPaused = true;
@@ -1941,108 +2378,263 @@ class NoteSpectrogramPlugin extends PluginBase {
             : (this.displayOptions?.themePalette ?? window.ThemePalette)?.get('graph-label') ?? '';
     }
 
-    _drawChordKeyText(context, label, x, y, maxWidth, outline = context) {
+    _drawChordKeyText(context, label, x, y, maxWidth, outline = context, dpr = this.graphDpr || 1) {
+        const orient = this.displayOptions?.orientChordText;
+        if (orient) {
+            context.save();
+            orient(context, x, y);
+        }
         outline.save();
         if (outline !== context) {
             outline.setTransform(context.getTransform());
             for (const property of ['font', 'textAlign', 'textBaseline', 'globalAlpha']) outline[property] = context[property];
         }
         outline.strokeStyle = (this.displayOptions?.themePalette ?? window.ThemePalette)?.get('graph-bg-deep') ?? '';
-        outline.lineWidth = 2 * (this.graphDpr || 1);
+        outline.lineWidth = 2 * dpr;
         outline.lineJoin = 'round';
         outline.strokeText(label, x, y, maxWidth);
         outline.restore();
         context.fillText(label, x, y, maxWidth);
+        if (orient) context.restore();
     }
 
-    _drawChordLane(context, rollWidth, columnWidth, scrollPhase, horizontal, outline) {
+    _drawChordLane(context, rollWidth, columnWidth, scrollPhase, horizontal, outline, now = performance.now()) {
         if (!this.ck) return;
-        const legendItems = horizontal ? this._layoutTimbreLegend(context, this.canvas.width, rollWidth) : [];
-        const keyLayout = horizontal ? this._layoutKey(context, this.canvas.width, rollWidth) : null;
-        const obstacles = horizontal
-            ? [...legendItems, ...(keyLayout ? [keyLayout.bounds] : [])].sort((a, b) => a.y - b.y)
-            : [];
-        const dpr = this.graphDpr || 1;
+        const dpr = this._chordKeyScale(horizontal ? rollWidth : this.canvas.height);
         const laneHeight = MULTI_F0_CHORD_LANE_HEIGHT * dpr;
         const padding = 6 * dpr;
         const targets = outline ? [context, outline] : [context];
         for (const target of targets) {
             target.save();
             target.beginPath();
-            target.rect(0, 0, rollWidth, horizontal ? this.canvas.width : laneHeight);
+            target.rect(0, 0, rollWidth, horizontal ? this.canvas.width : this.canvas.height);
             target.clip();
         }
         context.font = `bold ${MULTI_F0_CHORD_FONT_SIZE * dpr}px Arial`;
         context.textAlign = horizontal ? 'right' : 'left';
         context.textBaseline = 'middle';
         context.globalAlpha = 1;
-        const labels = [];
-        let previous = null, color;
-        for (let position = 0; position < MULTI_F0_HISTORY_WIDTH; position++) {
-            const column = (this.writeColumn + position) % MULTI_F0_HISTORY_WIDTH;
-            const chord = this.confirmedChords[column];
-            const x = (position - scrollPhase) * columnWidth;
-            const width = (position === MULTI_F0_HISTORY_WIDTH - 1 ? 1 + scrollPhase : 1) * columnWidth;
-            if (chord) {
-                if (chord !== previous) {
-                    const root = MULTI_F0_NOTE_NAMES.indexOf(chord.slice(0, chord[1] === '#' ? 2 : 1));
-                    color = this._chordKeyColor(root);
-                    labels.push({ chord: multiF0DisplayChordName(chord, this.notationNames),
-                        x, end: x + width, color });
-                } else {
-                    labels[labels.length - 1].end = x + width;
-                }
-                context.fillStyle = color;
-                context.fillRect(x, horizontal ? 0 : laneHeight - 2 * dpr, width, 2 * dpr);
+        const count = MULTI_F0_HISTORY_WIDTH;
+        const maximum = Math.max(1, (horizontal ? this.canvas.width : rollWidth) - 2 * padding - 2 * dpr);
+        const cells = this.displayChords ??= new Array(count);
+        const spans = [];
+        const first = this.writeColumn;
+        const column = pos => (first + pos) % count;
+        const edge = pos => pos === count ? rollWidth : (pos - scrollPhase) * columnWidth;
+        const pendingChord = this.midiPosition === null && this.lastFrameIndex !== null &&
+            this.lastChordKeyFrameIndex !== null &&
+            ((this.lastFrameIndex - this.lastChordKeyFrameIndex) >>> 0) === 1 &&
+            this.columnFrames[column(count - 1)] === this.lastFrameIndex;
+        // Keep the newest non-empty label visible before its interval can fit it.
+        const label = (name, begin, end, live) => {
+            const text = multiF0DisplayChordName(name, this.notationNames);
+            const m = context.measureText(text);
+            const scale = Math.min(1, maximum / m.width);
+            const left = -(m.actualBoundingBoxLeft ?? (horizontal ? m.width : 0)) * scale - dpr;
+            const right = (m.actualBoundingBoxRight ?? (horizontal ? 0 : m.width)) * scale + dpr;
+            const ascent = (m.actualBoundingBoxAscent ?? MULTI_F0_CHORD_FONT_SIZE * dpr / 2) + dpr;
+            const descent = (m.actualBoundingBoxDescent ?? MULTI_F0_CHORD_FONT_SIZE * dpr / 2) + dpr;
+            const extent = horizontal ? ascent + descent : right - left + 2 * padding;
+            const root = MULTI_F0_NOTE_NAMES.indexOf(name.slice(0, name[1] === '#' ? 2 : 1));
+            return {name, begin, end, text, left, right, extent, ascent, live,
+                fits: (end - begin) * columnWidth >= extent, metrics:m, color:this._chordKeyColor(root)};
+        };
+        // Never cross an explicit no-chord, missing telemetry or a generation boundary.
+        for (let i = 0; i < count;) {
+            const name = this.confirmedChords[column(i)];
+            let j = i + 1;
+            while (j < count && this.confirmedChords[column(j)] === name) j++;
+            if (!name) {
+                for (let k = i; k < j; k++) cells[column(k)] = name;
+                i = j;
+                continue;
             }
-            previous = chord;
+            // A pitch frame can arrive one batch before its chord frame.
+            let awaitingChord = pendingChord && j < count &&
+                this.columnFrames[column(j - 1)] === this.lastChordKeyFrameIndex;
+            for (let k = j; awaitingChord && k < count; k++) {
+                if (this.confirmedChords[column(k)] !== null ||
+                    this.columnFrames[column(k)] !== this.lastFrameIndex) awaitingChord = false;
+            }
+            spans.push(label(name, i, j, this.midiPosition === null && (j === count || awaitingChord)));
+            i = j;
         }
-        // Keep every label inside its own time interval, with newer labels taking priority.
+        const resolved = MultiF0ChordHistory.resolve(spans, i => this.confirmedChords[column(i)]);
+        for (const s of spans) for (let k = s.begin; k < s.end; k++) cells[column(k)] = null;
+        const baseSerial = this.columnSerial - count;
+        if (this.chordDrawnLayout !== horizontal) {
+            this.chordDrawnRuns = null;
+            this.chordHistoryFades = null;
+        }
+        this.chordDrawnLayout = horizontal;
+        MultiF0ChordHistory.fadeRevisions(this, resolved, baseSerial, count, now, (name, begin, end, alpha) => {
+            const ghost = label(name, begin, end, false);
+            const start = Math.max(horizontal ? padding - ghost.right + dpr : 0, Math.max(0, edge(begin)));
+            if (start + ghost.extent > rollWidth + 1e-6) return;
+            context.save();
+            context.globalAlpha *= alpha;
+            context.fillStyle = ghost.color;
+            context.translate(horizontal ? start + ghost.ascent : start + padding - ghost.left,
+                horizontal ? padding + dpr : laneHeight / 2);
+            if (horizontal) context.rotate(-Math.PI / 2);
+            this._drawChordKeyText(context, ghost.text, 0, 0, maximum, outline, dpr);
+            context.restore();
+        });
+        const drawn = [];
+        this._liveChordSharesKey = horizontal && Boolean(resolved.at(-1)?.live);
+        const legendItems = horizontal ? this._layoutTimbreLegend(context, this.canvas.width, rollWidth) : [];
+        const keyLayout = horizontal ? this._layoutKey(context, this.canvas.width, rollWidth, this._liveChordSharesKey) : null;
+        const obstacles = horizontal
+            ? [...legendItems, ...(keyLayout ? [keyLayout.bounds] : [])].sort((a, b) => a.y - b.y)
+            : [];
+        const latest = this._liveChordSharesKey ? resolved.at(-1) : null;
+        const latestText = latest ? multiF0DisplayChordName(latest.name, this.notationNames) : null;
+        if (!latest) this.chordReadoutFade = null;
+        else if (!this.chordReadoutFade) this.chordReadoutFade = { name: latest.name, previous: null, start: now };
+        else if (this.chordReadoutFade.name !== latest.name) {
+            this.chordReadoutFade.previous = this.chordReadoutFade.name;
+            this.chordReadoutFade.name = latest.name;
+            this.chordReadoutFade.start = now;
+        }
+        const baseline = this._chordKeyBaseline(rollWidth);
+        const latestAvailable = keyLayout
+            ? this.canvas.width - padding - dpr - keyLayout.bounds.x - keyLayout.bounds.width - padding
+            : maximum;
+        const latestWidth = Math.max(1, Math.min(maximum, latestAvailable));
+        const latestScale = latestText ? Math.min(1, latestWidth / context.measureText(latestText).width) : 1;
+        const latestMetrics = latestText ? context.measureText(latestText) : null;
+        const latestTop = latestMetrics ? baseline - (latestMetrics.actualBoundingBoxAscent ?? 14 * dpr) - dpr : 0;
+        const latestBottom = latestMetrics ? baseline + (latestMetrics.actualBoundingBoxDescent ?? 14 * dpr) + dpr : 0;
         let nextStart = rollWidth;
-        const maxTextWidth = Math.max(1, (horizontal ? this.canvas.width : rollWidth) - 2 * padding);
-        for (let index = labels.length - 1; index >= 0; index--) {
-            const label = labels[index];
-            const metrics = context.measureText(label.chord);
-            const scale = Math.min(1, maxTextWidth / metrics.width);
-            const textLeft = -(metrics.actualBoundingBoxLeft ?? (horizontal ? metrics.width : 0)) * scale - dpr;
-            const textRight = (metrics.actualBoundingBoxRight ?? (horizontal ? 0 : metrics.width)) * scale + dpr;
-            const ascent = (metrics.actualBoundingBoxAscent ?? MULTI_F0_CHORD_FONT_SIZE * dpr / 2) + dpr;
-            const descent = (metrics.actualBoundingBoxDescent ?? MULTI_F0_CHORD_FONT_SIZE * dpr / 2) + dpr;
-            const extent = horizontal ? ascent + descent : textRight - textLeft + 2 * padding;
-            // Match the outer top ink inset to the right inset without padding each chord interval.
-            let start = Math.max(horizontal ? padding - textRight + dpr : 0, label.x);
-            const end = Math.min(label.end, rollWidth, nextStart);
-            if (horizontal) {
-                const left = this.canvas.width - 1.5 * padding + textLeft;
-                const right = this.canvas.width - padding / 2 + textRight;
-                for (const item of obstacles) {
-                    if (left < item.x + item.width && right > item.x &&
-                        start < item.y + item.height && start + extent > item.y) {
-                        start = item.y + item.height;
+        let hasNextHistory = false;
+        let nextHistoryBegin = null;
+        const exitFades = this.chordExitFades ??= new Map();
+        const exitKeys = new Set();
+        for (let j = resolved.length - 1; j >= 0; j--) {
+            const s = resolved[j];
+            const lo = Math.max(0, edge(s.begin));
+            const hi = s.live ? rollWidth : edge(s.end);
+            const exitKey = `${s.name}:${baseSerial + s.end}`;
+            exitKeys.add(exitKey);
+            let textWidth = maximum, textLeft = s.left, extent = s.extent, textFits = true;
+            if (!horizontal) {
+                const previous = resolved[j - 1];
+                const space = s.live && previous && previous.end === s.begin
+                    ? hi - Math.max(0, edge(previous.begin)) - (previous.extent + 2 * padding + 2 * dpr) / 2
+                    : !s.live ? Math.min(hi, nextStart) - lo : extent;
+                if (space < extent) {
+                    const left = s.metrics.actualBoundingBoxLeft ?? 0;
+                    const ink = left + (s.metrics.actualBoundingBoxRight ?? s.metrics.width);
+                    const requested = (space - 2 * padding - 2 * dpr) / ink;
+                    const scale = s.live ? Math.max(.75, requested) : requested;
+                    if (!(scale >= .5)) {
+                        if (!s.live) textFits = false;
+                    } else {
+                        textWidth = Math.min(maximum, s.metrics.width * scale);
+                        textLeft = -left * scale - dpr;
+                        extent = ink * scale + 2 * padding + 2 * dpr;
                     }
                 }
             }
-            if (start + extent > end) continue;
-            nextStart = start;
+            const inset = horizontal ? padding - s.right + dpr : 0;
+            let start = Math.max(inset, s.live && !horizontal ? Math.min(lo, hi - extent) : lo);
+            if (horizontal && s.live) start = Math.min(start, baseline - s.ascent);
+            if (horizontal && s.live && keyLayout) {
+                textWidth = Math.max(1, Math.min(textWidth, s.metrics.width * latestScale));
+            }
+            if (horizontal) {
+                const left = this.canvas.width - 1.5 * padding + s.left;
+                const right = this.canvas.width - padding / 2 + s.right;
+                for (let k = 0; k < obstacles.length; k++) {
+                    const o = obstacles[k];
+                    if (left < o.x + o.width && right > o.x && start < o.y + o.height && start + s.extent > o.y)
+                        start = o.y + o.height;
+                }
+            }
+            if (horizontal && s.live) start = Math.min(start, baseline - s.ascent);
+            for (let k = s.begin; k < s.end; k++) cells[column(k)] = s.name;
+            context.fillStyle = s.color;
+            const barEnd = edge(s.end);
+            const gap = .75 * dpr;
+            const previous = resolved[j - 1], following = resolved[j + 1];
+            const before = previous && previous.end === s.begin && previous.name !== s.name && previous.color === s.color ? gap : 0;
+            const after = following && following.begin === s.end && following.name !== s.name && following.color === s.color ? gap : 0;
+            const barWidth = Math.max(0, barEnd - lo);
+            const leftGap = Math.min(before, barWidth / 3);
+            const rightGap = Math.min(after, barWidth / 3);
+            context.fillRect(lo + leftGap, horizontal ? 0 : laneHeight - 2 * dpr,
+                barWidth - leftGap - rightGap, 2 * dpr);
+            const readoutOverlap = latest && !s.live && s.name !== latest.name
+                ? Math.max(0, Math.min(start + extent, latestBottom) - Math.max(start, latestTop)) : 0;
+            if (!textFits || start < 0 ||
+                readoutOverlap > 2 * dpr ||
+                (!(horizontal && s.live) && start + extent > Math.min(hi, nextStart) + 1e-6)) continue;
+            const fadeDistance = .15 * rollWidth / this.ts;
+            let opacity = hasNextHistory && s.end === nextHistoryBegin && fadeDistance > 0
+                ? Math.max(0, Math.min(1, (Math.min(hi, nextStart) - inset - extent) / fadeDistance)) : 1;
+            const exiting = exitFades.get(exitKey);
+            if (exiting) {
+                opacity = Math.min(opacity, exiting.last, Math.max(0, exiting.opacity * (1 - (now - exiting.start) / 150)));
+                exiting.last = opacity;
+            } else if (opacity < 1) exitFades.set(exitKey, { opacity, last: opacity, start: now });
+            if (!(horizontal && s.live && Math.abs(start + s.ascent - baseline) < 1e-6)) {
+                nextStart = start;
+                hasNextHistory = true;
+                nextHistoryBegin = s.begin;
+            }
             context.save();
-            context.translate(horizontal ? start + ascent : start + padding - textLeft,
-                horizontal ? padding + dpr : laneHeight / 2);
+            context.globalAlpha *= opacity;
+            const cross = horizontal ? padding + dpr : laneHeight / 2;
+            context.translate(horizontal ? start + s.ascent : start + padding - textLeft, cross);
             if (horizontal) context.rotate(-Math.PI / 2);
-            context.fillStyle = label.color;
-            this._drawChordKeyText(context, label.chord, 0, 0, maxTextWidth, outline);
+            this._drawChordKeyText(context, s.text, 0, 0, textWidth, outline, dpr);
+            context.restore();
+            if (!(horizontal && s.live && Math.abs(start + s.ascent - baseline) < 1e-6)) {
+                drawn.push({ begin: baseSerial + s.begin, end: baseSerial + s.end, name: s.name, opacity });
+            }
+        }
+        this.chordDrawnRuns = drawn;
+        for (const key of exitFades.keys()) if (!exitKeys.has(key)) exitFades.delete(key);
+        if (latest) {
+            context.fillStyle = latest.color;
+            context.save();
+            context.translate(baseline, padding + dpr);
+            context.rotate(-Math.PI / 2);
+            const fade = this.chordReadoutFade;
+            const alpha = fade.previous ? 1 - (now - fade.start) / 150 : 0;
+            if (alpha > 0 && alpha <= 1) {
+                const root = MULTI_F0_NOTE_NAMES.indexOf(fade.previous.slice(0, fade.previous[1] === '#' ? 2 : 1));
+                context.save();
+                context.globalAlpha *= alpha;
+                context.fillStyle = this._chordKeyColor(root);
+                this._drawChordKeyText(context, multiF0DisplayChordName(fade.previous, this.notationNames),
+                    0, 0, latestWidth, outline, dpr);
+                context.restore();
+            } else fade.previous = null;
+            context.fillStyle = latest.color;
+            this._drawChordKeyText(context, latestText, 0, 0, latestWidth, outline, dpr);
             context.restore();
         }
         for (const target of targets) target.restore();
     }
 
-    _layoutKey(context, width, height) {
+    _chordKeyScale(height) {
+        return Math.min(this.graphDpr || 1, height / 40);
+    }
+
+    _chordKeyBaseline(height) {
+        const dpr = this._chordKeyScale(height);
+        return height - MULTI_F0_CHORD_LANE_HEIGHT * dpr / 2 - 6 * dpr;
+    }
+
+    _layoutKey(context, width, height, shareWithLatest = false) {
         if (!this.ck || !Number.isInteger(this.localKey) || this.localKey < 0 || this.localKey >= 24) return null;
-        const dpr = this.graphDpr || 1;
-        const padding = 6 * dpr, lineHeight = MULTI_F0_CHORD_LANE_HEIGHT * dpr;
+        const dpr = this._chordKeyScale(height);
+        const padding = 6 * dpr;
         const label = `Key: ${multiF0KeyName(this.localKey)}`;
         const font = `bold ${MULTI_F0_CHORD_FONT_SIZE * dpr}px Arial`;
-        const x = padding * 2, y = height - lineHeight / 2 - padding;
-        const maxTextWidth = Math.max(1, width - 4 * padding);
+        const x = padding * 2, y = this._chordKeyBaseline(height);
+        const maxTextWidth = Math.max(1, shareWithLatest ? (width - 5 * padding - dpr) / 2 : width - 4 * padding);
         context.save();
         context.font = font;
         context.textAlign = 'left';
@@ -2058,8 +2650,8 @@ class NoteSpectrogramPlugin extends PluginBase {
             bounds: { x: left - dpr, y: y - ascent - dpr, width: right - left + 2 * dpr, height: ascent + descent + 2 * dpr } };
     }
 
-    _drawKeys(context, width = this.canvas.width, height = this.canvas.height, outline) {
-        const layout = this._layoutKey(context, width, height);
+    _drawKeys(context, width = this.canvas.width, height = this.canvas.height, outline, shareWithLatest = false) {
+        const layout = this._layoutKey(context, width, height, shareWithLatest);
         if (!layout) return;
         const { label, font, x, y, maxTextWidth } = layout;
         const targets = outline ? [context, outline] : [context];
@@ -2073,7 +2665,7 @@ class NoteSpectrogramPlugin extends PluginBase {
         context.textAlign = 'left';
         context.textBaseline = 'middle';
         context.fillStyle = this._chordKeyColor(this.localKey % 12);
-        this._drawChordKeyText(context, label, x, y, maxTextWidth, outline);
+        this._drawChordKeyText(context, label, x, y, maxTextWidth, outline, this._chordKeyScale(height));
         for (const target of targets) target.restore();
     }
 
@@ -2420,7 +3012,7 @@ class NoteSpectrogramPlugin extends PluginBase {
                 else drawLabel();
             }
         }
-        const drawChordLane = (target, outline) => this._drawChordLane(target, rollWidth, columnWidth, scrollPhase, horizontal, outline);
+        const drawChordLane = (target, outline) => this._drawChordLane(target, rollWidth, columnWidth, scrollPhase, horizontal, outline, now);
         if (this.displayOptions?.drawChordKey) this.displayOptions.drawChordKey(context, drawChordLane);
         else drawChordLane(context);
         if (horizontal) context.restore();
@@ -2448,7 +3040,8 @@ class NoteSpectrogramPlugin extends PluginBase {
             text.fillText('Time (s)', 0, 0);
             context.restore();
         }
-        const drawKey = (target, outline) => this._drawKeys(target, horizontal ? height : rollWidth, horizontal ? rollWidth : height, outline);
+        const drawKey = (target, outline) => this._drawKeys(target, horizontal ? height : rollWidth,
+            horizontal ? rollWidth : height, outline, horizontal && this._liveChordSharesKey);
         if (this.displayOptions?.drawChordKey) this.displayOptions.drawChordKey(context, drawKey);
         else drawKey(context);
         this._drawTimbreLegend(context, horizontal ? height : rollWidth, horizontal ? rollWidth : height);
@@ -2513,7 +3106,7 @@ class NoteSpectrogramPlugin extends PluginBase {
             format.time(-(rollWidth - u) / columnWidth * this.columnPeriod * 1000)}`;
         const rows = [row, levelRow];
         if (this.ck) {
-            const chord = this.confirmedChords[column];
+            const chord = (this.displayChords ?? this.confirmedChords)[column];
             if (chord !== null) rows.push({ ...row, label: 'Chord',
                 value: chord ? multiF0DisplayChordName(chord, this.notationNames) : 'No chord' });
         }

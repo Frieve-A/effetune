@@ -1,0 +1,23 @@
+{
+  "formatVersion": 1,
+  "layout": "dense",
+  "arrays": [
+    {
+      "name": "kThresholds",
+      "type": "float",
+      "shape": [
+        5
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kDrumWeights",
+      "type": "binary16",
+      "shape": [
+        566669
+      ],
+      "container": "array"
+    }
+  ],
+  "sha256": "e56956ce98ad6ee3695218c315bdc7cb26073a40e5e657dd0d09affc0999f67f"
+}

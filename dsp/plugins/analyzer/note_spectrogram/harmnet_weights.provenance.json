@@ -1,8 +1,8 @@
 {
-  "artifact": "harmnet_weights.h",
-  "model": "stem-As1-c with o1 and ev-s2",
-  "weights_bytes": 376768,
-  "weights_sha256": "496e880d971887ab7abfbe5b8c6530b0b0fa47a6850cbc8ea3d1d6c218510706",
+  "artifact": "harmnet_weights.bin",
+  "model": "HarmNet with pitch presence, separate onset and continuation readouts and joint note boundaries",
+  "weights_bytes": 376364,
+  "weights_sha256": "046bc866511b17b9df2a982ae89db7a7d8f2ff81522a5b293af74a5cfa62c44f",
   "architecture": {
     "input_bins": 300,
     "input_windows": 2,
@@ -68,35 +68,46 @@
     ],
     "onset_head": {
       "output": "o1",
-      "delay_frames": 1
+      "delay_frames": 1,
+      "specialized_readouts": "For MIDI 28 to 83, the Classic onset uses selected recurrent channels and current and previous pitch probabilities. A separate readout estimates continuation. The harmony onset combines the Classic logit with five recurrent channels."
     },
     "event_head": {
-      "input": "Per-pitch recurrent z64 and eight novelty bands",
+      "input": "First 56 recurrent channels, four pitch probabilities, normalized pitch and eight novelty bands",
       "projection": 16,
       "hidden": 16,
-      "delay_frames": 7
-    }
+      "delay_frames": 7,
+      "outputs": [
+        "onset",
+        "sustain",
+        "release"
+      ]
+    },
+    "window_controls_per_window": 13
   },
-  "checkpoint_sha256": {
-    "stem": "e68045df25465629f8ab5960417a349bc12505b7d3beffb054a2656987248289",
-    "stem_configuration": "c735d988b0b776fa801512c08cbd9fb0a17a3d45440cc6a9cd319982ed8458b2",
-    "presence_calibration": "2f76e371602e2c588c12f0ac73fa1aaa16cd0d430e942dafe2e5909880a0a427",
-    "event": "e87233baedb8429d09c7f509b404273ff16a402f903619d4d002f4bae725f3fd",
-    "event_calibration": "ec096731be63d7da102c54d3e1e3719f1b12ff9a0d6ece3b7835e8410144844f"
-  },
-  "calibration": "Per-pitch presence head, band and shared biases folded together; event flux normalization folded into the affine",
+  "calibration": "Per-pitch presence biases include a low-register calibration on synthetic pure tones. Two GRU gate biases are folded into the input projection. Analysis window controls occupy 26 of the released slots.",
   "onset_rule": {
-    "threshold": 0.5,
-    "prominence": 0.3,
-    "gate": 0.3,
-    "refractory_frames": 6,
-    "maximum_midi": 83
+    "minimum_midi": 28,
+    "maximum_midi": 83,
+    "threshold": "Adjusted for density, pitch, latch state, pending release, recent attacks, level rise and pitch confidence",
+    "prominence": 0.19795649,
+    "gate": 0.55273104,
+    "pending": 0.25,
+    "refractory_frames": 3,
+    "continuation_logit_threshold": -0.01608184,
+    "dense_continuation_logit_threshold": -0.6342447,
+    "outside_range": "Below MIDI 28, use the full recurrent onset readout with a threshold of 0.36, or 0.30 in dense passages. Above MIDI 83 use pitch presence."
   },
   "note_spectrogram_event_rule": {
-    "threshold": 0.8,
-    "prominence": 0.3,
-    "grace_frames": 1,
-    "maximum_midi": 83
+    "support": "Within the trained range, playback uses 15% pitch presence and 85% sustain. Instrument display tracks its own intervals using 55% pitch presence and 45% sustain.",
+    "threshold": 0.6,
+    "repeat_threshold": 0.55,
+    "prominence": 0.35,
+    "refractory_frames": 5,
+    "maximum_midi": 83,
+    "minimum_support": 0.33,
+    "fallback_support": 0.975,
+    "untrained_fallback_presence": 0.5,
+    "minimum_midi": 26
   },
   "training_sources": [
     "Proprietary dataset",
@@ -108,7 +119,20 @@
     "Schubert Winterreise",
     "Cantoria",
     "vocadito",
-    "Dagstuhl ChoirSet"
+    "Dagstuhl ChoirSet",
+    "RWC Music Database",
+    "MAESTRO",
+    "Philharmonia Orchestra instrument samples",
+    "Artificial Audio Multitracks",
+    "AugmentedNet and DCML harmony annotations"
   ],
-  "training": "Synthetic corpus pretraining followed by fixed acoustic and event-head training; no runtime adaptation"
+  "training": "Synthetic pretraining and acoustic adaptation include sustained sounding pitches. Recurrent features were refined with losses for pitch, note boundaries, instrument display and harmony. The final presence readouts were calibrated for vocal recall and octave errors. All parameters are fixed during inference.",
+  "frontend_normalization": {
+    "target_ac_rms": 0.093,
+    "peak_release_per_frame": 0.993,
+    "peak_floor": 1e-06,
+    "applies_to": "HarmNet, Event flux and Timbre inputs. Measured level and cents stay in physical units."
+  },
+  "working_precision": "Float32 with fixed input-major packed arrays, exact little-endian binary32 values",
+  "classic_onset": "Advance rising onsets within the trained pitch range, capped at immediate pitch presence. Read levels two frames after the nominal attack using the existing scheduling window."
 }

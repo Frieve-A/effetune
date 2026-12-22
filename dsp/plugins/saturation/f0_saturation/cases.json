@@ -1,0 +1,36 @@
+{
+  "cases": [
+    {
+      "id": "mix-zero-delay-44k",
+      "stimulus": "imp",
+      "sampleRate": 44100,
+      "channelMode": "mono",
+      "frames": 12000,
+      "blockSize": 37,
+      "params": { "mx": 0 }
+    },
+    {
+      "id": "drive-bias-and-mix-update-48k",
+      "stimulus": "sin1k",
+      "sampleRate": 48000,
+      "channelMode": "stereo",
+      "frames": 48000,
+      "blockSize": 32,
+      "params": { "dr": 1, "mx": 100 },
+      "events": [
+        { "frame": 7201, "params": { "dr": 4, "bs": 0.1 } },
+        { "frame": 14401, "params": { "dr": 64, "bs": -0.3 } },
+        { "frame": 24001, "params": { "mx": 0 } }
+      ]
+    },
+    {
+      "id": "oversampled-tone-96k",
+      "stimulus": "sin1k",
+      "sampleRate": 96000,
+      "channelMode": "stereo",
+      "frames": 48000,
+      "blockSize": 128,
+      "params": { "dr": 4, "bs": 0.3, "mx": 100 }
+    }
+  ]
+}

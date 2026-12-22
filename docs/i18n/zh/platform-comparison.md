@@ -54,7 +54,7 @@ features:
   share-folders: 在网络上共享音乐文件夹
   subsonic: 播放 Subsonic 服务器上的音乐
 notes:
-  multichannel: 可用的输出声道数取决于所选设备，Android 版和 iOS 版也是如此。网页版、桌面版的 Standard 驱动和 iOS 版的「标准」驱动还受浏览器可识别的声道数限制。在 Linux 上，如果 Standard 识别的声道数偏少，可通过另一条输出路径使用 3 至 8 个声道。浏览器扩展仅支持立体声。DSP 库处理宿主应用提供的多声道音频缓冲区，由宿主应用负责输出。
+  multichannel: 即使使用立体声设备，也可以在输出通道设置中选择最多 16 个处理通道。设备从通道 1 开始按顺序接收其支持的通道数。网页版及桌面版、iOS 版的「标准」驱动的实际输出通常受浏览器识别的通道数限制。 在 Linux 上，如果确认 PulseAudio 输出设备支持更多通道，「标准」驱动可以通过另一输出路径发送最多 8 个通道。如果浏览器仅支持通过音频元素选择输出设备，则向所选设备发送立体声信号。浏览器扩展仅支持立体声。DSP 库处理宿主应用提供的多通道音频缓冲区，由宿主应用负责输出。
   local-files: 网页版访问文件夹的方式取决于浏览器。再次打开应用时，可能需要重新选择文件夹。在 iOS 上，请在“文件”App 中选择音乐文件夹，授权 EffeTune 访问。
   system-audio: 请为 EffeTune 选择与 Windows 默认输出设备不同的设备。
   app-audio: 在 macOS 15 或更新版本中使用 Core Audio，并选择与音源应用相同的立体声输出设备。
@@ -68,17 +68,17 @@ notes:
   network-output: 在 iOS 上，可以同时选择多台 DLNA 扬声器和一台 Cast 设备，也可以用一组 Cast 扬声器代替这台设备。
   share-folders: 在 iOS 上，请在“文件”App 中选择要共享的文件夹。如果没有播放音频，请让 EffeTune 保持在前台，以便继续共享。切换到其他 App 时，iOS 可能会暂停共享。
   subsonic: 网页版和 PWA 直接连接时必须使用 HTTPS，且服务器须允许浏览器跨域访问（CORS）。也可以通过 EffeTune 网关连接。Android 版和 iOS 原生开发版要求使用 HTTPS。
-effect_intro: 每一列对应一种引擎配置。在网页版、PWA 或使用 Standard 驱动的桌面版中选择 WASM 时，某些效果器无法在 WASM 中运行时可改用 JavaScript。必须使用 WASM 的效果器会被旁路。浏览器扩展需要 WASM 才能处理标签页音频。 iOS 栏显示使用默认的 Core Audio 驱动和原生 DSP 时可用的效果。在 iOS 上使用 Web Audio，请在音频设置中选择「标准」驱动。
+effect_intro: 每一列对应一种引擎配置。在网页版、PWA 或使用「标准」驱动的桌面版中选择 WASM 时，某些效果器无法在 WASM 中运行时可改用 JavaScript。必须使用 WASM 的效果器会被旁路。浏览器扩展需要 WASM 才能处理标签页音频。 iOS 栏显示使用默认的 Core Audio 驱动和原生 DSP 时可用的效果。在 iOS 上使用 Web Audio，请在音频设置中选择「标准」驱动。
 effect_notes:
   js-capacity: 这些效果器按照在处理链中的顺序共享 JavaScript 的处理额度。例如，在 48 kHz 立体声下，单个 Chorus 就可能用尽额度，使排在后面的 Phaser 被旁路。
   divider: Channel Divider 和 FIR Crossover 需要 4 至 16 个声道，且声道数必须为偶数。在应用中，请将声道路由设为 All。
   measurement: 使用浏览器扩展时需导入测量结果。使用 DSP 库时需提供预先准备好的校正数据。
   distortion: 要在浏览器扩展中使用 Distortion Correction，请导入兼容的扬声器失真测量结果。
   just-intonation: 处理采样率须为 48 或 96 kHz。在应用中，选择默认的 Stereo 路由（也可用于单声道输出）或一对立体声声道。选择 All 或单个声道时会旁路此效果器。DSP 库可处理单声道或立体声音频。对于多声道音频，请选择一对立体声声道。
-  mode-swap: 使用单声道或一对立体声通道，处理采样率设为 44.1、48、88.2、96、176.4、192、352.8 或 384 kHz。
+  mono-stereo-8-rates: 使用单声道或一对立体声通道，处理采样率设为 44.1、48、88.2、96、176.4、192、352.8 或 384 kHz。
   swing: 将处理采样率设为 44.1、48、88.2、96、176.4 或 192 kHz。
   room-tuning-reverb: 请选择一对立体声通道。浏览器扩展可以播放已保存的混响，但无法生成混响。请恢复同时包含预设及其脉冲响应（IR）的备份。
-  speaker-virtualizer: 使用一对立体声通道，处理采样率设为 44.1、48、88.2、96、176.4 或 192 kHz。
+  speaker-virtualizer: 采样率设为 44.1、48、88.2、96、176.4 或 192 kHz，使用一对立体声通道或在通道数足够时选择环绕声 Layout。浏览器扩展仅支持 2.0。
   bass-extender: 处理采样率可设为 44.1、48、88.2、96、176.4 或 192 kHz。在应用中，选择默认的 Stereo 路由（也支持单声道输出）或一对立体声声道。使用 DSP 库时，请提供一个或两个输入声道。
   soundfont-note: 浏览器扩展无法应用已选定音色库的预设，也不支持常规 SF2/SF3 播放所需的采样流式加载。
   hosted-au: iOS 版可以加载单声道或立体声的 AUv3 效果器和乐器。
@@ -88,6 +88,6 @@ effect_notes:
 
 在 iPhone 或 iPad 上通过 Safari 使用 EffeTune 时，请选择 **Web / PWA**。**iOS（开发版）** 一栏介绍的是[可从源码构建的原生应用](../../../BUILD.md#ios-builds)，适用于 iOS 17、iPadOS 17 及更高版本。
 
-网页版和使用 **Standard** 音频驱动的桌面版可以选择 JavaScript 或 WebAssembly（WASM）。桌面版使用原生处理时，Windows 采用 **WASAPI**，macOS 采用 **Core Audio**，Linux 采用 **PulseAudio 或 ALSA**。浏览器扩展通过 WASM 处理标签页的立体声音频。Android 版实时播放时使用原生引擎，离线处理时使用 WASM。
+网页版和使用 **标准** 音频驱动的桌面版可以选择 JavaScript 或 WebAssembly（WASM）。桌面版使用原生处理时，Windows 采用 **WASAPI**，macOS 采用 **Core Audio**，Linux 采用 **PulseAudio 或 ALSA**。浏览器扩展通过 WASM 处理标签页的立体声音频。Android 版实时播放时使用原生引擎，离线处理时使用 WASM。
 
 **DSP 库**适合希望在自己的应用中加入效果器的开发者。Python 使用原生引擎，JavaScript 使用 WASM。音频设备和用户界面由接入该库的应用提供。

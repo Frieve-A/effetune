@@ -7,7 +7,7 @@ permalink: /dsp/effects/
 ---
 # Effects
 
-Browse all 116 semantic types registered in the v1 binding catalog. The list remains readable without JavaScript.
+Browse all 120 semantic types registered in the v1 binding catalog. The list remains readable without JavaScript.
 
 <label for="effect-filter">Filter effects</label>
 <input id="effect-filter" type="search" placeholder="Name, type, category, seeded, or asset" data-dsp-effect-filter>
@@ -25,6 +25,7 @@ Browse all 116 semantic types registered in the v1 binding catalog. The list rem
 - [Spectrogram](/dsp/effects/spectrogram/) (`Spectrogram`) — Passes audio through while exposing log-frequency display intensities for each analysis step of a spectrogram. <span data-effect-tags="analyzer  "></span>
 - [Spectrum Analyzer](/dsp/effects/spectrum-analyzer/) (`SpectrumAnalyzer`) — Passes audio through while exposing the spectrum as dBFS levels per frequency bin, with peak hold. <span data-effect-tags="analyzer  "></span>
 - [Stereo Meter](/dsp/effects/stereo-meter/) (`StereoMeter`) — Passes audio through while exposing stereo side/mid samples, a polar envelope, correlation, left-right balance, and per-side peaks. <span data-effect-tags="analyzer  "></span>
+- [Tuning Meter](/dsp/effects/tuning-meter/) (`TuningMeter`) — Passes audio through while exposing the estimated A4 tuning frequency of a mix, cents offset, confidence, and tuning distribution. <span data-effect-tags="analyzer  "></span>
 
 ## Basics
 
@@ -70,6 +71,7 @@ Browse all 116 semantic types registered in the v1 binding catalog. The list rem
 - [5Band PEQ](/dsp/effects/five-band-peq/) (`FiveBandPEQ`) — Provides five configurable parametric equalizer bands. <span data-effect-tags="eq  "></span>
 - [Group Delay EQ](/dsp/effects/group-delay-eq/) (`GroupDelayEQ`) — Applies an externally prepared FIR response to adjust group delay. <span data-effect-tags="eq seeded asset"></span>
 - [Group Delay PEQ](/dsp/effects/group-delay-peq/) (`GroupDelayPEQ`) — Applies an externally prepared FIR response for five-band parametric group-delay adjustment. <span data-effect-tags="eq seeded asset"></span>
+- [Harmonic EQ](/dsp/effects/harmonic-eq/) (`HarmonicEQ`) — Adjusts the estimated fundamental and harmonic components of the input by harmonic order. <span data-effect-tags="eq  "></span>
 - [Headphone EQ](/dsp/effects/headphone-eq/) (`HeadphoneEQ`) — Applies an externally prepared FIR response that corrects a headphone toward a target curve. <span data-effect-tags="eq seeded asset"></span>
 - [Hi Pass Filter](/dsp/effects/hi-pass-filter/) (`HiPassFilter`) — Attenuates frequencies below a configurable cutoff. <span data-effect-tags="eq  "></span>
 - [Lo Pass Filter](/dsp/effects/lo-pass-filter/) (`LoPassFilter`) — Attenuates frequencies above a configurable cutoff. <span data-effect-tags="eq  "></span>
@@ -110,12 +112,13 @@ Browse all 116 semantic types registered in the v1 binding catalog. The list rem
 - [Doppler Distortion](/dsp/effects/doppler-distortion/) (`DopplerDistortion`) — Modulates delay to model pitch movement caused by changing distance. <span data-effect-tags="modulation  "></span>
 - [Frequency Shifter](/dsp/effects/frequency-shifter/) (`FrequencyShifter`) — Provides Frequency Shifter, Ring Modulator, or Barber-pole Frequency Shifter processing with analytic-signal translation or direct multiplication. <span data-effect-tags="modulation  "></span>
 - [Just Intonation](/dsp/effects/just-intonation/) (`JustIntonation`) — Retunes notes toward just intonation in the detected or selected key. <span data-effect-tags="modulation  "></span>
-- [Mode Swap](/dsp/effects/mode-swap/) (`ModeSwap`) — Converts major to the selected minor scale or minor to major while keeping the tonic. <span data-effect-tags="modulation  "></span>
+- [Mode Swap](/dsp/effects/mode-swap/) (`ModeSwap`) — Switches between major and minor or maps one seven-note scale to another while keeping the tonic. <span data-effect-tags="modulation  "></span>
 - [Phaser](/dsp/effects/phaser/) (`Phaser`) — Creates moving peaks and notches as a classic Phaser or Barber-pole Phaser with all-pass sweeps. <span data-effect-tags="modulation  "></span>
+- [Pitch Correction](/dsp/effects/pitch-correction/) (`PitchCorrection`) — Corrects the pitch of individual notes toward a selected scale. <span data-effect-tags="modulation  "></span>
 - [Pitch Shifter](/dsp/effects/pitch-shifter/) (`PitchShifter`) — Shifts pitch while retaining the input duration. <span data-effect-tags="modulation  "></span>
 - [Pitch Shifter HQ](/dsp/effects/pitch-shifter-hq/) (`PitchShifterHQ`) — Changes pitch in semitones and cents while preserving playback duration. <span data-effect-tags="modulation  "></span>
 - [Rotary Speaker](/dsp/effects/rotary-speaker/) (`RotarySpeaker`) — Creates rotary motion by varying the amplitudes of crossover-separated horn and drum paths and applying Doppler shifts. <span data-effect-tags="modulation  "></span>
-- [Swing](/dsp/effects/swing/) (`Swing`) — Moves offbeats earlier or later while preserving pitch. <span data-effect-tags="modulation  "></span>
+- [Swing](/dsp/effects/swing/) (`Swing`) — Adjusts swing strength and timing without changing pitch. <span data-effect-tags="modulation  "></span>
 - [Tremolo](/dsp/effects/tremolo/) (`Tremolo`) — Modulates amplitude periodically at a configurable rate and depth. <span data-effect-tags="modulation seeded "></span>
 - [Wow Flutter](/dsp/effects/wow-flutter/) (`WowFlutter`) — Applies slow and fast pitch variation associated with imperfect mechanical playback. <span data-effect-tags="modulation seeded "></span>
 
@@ -146,6 +149,7 @@ Browse all 116 semantic types registered in the v1 binding catalog. The list rem
 - [Bass Extender](/dsp/effects/bass-extender/) (`BassExtender`) — Generates low bass one octave below suitable low-frequency input content. <span data-effect-tags="saturation  "></span>
 - [Dynamic Saturation](/dsp/effects/dynamic-saturation/) (`DynamicSaturation`) — Applies saturation whose drive responds to the input level. <span data-effect-tags="saturation  "></span>
 - [Exciter](/dsp/effects/exciter/) (`Exciter`) — Generates controlled high-frequency harmonics to emphasize detail. <span data-effect-tags="saturation  "></span>
+- [F0 Saturation](/dsp/effects/f0-saturation/) (`F0Saturation`) — Saturates separately estimated notes to reduce intermodulation distortion between them. <span data-effect-tags="saturation  "></span>
 - [Hard Clipping](/dsp/effects/hard-clipping/) (`HardClipping`) — Limits waveform amplitude abruptly at a configurable threshold. <span data-effect-tags="saturation  "></span>
 - [Harmonic Distortion](/dsp/effects/harmonic-distortion/) (`HarmonicDistortion`) — Adds configurable harmonic components derived from the input. <span data-effect-tags="saturation  "></span>
 - [Multiband Saturation](/dsp/effects/multiband-saturation/) (`MultibandSaturation`) — Applies independent saturation to multiple frequency bands. <span data-effect-tags="saturation  "></span>

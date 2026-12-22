@@ -396,7 +396,8 @@ def pack_parameters(effect: Any) -> tuple[np.ndarray, int, str]:
     from ._generated_effects import _EFFECT_IMPLEMENTATION
 
     implementation = _EFFECT_IMPLEMENTATION[effect.effect_type]
-    packed = np.empty(int(implementation["floatCount"]), dtype=np.float32)
+    # App-only display switches have no public mapping and must stay off.
+    packed = np.zeros(int(implementation["floatCount"]), dtype=np.float32)
     for entry in implementation["packedParameters"]:
         value = effect.parameters[entry["publicName"]]
         values = value if entry["count"] != 1 else (value,)

@@ -110,7 +110,7 @@ export const midiPlaybackMethods = {
     }
   },
 
-  postMidiTransport(playing, position = this.getCurrentMidiTime(), { preparing = false, mode = 'reset', generation = null, timeline = this.midiTimeline, preservePresentation = false } = {}) {
+  postMidiTransport(playing, position = this.getCurrentMidiTime(), { preparing = false, mode = 'reset', generation = null, timeline = this.midiTimeline, preservePresentation = false, harmonySeek = false } = {}) {
     this.midiOutput?.stop();
     const context = this.audioPlayer.audioContext;
     const nextGeneration = generation ?? this.audioManager.nextMidiGeneration?.(this.midiGeneration) ?? (this.midiGeneration ?? 0) + 1;
@@ -218,6 +218,7 @@ export const midiPlaybackMethods = {
         delayFrames: playing ? Math.round(.02 * context.sampleRate) : 0,
         gain: this.playerMute ? 0 : this.playerVolume / 100,
         preserveRelease: this.midiNaturalTail === true, mode,
+        ...(harmonySeek && { harmonySeek: true }),
         ...(mode === 'resume' && { checkpoints: this.getMidiCheckpointForNode(node) }) });
     }
     return this.midiGeneration;
@@ -443,7 +444,7 @@ export const midiPlaybackMethods = {
     return true;
   },
 
-  startPreparedMidiTransport(position = this.midiPosition) {
+  startPreparedMidiTransport(position = this.midiPosition, { harmonySeek = false } = {}) {
     const context = this.audioPlayer.audioContext;
     this.midiPosition = position;
     this.midiSpeed = this.getCurrentState()?.playbackSpeed ?? 1;
@@ -454,7 +455,7 @@ export const midiPlaybackMethods = {
     const outputAnchor = (this.audioManager.getPresentationRenderSeconds?.() ?? contextTime) + delay;
     for (const node of this.getMidiWorklets()) node.port.postMessage({ type: 'midiStart',
       generation: this.midiGeneration, anchorFrame: Math.round(this.midiAnchorTime * context.sampleRate),
-      delayFrames: Math.round(delay * context.sampleRate) });
+      delayFrames: Math.round(delay * context.sampleRate), ...(harmonySeek && { harmonySeek: true }) });
     if (this.midiTimeline) {
       this.midiOutput ??= new MidiFileOutput({ getOutput: selectedMidiOutput,
         getClockOffset: now => this.getMidiOutputClockOffset(now) });
@@ -669,8 +670,8 @@ export const midiPlaybackMethods = {
       const preparation = this.prepareMidiTransport(position, current);
       commandGeneration = this.midiGeneration;
       if (!await preparation || !current()) return;
-      this.startPreparedMidiTransport();
-    } else this.postMidiTransport(false, position);
+      this.startPreparedMidiTransport(position, { harmonySeek: true });
+    } else this.postMidiTransport(false, position, { harmonySeek: true });
     this.updateState({ currentTrackPosition: position, isPaused: !playing, isStopped: false }, 'MIDI seek completed');
   },
 

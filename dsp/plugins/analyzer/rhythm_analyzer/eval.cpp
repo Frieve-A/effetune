@@ -111,7 +111,9 @@ int main(int argc, char **argv) {
     decoder->sink = {&writer, &Writer::decoderForward, &Writer::decoderAnalysis};
     float values[63];
     while (std::fread(values, sizeof(float), 63u, input.get()) == 63u) {
-      decoder->push(values[0], values + 2u);
+      // The activation-only format omits spectral flux. Use stream for full PCM evaluation.
+      constexpr float flux[5]{};
+      decoder->push(values[0], values + 2u, false, flux, values[1]);
       std::fprintf(output.get(),
                    "{\"kind\":\"tick\",\"tick\":%lld,\"period_ticks\":%.17g,\"confidence\":%.17g,"
                    "\"evidence\":%.17g,\"short\":%.17g,\"shown\":%s}\n",

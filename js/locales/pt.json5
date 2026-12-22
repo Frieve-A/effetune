@@ -1414,6 +1414,8 @@
   "visualizer.param.arrowAspect": "Proporção da ponta da seta",
   "visualizer.param.hubSize": "Tamanho da marca do pivô",
   "visualizer.param.showReadout": "Leitura numérica",
+  "visualizer.param.rf": "A4 de referência",
+  "visualizer.param.av": "Tempo de média",
   "visualizer.param.showChannel": "Título do canal",
   "visualizer.param.showMode": "Título do modo",
   "visualizer.param.showSigns": "Marcas − / +",
@@ -1767,6 +1769,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "Parte",
   "visualizer.param.lyricsVerse": "Verso",

@@ -73,6 +73,7 @@ class ValidationAndEffectsTests(unittest.TestCase):
         np.testing.assert_allclose(output[:, latency], source[:, 0], atol=1e-6, rtol=0)
 
     def test_mode_swap_pair_and_legacy_import(self) -> None:
+        defaults = {"conversion": "Swap", "fromScale": 0, "toScale": 14}
         for channel, expected, enabled in (
             (None, "stereo", True), ("34", "34", True),
             ("A", "all", False), ("L", "left", False),
@@ -88,14 +89,14 @@ class ValidationAndEffectsTests(unittest.TestCase):
                 self.assertEqual(entry["channel"], expected)
                 self.assertEqual(entry["enabled"], enabled)
                 self.assertEqual(entry["parameters"], {
-                    "inputMode": "Minor", "key": "F#", "minorScale": "Natural",
+                    "inputMode": "Minor", "key": "F#", "minorScale": "Natural", **defaults,
                 })
 
         updated, _ = effetune.import_legacy_preset({
             "plugins": [{"nm": "Mode Swap", "im": "Major", "ky": "F#", "ms": "Melodic", "ch": "34"}],
         })
         self.assertEqual(updated["chain"][0]["parameters"], {
-            "inputMode": "Major", "key": "F#", "minorScale": "Melodic",
+            "inputMode": "Major", "key": "F#", "minorScale": "Melodic", **defaults,
         })
         chain = effetune.Chain([
             effetune.ModeSwap(input_mode="Major", key="F#", minor_scale="Melodic", channel="34"),
@@ -112,6 +113,132 @@ class ValidationAndEffectsTests(unittest.TestCase):
         ):
             with self.subTest(sample_rate=sample_rate), chain.stream(sample_rate, channels=4) as stream:
                 self.assertEqual(stream.latency_samples, latency)
+
+    def test_mode_swap_scales_chain_events_and_graph_reconstruction(self) -> None:
+        preset, _ = effetune.import_legacy_preset({
+            "pipeline": [{"id": "mode", "name": "Mode Swap", "parameters": {"cv": "Scales", "fs": 10, "ts": 6}}],
+        })
+        effect = effetune.ModeSwap(id="mode", conversion="Scales", from_scale=10, to_scale=6, channel="stereo")
+        self.assertEqual(preset, effetune.Chain([effect]).to_dict())
+        restored = effetune.Chain.from_preset(json.dumps(preset))
+        graph = effetune.Graph.from_chain(restored)
+        self.assertEqual(graph.to_chain().to_dict(), preset)
+        with self.assertRaises(effetune.ValidationError):
+            effetune.ModeSwap(to_scale=48)
+
+        entry = preset["chain"][0]
+        tone = (0.25 * np.sin(2 * np.pi * 440 * np.arange(24000) / 48000)).astype(np.float32)
+        source = np.stack([tone, tone])
+        with effetune.Chain([effetune.ModeSwap(id="mode", channel="stereo")]).stream(48000, channels=2) as stream:
+            actual = stream.process(source, events=[{
+                "frame": 0, "effectId": entry["id"], "parameters": entry["parameters"],
+            }])
+        with graph.stream(48000, channels=2) as stream:
+            with self.assertRaises(effetune.ValidationError) as raised:
+                stream.set_param(entry["id"], "toScale", 47)
+            self.assertEqual(raised.exception.code, "GRAPH_RECONFIGURATION_REQUIRED")
+            np.testing.assert_allclose(actual, stream.process(source), rtol=0, atol=1e-6)
+
+    def test_harmonic_eq_pair_and_legacy_import(self) -> None:
+        previous_gains = [-6, -3.5, -3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3, 6]
+        limits = [-18 if order % 2 == 0 else 18 for order in range(16)]
+        for gains in (previous_gains, limits, [-gain for gain in limits]):
+            parameters = {f"g{index}": gain for index, gain in enumerate(gains)}
+            self.assertEqual(effetune.HarmonicEQ(harmonic_gain=gains).parameters, {"harmonicGain": tuple(gains)})
+            for channel, expected, enabled in (
+                (None, "stereo", True), ("34", "34", True),
+                ("A", "all", False), ("L", "left", False),
+            ):
+                with self.subTest(channel=channel, gains=gains):
+                    document, _ = effetune.import_legacy_preset({
+                        "pipeline": [{
+                            "name": "Harmonic EQ", "channel": channel,
+                            "parameters": parameters,
+                        }],
+                    })
+                    entry = document["chain"][0]
+                    self.assertEqual(entry["channel"], expected)
+                    self.assertEqual(entry["enabled"], enabled)
+                    self.assertEqual(entry["parameters"], {"harmonicGain": gains})
+                    self.assertEqual(effetune.Chain.from_preset(json.dumps(document)).to_dict(), document)
+
+        with self.assertRaises(effetune.ValidationError):
+            effetune.HarmonicEQ(harmonic_gain=[0])
+        for gain in (-18.1, 18.1):
+            with self.assertRaises(effetune.ValidationError):
+                effetune.HarmonicEQ(harmonic_gain=[0] * 15 + [gain])
+        chain = effetune.Chain([effetune.HarmonicEQ(channel="34")])
+        with self.assertRaises(effetune.ValidationError):
+            chain.stream(50_000, channels=4)
+        with self.assertRaises(effetune.ValidationError):
+            effetune.Chain([effetune.HarmonicEQ()]).stream(48_000, channels=4)
+        with self.assertRaises(effetune.ValidationError):
+            effetune.Chain([effetune.HarmonicEQ(channel="left")]).stream(48_000, channels=2)
+        for sample_rate, latency in (
+            (44_100, 4800), (48_000, 4800), (88_200, 9726), (96_000, 9726),
+            (176_400, 19578), (192_000, 19578), (352_800, 39282), (384_000, 39282),
+        ):
+            with self.subTest(sample_rate=sample_rate), chain.stream(sample_rate, channels=4) as stream:
+                self.assertEqual(stream.latency_samples, latency)
+                if sample_rate == 96_000:
+                    source = np.zeros((4, latency + 64), dtype=np.float32)
+                    source[:, 0] = [0.25, -0.25, 0.125, -0.125]
+                    output = stream.process(source)
+                    np.testing.assert_array_equal(np.argmax(np.abs(output), axis=1), [latency] * 4)
+                    np.testing.assert_allclose(output[:, latency], source[:, 0], atol=1e-6, rtol=0)
+        for channels in (1, 2):
+            with effetune.Chain([effetune.HarmonicEQ()]).stream(48_000, channels=channels) as stream:
+                self.assertEqual(stream.latency_samples, 4800)
+
+    def test_f0_saturation_pair_and_legacy_import(self) -> None:
+        for channel, expected, enabled in (
+            (None, "stereo", True), ("34", "34", True),
+            ("A", "all", False), ("L", "left", False),
+        ):
+            with self.subTest(channel=channel):
+                document, _ = effetune.import_legacy_preset({
+                    "pipeline": [{
+                        "name": "F0 Saturation", "channel": channel,
+                        "parameters": {"dr": 64, "bs": 0.15, "mx": 75},
+                    }],
+                })
+                entry = document["chain"][0]
+                self.assertEqual(entry["channel"], expected)
+                self.assertEqual(entry["enabled"], enabled)
+                self.assertEqual(entry["parameters"], {"drive": 64, "bias": 0.15, "mix": 75})
+                self.assertEqual(effetune.Chain.from_preset(json.dumps(document)).to_dict(), document)
+
+        self.assertEqual(
+            effetune.F0Saturation(drive=64, bias=0.15, mix=75).parameters,
+            {"drive": 64, "bias": 0.15, "mix": 75},
+        )
+        with self.assertRaises(effetune.ValidationError):
+            effetune.F0Saturation(drive=64.1)
+        for bias in (-0.31, 0.31):
+            with self.assertRaises(effetune.ValidationError):
+                effetune.F0Saturation(bias=bias)
+        chain = effetune.Chain([effetune.F0Saturation(channel="34", bias=0.3, mix=0)])
+        with self.assertRaises(effetune.ValidationError):
+            chain.stream(50_000, channels=4)
+        with self.assertRaises(effetune.ValidationError):
+            effetune.Chain([effetune.F0Saturation()]).stream(48_000, channels=4)
+        with self.assertRaises(effetune.ValidationError):
+            effetune.Chain([effetune.F0Saturation(channel="left")]).stream(48_000, channels=2)
+        for sample_rate, latency in (
+            (44_100, 9925), (48_000, 10526), (88_200, 19976), (96_000, 21178),
+            (176_400, 40078), (192_000, 42482), (352_800, 80282), (384_000, 85090),
+        ):
+            with self.subTest(sample_rate=sample_rate), chain.stream(sample_rate, channels=4) as stream:
+                self.assertEqual(stream.latency_samples, latency)
+                if sample_rate == 96_000:
+                    source = np.zeros((4, latency + 64), dtype=np.float32)
+                    source[:, 0] = [0.25, -0.25, 0.125, -0.125]
+                    output = stream.process(source)
+                    np.testing.assert_array_equal(np.argmax(np.abs(output), axis=1), [latency] * 4)
+                    np.testing.assert_allclose(output[:, latency], source[:, 0], atol=1e-6, rtol=0)
+        for channels in (1, 2):
+            with effetune.Chain([effetune.F0Saturation(mix=0)]).stream(48_000, channels=channels) as stream:
+                self.assertEqual(stream.latency_samples, 10526)
 
     def test_generated_catalog_imports_and_constructs_all_approved_classes(self) -> None:
         self.assertEqual(len(EFFECT_CLASSES), len(EFFECT_METADATA["effects"]))
@@ -167,6 +294,13 @@ class ValidationAndEffectsTests(unittest.TestCase):
             effetune.FiveBandPEQ(gains=(0, 0))
         with self.assertRaises(effetune.ValidationError):
             effetune.HardClipping(mode="unknown")
+
+    def test_note_spectrogram_keeps_app_display_options_private_and_off(self) -> None:
+        effect = effetune.NoteSpectrogram(timbre_enabled=True, chord_key_enabled=True)
+        packed, _, _ = pack_parameters(effect)
+        np.testing.assert_array_equal(packed, [28, 91, 1, 1, 0, 0])
+        for name in ("pitchDisplay", "highPrecision"):
+            self.assertNotIn(name, effect.parameters)
 
     def test_analyzer_midi_ranges_are_canonicalized_for_processing(self) -> None:
         supplied = {"minimumMidi": 91, "maximumMidi": 28}

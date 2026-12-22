@@ -371,7 +371,8 @@ bool acceptFileControl(FileFifo &fifo, const JsonValue &message) {
         fifo.start({generation, track, next ? 0 : frameIndex(message, "startFrame"),
                     readNumber(message, "sampleRate", 0), readNumber(message, "channelCount", 0),
                     static_cast<float>(message.GetNumber("gain").value_or(1.)),
-                    message.GetBool("fadeIn").value_or(false)},
+                    message.GetBool("fadeIn").value_or(false),
+                    !next && message.GetBool("harmonySeek").value_or(false)},
                    next);
     if (next && !accepted) {
       sendFileNextResult(generation, track, false);

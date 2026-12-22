@@ -2026,6 +2026,143 @@ test('FIR plugin replacements use the shared replacement handshake', async () =>
   }
 });
 
+test('Speaker Virtualizer replacement survives channel-width bypass after an active asset', async () => {
+  const type = 'SpeakerVirtualizerPlugin';
+  const binding = createBinding({ assetState: 3, capabilities: {
+    abiVersion: 1, simd: false,
+    kernels: [{ name: type, hash: 0x1234, byteCapacity: 0, assetCapacity: 4096, kernelIndex: 0 }]
+  } });
+  const harness = await createWorkletHarness({ binding });
+  const { processor, posts, send } = harness;
+  const config = (channel, minimumChannelCount) => roomEqPluginConfig({
+    type, channel, wasmParams: Float32Array.of(1, 0), wasmParamsHash: 0x1234,
+    executionCapabilities: { requiresWasm: true, supportedSampleRates: [48000],
+      supportedChannelModes: [channel === 'A' ? 'all' : 'stereo-pair'], minimumChannelCount }
+  });
+  const asset = (operationRevision, processingChannels) => send({
+    type: 'setPluginAsset', pluginId: 7, slot: 0, formatTag: 1,
+    headBlock: 128, rateDivider: 1, pathCount: 0, inputCount: 0,
+    processingChannels, footprintBytes: 1024, operationRevision, payload: assetPayload(operationRevision)
+  });
+  const cacheRevision = () => processor.dspAssetCache.get(7).get(0).operationRevision;
+  const latestStatus = () => messagesOf(posts, 'assetState').at(-1).message;
+  await send({ type: 'updatePlugins', plugins: [config(null, 2)], masterBypass: false });
+  await send({ type: 'dspEnableTypes', types: [type] });
+  await send({ type: 'dspModule', module: {} });
+  await asset(1, 2);
+  assert.equal(latestStatus().state & 255, 3);
+
+  await send({ type: 'updatePlugin', plugin: config('A', 6) });
+  assert.equal(processor.wasmInstances.has(7), false);
+  assert.equal(messagesOf(posts, 'dspExecutionState').at(-1).message.reason, 'unsupportedChannelMode');
+  await asset(2, 6);
+  assert.equal(cacheRevision(), 2);
+  assert.equal(latestStatus().state & 255, 1);
+  await send({ type: 'updateAudioConfig', outputChannels: 6 });
+  assert.equal(latestStatus().state & 255, 3);
+  assert.equal(latestStatus().operationRevision, 2);
+
+  // An already deferred replacement also becomes pending when its processing instance disappears.
+  await asset(3, 6);
+  assert.equal(processor.dspDeferredAssetStages.get('7:0').candidate.operationRevision, 3);
+  await send({ type: 'updateAudioConfig', outputChannels: 2 });
+  assert.equal(processor.wasmInstances.has(7), false);
+  assert.equal(cacheRevision(), 3);
+  assert.equal(latestStatus().state & 255, 1);
+  assert.equal(processor.dspDeferredAssetStages.has('7:0'), false);
+  await asset(4, 6);
+  await send({ type: 'updateAudioConfig', outputChannels: 6 });
+  assert.equal(cacheRevision(), 4);
+  assert.equal(latestStatus().operationRevision, 4);
+  assert.equal(latestStatus().state & 255, 3);
+
+  // Runtime fallback also removes the live instance. A later candidate must supersede its deferred replacement.
+  await asset(5, 6);
+  assert.equal(processor.dspDeferredAssetStages.get('7:0').candidate.operationRevision, 5);
+  processor.runtimeFallback(processor.plugins.find(plugin => plugin.id === 7), 'test runtime failure');
+  assert.equal(processor.wasmInstances.has(7), false);
+  await asset(6, 6);
+  assert.equal(cacheRevision(), 6);
+  assert.equal(latestStatus().state & 255, 1);
+  assert.equal(processor.dspDeferredAssetStages.has('7:0'), false);
+  await send({ type: 'updatePlugin', plugin: config('A', 6) });
+  assert.equal(latestStatus().operationRevision, 6);
+  assert.equal(latestStatus().state & 255, 3);
+
+  await asset(7, 6);
+  processor.runtimeFallback(processor.plugins.find(plugin => plugin.id === 7), 'test runtime failure again');
+  processBlock(processor, 0, 6);
+  assert.equal(cacheRevision(), 7);
+  assert.equal(latestStatus().state & 255, 1);
+  assert.equal(processor.dspDeferredAssetStages.has('7:0'), false);
+  await send({ type: 'updatePlugin', plugin: config('A', 6) });
+  assert.equal(latestStatus().operationRevision, 7);
+  assert.equal(latestStatus().state & 255, 3);
+  assert.deepEqual(messagesOf(posts, 'assetLoadRejected'), []);
+});
+
+test('Speaker Virtualizer activates a queued real WASM matrix when the bus width increases at the same rate', async () => {
+  const { buildIrAssetPayload, IR_ASSET_TOPOLOGY, packSpeakerVirtualizerAsset } = await import('../../js/ir-library/ir-asset-payload.js');
+  const type = 'SpeakerVirtualizerPlugin';
+  const packer = DSP_PARAM_PACKERS.get(type);
+  const wasm = await fs.readFile(path.join(repoRoot, 'plugins/dsp/effetune-dsp.simd.wasm'));
+  const binding = await instantiateDspBinding(wasm);
+  const harness = await createWorkletHarness({ binding });
+  const { processor, posts, send } = harness;
+  const config = (channel, lc) => {
+    const parameters = { enabled: true, lt: '128', fd: 160, st: 100, og: 0, lc,
+      li: lc === 2 ? -1 : 3, lm: lc === 2 ? 1 : 17, cm: lc === 2 ? 0 : 4, lf: 1, lg: 0 };
+    return pluginConfig({ type, channel, parameters, wasmParams: packer.pack(parameters), wasmParamsHash: packer.hash,
+      executionCapabilities: { requiresWasm: true, supportedSampleRates: [48000],
+        supportedChannelModes: [channel === 'A' ? 'all' : 'stereo-pair'], minimumChannelCount: lc } });
+  };
+  const responses = count => Array.from({ length: count }, () => {
+    const response = new Float32Array(1024);
+    response[160] = 0.25;
+    return response;
+  });
+  const stereo = buildIrAssetPayload({ channels: responses(4), sampleRate: 48000, topology: IR_ASSET_TOPOLOGY.trueStereo });
+  const paths = [0, 1, 2, 4, 5].flatMap((inputSlot, index) => [0, 1].map(outputSlot => ({
+    inputSlot, outputSlot, irChannel: outputSlot * 5 + index
+  })));
+  const matrix = packSpeakerVirtualizerAsset(buildIrAssetPayload({ channels: responses(10), sampleRate: 48000,
+    topology: IR_ASSET_TOPOLOGY.matrix, paths }));
+  const asset = (operationRevision, processingChannels, payload) => send({
+    type: 'setPluginAsset', pluginId: 7, slot: 0, formatTag: 1, headBlock: 128,
+    rateDivider: 1, pathCount: 0, inputCount: 0, processingChannels,
+    footprintBytes: 8 * 1024 * 1024, operationRevision, payload
+  });
+  const waitActive = (operationRevision, width) => {
+    for (let n = 0; n < 128; n++) {
+      processBlock(processor, 0, width);
+      const status = messagesOf(posts, 'assetState').at(-1)?.message;
+      if (status?.operationRevision === operationRevision && (status.state & 255) === 3) return;
+    }
+    assert.fail(`Asset revision ${operationRevision} did not activate`);
+  };
+  try {
+    await send({ type: 'updatePlugins', plugins: [config(null, 2)], masterBypass: false });
+    await send({ type: 'dspEnableTypes', types: [type] });
+    await send({ type: 'dspModule', module: {} });
+    await asset(1, 2, stereo);
+    waitActive(1, 2);
+    await send({ type: 'updatePlugin', plugin: config('A', 6) });
+    assert.equal(processor.wasmInstances.has(7), false);
+    await asset(2, 6, matrix);
+    assert.equal(messagesOf(posts, 'assetState').at(-1).message.state & 255, 1);
+    await send({ type: 'updateAudioConfig', outputChannels: 6, sampleRate: 48000 });
+    waitActive(2, 6);
+    let output;
+    for (let n = 0; n < 16; n++) output = processBlock(processor, 0.1, 6);
+    assert.ok(output[0].every(value => value > 0.05));
+    assert.ok(output[1].every(value => value > 0.05));
+    assert.ok(output.slice(2).every(channel => channel.every(value => Math.abs(value) < 1e-6)));
+    assert.deepEqual(messagesOf(posts, 'assetLoadRejected'), []);
+  } finally {
+    processor.disableDspEngine();
+  }
+});
+
 test('deferred Room EQ replacements reserve aggregate budget until staged or cleared', async () => {
   const binding = createBinding({
     assetState: 3,
@@ -5193,7 +5330,8 @@ test('background display DSP bypass keeps normal WASM active and leaves the nati
     'RhythmAnalyzerPlugin',
     'SpectrogramPlugin',
     'SpectrumAnalyzerPlugin',
-    'StereoMeterPlugin'
+    'StereoMeterPlugin',
+    'TuningMeterPlugin'
   ];
   assert.deepEqual(
     analyzerTypes.map(type => harness.processor.isDisplayDspExecutionBypassed({ type })),
@@ -6649,6 +6787,20 @@ test('Swing processes six rates and passes unsupported audio through unchanged',
     } else {
       assert.equal(status.state, 'active');
       assert.equal(harness.processor.dspPipelineLatencySamples, sampleRate * 280 / 1000);
+      if (sampleRate === 48000) {
+        for (let i = 0; i < 32; i++) processBlock(harness.processor, 0.25);
+        const readings = [];
+        for (const { message } of messagesOf(harness.posts, 'dspTelemetry')) {
+          parseTelemetryPacket(message.packet, message.bytes, ({ tapId, frameType, payload }) => {
+            if (frameType !== TelemetryFrameType.TAP_SWING) return;
+            assert.equal(tapId, swing.id);
+            assert.equal(payload.getUint32(0, true), sampleRate);
+            assert.equal(payload.getUint32(4, true), 13440);
+            readings.push(payload.getFloat32(8, true));
+          });
+        }
+        assert.ok(readings.length && readings.every(value => value === 0));
+      }
     }
   }
 });
@@ -6725,6 +6877,15 @@ test('worklet preserves routing for declaratively unsupported execution modes', 
       expectedOutput: [0.5, 0.5]
     },
     {
+      name: '96 kHz all channels with insufficient layout width',
+      sampleRate: 96000,
+      channel: 'A',
+      executionCapabilities: { ...TEST_STEREO_PAIR_WASM_CAPABILITIES,
+        supportedChannelModes: ['all'], minimumChannelCount: 6 },
+      reason: 'unsupportedChannelMode',
+      expectedOutput: [0.5, 0.5]
+    },
+    {
       name: '96 kHz mono stereo target on different buses',
       sampleRate: 96000,
       outputChannels: 1,
@@ -6783,7 +6944,8 @@ test('worklet preserves routing for declaratively unsupported execution modes', 
         type: 'StereoPairWasmTestPlugin',
         inputBus: 1,
         outputBus: 0,
-        channel: testCase.channel
+        channel: testCase.channel,
+        ...(testCase.executionCapabilities && { executionCapabilities: testCase.executionCapabilities })
       });
       const latestState = () => {
         const latest = messagesOf(harness.posts, 'dspExecutionState')
@@ -8484,7 +8646,50 @@ test('skipped Rhythm instances consume finite boundaries and restore fused workl
   }
 });
 
-async function checkAutomaticKeyBoundary(type, parameters, expectedLatency) {
+test('F0 Saturation splits each WASM instance at its delayed input boundary', async () => {
+  const type = 'F0SaturationPlugin';
+  const binding = await instantiateDspBinding(await fs.readFile(path.join(repoRoot,
+    'plugins/dsp/effetune-dsp.simd.wasm')));
+  const h = await createWorkletHarness({ binding, sampleRate: 48000 });
+  const packer = DSP_PARAM_PACKERS.get(type);
+  const plugins = [1, 2].map(id => pluginConfig({ id, type, channel: null,
+    wasmParams: packer.pack({ dr: 4, mx: 0 }), wasmParamsHash: packer.hash }));
+  const processedUntil = new Map();
+  const notifications = [];
+  const runInstance = binding.instanceProcess.bind(binding);
+  binding.instanceProcess = (id, ptr, channels, frames, time) => {
+    processedUntil.set(id, Math.round(time * 48000) + frames);
+    return runInstance(id, ptr, channels, frames, time);
+  };
+  const notify = binding.streamBoundaryInstance.bind(binding);
+  binding.streamBoundaryInstance = id => {
+    notifications.push([id, processedUntil.get(id)]);
+    return notify(id);
+  };
+  try {
+    await h.send({ type: 'updatePlugins', plugins, masterBypass: false });
+    await h.send({ type: 'dspEnableTypes', types: [type] });
+    await h.send({ type: 'dspModule', module: {} });
+    const boundary = 128 + 19;
+    const latency = 10526;
+    await h.send({ type: 'streamBoundary', frame: boundary });
+    const output = new Float32Array(170 * 128);
+    for (let frame = 0; frame < output.length; frame += 128) {
+      h.setContextFrame(frame);
+      const input = new Float32Array(128);
+      if (frame === 128) input.set([0.25, -0.5], boundary - frame - 1);
+      const rendered = [output.subarray(frame, frame + 128), new Float32Array(128)];
+      h.processor.process([[input, input]], [rendered], {});
+    }
+    const [first, second] = plugins.map(plugin => h.processor.wasmInstances.get(plugin.id).id);
+    assert.deepEqual(notifications, [[first, boundary], [second, boundary + latency]]);
+    assert.equal(h.processor.streamBoundaries.length, 0);
+    const at = boundary + 2 * latency;
+    assert.deepEqual([...output.slice(at - 1, at + 1)], [0.25, -0.5]);
+  } finally { binding.close(); }
+});
+
+async function checkAutomaticKeyBoundary(type, parameters, expectedLatency, detuning = 0) {
   const sampleRate = 96000;
   const block = 128;
   const trackBoundary = 1024 * block;
@@ -8498,7 +8703,7 @@ async function checkAutomaticKeyBoundary(type, parameters, expectedLatency) {
     executionCapabilities: { requiresWasm: true, supportedSampleRates: [96000],
       supportedChannelModes: ['mono', 'stereo-pair'] } });
   const renderTrack = (frame, notes) => notes.reduce((value, note, index) => {
-    const phase = 2 * Math.PI * 440 * 2 ** ((note - 69) / 12) * frame / sampleRate;
+    const phase = 2 * Math.PI * 440 * 2 ** ((note - 69) / 12 + detuning / 1200) * frame / sampleRate;
     return value + (0.07 + 0.02 * (index % 2)) * (Math.sin(phase) + 0.2 * Math.sin(phase * 2));
   }, 0);
   const dry = Float32Array.from({ length: frames }, (_, frame) => frame < trackBoundary
@@ -8555,6 +8760,9 @@ async function checkAutomaticKeyBoundary(type, parameters, expectedLatency) {
 
 test('96 kHz Mode Swap restarts Auto on a worklet track boundary and preserves the delayed previous audio', () =>
   checkAutomaticKeyBoundary('ModeSwapPlugin', { enabled: true, im: 'Auto', ky: 'C' }, 22654));
+
+test('96 kHz Pitch Correction restarts Auto on a worklet track boundary and preserves the delayed previous audio', () =>
+  checkAutomaticKeyBoundary('PitchCorrectionPlugin', { enabled: true, am: 100, sp: 0, sc: 'Auto' }, 22654, 30));
 
 test('96 kHz Just Intonation restarts Auto on a worklet track boundary and preserves the delayed previous audio', () =>
   checkAutomaticKeyBoundary('JustIntonationPlugin', { enabled: true, md: 'Auto', ky: 'G' }, 11956));
@@ -8687,28 +8895,31 @@ test('finite Rhythm endpoints split real worklet audio exactly before EOF and th
   }
 });
 
-test('Visualizer Rhythm display mode updates preserve the instance and its beat tracker', async () => {
+for (const [type, initial, updated] of [
+  ['RhythmAnalyzerPlugin', [40, 240, 0, 0], [40, 240, 0, 1]],
+  ['NoteSpectrogramPlugin', [28, 91, 0, 1, 0, 0], [28, 91, 0, 1, 1, 1]]
+]) test(`Visualizer ${type} display mode updates preserve the tracker`, async () => {
   const binding = createBinding({ capabilities: { abiVersion: 1, simd: false, kernels: [
-    { name: 'RhythmAnalyzerPlugin', hash: 42, byteCapacity: 0, kernelIndex: 0 }
+    { name: type, hash: 42, byteCapacity: 0, kernelIndex: 0 }
   ] } });
   const h = await createWorkletHarness({ binding });
   const tapId = 0xf0000000;
-  const source = { tapId, type: 'RhythmAnalyzerPlugin', paramsHash: 42, channel: null, gain: 1 };
+  const source = { tapId, type, paramsHash: 42, channel: null, gain: 1 };
   await h.send({ type: 'setVisualizerSources', sources: [
-    { ...source, params: Float32Array.of(40, 240, 0, 0) }
+    { ...source, params: Float32Array.from(initial) }
   ] });
-  await h.send({ type: 'dspEnableTypes', types: ['RhythmAnalyzerPlugin'] });
+  await h.send({ type: 'dspEnableTypes', types: [type] });
   await h.send({ type: 'dspModule', module: {} });
   const instance = h.processor.visualizerInstances.get(tapId);
   assert.ok(instance);
   await h.send({ type: 'setVisualizerSources', sources: [
-    { ...source, params: Float32Array.of(40, 240, 0, 1) }
+    { ...source, params: Float32Array.from(updated) }
   ] });
   assert.equal(h.processor.visualizerInstances.get(tapId).id, instance.id);
-  assert.equal(h.processor.visualizerInstances.get(tapId).params[3], 1);
+  assert.deepEqual(Array.from(h.processor.visualizerInstances.get(tapId).params), updated);
   assert.equal(binding.calls.filter(call => call[0] === 'destroyInstance').length, 0);
   await h.send({ type: 'setVisualizerSources', sources: [
-    { ...source, params: Float32Array.of(50, 240, 0, 1) }
+    { ...source, params: Float32Array.of(50, ...updated.slice(1)) }
   ] });
   assert.notEqual(h.processor.visualizerInstances.get(tapId).id, instance.id);
 });
@@ -8719,7 +8930,7 @@ test('Rhythm EOF retries telemetry backpressure without completing or spinning o
   let writes = 0;
   let reads = 0;
   processor.plugins = [{ id: 7, type: 'RhythmAnalyzerPlugin' }];
-  const entry = { id: 17 };
+  const entry = { id: 17, type: 'RhythmAnalyzerPlugin' };
   processor.wasmInstances.set(7, entry);
   processor.dspBinding = {
     streamBoundaryInstance() { return ++writes < 3 ? -3 : 0; },
@@ -8728,12 +8939,12 @@ test('Rhythm EOF retries telemetry backpressure without completing or spinning o
   processor.pumpDspTelemetry = () => reads++;
   h.setContextFrame(1024);
   await h.send({ type: 'streamBoundary', frame: 1024 });
-  assert.equal(processor.processRhythmStreamBlock(7, entry, 0, 2, 128, 1024 / 48000, 0), -2);
+  assert.equal(processor.processExactStreamBlock(7, entry, 0, 2, 128, 1024 / 48000, 0), -2);
   assert.equal(writes, 2, 'one retry per quantum keeps the audio thread bounded');
   assert.equal(reads, 1);
   assert.equal(processor.streamBoundaries.length, 1);
   assert.equal(processor.streamBoundaries[0].done.has(7), false);
-  assert.equal(processor.processRhythmStreamBlock(7, entry, 0, 2, 128, 1024 / 48000, 0), 0);
+  assert.equal(processor.processExactStreamBlock(7, entry, 0, 2, 128, 1024 / 48000, 0), 0);
   processor.applyStreamBoundaries(128);
   assert.equal(writes, 3);
   assert.equal(processor.streamBoundaries.length, 0);
@@ -8847,8 +9058,8 @@ test('a stream boundary delivers Rhythm EOF and only resets the Note Spectrogram
     instanceProcessSpan: () => 0,
     instanceProcess: () => 0
   };
-  processor.wasmInstances.set(1, { id: 1 });
-  processor.wasmInstances.set(3, { id: 3 });
+  processor.wasmInstances.set(1, { id: 1, type: 'RhythmAnalyzerPlugin' });
+  processor.wasmInstances.set(3, { id: 3, type: 'RhythmAnalyzerPlugin' });
   processor.wasmInstances.set(4, { id: 14 });
   processor.plugins = [
     { id: 1, type: 'RhythmAnalyzerPlugin' },
@@ -8866,10 +9077,10 @@ test('a stream boundary delivers Rhythm EOF and only resets the Note Spectrogram
     harness.setContextFrame(frame);
     processor.applyStreamBoundaries(128);
     for (const id of [1, 3]) {
-      processor.processRhythmStreamBlock(id, processor.wasmInstances.get(id), 0, 2, 128,
+      processor.processExactStreamBlock(id, processor.wasmInstances.get(id), 0, 2, 128,
         frame / 48000, processor.dspLatencyPlan.tapPositions[id].input);
     }
-    processor.processRhythmStreamBlock(0xf0000001, processor.visualizerInstances.get(0xf0000001),
+    processor.processExactStreamBlock(0xf0000001, processor.visualizerInstances.get(0xf0000001),
       0, 2, 128, frame / 48000, 500);
   };
 
@@ -8902,6 +9113,22 @@ test('a stream boundary delivers Rhythm EOF and only resets the Note Spectrogram
   assert.deepEqual(resets, [1, 14, 15, 3, 9], 'the next reservation keeps the delayed resets of a reached boundary');
   at(6784);
   assert.deepEqual([...processor.streamBoundaries.map(boundary => boundary.frame)], [9000]);
+
+  resets.length = 0;
+  processor.wasmInstances.set(5, { id: 16, type: 'ModeSwapPlugin' });
+  processor.wasmInstances.set(6, { id: 17, type: 'JustIntonationPlugin' });
+  processor.wasmInstances.set(7, { id: 18, type: 'PitchCorrectionPlugin' });
+  processor.plugins.push({ id: 5, type: 'ModeSwapPlugin' }, { id: 6, type: 'JustIntonationPlugin' },
+    { id: 7, type: 'PitchCorrectionPlugin' });
+  await harness.send({ type: 'streamBoundary', harmonyFrame: 7000 });
+  at(7040);
+  assert.deepEqual(resets, [16, 17, 18]);
+  at(7296);
+  assert.deepEqual(resets, [16, 17, 18, 14]);
+  at(7552);
+  assert.deepEqual(resets, [16, 17, 18, 14, 15], 'Seek resets only the harmony consumers at their input latencies');
+  assert.deepEqual([...processor.streamBoundaries.map(boundary => boundary.frame)], [9000],
+    'Seek does not cancel the reserved next-track boundary');
 });
 
 
@@ -8921,6 +9148,82 @@ test('MIDI song clock ends once without an SFZ instance or a live WASM engine an
   await send({ type: 'midiTransport', generation: 1, playing: true, position: 0 });
   assert.equal(processor.midiScheduler.generation, 2);
   assert.equal(processor.midiScheduler.playing, false);
+});
+
+test('MIDI seek reserves harmony at the accepted render anchor and ignores canceled generations', async () => {
+  const harness = await createWorkletHarness();
+  const { processor, send } = harness;
+  const input = [new Float32Array(128), new Float32Array(128)];
+  const output = [new Float32Array(128), new Float32Array(128)];
+  const reservations = [];
+  const originalReserve = processor.reserveStreamBoundary.bind(processor);
+  processor.reserveStreamBoundary = (kind, frame) => {
+    reservations.push({ kind, frame });
+    originalReserve(kind, frame);
+  };
+  const render = frame => {
+    harness.setContextFrame(frame);
+    processor.process([input], [output], {});
+  };
+  const configure = (generation, harmonySeek = false) => send({ type: 'midiTransport',
+    timeline: { duration: 10, events: [] }, generation, playing: false, position: 1,
+    delayFrames: 0, harmonySeek });
+  const start = (generation, harmonySeek = true) => send({ type: 'midiStart', generation,
+    delayFrames: 192, anchorFrame: 40, harmonySeek });
+
+  processor.currentFrame = 512;
+  await configure(1);
+  await start(1);
+  assert.equal(processor.midiScheduler.anchorFrame, 704);
+  render(5000);
+  assert.deepEqual(reservations, [], 'the accepted start is still in the future');
+  render(8000);
+  assert.deepEqual(reservations, [{ kind: 'harmony', frame: 8064 }],
+    'a delayed command is mapped from the scheduler clock in the quantum containing its anchor');
+
+  await configure(2);
+  await start(1);
+  render(8128);
+  assert.equal(reservations.length, 1, 'a rejected generation cannot schedule harmony');
+  await start(2);
+  await configure(3);
+  render(8256);
+  render(8384);
+  assert.equal(reservations.length, 1, 'a replacement transport before the accepted start cancels it');
+
+  await start(3, false);
+  render(8512);
+  render(8640);
+  assert.equal(reservations.length, 1, 'normal playback start does not reset harmony');
+  await configure(4, true);
+  assert.equal(reservations.length, 2, 'a successful paused seek resets harmony once');
+  await configure(3, true);
+  assert.equal(reservations.length, 2, 'a rejected paused seek has no effect');
+  await start(4, false);
+  render(8768);
+  render(8896);
+  assert.equal(reservations.length, 2, 'ordinary playback after a paused seek adds no reset');
+
+  await configure(5);
+  await start(5);
+  await send({ type: 'midiSpeed', speed: 2 });
+  render(9024);
+  assert.deepEqual(reservations.at(-1), { kind: 'harmony', frame: 9024 },
+    'an accepted speed change re-anchors a pending seek at the actual render start');
+
+  await configure(6);
+  await start(6);
+  await send({ type: 'midiPause', generation: 7, delayFrames: 320 });
+  render(9152);
+  render(9280);
+  assert.deepEqual(reservations.at(-1), { kind: 'harmony', frame: 9344 },
+    'a pause scheduled after the seek still allows its new audio and harmony reset');
+  await configure(8);
+  await start(8);
+  await send({ type: 'midiPause', generation: 9, delayFrames: 64 });
+  render(9408);
+  render(9536);
+  assert.equal(reservations.length, 4, 'a pause before the seek start cancels the pending reset');
 });
 
 test('worklet MIDI dispatch broadcasts exact events to each SFZ position and resets both instances on Stop', async () => {

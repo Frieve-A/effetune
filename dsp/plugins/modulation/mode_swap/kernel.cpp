@@ -46,7 +46,6 @@ public:
       analysis_->reset(1);
     channels_ = 0;
     automatic_ = true;
-    restart_ = false;
     key_ = kUnknown;
   }
   void streamBoundary() noexcept override {
@@ -54,8 +53,6 @@ public:
       transport_->streamBoundary();
     if (analysis_ && automatic_) {
       analysis_->restartChordKey();
-      // ChordFold may already have run for the next pending commit.
-      restart_ = true;
       key_ = kUnknown;
     }
   }
@@ -67,33 +64,30 @@ public:
     if (channels_ && channels != channels_)
       reset();
     channels_ = channels;
+    const bool scales = bounded(params_.conversion, 1) == 1;
     const int mode = bounded(params_.inputMode, 2);
-    if (!mode && !automatic_) {
+    const bool automatic = !scales && mode == 0;
+    if (automatic && !automatic_) {
       analysis_->reset(1);
       key_ = kUnknown;
-      restart_ = false;
     }
-    automatic_ = mode == 0;
+    automatic_ = automatic;
     if (!automatic_)
-      key_ = bounded(params_.key, 11) + (mode - 1) * 12;
+      key_ = bounded(params_.key, 11) + (!scales && mode == 2 ? 12 : 0);
     // The analyzer consumes the same unmodified, band-limited samples as the
     // transform. Each commit is available on its exact tick, before mask inference.
-    transport_->push(audio, channels, frames, bounded(params_.minorScale, kMelodic),
-                     [&](const auto &sample, unsigned offset) {
-                       if (automatic_) {
-                         float mono = channels == 2 ? .5F * sample[0] + .5F * sample[1] : sample[0];
-                         analysis_->process(
-                             &mono, 1, 1, {info.timeSeconds + offset / static_cast<double>(rate_)});
-                         if (analysis_->view().count) {
-                           const auto value = analysis_->chordKeyHead().result()[6];
-                           if (value == kUnknown)
-                             restart_ = false;
-                           if (!restart_)
-                             key_ = value;
-                         }
-                       }
-                       return key_;
-                     });
+    const Conversion conversion =
+        scales ? Conversion{kNatural, bounded(params_.fromScale, 47), bounded(params_.toScale, 47)}
+               : Conversion{bounded(params_.minorScale, kMelodic)};
+    transport_->push(audio, channels, frames, conversion, [&](const auto &sample, unsigned offset) {
+      if (automatic_) {
+        float mono = channels == 2 ? .5F * sample[0] + .5F * sample[1] : sample[0];
+        analysis_->process(&mono, 1, 1, {info.timeSeconds + offset / static_cast<double>(rate_)});
+        if (analysis_->view().count)
+          key_ = analysis_->currentKey();
+      }
+      return key_;
+    });
   }
 
 private:
@@ -107,7 +101,7 @@ private:
   float rate_ = 0;
   unsigned channels_ = 0, salt_ = 0;
   int key_ = kUnknown;
-  bool automatic_ = true, restart_ = false;
+  bool automatic_ = true;
 };
 
 } // namespace effetune::plugins::modulation::mode_swap

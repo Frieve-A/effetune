@@ -230,37 +230,28 @@ for (const artifact of WASM_ARTIFACTS) {
       const capabilities = binding.getCapabilities();
       const invarianceFailures = [];
       for (const kernel of capabilities.kernels) {
-        const fixedInstanceId = binding.createInstance(kernel.name);
-        assert.notEqual(fixedInstanceId, 0, `${kernel.name} fixed-size instance`);
-        try {
-          const variableInstanceId = binding.createInstance(kernel.name);
-          assert.notEqual(variableInstanceId, 0, `${kernel.name} variable-size instance`);
-          try {
-            const arena = binding.getArenaViews();
-            stageParameters(binding, kernel.name, fixedInstanceId);
-            stageParameters(binding, kernel.name, variableInstanceId);
-            warmUpInstance(binding, arena, kernel.name, fixedInstanceId);
-            warmUpInstance(binding, arena, kernel.name, variableInstanceId);
-            const fixedOutput = processSequence(
-              binding, arena, kernel.name, fixedInstanceId, FIXED_FRAME_COUNTS, MAX_FRAME_COUNT
-            );
-            const variableOutput = processSequence(
-              binding, arena, kernel.name, variableInstanceId, VARIABLE_FRAME_COUNTS,
-              MAX_FRAME_COUNT
-            );
-            const tolerance = KERNEL_TOLERANCES.get(kernel.name);
-            assert.ok(tolerance, `${kernel.name} tolerance`);
-            const comparison = comparePerSample(fixedOutput, variableOutput, tolerance);
-            if (!comparison.pass) {
-              invarianceFailures.push(
-                `${kernel.name}: ${formatComparison(comparison)}`
+        // Kernels may stagger work by instance slot, so both runs must occupy the same slot.
+        const [fixedOutput, variableOutput] = [FIXED_FRAME_COUNTS, VARIABLE_FRAME_COUNTS].map(
+          frameCounts => {
+            const instanceId = binding.createInstance(kernel.name);
+            assert.notEqual(instanceId, 0, `${kernel.name} instance`);
+            try {
+              const arena = binding.getArenaViews();
+              stageParameters(binding, kernel.name, instanceId);
+              warmUpInstance(binding, arena, kernel.name, instanceId);
+              return processSequence(
+                binding, arena, kernel.name, instanceId, frameCounts, MAX_FRAME_COUNT
               );
+            } finally {
+              binding.destroyInstance(instanceId);
             }
-          } finally {
-            binding.destroyInstance(variableInstanceId);
           }
-        } finally {
-          binding.destroyInstance(fixedInstanceId);
+        );
+        const tolerance = KERNEL_TOLERANCES.get(kernel.name);
+        assert.ok(tolerance, `${kernel.name} tolerance`);
+        const comparison = comparePerSample(fixedOutput, variableOutput, tolerance);
+        if (!comparison.pass) {
+          invarianceFailures.push(`${kernel.name}: ${formatComparison(comparison)}`);
         }
       }
 

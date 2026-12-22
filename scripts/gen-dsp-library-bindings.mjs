@@ -113,6 +113,7 @@ export const PUBLIC_EFFECT_TYPES = Object.freeze([
   'Spectrogram',
   'SpectrumAnalyzer',
   'StereoMeter',
+  'TuningMeter',
   'BassManagement',
   'ChannelDivider',
   'DCOffset',
@@ -146,6 +147,7 @@ export const PUBLIC_EFFECT_TYPES = Object.freeze([
   'FiveBandPEQ',
   'GroupDelayEQ',
   'GroupDelayPEQ',
+  'HarmonicEQ',
   'HeadphoneEQ',
   'HiPassFilter',
   'LoPassFilter',
@@ -182,6 +184,7 @@ export const PUBLIC_EFFECT_TYPES = Object.freeze([
   'JustIntonation',
   'ModeSwap',
   'Phaser',
+  'PitchCorrection',
   'PitchShifter',
   'PitchShifterHQ',
   'RotarySpeaker',
@@ -206,6 +209,7 @@ export const PUBLIC_EFFECT_TYPES = Object.freeze([
   'BassExtender',
   'DynamicSaturation',
   'Exciter',
+  'F0Saturation',
   'HardClipping',
   'HarmonicDistortion',
   'MultibandSaturation',
@@ -231,6 +235,7 @@ export const FROZEN_PARAM_DIRECTORIES = Object.freeze({
   SpectrogramPlugin: 'dsp/plugins/analyzer/spectrogram',
   SpectrumAnalyzerPlugin: 'dsp/plugins/analyzer/spectrum_analyzer',
   StereoMeterPlugin: 'dsp/plugins/analyzer/stereo_meter',
+  TuningMeterPlugin: 'dsp/plugins/analyzer/tuning_meter',
   BassManagementPlugin: 'dsp/plugins/basics/bass_management',
   ChannelDividerPlugin: 'dsp/plugins/basics/channel_divider',
   DCOffsetPlugin: 'dsp/plugins/basics/dc_offset',
@@ -264,6 +269,7 @@ export const FROZEN_PARAM_DIRECTORIES = Object.freeze({
   FiveBandPEQPlugin: 'dsp/plugins/eq/five_band_peq',
   GroupDelayEqPlugin: 'dsp/plugins/eq/group_delay_eq',
   GroupDelayPEQPlugin: 'dsp/plugins/eq/group_delay_peq',
+  HarmonicEQPlugin: 'dsp/plugins/eq/harmonic_eq',
   HeadphoneEQPlugin: 'dsp/plugins/eq/headphone_eq',
   HiPassFilterPlugin: 'dsp/plugins/eq/hi_pass_filter',
   LoPassFilterPlugin: 'dsp/plugins/eq/lo_pass_filter',
@@ -300,6 +306,7 @@ export const FROZEN_PARAM_DIRECTORIES = Object.freeze({
   JustIntonationPlugin: 'dsp/plugins/modulation/just_intonation',
   ModeSwapPlugin: 'dsp/plugins/modulation/mode_swap',
   PhaserPlugin: 'dsp/plugins/modulation/phaser',
+  PitchCorrectionPlugin: 'dsp/plugins/modulation/pitch_correction',
   PitchShifterPlugin: 'dsp/plugins/modulation/pitch_shifter',
   PitchShifterHQPlugin: 'dsp/plugins/modulation/pitch_shifter_hq',
   RotarySpeakerPlugin: 'dsp/plugins/modulation/rotary_speaker',
@@ -324,6 +331,7 @@ export const FROZEN_PARAM_DIRECTORIES = Object.freeze({
   BassExtenderPlugin: 'dsp/plugins/saturation/bass_extender',
   DynamicSaturationPlugin: 'dsp/plugins/saturation/dynamic_saturation',
   ExciterPlugin: 'dsp/plugins/saturation/exciter',
+  F0SaturationPlugin: 'dsp/plugins/saturation/f0_saturation',
   HardClippingPlugin: 'dsp/plugins/saturation/hard_clipping',
   HarmonicDistortionPlugin: 'dsp/plugins/saturation/harmonic_distortion',
   MultibandSaturationPlugin: 'dsp/plugins/saturation/multiband_saturation',
@@ -358,7 +366,7 @@ const effectOverlayKeys = new Set([
   'effectiveDelaySamples', 'seeded', 'telemetry', 'latency', 'assets'
 ]);
 const parameterOverlayKeys = new Set([
-  'name', 'unit', 'transform', 'allowedValues', 'valueMap'
+  'name', 'unit', 'transform', 'allowedValues', 'valueMap', 'internalOnly'
 ]);
 // Asset kind -> generated typed-assets interface. Bundle v1 carries impulse responses only;
 // soundFont assets are resolver-only and bundling them is rejected at runtime.
@@ -639,6 +647,14 @@ function validateParameterOverlay(parameterOverlay, field, label, source) {
     fail(`${label} must be an object`, source);
   }
   assertOnlyKeys(parameterOverlay, parameterOverlayKeys, label, source);
+  if (parameterOverlay.internalOnly !== undefined) {
+    // Unmapped fields are zero in both library packers.
+    if (parameterOverlay.internalOnly !== true || Object.keys(parameterOverlay).length !== 1 ||
+        field.kind !== 'bool' || field.count !== 1 || field.defaults[0] !== false) {
+      fail(`${label}.internalOnly must be the sole option, set to true for a default-off boolean`, source);
+    }
+    return;
+  }
   if (parameterOverlay.name !== undefined) {
     requireIdentifier(parameterOverlay.name, `${label}.name`, source);
   }
@@ -908,6 +924,10 @@ export function buildCatalog({
     let offset = 0;
     for (const field of spec.fields) {
       const parameterOverlay = effectOverlay.parameters?.[field.name] ?? {};
+      if (parameterOverlay.internalOnly) {
+        offset += field.count;
+        continue;
+      }
       const { descriptor, implementation } = buildParameter(
         field, rawFields.get(field.name), parameterOverlay, offset, source
       );

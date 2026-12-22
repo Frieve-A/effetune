@@ -1194,6 +1194,39 @@ test('Analyzer layers preserve the scene below them and reflect labels without m
                     }
                 }
             }
+            for (const type of ['notes', 'live-staff']) {
+                const canvas = document.createElement('canvas'); canvas.width = 360; canvas.height = 80;
+                const item = createItem(type, type);
+                if (type === 'notes') Object.assign(item.params, { ck: true, kb: true, showAxisNumbers: false });
+                else item.params.chordLane = true;
+                const display = createAnalyzerDisplay(item, canvas, sources);
+                if (type === 'notes') display.plugin.localKey = 0;
+                else display.plugin.chords = [{ time: 0, name: 'F#m7' }];
+                const ctx = canvas.getContext('2d'), fill = ctx.fillText.bind(ctx), labels = [];
+                ctx.fillText = (text, x, y, ...args) => {
+                    if (!/^C\d+$/.test(text)) {
+                        const m = ctx.getTransform(), p = m.transformPoint({ x, y }), box = ctx.measureText(text);
+                        labels.push({ text, x: p.x, y: p.y, alpha: ctx.globalAlpha, upright: m.a > 0 && m.d > 0,
+                            top: p.y - box.actualBoundingBoxAscent, bottom: p.y + box.actualBoundingBoxDescent });
+                    }
+                    fill(text, x, y, ...args);
+                };
+                let time = 0;
+                for (const flipX of [false, true]) for (const flipY of [false, true]) {
+                    item.flipX = flipX; item.flipY = flipY;
+                    time++;
+                    if (type === 'notes') {
+                        display.plugin.confirmedChords[1023] = 'C';
+                        display.draw(item, time - .2, 240);
+                        display.plugin.confirmedChords[1023] = 'C#m7b5/G#';
+                        display.draw(item, time, 240);
+                    }
+                    labels.length = 0;
+                    display.draw(item, time + .075, 240);
+                    result.push({ type: 'chord-labels', analyzer: type, flipX, flipY, labels: [...labels] });
+                }
+                display.dispose();
+            }
             const stage = document.createElement('canvas'); stage.width = 800; stage.height = 400;
             const renderer = new VisualizerRenderer(stage), stageContext = stage.getContext('2d');
             const analyzer = createItem('spectrum', 'analyzer'), title = createItem('title', 'title');
@@ -1280,6 +1313,23 @@ test('Analyzer layers preserve the scene below them and reflect labels without m
             return result;
         });
         const isPitchLabel = label => /^C\d+$/.test(label.text);
+        for (const { analyzer, flipX, labels } of results.filter(row => row.type === 'chord-labels')) {
+            assert.ok(labels.every(l => l.upright && l.top >= 0 && l.bottom <= 80), JSON.stringify(labels));
+            if (analyzer === 'live-staff') assert.deepEqual(labels.map(l => l.text), ['F#m7']);
+            else {
+                const [history, previous, latest, key] = labels;
+                assert.equal(labels.length, 4, JSON.stringify(labels));
+                assert.deepEqual(labels.map(l => l.alpha), [1, .5, 1, 1]);
+                assert.equal(history.text, latest.text);
+                assert.notEqual(previous.text, latest.text);
+                assert.ok(key.text.startsWith('Key:'));
+                assert.equal(latest.x < key.x, flipX);
+                assert.deepEqual([previous.x, previous.y], [latest.x, latest.y]);
+                assert.ok(Math.abs(latest.y - key.y) < .001, 'Key and current chord share a baseline');
+                assert.ok(Math.hypot(latest.x - history.x, latest.y - history.y) < .001,
+                    'the scrolling chord starts directly behind the readout');
+            }
+        }
         const expectedCenter = (type, row, original) => {
             const [x, y] = original.center;
             // The default note range has 64 rows along the 800 px or 400 px pitch axis.

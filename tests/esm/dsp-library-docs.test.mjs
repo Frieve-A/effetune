@@ -321,7 +321,8 @@ test('analyzer telemetry documentation matches the public Phase 1 facade', () =>
     'RhythmAnalyzer',
     'SpectrumAnalyzer',
     'Spectrogram',
-    'StereoMeter'
+    'StereoMeter',
+    'TuningMeter'
   ]) {
     assert.match(compatibility, new RegExp(`\\\`${type}\\\``));
   }

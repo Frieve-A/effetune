@@ -1,6 +1,6 @@
 ---
 title: "Plugins d'analyse - Analyseur de spectre, spectrogramme, vumètre et sonie en LUFS - EffeTune"
-description: "Plugins de visualisation audio, dont Analog Meter, Chroma Spiral, Level Meter, Note Spectrogram, Oscilloscope, Pitch Meter, Rhythm Analyzer, Spectrogram, Spectrum Analyzer et Stereo Meter."
+description: "Plugins de visualisation audio, dont Analog Meter, Chroma Spiral, Level Meter, Note Spectrogram, Oscilloscope, Pitch Meter, Rhythm Analyzer, Spectrogram, Spectrum Analyzer, Stereo Meter et Tuning Meter."
 lang: fr
 ---
 
@@ -20,6 +20,7 @@ Une collection de plugins qui vous permettent de visualiser votre musique de man
 - [Spectrogram](#spectrogram) - Crée de magnifiques motifs visuels à partir de votre musique
 - [Spectrum Analyzer](#spectrum-analyzer) - Affiche les différentes fréquences de votre musique
 - [Stereo Meter](#stereo-meter) - Visualise l'équilibre stéréo et la corrélation entre canaux
+- [Tuning Meter](#tuning-meter) - Estime l'accord d'une musique mixée, par exemple A4 = 440 Hz ou 442 Hz
 
 ## Analog Meter
 
@@ -189,17 +190,17 @@ Affiche les fréquences fondamentales (F0) estimées de A0 à C8 dans un piano r
 
 ### Lire la visualisation
 
-- **Mise à jour des hauteurs** : Un nouveau son apparaît immédiatement, puis son estimation est affinée environ 40, 80 et 160 ms plus tard grâce au son qui suit, sans ajouter de retard à l'affichage ni affecter **Synchroniser les affichages avec l’audio**.
+- **Mise à jour des hauteurs** : Un nouveau son apparaît immédiatement, puis les estimations de hauteur affichées sont affinées environ 40, 80 et 160 ms plus tard grâce au son qui suit. À une fréquence d’échantillonnage de 44,1 ou 48 kHz, si le son qui suit révèle clairement qu’une note a été manquée ou détectée à tort, l’affichage la corrige aussi au bout d’environ 20 ms. Ces mises à jour n’ajoutent aucun retard à l’affichage et n’affectent pas **Synchroniser les affichages avec l’audio**.
 - **Grille et clavier** : Les lignes placées sur chaque C marquent les limites d'octave, les repères E–F restent visibles dans tous les modes, et les rangées des touches noires ont un fond plus sombre. Les touches du piano s'allument selon la confiance actuelle dans la hauteur.
 - **Intensité de la couleur** : L'intensité de la couleur indique toujours la confiance dans la hauteur. Lorsque l'entrée est trop faible pour l'analyse, le piano roll reste sombre.
 - **Couleurs d'instrument et mise en évidence** : Les couleurs d'instrument mélangent les couleurs des groupes selon leurs probabilités estimées. Les couleurs apparaissent aux positions correspondantes de l’historique une fois l’instrument estimé ; les notes en attente de classement apparaissent en gris neutre. La légende énumère les groupes affichés, suivis de **Highlight:** et du groupe sélectionné lorsque la mise en évidence est active. Survolez un groupe dans la légende pour le mettre temporairement en évidence.
 - **Barres de volume** : Lorsque **Volume** est activé, l'épaisseur des barres couvre une plage relative de 24 dB, et un demi-cercle aux bords adoucis au bord du clavier monte immédiatement avec le volume actuel et redescend de 20 dB/s.
-- **Bande d’accords** : La bande étroite à droite en mode **Horizontal**, ou en haut en mode **Vertical**, suit la même échelle de temps que les notes. Les noms des accords apparaissent environ 0,22 s après le son, une fois l’estimation confirmée. Les noms tels que **C**, **Cm7** et **C/E** indiquent l’accord ; la note après la barre oblique est la basse d’un renversement. Les intervalles sans accord restent vides ; les intervalles courts peuvent être trop étroits pour afficher un nom. Les noms des accords sont affichés en gros caractères ; avec **Note Colors**, les noms et les barres de durée prennent la couleur de la fondamentale de l’accord, y compris pour les renversements.
-- **Key** : Affiche la tonalité estimée du passage en cours, en gros caractères en bas à gauche, sur fond transparent. La lecture disparaît lorsqu’aucune tonalité n’est identifiée. Avec **Note Colors**, elle prend la couleur de la tonique de la tonalité affichée.
+- **Bande d’accords** : La bande étroite à droite en mode **Horizontal**, ou en haut en mode **Vertical**, suit la même échelle de temps que les notes. Lors de l’analyse audio en mode **Horizontal**, le nom de l’accord en cours apparaît en bas à droite, à la même hauteur que **Key**, dès qu’une estimation est disponible. Les noms défilent aussi avec les notes à partir des points de changement d’accord. En mode **Vertical**, l’accord en cours apparaît dans la bande. L’accord en cours et l’historique récent peuvent être corrigés à mesure que le son est analysé. Les noms remplacés s’estompent rapidement. Les noms tels que **C**, **Cm7** et **C/E** indiquent l’accord. La note après la barre oblique est la basse d’un renversement. Les barres de durée indiquent les intervalles des accords, et un petit espace sépare les accords adjacents de même couleur. Les intervalles sans accord restent vides. Les changements d’accord trop brefs pour que leur nom puisse s’afficher peuvent être regroupés avec les accords voisins dans l’historique pour faciliter la lecture. Les noms des accords sont affichés en gros caractères. Avec **Note Colors**, les noms et les barres de durée prennent la couleur de la fondamentale de l’accord, y compris pour les renversements.
+- **Key** : Affiche la tonalité estimée du passage en cours, en gros caractères en bas à gauche, sur fond transparent. La lecture suit les changements de tonalité au cours du morceau et disparaît lorsqu’aucune tonalité n’est identifiée. Avec **Note Colors**, elle prend la couleur de la tonique de la tonalité affichée.
 
 ### Affichage visuel
 - Survolez l'historique, ou touchez-le et faites glisser le doigt, pour lire la note, le temps, **Salience** (confiance dans la hauteur), **Level** (dB) et, lorsque l'analyse des instruments est active, les probabilités estimées des groupes : **Vocal**, **Bass** et **Other** en **Instrument (3)**, les neuf groupes sinon, plus le groupe de **Highlight** s'il n'en fait pas partie (**Not classified** pour les notes sans estimation).
-- Lorsque **Chords & Key** est activé, la lecture indique aussi l’accord à cet endroit, ou **No chord** lorsque l’estimation confirmée indique une absence d’accord ; aucune lecture d’accord n’apparaît tant qu’une estimation n’est pas disponible.
+- Lorsque **Chords & Key** est activé, la lecture indique aussi l’accord à l’instant sélectionné, même si seule sa barre de durée est visible dans la bande. **No chord** indique un intervalle où l’analyse estime qu’il n’y a pas d’accord. La lecture de l’accord n’apparaît pas lorsqu’aucun résultat ne peut être affiché à cet endroit.
 
 ### Limites
 
@@ -267,14 +268,14 @@ Calcule le tempo de votre musique et affiche, temps par temps, où tombent les c
 
 Choisissez **Drums** dans **Display** pour suivre le motif de grosse caisse et de caisse claire ou repérer les entrées du charleston et des cymbales. **Timing lanes**, **Echo rows** et **Beat lens** utilisent les mêmes quatre catégories. **Frequency bands** regroupe les attaques de tous les instruments dans High/Mid/Low. Les toms ne sont pas affichés, car ils sont trop souvent confondus avec d’autres sons.
 
-Les coups de batterie apparaissent avant même qu’une pulsation stable soit détectée. Un point plus gros indique des indices plus forts pour cette catégorie ; les points ne s’estompent pas lorsque la confiance dans la pulsation baisse. L’analyse peut préciser leur position sur la grille sans modifier la catégorie reconnue ni l’instant dans l’audio. Les indications d’avance ou de retard et Beat lens nécessitent une estimation de la pulsation. Des coups faibles ou superposés peuvent manquer et d’autres instruments être pris pour de la batterie : utilisez l’affichage comme aide à l’écoute, pas comme transcription exacte.
+Les coups de batterie apparaissent avant même qu’une pulsation stable soit détectée. Un point plus gros indique des indices plus forts pour cette catégorie ; les points ne s’estompent pas lorsque la confiance dans la pulsation baisse. Les coups conservent leur catégorie et sont tracés à l’instant où ils ont été détectés dans l’audio, même si la grille est affinée. Les indications d’avance ou de retard apparaissent dès que les temps qui encadrent le coup sont estimés. Beat lens repose sur des mesures confirmées. Des coups faibles ou superposés peuvent manquer et d’autres instruments être pris pour de la batterie. Utilisez l’affichage comme aide à l’écoute.
 
 ### Guide d'utilisation
 
 - **Vérifier le tempo** : Lancez un morceau au rythme régulier. Le BPM confirmé et la ligne **adopted** apparaissent environ 1 à 2 secondes après le son, tandis que **LOCKED** indique que les pulsations actives sont montrées par le voyant et le clic. Si l'analyseur se cale au double ou à la moitié du tempo que vous ressentez, comparez **×½**, **×2** et **strongest**.
-- **Entendre où tombe le temps** : Activez **Metronome Click** pour entendre un clic sur chaque temps détecté. Placez Rhythm Analyzer à la fin de la chaîne d'effets lorsque vous écoutez avec le clic, et désactivez **Metronome Click** avant d'exporter des fichiers audio traités.
+- **Entendre où tombe le temps** : Activez **Metronome Click** pour entendre un clic sur chaque temps détecté. Lorsque les estimations récentes sont affinées, les clics et les clignotements du voyant peuvent se retrouver décalés par rapport aux lignes des temps. Placez Rhythm Analyzer à la fin de la chaîne d'effets lorsque vous écoutez avec le clic, et désactivez **Metronome Click** avant d'exporter des fichiers audio traités.
 - **Corriger un calage au double ou à la moitié du tempo** : Si une ballade lente se cale au double du tempo, baissez **Max BPM** en dessous de cette valeur ; si un morceau rapide se cale à la moitié du tempo, augmentez **Min BPM** au-dessus.
-- **Morceaux MIDI** : Quand le lecteur d'EffeTune lit un fichier MIDI, le tempo, le voyant et la grille des temps suivent la chronologie du fichier, en tenant compte de la vitesse de lecture. Les coups, la **Beat lens** et **Metronome Click** continuent de reposer sur l'analyse audio.
+- **Morceaux MIDI** : Quand le lecteur d'EffeTune lit un fichier MIDI, le tempo, le voyant et la grille horizontale des temps suivent la chronologie du fichier, en tenant compte de la vitesse de lecture. Les coups, leurs avances et retards, les statistiques de timing et **Metronome Click** reposent sur l'analyse audio.
 - **Frequency bands**: **Lire le groove et le micro-timing** : Les rythmes programmés se placent près du centre de la voie, avec un **jitter** proche de 0 ms. Une caisse claire systématiquement en retard de 15 ms sur la grosse caisse apparaît comme des points **Mid** au-dessus du centre de la voie aux temps 2 et 4, et comme un repère **+15** dans la **Beat lens**.
 - **Lire le swing** : **swing** indique le rapport de retard du contre-temps (1.00:1 est droit, 2.00:1 est un shuffle en triolet). Dans un groove swingué, les coups du contre-temps se regroupent dans la colonne **⅔** de la **Beat lens** plutôt que dans **&**.
 - **Repérer les fills et les changements** : Les anneaux (**◎**) signalent les coups qui n'étaient pas joués à la même position un ou deux cycles plus tôt, ce qui fait ressortir les fills de batterie et les transitions de section dans les **Echo rows**.
@@ -291,16 +292,16 @@ Les coups de batterie apparaissent avant même qu’une pulsation stable soit d�
 ### Lire la visualisation
 
 Sur un affichage large, la **Beat lens** se place à droite des **Timing lanes** ; sur un affichage haut, tous les panneaux sont empilés. **Frequency bands** répartit les coups en rangées **High** (charleston, cymbales), **Mid** (caisse claire, voix, instruments) et **Low** (grosse caisse, basse) ; **Drums** utilise les rangées **Kick**, **Snare**, **Hi-hat** et **Cymbals**.
-- **En-tête** : Affiche le voyant qui clignote à chaque pulsation (plus faible quand la confiance baisse, vide pendant **searching**), le BPM confirmé (**LOCKED** ou **searching**), **×½**, **×2**, le candidat **strongest** du **Tempogram**, le rapport **swing** (calculé sur les 32 derniers temps), le **jitter** (dispersion typique des coups autour de leur position moyenne, en ms) et la légende des symboles. Les valeurs pas encore disponibles s'affichent sous la forme —.
+- **En-tête** : Affiche le voyant qui clignote à chaque pulsation (plus faible quand la confiance baisse, vide pendant **searching**), le BPM confirmé (**LOCKED** ou **searching**), **×½**, **×2**, le candidat **strongest** du **Tempogram**, le rapport **swing**, le **jitter** (dispersion typique des coups autour de leur position moyenne, en ms) et la légende des symboles. Le swing et le jitter sont calculés sur les 32 derniers temps confirmés. Les valeurs pas encore disponibles s'affichent sous la forme —.
 - **Tempogram** : Historique de 20 secondes de l'appui de chaque tempo, avec **Time** de gauche à droite et **Tempo (BPM)** de 30 à 480 sur une échelle logarithmique, et en surimpression la ligne pleine du tempo **adopted** et les lignes en tirets **×2** / **×½**. La luminosité montre l'appui relatif de chaque tempo, pas la probabilité qu'il soit correct.
-- **Timing lanes** : Montrent les coups des *N* derniers temps (**Span (beats)** ; légende **Last N beats**) ; un point plus gros indique un coup plus certain, et les positions les plus récentes sont des estimations qui se fixent environ 1 à 2 secondes plus tard. La hauteur du trait vertical indique le micro-timing par rapport à la grille de doubles croches ou de triolets la plus proche, comparé au timing typique des 16 temps précédents (repères pointillés **+20** / **−20** ms ; au-dessus du centre = en retard, en dessous = en avance ; les coups au-delà de ±30 ms restent au bord de la voie). Les cercles vides (**○**) sont des coups dont le timing n'est pas disponible (tracés au centre de la voie), les zones ombrées marquent les périodes sans analyse du timing, les anneaux (**◎**) marquent les coups nouveaux par rapport à 1–2 cycles plus tôt, et les lignes verticales en tirets marquent les réalignements de la grille des temps.
-- **Echo rows** : Empilent verticalement les cycles précédents de *N* temps, le plus récent en haut, pour que les motifs de mesure répétés s'alignent en colonnes et que les fills ou variations ressortent. **Cycles ago** numérote les lignes à partir de 1 ; lorsque les **Timing lanes** sont masquées, la ligne du haut est le cycle en cours (0). Chaque coup indique sa bande de fréquences ou son élément de batterie, mais pas son avance ou son retard.
+- **Timing lanes** : Montrent les coups des *N* derniers temps (**Span (beats)**, légende **Last N beats**). Lors de l’analyse audio, la distance horizontale est proportionnelle au temps écoulé : les temps les plus longs occupent donc plus de place. Le trait vertical au début de la bande pâle à droite marque l’instant présent. Le prochain temps apparaît dans cette bande si une prédiction est disponible. Les lignes de temps plus pâles sont des estimations qui peuvent se déplacer, apparaître ou disparaître pendant environ deux secondes. Une fois confirmées, les lignes sont plus marquées et restent à leur place. Un point plus gros indique un coup plus certain. La hauteur du trait vertical indique le micro-timing par rapport à la grille de doubles croches ou de triolets la plus proche, après correction du décalage commun aux 16 temps précédents (repères pointillés **+20** / **−20** ms ; au-dessus du centre = en retard, en dessous = en avance ; les coups au-delà de ±30 ms restent au bord de la voie). Les cercles vides (**○**) indiquent les coups dont les temps adjacents ne sont pas encore disponibles (tracés au centre de la voie), les zones ombrées les périodes sans analyse du timing, les anneaux (**◎**) les nouveaux coups confirmés par rapport à 1–2 cycles plus tôt, et les lignes verticales en tirets les réalignements de la grille des temps.
+- **Echo rows** : Empilent verticalement les cycles précédents de *N* temps, le plus récent en haut, pour comparer les motifs répétés et repérer les fills ou variations même lorsque l’intervalle entre les temps change. Lors de l’analyse audio, la distance horizontale est aussi proportionnelle au temps écoulé dans chaque ligne. **Cycles ago** numérote les lignes à partir de 1 ; lorsque les **Timing lanes** sont masquées, la ligne du haut est le cycle en cours (0). Chaque coup indique sa bande de fréquences ou son élément de batterie, sans préciser son avance ou son retard.
 - **Beat lens** : Résume, pour chaque bande de fréquences ou élément de batterie, l'avance (repère à gauche) ou le retard (repère à droite) moyen de jeu (échelle ±30 ms) et la dispersion (barre estompée, ± un écart type) selon les subdivisions du temps (**1**, **e**, **&**, **a**, **⅓**, **⅔**) sur les 32 dernières pulsations confirmées. Les décalages sont relatifs à l'ensemble ; un repère plus opaque signifie que la position est jouée plus souvent ; une position a besoin d'au moins quatre coups pour apparaître, et les décalages de 3 ms ou plus sont étiquetés. Tant que l'analyse des temps n'est pas disponible, la **Beat lens** affiche **waiting for a steady beat**.
 - **Confiance** : Des valeurs plus pâles indiquent une confiance moindre dans l'analyse, pas un jeu moins précis.
 - **Reset** : Le bouton **Reset** sous l'affichage l'efface et relance l'analyse, par exemple lorsqu'une autre application change de morceau. Lorsque le lecteur d'EffeTune démarre un nouveau morceau, l'analyse repart automatiquement.
 
 ### Affichage visuel
-- Survolez l'affichage, ou touchez-le et faites glisser le doigt, pour lire les valeurs : dans les **Timing lanes** et les **Echo rows**, le nombre de temps écoulés, la bande de fréquences ou l'élément de batterie et le timing du coup le plus proche (— si indisponible) ; dans le **Tempogram**, le tempo, **Tempo support** et le tempo **Adopted** ; dans la **Beat lens**, le décalage et la dispersion de chaque bande de fréquences ou élément de batterie.
+- Survolez l'affichage, ou touchez-le et faites glisser le doigt, pour lire les valeurs. Les **Timing lanes** et les **Echo rows** indiquent à combien de temps en arrière (**beats ago**) ou en avant (**beats ahead**) se trouve le curseur, ainsi que la bande de fréquences ou l'élément de batterie et le timing du coup le plus proche (— tant que les temps qui l’encadrent ne sont pas confirmés). Le **Tempogram** indique le tempo, **Tempo support** et le tempo **Adopted**. La **Beat lens** indique le décalage et la dispersion de chaque bande de fréquences ou élément de batterie.
 
 ### Limites
 
@@ -444,6 +445,32 @@ Un outil de visualisation fascinant qui vous permet de voir comment votre musiqu
    - Essayez différents casques pour voir comment ils restituent la stéréo
    - Comparez les anciennes et nouvelles versions de vos chansons préférées
    - Observez comment différentes positions d'écoute changent l'affichage
+
+## Tuning Meter
+
+Estime l'accord général d'enregistrements finalisés, accords, voix et batterie compris, et l'affiche sous forme de fréquence du A4. Le son n'est pas modifié. Utilisez-le pour savoir si un album est accordé à 440 Hz, à 442 Hz ou à une autre hauteur, ou pour accorder votre instrument sur un enregistrement.
+
+### Guide d'utilisation
+
+- Commencez avec les réglages par défaut et lisez un passage avec des accords tenus ou une mélodie claire. La valeur apparaît dès que les hauteurs concordent, puis se stabilise à mesure que la durée **Averaging Time** s'écoule.
+- Comparez des enregistrements : beaucoup de titres pop se situent près de 440 Hz, et les enregistrements d'orchestre sont souvent un peu plus hauts.
+- Pour une musique accordée loin de 440 Hz, réglez **Reference A4** près de l'accord attendu, par exemple 415 Hz pour des interprétations baroques à ce diapason. Avec la valeur par défaut de 440 Hz, un enregistrement à 415 Hz s'affiche près de 440 Hz, car l'écart est presque exactement d'un demi-ton.
+- Pour vérifier note par note une voix ou un instrument seul, utilisez [Pitch Meter](#pitch-meter).
+- Les solos de batterie, le bruit, la parole et les sons qui glissent en permanence n'ont pas d'accord stable : la valeur peut disparaître ou fluctuer.
+- L'analyse utilise la moyenne des deux premiers canaux : un son de polarité opposée sur les deux canaux peut donc s'annuler.
+
+### Paramètres
+
+- **Reference A4** (400 à 480 Hz ; 440 Hz par défaut) - Définit le centre du graphique et le zéro de la valeur en cents. La valeur affichée reste toujours à un quart de ton (50 cents) au plus de cette fréquence.
+- **Averaging Time** (2 à 60 s ; 10 s par défaut) - Définit la durée de musique récente prise en compte. Augmentez-la pour une valeur plus stable sur tout un morceau ; réduisez-la pour suivre les changements d'accord ou réagir plus vite après un changement de piste.
+
+### Lire la visualisation
+
+- Le nombre en haut à gauche est la fréquence estimée du A4. La valeur en cents est son écart par rapport à **Reference A4** : `+` au-dessus, `-` en dessous. Avec une référence de 440 Hz, 442 Hz correspond à environ `+7.8 cents`.
+- **Confidence** indique à quel point les hauteurs concordent sur un même accord. Si aucun accord commun n'est trouvé, les nombres deviennent `---`.
+- L'axe horizontal est la fréquence du A4, et la courbe montre à quel point le son récent correspond à chaque accord, le point le plus fort étant à 100 %. Un seul pic étroit signifie que les instruments concordent ; un pic large ou double révèle un vibrato, des sons désaccordés ou des accords différents mélangés. La ligne verticale marque l'estimation.
+- La dernière valeur reste affichée pendant les silences.
+- Survolez le graphique, ou touchez-le et faites glisser le doigt, pour lire les valeurs à cet endroit.
 
 ## Façons Amusantes d'Utiliser Ces Outils
 

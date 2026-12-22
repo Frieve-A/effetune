@@ -1228,6 +1228,10 @@ export class VisualizerEditor {
             check('ve', 'Echo rows');
             // 'vl' already labels the Notes item's Volume checkbox; the lens checkbox uses its own label key.
             this.field(parent, this.t('visualizer.param.beatLens', 'Beat lens'), 'checkbox', params.vl, value => update('vl', value), { disabled: disabled('vl') });
+        } else if (item.type === 'tuning-meter') {
+            range('rf', 'Reference A4', 400, 480, 1, 'Hz');
+            range('av', 'Averaging Time', 2, 60, 1, 's');
+            check('showReadout', 'Numeric reading');
         }
         if (['spectrum', 'spectrogram', 'stereo'].includes(item.type)) range('gainDb', 'Input gain', -24, 24, 1, 'dB');
         if (guitar || drums || lyrics) return;

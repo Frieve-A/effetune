@@ -12,24 +12,27 @@
     flex-wrap: wrap;
 }
 
-.speaker-virtualizer-room-decay {
+.speaker-virtualizer-conditional-control {
     min-inline-size: 0;
     margin: 0;
     padding: 0;
     border: 0;
 }
 
-.speaker-virtualizer-room-decay:disabled {
+.speaker-virtualizer-conditional-control:disabled {
     opacity: 0.55;
 }
 
 .speaker-virtualizer-status-line {
     display: flex;
     flex-wrap: wrap;
+    align-content: flex-start;
     gap: 0 0.6em;
     margin: 8px 0 2px;
     color: var(--et-surface-74);
     font-size: 0.9em;
+    line-height: 1.4;
+    min-height: 2.8em;
 }
 
 .speaker-virtualizer-status[data-state='error'] {

@@ -1414,6 +1414,8 @@
   "visualizer.param.arrowAspect": "Rapport longueur/largeur de la pointe",
   "visualizer.param.hubSize": "Taille du repère du pivot",
   "visualizer.param.showReadout": "Valeur numérique",
+  "visualizer.param.rf": "A4 de référence",
+  "visualizer.param.av": "Durée de moyennage",
   "visualizer.param.showChannel": "En-tête du canal",
   "visualizer.param.showMode": "En-tête du mode",
   "visualizer.param.showSigns": "Repères − / +",
@@ -1767,6 +1769,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "Partie",
   "visualizer.param.lyricsVerse": "Couplet",

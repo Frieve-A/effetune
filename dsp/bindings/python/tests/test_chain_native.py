@@ -251,6 +251,11 @@ class NativeChainTests(unittest.TestCase):
                 effetune.StereoTelemetryFrame,
                 "stereo",
             ),
+            (
+                effetune.TuningMeter(id="tuning"),
+                effetune.TuningMeterTelemetryFrame,
+                "tuning",
+            ),
         )
         for effect, frame_class, kind in cases:
             with self.subTest(kind=kind):
@@ -433,6 +438,14 @@ class NativeChainTests(unittest.TestCase):
                                 for intensity in frame.intensities
                             )
                         )
+                    elif kind == "tuning":
+                        self.assertEqual(frame.sample_rate, 48_000)
+                        self.assertGreater(frame.hop_seconds, 0)
+                        self.assertGreater(frame.frame_index, 0)
+                        self.assertGreaterEqual(frame.confidence, 0)
+                        self.assertLessEqual(frame.confidence, 1)
+                        self.assertEqual(len(frame.distribution), 100)
+                        self.assertTrue(np.isfinite(frame.distribution).all())
                     else:
                         self.assertEqual(frame.sample_rate, 48_000)
                         self.assertTrue(frame.samples)
@@ -1286,7 +1299,7 @@ class NativeChainTests(unittest.TestCase):
         bank = effetune.SoundFontBank.load(
             REPOSITORY_ROOT / "dsp" / "bindings" / "common" / "soundfont-sine-v1.etsf"
         )
-        self.assertEqual(len(EFFECT_METADATA["effects"]), 116)
+        self.assertEqual(len(EFFECT_METADATA["effects"]), 120)
         for metadata in EFFECT_METADATA["effects"]:
             effect_type = metadata["type"]
             definition = metadata["parameters"][0] if metadata["parameters"] else None

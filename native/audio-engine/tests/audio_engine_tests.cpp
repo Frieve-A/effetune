@@ -53,6 +53,43 @@ bool fileFifoConcatenates() {
          !clock.underruns;
 }
 
+bool fileSeekCommitsOnFirstMixedFrame() {
+  FileFifo fifo;
+  fifo.configure(48000, 128);
+  const FileFifo::TrackInfo first{1, 1, 100, 48000, 1, 1, false, true},
+      replacement{2, 1, 300, 48000, 1, 1, false, true};
+  std::array<float, 256> pcm{}, output{};
+  pcm.fill(.5f);
+  struct Events {
+    std::uint64_t eof = 0, seek = 0;
+    unsigned count = 0;
+  } events;
+  const auto mix = [&](std::uint64_t position) {
+    fifo.mix(
+        output.data(), 2, 128, position, &events,
+        [](void *ctx, std::uint64_t frame) noexcept { static_cast<Events *>(ctx)->eof = frame; },
+        [](void *ctx, std::uint64_t frame) noexcept {
+          auto &record = *static_cast<Events *>(ctx);
+          record.seek = frame;
+          ++record.count;
+        });
+  };
+  if (!fifo.start(first, false) || !fifo.write(first, pcm.data(), pcm.size()))
+    return false;
+  mix(128);
+  if (!fifo.flush(1) || !fifo.start(replacement, false) ||
+      !fifo.write(replacement, pcm.data(), pcm.size()))
+    return false;
+  mix(256);
+  if (events.eof || events.count || output[0] || !fifo.end(2, 1, 300 + pcm.size()))
+    return false;
+  mix(384);
+  if (events.eof || events.seek != 384 || output[0] != .5f)
+    return false;
+  mix(512);
+  return events.count == 1 && events.eof == 640;
+}
+
 bool fileFifoConvertsGaplessly() {
   constexpr unsigned trackFrames = 441, outputFrames = 480;
   std::array<float, trackFrames * 2> input{};
@@ -505,8 +542,8 @@ bool swingFollowsMidiAtItsInput(bool retime) {
   auto &pipeline = *session.pipeline();
   // The first Swing is dry but delays the second one's input by 280 ms.
   const auto hash = effetune::registry::find("SwingPlugin")->paramsHash;
-  const PluginSettings dry{1, "SwingPlugin", hash, {0, 0, 0}, {}};
-  const PluginSettings swing{2, "SwingPlugin", hash, {0, 12.5f, 0}, {}};
+  const PluginSettings dry{1, "SwingPlugin", hash, {0, 0, 0, 0}, {}};
+  const PluginSettings swing{2, "SwingPlugin", hash, {0, 12.5f, 0, 0}, {}};
   if (!pipeline.configure({dry, swing}, descriptor({1, 2})))
     return false;
   MidiScheduler::Transport song;
@@ -566,6 +603,88 @@ bool swingFollowsMidiAtItsInput(bool retime) {
          session.render(output, block) && shifted(6000 + latency, 0);
 }
 
+bool midiHarmonySeekUsesReachedAnchor() {
+  constexpr unsigned rate = 48000, quantum = 128;
+  Session session;
+  const auto *kernel = effetune::registry::find("ModeSwapPlugin");
+  if (!kernel || !session.open({rate, 0, 2, quantum}) || !session.startParallel(false))
+    return false;
+  auto *branch = session.branch(1);
+  const PluginSettings swap{
+      1, "ModeSwapPlugin", kernel->paramsHash, {0.f, 0.f, 0.f, 0.f, 0.f, 14.f}, {}, false};
+  if (!branch || !session.setTelemetryRate(240) || !branch->setTelemetryRate(240) ||
+      !session.pipeline()->configure({swap}, descriptor({1})) ||
+      !branch->pipeline()->configure({swap}, descriptor({1})))
+    return false;
+  std::array<float, quantum * 2> block;
+  unsigned key = 255, branchKey = 255;
+  const auto readKey = [](Session &source, unsigned &value) {
+    while (const auto *packet = source.telemetry()->front()) {
+      if (packet->bytes < effetune::kTelemetryHeaderBytes + 12 || packet->data[0] != 36)
+        return false;
+      std::memcpy(&value, packet->data.data() + effetune::kTelemetryHeaderBytes + 8, sizeof(value));
+      source.telemetry()->pop();
+    }
+    return true;
+  };
+  const auto render = [&] {
+    for (unsigned i = 0; i < quantum; ++i) {
+      const double time = (session.position() + i) / static_cast<double>(rate);
+      double signal = 0;
+      for (auto note : {48, 55, 60, 64, 67}) {
+        const auto phase = 6.283185307179586 * time * 440.0 * std::exp2((note - 69) / 12.0);
+        signal += .08 * (std::sin(phase) + .2 * std::sin(2 * phase));
+      }
+      block[i] = block[quantum + i] = static_cast<float>(signal);
+    }
+    return session.render(block, quantum) && readKey(session, key) && readKey(*branch, branchKey);
+  };
+  for (unsigned i = 0; i < 512; ++i)
+    if (!render())
+      return false;
+  if (key != 0 || branchKey != 0)
+    return false;
+
+  session.reserveMidiHarmonySeek(session.position() + 3 * quantum);
+  if (!render() || key != 0)
+    return false;
+  session.cancelMidiHarmonySeekAt(session.position() + quantum);
+  for (unsigned i = 0; i < 8; ++i)
+    if (!render() || key != 0)
+      return false;
+
+  session.reserveMidiHarmonySeek(session.position() + 16 * quantum);
+  if (!render() || key != 0)
+    return false;
+  // A speed command retimes the accepted seek before its original anchor.
+  session.retimeMidiHarmonySeek(session.position() + 2 * quantum);
+  // Branch B accepts its own later anchor. It must not receive A's seek.
+  branch->reserveMidiHarmonySeek(session.position() + 12 * quantum);
+  // A scheduled pause after the retimed start allows the seek to be rendered.
+  session.cancelMidiHarmonySeekAt(session.position() + 3 * quantum);
+  for (unsigned i = 0; i < 12; ++i)
+    if (!render() || (i < 2 && key != 0) || branchKey != 0)
+      return false;
+  if (key != 255)
+    return false;
+  for (unsigned i = 0; i < 8; ++i)
+    if (!render())
+      return false;
+  if (branchKey != 255)
+    return false;
+  for (unsigned i = 0; i < 512; ++i)
+    if (!render())
+      return false;
+  if (key != 0 || branchKey != 0)
+    return false;
+  // A stopped seek accepted only on A must leave B's key untouched.
+  session.noteMidiSeek(session.position());
+  for (unsigned i = 0; i < 8; ++i)
+    if (!render() || branchKey != 0)
+      return false;
+  return key == 255;
+}
+
 bool rendersLargeDevicePeriod() {
   Session session;
   SessionFormat format{384000, 0, 1, 4096, 48000};
@@ -576,6 +695,30 @@ bool rendersLargeDevicePeriod() {
   std::array<float, 4096> output{};
   return session.reconfigureDevice(format) && session.renderDevice(output, format.periodFrames) &&
          session.position() > session.maxBlock();
+}
+
+bool rendersPrefixOfWidePipeline() {
+  constexpr unsigned frames = 4096, block = 128;
+  for (const unsigned width : {2u, 6u, 8u, 10u, 12u, 14u, 16u}) {
+    Session session;
+    SessionFormat format{48000, 0, 2, block};
+    format.pipelineChannels = width;
+    if (!session.open(format) || session.format().width() != width)
+      return false;
+    std::vector<float> input(std::size_t(width) * frames);
+    for (unsigned channel = 0; channel < width; ++channel)
+      std::fill_n(input.data() + channel * frames, frames, .05f * (channel + 1));
+    if (!session.feed().write(input.data(), width, frames, 1, 0))
+      return false;
+    std::array<float, 2 * block> output{};
+    for (unsigned i = 0; i < frames / block / 2; ++i)
+      if (!session.renderDevice(output, block))
+        return false;
+    for (unsigned i = 0; i < block; ++i)
+      if (std::abs(output[i] - .05f) > 1e-4f || std::abs(output[block + i] - .1f) > 1e-4f)
+        return false;
+  }
+  return true;
 }
 
 bool routesResamplingQuality() {
@@ -721,7 +864,73 @@ bool mapsStreamBoundaries() {
     return false;
   if (slice(656, {1028, 1}) != 128 || applied != 644)
     return false;
-  return true;
+
+  const auto note = engine->createInstance("NoteSpectrogramPlugin");
+  if (!note)
+    return false;
+  incoming.push_back({1000, 4u, 1000});
+  boundaries.reserve(4u, incoming, reclaimed);
+  std::optional<std::uint64_t> noteApplied;
+  const auto seekSlice = [&](StreamBoundaries &source, std::uint64_t pipeline,
+                             unsigned delay = 300) {
+    return source.slice(pipeline, 128, {0, 0}, *telemetry, 0, VisualizerStage::pipeline,
+                        [&](BoundarySlice &window) {
+                          window.visit(*engine, rhythm, "RhythmAnalyzerPlugin", 0, applied);
+                          window.visit(*engine, note, "NoteSpectrogramPlugin", delay, noteApplied);
+                        });
+  };
+  // A native-file seek is on the device pipeline clock, independent of feed.
+  if (seekSlice(boundaries, 1024) != 128 || noteApplied || applied != 644)
+    return false;
+  if (seekSlice(boundaries, 1280) != 128 || noteApplied != 1000 || applied != 644)
+    return false;
+  // A committed FIFO seek must retain its scope and input-delay compensation on both paths.
+  StreamBoundaries parallel;
+  boundaries.addFileBoundary(2000, true);
+  boundaries.shareFileBoundaries(&parallel);
+  for (auto *path : {&boundaries, &parallel}) {
+    noteApplied.reset();
+    if (seekSlice(*path, 2048) != 128 || noteApplied || applied != 644 ||
+        seekSlice(*path, 2304) != 128 || noteApplied != 2000 || applied != 644)
+      return false;
+  }
+  // An eight-second visualizer delay can retain multiple seeks. Even at
+  // capacity, the latest one and a following exact Rhythm EOF must both survive.
+  constexpr unsigned delay = 48000 * 8;
+  const auto delayed = [&](std::uint64_t pipeline) {
+    return seekSlice(boundaries, pipeline, delay);
+  };
+  constexpr unsigned latest = 128 * 128;
+  for (unsigned at = 4096; at <= latest; at += 128) {
+    boundaries.addFileBoundary(at, true);
+    if (delayed(at) != 128 || applied != 644 || noteApplied != 2000)
+      return false;
+  }
+  constexpr unsigned eof = latest + 128 + 31;
+  boundaries.addFileBoundary(eof);
+  return delayed(latest + 128) == 31 && delayed(eof) == 128 && applied == eof &&
+         delayed(latest + delay) == 128 && noteApplied == latest;
+}
+
+bool splitsF0AtEachInputBoundary() {
+  Session session;
+  const auto *kernel = effetune::registry::find("F0SaturationPlugin");
+  if (!kernel || !session.open({48000, 0, 2, 128}))
+    return false;
+  PluginSettings first{1, "F0SaturationPlugin", kernel->paramsHash, {4.f, 0.f, 0.f}, {}, false};
+  PluginSettings second{2, "F0SaturationPlugin", kernel->paramsHash, {4.f, .1f, 100.f}, {}, false};
+  if (!session.pipeline()->configure({first, second}, descriptor({1, 2})))
+    return false;
+  StreamBoundaries boundaries;
+  constexpr unsigned boundary = 19, delayed = boundary + 10526;
+  boundaries.addFileBoundary(boundary);
+  const auto slice = [&](unsigned position) {
+    return boundaries.slice(
+        position, 128, {double(position), 1}, *session.telemetry(), 0, VisualizerStage::pipeline,
+        [&](BoundarySlice &window) { session.pipeline()->streamBoundary(window); });
+  };
+  return slice(0) == boundary && slice(boundary) == 128 &&
+         slice(delayed - delayed % 128) == delayed % 128 && slice(delayed) == 128;
 }
 
 bool appliesFileBoundaryToBothBranches() {
@@ -766,7 +975,7 @@ bool appliesFileBoundaryToBothBranches() {
 }
 
 bool restartsAutoKeyAtFileBoundary(const char *type, const std::vector<float> &params,
-                                   unsigned rate, unsigned expectedLatency) {
+                                   unsigned rate, unsigned expectedLatency, double detuning = 0) {
   constexpr unsigned quantum = 128;
   const unsigned boundary = quantum * 512 * (rate / 48000);
   Session session;
@@ -786,7 +995,8 @@ bool restartsAutoKeyAtFileBoundary(const char *type, const std::vector<float> &p
     const double time = static_cast<double>(frame < boundary ? frame : frame - boundary) / rate;
     double sample = 0;
     for (const auto note : notes) {
-      const auto phase = 6.283185307179586 * time * 440.0 * std::exp2((note - 69) / 12.0);
+      const auto phase =
+          6.283185307179586 * time * 440.0 * std::exp2((note - 69) / 12.0 + detuning / 1200.0);
       sample += .08 * (std::sin(phase) + .2 * std::sin(2 * phase));
     }
     return static_cast<float>(sample);
@@ -981,7 +1191,8 @@ bool restartsSpectrumGenerationAfterOverflow() {
 int main() {
   using namespace effetune::audio;
   if (!fileFifoConcatenates() || !fileFifoConvertsGaplessly() || !fileFifoKeepsChannels() ||
-      !fileFifoFlushesAndCancels() || !fileFifoDeclinesNextAfterEnd()) {
+      !fileFifoFlushesAndCancels() || !fileFifoDeclinesNextAfterEnd() ||
+      !fileSeekCommitsOnFirstMixedFrame()) {
     std::cerr << "File PCM continuity, conversion, or lifecycle failed\n";
     return 1;
   }
@@ -999,12 +1210,20 @@ int main() {
     std::cerr << "Retired IR was not detached at publish\n";
     return 1;
   }
+  if (!splitsF0AtEachInputBoundary()) {
+    std::cerr << "F0 Saturation missed a sample-accurate input boundary\n";
+    return 1;
+  }
   if (!appliesFileBoundaryToBothBranches()) {
     std::cerr << "File PCM boundary did not reset both analyzers\n";
     return 1;
   }
-  if (!restartsAutoKeyAtFileBoundary("ModeSwapPlugin", {0.f, 0.f, 0.f}, 48000, 11264) ||
-      !restartsAutoKeyAtFileBoundary("ModeSwapPlugin", {0.f, 0.f, 0.f}, 96000, 22654) ||
+  const std::vector<float> modeSwap{0.f, 0.f, 0.f, 0.f, 0.f, 14.f};
+  const std::vector<float> pitchCorrection{100.f, 0.f, 1.f, 0.f, 440.f};
+  if (!restartsAutoKeyAtFileBoundary("ModeSwapPlugin", modeSwap, 48000, 11264) ||
+      !restartsAutoKeyAtFileBoundary("ModeSwapPlugin", modeSwap, 96000, 22654) ||
+      !restartsAutoKeyAtFileBoundary("PitchCorrectionPlugin", pitchCorrection, 48000, 11264, 30) ||
+      !restartsAutoKeyAtFileBoundary("PitchCorrectionPlugin", pitchCorrection, 96000, 22654, 30) ||
       !restartsAutoKeyAtFileBoundary("JustIntonationPlugin", {7.f, 2.f}, 48000, 5963) ||
       !restartsAutoKeyAtFileBoundary("JustIntonationPlugin", {7.f, 2.f}, 96000, 11956)) {
     std::cerr << "Failed to preserve the delayed tail or reset automatic key detection at a file "
@@ -1040,10 +1259,14 @@ int main() {
     std::cerr << "Swing lost MIDI alignment or retained a song clock during live input\n";
     return 1;
   }
+  if (!midiHarmonySeekUsesReachedAnchor()) {
+    std::cerr << "MIDI seek lost its accepted anchor or reset after cancellation\n";
+    return 1;
+  }
   if (!keepsWetHistoryWhileBypassed() || !preservesRamp() || !loadsIrAsset(false) ||
-      !gatesLatencyChanges() || !rendersLargeDevicePeriod() || !observesPhysicalRender() ||
-      !checksRuntimeFloatingPoint() || !mapsStreamBoundaries() || !comparesSpectrum(false) ||
-      !comparesSpectrum(true)) {
+      !gatesLatencyChanges() || !rendersLargeDevicePeriod() || !rendersPrefixOfWidePipeline() ||
+      !observesPhysicalRender() || !checksRuntimeFloatingPoint() || !mapsStreamBoundaries() ||
+      !comparesSpectrum(false) || !comparesSpectrum(true)) {
     std::cerr << "Pipeline state or impulse response test failed\n";
     return 1;
   }

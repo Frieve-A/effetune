@@ -31,7 +31,8 @@ export const DISPLAY_DSP_PLUGIN_TYPES = new Set([
     'RhythmAnalyzerPlugin',
     'SpectrogramPlugin',
     'SpectrumAnalyzerPlugin',
-    'StereoMeterPlugin'
+    'StereoMeterPlugin',
+    'TuningMeterPlugin'
 ]);
 
 function deepFreeze(value) {

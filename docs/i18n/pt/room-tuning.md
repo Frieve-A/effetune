@@ -67,6 +67,8 @@ A vista **Mapa dos assentos** compara os graves com os do assento principal. Sel
 
 Escolha o assento e a fonte em **Resposta** para localizar as frequências em que há quedas nos graves. Compare as posições de escuta em **Assentos**. Em **Reflexões**, veja de qual superfície vem cada reflexão e quanto tempo leva para chegar. Consulte **Reverberação** para comparar os tempos de decaimento por faixa de frequência e **Decaimento dos graves** para identificar as notas graves que demoram a desaparecer.
 
+Em **Resposta** e **Assentos**, escolha **Canais** em **Comparar** e depois **Atual** ou **Plano** em **Disposição**. As curvas dos canais esquerdo e direito usam a mesma escala. Quanto maior a distância vertical entre elas em determinada frequência, maior a diferença de nível. Escolha **Disposições** para comparar a mesma fonte nas duas disposições.
+
 Para ouvir como a duração das notas graves muda ao mover o sofá, compare **Atual** e **Plano** com a mesma música no [Room Tuning Reverb](plugins/reverb.md#room-tuning-reverb).
 
 No gráfico de previsão, escolha uma medição salva em **Sobrepor medição**. Os gráficos de resposta mostram a curva salva no eixo de dB à direita para que você compare o formato das curvas. A análise de reflexões e decaimento usa uma resposta ao impulso salva. Se houver vários pontos, selecione o **Ponto de medição**. Nesses gráficos, as escalas dos dois lados são iguais. A previsão das reflexões usa o som direto como referência. A curva medida mostra a energia em intervalos de cerca de 0,1 ms em relação ao pico de referência, que geralmente corresponde ao som direto. A reverberação é estimada por oitava e o decaimento dos graves por terços de oitava. Se o sinal for insuficiente para estimar o tempo, o ponto não aparece.

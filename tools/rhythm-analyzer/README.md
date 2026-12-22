@@ -1,6 +1,6 @@
 # Rhythm Analyzer numerical tools
 
-These developer tools maintain the frozen T48M export and ordered production
+These developer tools maintain the dual-rate T48M export and ordered network
 reference. They have no research-directory imports and perform no training or
 model selection. Python needs NumPy, Numba and SciPy. Checkpoint and table export
 also needs PyTorch. Native audio evaluation and the gate diagnostic test use
@@ -10,12 +10,26 @@ and timing checks.
 
 `export.py --checkpoint <trusted-checkpoint> --out <output-directory>
 --window-device cuda --clang-format <compatible-clang-format>` regenerates the
-266,494-byte model, DSP weight/table header candidates, provenance and reference
-tables. The frozen checkpoint is seed 0, step 17500. The binary SHA-256 must be
-`98219a84553a0a365dc8a5c6b5325cad3cd2ef2d6cdf80dcaaebc12e97948f5d`.
+266,494-byte `tc_tcn_weights.bin`, its dense JSON manifest, provenance and
+frontend tables. Use the frozen EMA state dictionary from update 4200.
+The exported binary SHA-256 must be
+`4fdb78126c015ebc4177deb66d35360cdf14b8fd00f0f8def373d667f69d6de5`.
 The deployed tables use PyTorch 2.5.1+cu124 CUDA non-periodic Hann coefficients
 and SciPy 1.15.2 FIR coefficients. Formatting precedes header hashing. `--model`
-can replace `--checkpoint` when the existing binary is available.
+can replace `--checkpoint` with the committed `tc_tcn_weights.bin`.
+The independently fitted `beat_calibration.bin` stores the two confidence
+parameters followed by the 36 timing and 36 joint timing/interval coefficients.
+Replace that file and its manifest together when changing the calibration.
+
+The first six TCN layers run every hop. The final three update every fourth hop
+and reuse their last residual between updates. The two activation channels are
+the current beat and a forecast 12 hops (128 ms) ahead. The Python decoder and
+`evaluate.py` retain the legacy DBN comparison. Use the native driver below for
+the production decoder, including the early beat decisions and live grid.
+The native driver's `decode` command accepts 63-float network-output records
+and supplies zero for the five unavailable spectral-flux inputs. This affects
+early announcements and pulse-gate decisions. Use `stream` with PCM for
+production timing and accuracy comparisons.
 
 `reference.py --audio <mono-24k-float32.npy> --model <model.bin> --frontend
 <frontend.npz> --out <checkpoint.npz>` writes a numerical checkpoint. Alternative
@@ -88,6 +102,7 @@ The checkpoint is the C0 model trained from scratch for 60,000 steps, with SHA-2
 The summary must identify that checkpoint and EMA evaluation, and contain the
 fixed KD/SD/HH/TT/CY logit thresholds `0.0/-0.3/0.6/2.1/0.9` plus dataset
 aggregates. Run in the default thread environment; changing BLAS thread settings
-can change fixture rounding. The 1,133,338-byte binary16 export has SHA-256
+can change fixture rounding. The first 20 bytes of `drum_weights.bin` are the
+five float32 thresholds. The remaining 1,133,338 binary16 weight bytes have SHA-256
 `1d30dfe0d0a983bf22a2b7fa9a2b79219c4730ea4571c249dabc4d3f76bec235`.
 The 128-band mel frontend, AGC, inference shapes and event timing are unchanged.

@@ -1,7 +1,7 @@
 ---
 layout: dsp
 title: "Swing — EffeTune DSP"
-description: "Moves offbeats earlier or later while preserving pitch."
+description: "Adjusts swing strength and timing without changing pitch."
 lang: en
 permalink: /dsp/effects/swing/
 ---
@@ -9,7 +9,7 @@ permalink: /dsp/effects/swing/
 
 Semantic type: `Swing` · Category: modulation
 
-Moves offbeats earlier or later while preserving pitch.
+Adjusts swing strength and timing without changing pitch.
 
 ## Contract
 
@@ -23,6 +23,7 @@ Moves offbeats earlier or later while preserving pitch.
 | `quarterNote` | `quarter_note` | number / 1 | `12.5` | % | -12.5 … 12.5 |
 | `eighthNote` | `eighth_note` | number / 1 | `0` | % | -12.5 … 12.5 |
 | `sixteenthNote` | `sixteenth_note` | number / 1 | `0` | % | -12.5 … 12.5 |
+| `phase` | `phase` | number / 1 | `0` | % | -50 … 50 |
 
 
 
@@ -32,7 +33,7 @@ Moves offbeats earlier or later while preserving pitch.
 
 ## Swing
 
-Swing follows the beat and changes the timing of the whole mix between beats. The beats stay in place and the pitch stays steady. Use it to add swing to an even rhythm or soften the swing already in a recording.
+Swing follows the beat and changes the timing of the whole mix between beats. Pitch stays steady. By default, each beat starts in the same place. Use it to add swing to an even rhythm or soften the swing already in a recording.
 
 Swing follows the beat positions and tempo changes in a MIDI file first. Otherwise, it can share the beat detected by **Rhythm Analyzer**. Place it directly before Swing on the same bus and channels, keep the range at 40–240 BPM and turn **Metronome Click** off. If neither source is available, Swing detects the beat itself.
 
@@ -42,7 +43,7 @@ For two evenly spaced hi-hat hits per beat, try **Light Swing**. It sets **1/4**
 
 ### Parameters
 
-Each slider shifts the midpoint of its cycle by −12.5% to +12.5% of the cycle’s length. Positive values delay the sound and negative values bring it forward. Set all three to **0%** to keep the original rhythm.
+Each of the three note sliders shifts the midpoint of its cycle by −12.5% to +12.5% of the cycle’s length. Positive values delay the sound and negative values bring it forward. Set all three to **0%** to keep the original rhythm.
 
 | Slider | Cycles per beat | Default | Delay at +10% and 120 BPM |
 |---|---:|---:|---:|
@@ -50,7 +51,11 @@ Each slider shifts the midpoint of its cycle by −12.5% to +12.5% of the cycle�
 | **1/8** | 2 | 0% | 25 ms |
 | **1/16** | 4 | 0% | 12.5 ms |
 
-The table shows the delay at each midpoint with only that slider active. When you combine sliders, **1/16** shifts the shortest subdivisions first. **1/8** then moves those sounds together, followed by **1/4**. The start of each beat stays in place.
+The table shows the delay at each midpoint with only that slider active. When you combine sliders, **1/16** shifts the shortest subdivisions first. **1/8** then moves those sounds together, followed by **1/4**.
+
+**Phase** (−50% to +50% of one beat, default 0%) moves the starting point of all three cycles together. Positive values move it later and negative values move it earlier. If Swing detects the offbeat as the beat, try **+50%** with **1/4** alone. This keeps the midpoint between detected beats fixed and shifts the sounds on the detected beats.
+
+The meter shows the current combined shift as a percentage of one beat. The center means no shift. The bar extends left for earlier sounds and right for later sounds. **Latency** below the meter shows the fixed processing delay separately.
 
 ### Compatibility and Limits
 

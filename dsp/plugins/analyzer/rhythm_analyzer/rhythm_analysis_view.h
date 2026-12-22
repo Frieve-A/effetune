@@ -16,6 +16,30 @@ struct RhythmAnalysisView {
     std::uint64_t input;
   };
   std::vector<Observation> events;
+  // The event stream and its timestamps are immutable. Hold one host quantum
+  // of already completed inference, with its actual producer-side sample.
+  struct Output {
+    std::uint64_t input = 0;
+    float strength = 0.f, tempo[48]{};
+  };
+  std::vector<Output> outputs;
+  std::size_t outputWrite = 0, outputCount = 0;
+  void saveOutput(std::uint64_t input, const float *y) noexcept {
+    if (!available)
+      return;
+    auto &item = outputs[outputWrite];
+    item.input = input;
+    item.strength = y ? y[0] : 0.f;
+    if (y)
+      std::copy_n(y + 9, 48, item.tempo);
+    else
+      std::fill_n(item.tempo, 48, 0.f);
+    outputWrite = (outputWrite + 1) % outputs.size();
+    outputCount = std::min(outputCount + 1, outputs.size());
+  }
+  const Output &outputAt(std::size_t i) const noexcept {
+    return outputs[(outputWrite + outputs.size() - outputCount + i) % outputs.size()];
+  }
   std::size_t next = 0, count = 0;
   double sampleRate = 0., endTime = 0.;
   std::uint64_t endInput = 0;
@@ -27,10 +51,12 @@ struct RhythmAnalysisView {
     // RD6 can emit at most one forward event per analysis tick.
     events.resize(
         2 + static_cast<std::size_t>(frames / (rate * plugins::analyzer::rhythm_a3::kBeatDt)));
+    outputs.resize(events.size());
   }
   void clear() noexcept {
     available = 0;
     next = count = 0;
+    outputWrite = outputCount = 0;
   }
   void begin(double time, std::uint64_t input, std::uint32_t frames, std::uint32_t channelCount,
              std::uint32_t revision) noexcept {

@@ -16,7 +16,7 @@ constexpr std::uint32_t kMaxBlockFrames = 32768;
 }
 
 std::uint32_t SessionFormat::width() const noexcept {
-  return std::max(inputChannels, outputChannels);
+  return std::max({inputChannels, outputChannels, pipelineChannels});
 }
 // The output resampler needs floor(position + (n - 1) * step) session frames for n device frames
 // and starts a pass with position < 1 + step, so a period needs at most ceil(n * step); one more
@@ -115,6 +115,7 @@ void Session::close() noexcept {
   spectrum_.reset();
   latencyReservationNeeded_ = false;
   boundaries_ = {};
+  midiHarmonySeek_.reset();
   engine_.reset();
   position_ = 0;
 }
@@ -314,6 +315,10 @@ bool Session::render(std::span<float> planar, std::uint32_t frames,
       parallel = measuring ? nullptr : published_.load();
       inUse_.store(parallel);
     } while (!measuring && parallel != published_.load());
+    if (!measuring && midiHarmonySeek_ && *midiHarmonySeek_ < position() + quantum) {
+      noteMidiSeek(*midiHarmonySeek_);
+      midiHarmonySeek_.reset();
+    }
     boundaries_.shareFileBoundaries(parallel ? &parallel->b->boundaries_ : nullptr);
     const auto block = boundaries_.slice(
         position(), quantum, clock, *telemetry_, io_->routeRevision, stage,

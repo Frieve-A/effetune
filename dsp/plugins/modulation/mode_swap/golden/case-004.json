@@ -14,7 +14,10 @@
   "params": {
     "im": "Major",
     "ky": "C",
-    "ms": "Natural"
+    "ms": "Natural",
+    "cv": "Swap",
+    "fs": 0,
+    "ts": 14
   },
   "events": [],
   "tolerance": {
@@ -22,7 +25,7 @@
     "policy": "per-sample"
   },
   "referenceEngine": "production-native-promoted-v1",
-  "referenceHash": "sha256:1e557f8ef5355a0fe4e10fa25ffdd05fbc42223a45ad6592574941a357003140",
+  "referenceHash": "sha256:645bc646f201c0e735597da89b3428401214ebf70f5efc264b05fab44e741737",
   "generationCommand": "node tools/dsp-parity/generate.mjs --type ModeSwapPlugin --promote-production-native",
   "outputFloats": 96202,
   "byteLength": 384808,

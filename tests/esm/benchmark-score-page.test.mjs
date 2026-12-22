@@ -8,6 +8,8 @@ import { PLUGIN_SUPPORT_SCRIPTS } from '../../js/plugin-support-scripts.js';
 import {
   BENCHMARK_DSP_MODES,
   configureFirBenchmarkWorkload,
+  configureMusicBenchmarkWorkload,
+  createMusicBenchmarkInput,
   measureBenchmarkUnderrunRisk
 } from '../../features/effetune-benchmark.js';
 import * as scoreModule from '../../features/effetune-benchmark-score.js';
@@ -86,6 +88,8 @@ function createHarness({
     isPluginHostName,
     BENCHMARK_DSP_MODES,
     configureFirBenchmarkWorkload,
+    configureMusicBenchmarkWorkload,
+    createMusicBenchmarkInput,
     measureBenchmarkUnderrunRisk,
     BENCHMARK_SCORE_REFERENCE: {
       machine: '<reference PC>',

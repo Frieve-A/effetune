@@ -241,7 +241,7 @@ test('iOS audio settings enumerate inputs on demand and save requested buffer in
     } } } },
     audioManager: { async reset(preferences) { resets.push(preferences); } }
   } });
-  const prefs = { inputDeviceId: NO_AUDIO_INPUT_DEVICE_ID, outputDeviceId: 'default', sampleRate: 48000 };
+  const prefs = { inputDeviceId: NO_AUDIO_INPUT_DEVICE_ID, outputDeviceId: 'default', sampleRate: 48000, outputChannels: 6 };
   await withGlobals({ window: harness.window, document, navigator: {} }, () => withMutedConsole('log', async () => {
     const el = id => document.getElementById(id);
     await showAudioConfigDialog(false, prefs);
@@ -249,12 +249,14 @@ test('iOS audio settings enumerate inputs on demand and save requested buffer in
     assert.equal(el('native-buffer-size').value, '10');
     assert.deepEqual(JSON.parse(el('ios-channel-status').textContent), { current: 2, max: 2 });
     assert.match(el('output-channels').children[1].textContent, /> 2 ch/);
+    assert.equal(el('output-channels').value, '6');
     assert.equal(el('sample-rate').children.find(option => option.value === '48000').textContent, '{"rate":"48"}');
     assert.deepEqual(JSON.parse(el('native-buffer-active').textContent), { frames: 240, ms: '5.00' });
     await el('ios-list-inputs').dispatchEvent('click');
     assert.equal(el('input-device').value, NO_AUDIO_INPUT_DEVICE_ID);
     assert.ok(el('input-device').children.some(option => option.value === 'usb'));
     await harness.window.dispatchEvent('effetune-ios', { detail: { event: 'audio.routeChanged', data: playbackRoute() } });
+    assert.equal(el('output-channels').value, '6');
     assert.ok(el('input-device').children.some(option => option.value === 'usb'));
     await el('cancel-button').dispatchEvent('click');
     assert.deepEqual(requests, ['audio.routes', 'audio.listInputs']);
@@ -270,6 +272,63 @@ test('iOS audio settings enumerate inputs on demand and save requested buffer in
     await el('apply-button').dispatchEvent('click');
     assert.equal(resets.at(-1).inputDeviceId, 'usb');
   }));
+});
+
+test('Android channel choices retain a wide processing count on a stereo route', async t => {
+  const document = createFakeDocument();
+  const harness = createAudioHarness({ window: {
+    location: { origin: 'https://appassets.androidplatform.net' },
+    effetuneAndroid: { postMessage() {} }
+  } });
+  await withGlobals({ window: harness.window, document, navigator: {} }, async () => {
+    t.mock.method(getAndroidBridge(), 'request', async command => command === 'audio.devices'
+      ? { inputs: [], outputs: [{ id: 2, label: 'USB DAC', channelCounts: [2, 6] }], defaultOutputChannelCounts: [2] }
+      : { sampleRate: 48000, channelCount: 12, preferredOutputDeviceId: 0 });
+    await withMutedConsole('log', async () => {
+      await showAudioConfigDialog(false, {});
+      const channels = document.getElementById('output-channels');
+      const output = document.getElementById('output-device');
+      assert.deepEqual(channels.children.map(option => option.value), ['2', '4', '6', '8', '10', '12', '14', '16']);
+      assert.equal(channels.value, '12');
+      assert.match(channels.children.at(-1).textContent, /> 2 ch/);
+      output.value = '2';
+      await output.dispatchEvent('change');
+      assert.equal(channels.value, '12');
+      assert.match(channels.children.at(-1).textContent, /> 6 ch/);
+      await document.getElementById('cancel-button').dispatchEvent('click');
+    });
+  });
+});
+
+test('Android can retain its legacy odd processing count or explicitly select stereo', async t => {
+  const document = createFakeDocument();
+  const resetCalls = [];
+  const harness = createAudioHarness({ window: {
+    location: { origin: 'https://appassets.androidplatform.net' },
+    effetuneAndroid: { postMessage() {} },
+    audioManager: { async reset(preferences) { resetCalls.push(preferences); return ''; } }
+  } });
+  await withGlobals({ window: harness.window, document, navigator: {} }, async () => {
+    t.mock.method(getAndroidBridge(), 'request', async command => command === 'audio.devices'
+      ? { inputs: [], outputs: [{ id: 2, label: 'Stereo DAC', channelCounts: [2] }], defaultOutputChannelCounts: [2, 5] }
+      : { sampleRate: 48000, channelCount: 5, preferredOutputDeviceId: 0 });
+    await withMutedConsole('log', async () => {
+      await showAudioConfigDialog(false, {});
+      const channels = document.getElementById('output-channels');
+      const output = document.getElementById('output-device');
+      assert.deepEqual(channels.children.map(option => option.value), ['2', '4', '5', '6', '8', '10', '12', '14', '16']);
+      assert.equal(channels.value, '5');
+      output.value = '2';
+      await output.dispatchEvent('change');
+      assert.equal(channels.value, '5');
+      assert.match(channels.children.findLast(option => option.value === '5').textContent, /> 2 ch/);
+      channels.value = '2';
+      await channels.dispatchEvent('change');
+      await document.getElementById('apply-button').dispatchEvent('click');
+    });
+  });
+  assert.equal(resetCalls.length, 1);
+  assert.equal(resetCalls[0].outputChannels, 2);
 });
 
 test('Android reports microphone denial and returns confirmed settings after partial failure', async t => {
@@ -546,6 +605,25 @@ test('Linux Standard settings stay usable while the native backend name is detec
       assert.equal(select.value,'standard');
     });
   }
+});
+
+test('Linux Standard settings show the confirmed media capacity independently of the narrower processing bus', async () => {
+  const document = createFakeDocument();
+  const harness = createAudioHarness({ window: { audioManager: {
+    audioContext: {destination: {maxChannelCount: 2}},
+    ioManager: {currentOutputDeviceId: 'out1', getPhysicalOutputChannelCapacity: id => id === 'out1' ? 8 : undefined}
+  } } });
+  Object.assign(harness.window.electronAPI, {platform:'linux',audioEngine:{async list() {
+    return {ok:true,backend:'PulseAudio',inputs:[],outputs:[]};
+  }}});
+  await withGlobals({window:harness.window,document,navigator:{}}, () => withMutedConsole('log', async () => {
+    await showAudioConfigDialog(true,{audioDriver:'standard',outputDeviceId:'out1',outputChannels:4});
+    const channels = document.getElementById('output-channels');
+    assert.equal(channels.value,'4');
+    assert.equal(channels.children.find(option=>option.value==='8').textContent,'8');
+    assert.match(channels.children.find(option=>option.value==='10').textContent, /> 8 ch/);
+    await document.getElementById('cancel-button').dispatchEvent('click');
+  }));
 });
 
 test('WASAPI settings preserve explicit output when unavailable and restore it when switching drivers', async () => {
@@ -1050,12 +1128,13 @@ test('showAudioConfigDialog keeps Web output preferences aligned with available 
   });
 
   const resetCalls = [];
-  let directUnsupportedSelectCalls = 0;
+  let elementSelectCalls = 0;
   const elementSinkHarness = createAudioHarness({
     window: {
       isSecureContext: true,
       HTMLMediaElement: function HTMLMediaElement() {},
       audioManager: {
+        audioContext: { destination: { maxChannelCount: 6 } },
         reset: async preferences => { resetCalls.push(preferences); }
       }
     }
@@ -1072,7 +1151,7 @@ test('showAudioConfigDialog keeps Web output preferences aligned with available 
           { deviceId: 'out1', kind: 'audiooutput', label: 'Out One' }
         ],
         selectAudioOutput: async () => {
-          directUnsupportedSelectCalls += 1;
+          elementSelectCalls += 1;
           return { deviceId: 'out1', kind: 'audiooutput', label: 'Out One' };
         }
       }
@@ -1081,10 +1160,13 @@ test('showAudioConfigDialog keeps Web output preferences aligned with available 
     await withMutedConsole('log', async () => {
       await showAudioConfigDialog(false, {
         outputDeviceId: 'out1',
-        outputChannels: 4,
+        outputChannels: 16,
       });
     });
     assert.equal(elementSinkDocument.getElementById('output-device').disabled, false);
+    const channels = elementSinkDocument.getElementById('output-channels');
+    assert.match(channels.children.find(option => option.value === '4').textContent, /> 2 ch/);
+    assert.match(channels.children.find(option => option.value === '16').textContent, /> 2 ch/);
     await withMutedConsole('warn', async () => {
       await elementSinkDocument.getElementById('apply-button').dispatchEvent('click');
       await flushMicrotasks();
@@ -1092,12 +1174,10 @@ test('showAudioConfigDialog keeps Web output preferences aligned with available 
   });
 
   assert.equal(resetCalls.length, 1);
-  assert.equal(resetCalls[0].outputDeviceId, 'default');
-  assert.equal(resetCalls[0].outputChannels, 4);
+  assert.equal(resetCalls[0].outputDeviceId, 'out1');
+  assert.equal(resetCalls[0].outputChannels, 16);
   assert.equal(Object.hasOwn(resetCalls[0], 'lowLatencyOutput'), false);
-  assert.equal(directUnsupportedSelectCalls, 0);
-  const fallback = getDiagnosticLog().events.find(event => event.reason === 'multichannelSinkUnavailable');
-  assert.deepEqual([fallback.outputSelection, fallback.outputDeviceLabel, fallback.result], ['explicit','Out One','unknown']);
+  assert.equal(elementSelectCalls, 1);
 });
 
 test('showAudioConfigDialog can be cancelled and closed with Escape', async () => {
@@ -1788,7 +1868,7 @@ test('showAudioConfigDialog switches System Audio to None when the output change
   const outputSelect = document.getElementById('output-device');
 
   outputSelect.value = 'speakers';
-  await outputSelect.dispatchEvent('change');
+  await withGlobals(globals, () => outputSelect.dispatchEvent('change'));
   assert.equal(inputSelect.value, NO_AUDIO_INPUT_DEVICE_ID);
   assert.equal(inputSelect.children[1].disabled, true);
   assert.equal(
@@ -1797,7 +1877,7 @@ test('showAudioConfigDialog switches System Audio to None when the output change
   );
 
   outputSelect.value = 'dac';
-  await outputSelect.dispatchEvent('change');
+  await withGlobals(globals, () => outputSelect.dispatchEvent('change'));
   assert.equal(inputSelect.children[1].disabled, false);
   assert.equal(inputSelect.value, NO_AUDIO_INPUT_DEVICE_ID);
   assert.equal(document.getElementById('input-device-help').textContent, '');

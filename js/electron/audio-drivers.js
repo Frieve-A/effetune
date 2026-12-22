@@ -24,7 +24,8 @@ export async function listDriverDevices(driver, defaultLabel) {
     rememberDiagnosticNames('id', entries.map(item => item.deviceId));
     rememberDiagnosticNames('device', entries.map(item => item.label));
     const selected = (result[key] || []).find(item => item.isDefault);
-    devices.push({kind, deviceId:'default', groupId:selected?.id || '', label:defaultLabel}, ...entries);
+    devices.push({kind, deviceId:'default', groupId:selected?.id || '', label:defaultLabel,
+      ...(selected && { channels: selected.channels })}, ...entries);
   }
   return {devices, backend:result.backend, ok:result.ok};
 }

@@ -10,6 +10,8 @@ const DSP_WASM_URLS = {
     simd: './plugins/dsp/effetune-dsp.simd.wasm',
     baseline: './plugins/dsp/effetune-dsp.wasm'
 };
+const MULTICHANNEL_HRIR_URL = './js/speaker-virtualizer/hrir-multichannel-data.generated.js';
+const MULTICHANNEL_HRIR_HREF = new URL(MULTICHANNEL_HRIR_URL, self.location.href).href;
 const PRECACHE_CONCURRENCY = 8;
 
 // Mirrors detectWasmExceptionHandlingSupport and detectSimdSupport in
@@ -30,6 +32,14 @@ async function computeIntegrity(response) {
     return `sha256-${btoa(String.fromCharCode(...digest))}`;
 }
 
+async function fetchVerifiedAsset(url, integrity = PRECACHE_INTEGRITY[url]) {
+    if (!integrity) throw new Error(`Precache integrity is unavailable: ${url}`);
+    // Revalidate instead of reloading so files the page just loaded come from the HTTP cache.
+    const response = await fetch(new Request(url, { cache: 'no-cache', integrity }));
+    if (!response.ok) throw new Error(`Precache request failed (${response.status}): ${url}`);
+    return response;
+}
+
 async function precacheEntry(cache, previousCaches, url) {
     const integrity = PRECACHE_INTEGRITY[url];
     if (!integrity) throw new Error(`Precache integrity is unavailable: ${url}`);
@@ -41,10 +51,18 @@ async function precacheEntry(cache, previousCaches, url) {
             return;
         }
     }
-    // Revalidate instead of reloading so files the page just loaded come from the HTTP cache.
-    const response = await fetch(new Request(url, { cache: 'no-cache', integrity }));
-    if (!response.ok) throw new Error(`Precache request failed (${response.status}): ${url}`);
-    await cache.put(url, response);
+    // Keep an unchanged, previously used copy, but download this module only on demand.
+    if (url === MULTICHANNEL_HRIR_URL) return;
+    await cache.put(url, await fetchVerifiedAsset(url, integrity));
+}
+
+async function loadMultichannelHrir() {
+    const cache = await caches.open(CACHE_VERSION);
+    const cached = await cache.match(MULTICHANNEL_HRIR_URL);
+    if (cached) return cached;
+    const response = await fetchVerifiedAsset(MULTICHANNEL_HRIR_URL);
+    await cache.put(MULTICHANNEL_HRIR_URL, response.clone());
+    return response;
 }
 
 async function precache() {
@@ -104,6 +122,11 @@ self.addEventListener('fetch', event => {
 
     const url = new URL(request.url);
     if (url.origin !== self.location.origin) return;
+
+    if (url.href === MULTICHANNEL_HRIR_HREF) {
+        event.respondWith(loadMultichannelHrir());
+        return;
+    }
 
     if (request.mode === 'navigate') {
         const precacheUrl = PRECACHE_HTML_URLS.get(url.pathname);

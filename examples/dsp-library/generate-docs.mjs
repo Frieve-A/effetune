@@ -53,7 +53,8 @@ const publicTelemetryTypes = new Set([
   'Spectrogram',
   'SpectrumAnalyzer',
   'StereoMeter',
-  'TonalBalanceEQ'
+  'TonalBalanceEQ',
+  'TuningMeter'
 ]);
 
 function fail(message) {
@@ -796,14 +797,24 @@ function assetRequirementsTable() {
 }
 
 function effectContractDetails(effect) {
-  if (effect.type === 'JustIntonation' || effect.type === 'ModeSwap') {
+  if (['JustIntonation', 'ModeSwap', 'PitchCorrection', 'HarmonicEQ', 'F0Saturation'].includes(effect.type)) {
     const modeSwap = effect.type === 'ModeSwap';
-    const displayName = modeSwap ? 'Mode Swap' : 'Just Intonation';
-    const rateAndLatency = modeSwap
+    const pitchCorrection = effect.type === 'PitchCorrection';
+    const harmonicEQ = effect.type === 'HarmonicEQ';
+    const f0Saturation = effect.type === 'F0Saturation';
+    const displayName = f0Saturation ? 'F0 Saturation' : harmonicEQ ? 'Harmonic EQ' : pitchCorrection ? 'Pitch Correction' : modeSwap ? 'Mode Swap' : 'Just Intonation';
+    const rateAndLatency = f0Saturation
+      ? 'Latency is 9,925 samples at 44.1 kHz, 10,526 at 48 kHz, 19,976 at 88.2 kHz,\n21,178 at 96 kHz, 40,078 at 176.4 kHz, 42,482 at 192 kHz, 80,282 at 352.8 kHz,\nand 85,090 at 384 kHz.'
+      : harmonicEQ
+      ? 'Latency is 4,800 samples at 44.1 or 48 kHz, 9,726 at 88.2 or 96 kHz,\n19,578 at 176.4 or 192 kHz, and 39,282 at 352.8 or 384 kHz.'
+      : modeSwap || pitchCorrection
       ? 'Latency is 11,264 samples at 44.1 or 48 kHz, 22,654 at 88.2 or 96 kHz,\n45,434 at 176.4 or 192 kHz, and 90,994 at 352.8 or 384 kHz.'
       : 'Use 48 or 96 kHz. The effect reports 5,963 samples of latency at 48 kHz and\n11,956 samples at 96 kHz.';
-    const scheduledParameters = modeSwap ? '`key`, `inputMode`, and `minorScale`' : '`key` and `mode`';
-    const settings = modeSwap ? 'parameter settings' : 'tuning settings';
+    const scheduledParameters = f0Saturation ? '`drive`, `bias`, and `mix`' : harmonicEQ ? '`harmonicGain`' : pitchCorrection
+      ? '`amount`, `speed`, `scale`, `key`, and `reference`' : modeSwap
+      ? '`inputMode`, `key`, `minorScale`, `conversion`, `fromScale`, and `toScale`'
+      : '`key` and `mode`';
+    const settings = harmonicEQ ? 'gain settings' : f0Saturation || modeSwap || pitchCorrection ? 'parameter settings' : 'tuning settings';
     return `### Processing rate, channels, and latency
 
 ${rateAndLatency} Other processing rates raise a \`ValidationError\`.
@@ -826,16 +837,51 @@ converting the Chain to a Graph.
 
 Chain streams accept [scheduled updates](/dsp/concepts/streaming-and-events/) to
 ${scheduledParameters}. With [Graph v1](/dsp/reference/graph-v1/#apis), open a new
-Graph stream with the updated settings.${modeSwap ? `
-
-\`minorScale\` applies when the input is major, whether selected with \`inputMode\`
-or detected in \`Auto\`.
+Graph stream with the updated settings.${modeSwap || pitchCorrection ? `
 
 At higher rates, the same frequency range is shifted as at the base rate.
-The delayed original signal preserves frequencies above that range.
+The delayed original signal preserves frequencies above that range.` : harmonicEQ ? `
+
+The 16 entries of \`harmonicGain\` are in order from H1 (the fundamental) through
+H16. Each value is a gain in dB. The same estimated gain changes apply to both
+channels of a stereo pair. The effect uses one complete gain setting per
+analysis window and blends overlapping windows, so updates take effect smoothly.
+All-zero gains preserve the delayed input after existing correction tails have
+cleared. At high sample rates, frequencies above the analysis bandwidth remain
+in the delayed original signal.` : f0Saturation ? `
+
+The \`drive\`, \`bias\`, and \`mix\` settings are applied to the corresponding input time.
+A steady \`mix\` of zero preserves the delayed original signal. Frequencies above
+the analysis bandwidth at high sample rates remain in the original signal.` : ''}${harmonicEQ || modeSwap || pitchCorrection || f0Saturation ? `
 
 To recover the full output from a finite input, send zeros after the final frame
-for the total processing latency and align the output by that latency.` : ''}`;
+for the total processing latency and align the output by that latency.` : ''}${modeSwap ? `
+
+### Choosing the scales
+
+With \`conversion="Swap"\` (default), \`minorScale\` applies when the input is major,
+whether selected with \`inputMode\` or detected in \`Auto\`. The \`Melodic\` setting
+follows the direction of the melody.
+
+With \`conversion="Scales"\`, set the tonic with \`key\` and the two scale codes with
+\`fromScale\` and \`toScale\` (Python constructor keywords \`from_scale\` and \`to_scale\`).
+This mode ignores \`inputMode\` and \`minorScale\`. Each input degree maps to the
+corresponding output degree. Equal codes preserve the delayed input.
+
+Start with Ionian (major) at 0. Add 1 for ♭2, 2 for ♭3, 4 for ♭6 and 8 for ♭7.
+Then add 16 for ♯4 or 32 for ♭5, or leave both unchanged. Choose at most one of
+these last two alterations. The resulting integer ranges from 0 to 47.
+
+| Scale | Code | Scale | Code | Scale | Code |
+|---|---:|---|---:|---|---:|
+| Ionian | 0 | Lydian | 16 | Locrian | 47 |
+| Dorian | 10 | Mixolydian | 8 | Harmonic Minor | 6 |
+| Phrygian | 15 | Aeolian | 14 | Melodic Minor (Ascending) | 2 |
+
+For C Dorian to C harmonic minor, set \`conversion\` to \`"Scales"\`, \`key\` to \`"C"\`,
+\`fromScale\` to \`10\` (♭3 + ♭7) and \`toScale\` to \`6\` (♭3 + ♭6). A moves down to A♭
+and B♭ moves up to B. Code 2 uses the ascending melodic minor scale in both
+directions.` : ''}`;
   }
   if (effect.type === 'Volume') {
     return `### Gain changes and automation
@@ -3054,7 +3100,8 @@ true-peak readings are available through \`AnalogMeter\` telemetry.
 ## Analyzers and telemetry
 
 \`AnalogMeter\`, \`ChromaSpiral\`, \`LevelMeter\`, \`NoteSpectrogram\`, \`Oscilloscope\`, \`PitchMeter\`,
-\`RhythmAnalyzer\`, \`SpectrumAnalyzer\`, \`Spectrogram\`, \`StereoMeter\`, and \`TonalBalanceEQ\` expose decoded semantic observations in Python, JavaScript offline and
+\`RhythmAnalyzer\`, \`SpectrumAnalyzer\`, \`Spectrogram\`, \`StereoMeter\`, \`TonalBalanceEQ\`, and
+\`TuningMeter\` expose decoded semantic observations in Python, JavaScript offline and
 streaming processing, and AudioWorklet. Telemetry is opt-in: the first callback or
 subscriber enables it and the last unsubscribe disables it. Long renders drain after
 every processing block. Public frames identify the semantic effect and contain owned

@@ -33,6 +33,18 @@
       "key": "ck",
       "kind": "bool",
       "default": false
+    },
+    {
+      "name": "pitchDisplay",
+      "key": "pd",
+      "kind": "bool",
+      "default": false
+    },
+    {
+      "name": "highPrecision",
+      "key": "hp",
+      "kind": "bool",
+      "default": false
     }
   ]
 }

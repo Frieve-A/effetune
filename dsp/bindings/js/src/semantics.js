@@ -367,7 +367,7 @@ export function channelRange(channel, channelCount, effectType) {
       'AdaptivePredictionEffect processes one or two channels; select stereo or a single channel.'
     );
   }
-  if ((effectType === 'JustIntonation' || effectType === 'ModeSwap') && channelCount > 1 && range.count !== 2) {
+  if (['JustIntonation', 'ModeSwap', 'PitchCorrection', 'HarmonicEQ', 'F0Saturation'].includes(effectType) && channelCount > 1 && range.count !== 2) {
     throw new ValidationError(`${effectType} requires mono audio or a stereo pair.`);
   }
   return range;

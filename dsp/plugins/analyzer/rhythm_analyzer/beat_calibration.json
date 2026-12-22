@@ -1,0 +1,31 @@
+{
+  "formatVersion": 1,
+  "layout": "dense",
+  "arrays": [
+    {
+      "name": "kConfidence",
+      "type": "double",
+      "shape": [
+        2
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kTemporal",
+      "type": "double",
+      "shape": [
+        36
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kJoint",
+      "type": "double",
+      "shape": [
+        36
+      ],
+      "container": "array"
+    }
+  ],
+  "sha256": "11b2e5b9f262a5f772704e67f32acebbce1ead0d1050a91ec9a61e41653315b1"
+}

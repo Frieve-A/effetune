@@ -8,8 +8,8 @@ android {
         applicationId = "com.frieve.effetune"
         minSdk = 29
         targetSdk = 37
-        versionCode = 22300
-        versionName = "2.23.0"
+        versionCode = 22400
+        versionName = "2.24.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON", "-DANDROID_STL=c++_shared") } }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

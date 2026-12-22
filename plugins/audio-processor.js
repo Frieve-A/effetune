@@ -2399,6 +2399,9 @@ function pluginExecutionUnsupportedReason(plugin, sampleRate, outputChannelCount
             return 'unsupportedChannelMode';
         }
     }
+    if (Number.isInteger(capabilities.minimumChannelCount) && outputChannelCount < capabilities.minimumChannelCount) {
+        return 'unsupportedChannelMode';
+    }
     return null;
 }
 // Port messages that change the pipeline and therefore pass the output gate.
@@ -2523,12 +2526,16 @@ class NetworkOutputResampler {
     }
 }
 // Plugins whose analysis restarts when playback reaches the next track.
-const ET_STREAM_BOUNDARY_ACTIONS = Object.freeze({
-    RhythmAnalyzerPlugin: 'streamBoundaryInstance',
-    NoteSpectrogramPlugin: 'streamBoundaryInstance',
-    JustIntonationPlugin: 'streamBoundaryInstance',
-    ModeSwapPlugin: 'streamBoundaryInstance'
+const ET_STREAM_BOUNDARY_TIMING = Object.freeze({
+    RhythmAnalyzerPlugin: 'exact',
+    F0SaturationPlugin: 'exact',
+    NoteSpectrogramPlugin: 'quantum',
+    HarmonicEQPlugin: 'quantum',
+    JustIntonationPlugin: 'quantum',
+    ModeSwapPlugin: 'quantum',
+    PitchCorrectionPlugin: 'quantum'
 });
+const ET_HARMONY_BOUNDARY_TYPES = new Set(['NoteSpectrogramPlugin', 'JustIntonationPlugin', 'ModeSwapPlugin', 'PitchCorrectionPlugin']);
 const ET_DSP_ERR_ARGS = -1;
 const ET_DSP_TELEMETRY_BYTES = 256 * 1024;
 // SFZ sample banks have a separate allowance; other assets retain their existing budget.
@@ -2556,7 +2563,8 @@ const DISPLAY_ONLY_DSP_TYPES = new Set([
     'RhythmAnalyzerPlugin',
     'SpectrogramPlugin',
     'SpectrumAnalyzerPlugin',
-    'StereoMeterPlugin'
+    'StereoMeterPlugin',
+    'TuningMeterPlugin'
 ]);
 const AUDIO_PROCESSING_OVERLOAD_HEARTBEAT_SECONDS = 1;
 // Render headroom, in milliseconds, that the output buffer absorbs before a
@@ -2732,6 +2740,7 @@ class PluginProcessor extends AudioWorkletProcessor {
         this.soundFontMidiMeteringEntries = new Set();
         this.visualizerSources = [];
         this.streamBoundaries = [];
+        this.midiHarmonySeekFrame = null;
         this.visualizerTapNeedsPump = false;
         this.visualizerForceDryOutput = false;
         this.dspInstanceEpoch = 0;
@@ -2981,6 +2990,8 @@ class PluginProcessor extends AudioWorkletProcessor {
                 !this.midiScheduler.requestPause(data.generation, anchor)) {
                 this.port.postMessage({ type: 'midiCheckpointError', generation: data.generation });
             } else {
+                if (this.midiHarmonySeekFrame !== null && anchor <= this.midiHarmonySeekFrame)
+                    this.midiHarmonySeekFrame = null;
                 this.midiCapturePending = true;
                 this._invalidatePowerSkipForMutation();
             }
@@ -3017,6 +3028,7 @@ class PluginProcessor extends AudioWorkletProcessor {
         if (data.type === 'midiInputConfigure') {
             if (!data.enabled && !this.midiScheduler.input) return;
             if (this.midiScheduler.configureInput(data)) {
+                this.midiHarmonySeekFrame = null;
                 this.dspBinding?.prepareMidiTransport?.([]);
                 this._invalidatePowerSkipForMutation();
             }
@@ -3045,6 +3057,7 @@ class PluginProcessor extends AudioWorkletProcessor {
             if (!this.midiScheduler) this.midiScheduler = new MidiFrameScheduler(globalThis.sampleRate);
             if (this.midiScheduler.configure({ ...data, anchorFrame: Number.isSafeInteger(data.delayFrames)
                 ? this.currentFrame + data.delayFrames : data.anchorFrame })) {
+                this.midiHarmonySeekFrame = null;
                 if (data.mode !== 'pause') this.midiCapturePending = false;
                 try {
                     const previousMemory = this.dspBinding?.memory?.buffer;
@@ -3059,18 +3072,24 @@ class PluginProcessor extends AudioWorkletProcessor {
                         detail: 'Instrument transport could not be prepared' });
                     return;
                 }
+                if (data.harmonySeek === true) this.reserveStreamBoundary('harmony',
+                    this.currentFrame + this.telemetryContextFrameOffset);
                 this._invalidatePowerSkipForMutation();
             }
             return;
         }
         if (data.type === 'midiStart') {
-            if (this.midiScheduler?.start(data.generation, Number.isSafeInteger(data.delayFrames)
-                ? this.currentFrame + data.delayFrames : data.anchorFrame)) this._invalidatePowerSkipForMutation();
+            const anchor = Number.isSafeInteger(data.delayFrames) ? this.currentFrame + data.delayFrames : data.anchorFrame;
+            if (this.midiScheduler?.start(data.generation, anchor)) {
+                this.midiHarmonySeekFrame = data.harmonySeek === true ? anchor : null;
+                this._invalidatePowerSkipForMutation();
+            }
             return;
         }
         if (data.type === 'midiSpeed') {
-            if (this.midiScheduler) this.midiScheduler.setSpeed(data.speed,
-                this.midiScheduler.currentPosition(this.currentFrame), this.currentFrame);
+            if (this.midiScheduler?.setSpeed(data.speed,
+                this.midiScheduler.currentPosition(this.currentFrame), this.currentFrame) &&
+                this.midiHarmonySeekFrame !== null) this.midiHarmonySeekFrame = this.currentFrame;
             return;
         }
         if (data.type === 'midiGain') {
@@ -3335,6 +3354,7 @@ class PluginProcessor extends AudioWorkletProcessor {
                 case 'streamBoundary':
                     if (Object.hasOwn(data, 'frame')) this.reserveStreamBoundary('start', data.frame);
                     if (Object.hasOwn(data, 'endFrame')) this.reserveStreamBoundary('end', data.endFrame);
+                    if (Object.hasOwn(data, 'harmonyFrame')) this.reserveStreamBoundary('harmony', data.harmonyFrame);
                     break;
                 case 'reset':
                     this.frequencyPreview.targetGain = 0;
@@ -3976,20 +3996,19 @@ class PluginProcessor extends AudioWorkletProcessor {
         for (const boundary of this.streamBoundaries) {
             if (boundary.frame > globalThis.currentFrame) boundary[kind] = false;
         }
-        this.streamBoundaries = this.streamBoundaries.filter(boundary => boundary.start || boundary.end);
+        this.streamBoundaries = this.streamBoundaries.filter(boundary => boundary.start || boundary.end || boundary.harmony);
         if (!Number.isFinite(frame)) return;
         const target = Math.round(frame);
         let boundary = this.streamBoundaries.find(item => item.frame === target);
         if (!boundary) {
-            boundary = { frame: target, start: false, end: false, done: new Set() };
+            boundary = { frame: target, start: false, end: false, harmony: false, done: new Set() };
             this.streamBoundaries.push(boundary);
             this.streamBoundaries.sort((a, b) => a.frame - b.frame);
         }
         boundary[kind] = true;
     }
 
-    // Note Spectrogram and Mode Swap reset at quantum boundaries. Rhythm handles finite
-    // input at the exact sample in processRhythmStreamBlock, after upstream delay compensation.
+    // Rhythm EOF and F0 analysis windows need a sample split after upstream delay compensation.
     applyStreamBoundaries(blockSize, processingCompleted = false) {
         const boundaries = this.streamBoundaries;
         const due = globalThis.currentFrame + (blockSize >> 1);
@@ -4007,11 +4026,12 @@ class PluginProcessor extends AudioWorkletProcessor {
         let pending = boundary.frame > (completedBlockSize === null
             ? due : globalThis.currentFrame + completedBlockSize);
         for (const plugin of this.plugins) {
-            const action = ET_STREAM_BOUNDARY_ACTIONS[plugin.type];
-            if (!action || boundary.done.has(plugin.id)) continue;
-            if (plugin.type === 'RhythmAnalyzerPlugin') {
+            const timing = ET_STREAM_BOUNDARY_TIMING[plugin.type];
+            if (!timing || boundary.done.has(plugin.id) ||
+                (!boundary.start && !boundary.end && !ET_HARMONY_BOUNDARY_TYPES.has(plugin.type))) continue;
+            if (timing === 'exact') {
                 const entry = this.wasmInstances.get(plugin.id);
-                if (!this.completeRhythmStreamBoundary(boundary, plugin.id, entry,
+                if (!this.completeExactStreamBoundary(boundary, plugin.id, entry,
                     this.dspLatencyPlan?.tapPositions?.[plugin.id]?.input ?? 0, completedBlockSize)) pending = true;
                 continue;
             }
@@ -4034,10 +4054,11 @@ class PluginProcessor extends AudioWorkletProcessor {
         const visualizerInputDelay = this.visualizerTapInputDelay();
         const visualizerFrame = boundary.frame + visualizerInputDelay;
         for (const [tapId, entry] of this.visualizerInstances) {
-            const action = ET_STREAM_BOUNDARY_ACTIONS[entry.type];
-            if (!action || boundary.done.has(tapId)) continue;
-            if (entry.type === 'RhythmAnalyzerPlugin') {
-                if (!this.completeRhythmStreamBoundary(boundary, tapId, entry,
+            const timing = ET_STREAM_BOUNDARY_TIMING[entry.type];
+            if (!timing || boundary.done.has(tapId) ||
+                (!boundary.start && !boundary.end && !ET_HARMONY_BOUNDARY_TYPES.has(entry.type))) continue;
+            if (timing === 'exact') {
+                if (!this.completeExactStreamBoundary(boundary, tapId, entry,
                     visualizerInputDelay, completedBlockSize)) pending = true;
                 continue;
             }
@@ -4058,13 +4079,13 @@ class PluginProcessor extends AudioWorkletProcessor {
         return pending;
     }
 
-    completeRhythmStreamBoundary(boundary, key, entry, inputDelay, completedBlockSize) {
+    completeExactStreamBoundary(boundary, key, entry, inputDelay, completedBlockSize) {
         if (entry && entry.lastStreamBoundaryFrame !== boundary.frame) {
             // Exact audio processing owns the boundary first. After the quantum, a remaining
             // reached boundary belongs to an instance skipped by the actual execution path.
             if (completedBlockSize === null ||
                 boundary.frame + inputDelay > globalThis.currentFrame + completedBlockSize ||
-                !this.finishStreamBoundaryInstance(entry.id, 'RhythmAnalyzerPlugin', completedBlockSize)) {
+                !this.finishStreamBoundaryInstance(entry.id, entry.type, completedBlockSize)) {
                 return false;
             }
             entry.lastStreamBoundaryFrame = boundary.frame;
@@ -4085,19 +4106,19 @@ class PluginProcessor extends AudioWorkletProcessor {
         return status === 0;
     }
 
-    rhythmBoundaryDue(key, entry, inputDelay, blockSize) {
+    exactBoundaryDue(key, entry, inputDelay, blockSize) {
         const end = globalThis.currentFrame + blockSize;
-        return this.streamBoundaries.some(boundary => !boundary.done.has(key) &&
+        return this.streamBoundaries.some(boundary => (boundary.start || boundary.end) && !boundary.done.has(key) &&
             entry.lastStreamBoundaryFrame !== boundary.frame && boundary.frame + inputDelay <= end);
     }
 
-    processRhythmStreamBlock(key, entry, audioPtr, channels, frames, time, inputDelay) {
-        if (!this.rhythmBoundaryDue(key, entry, inputDelay, frames)) {
+    processExactStreamBlock(key, entry, audioPtr, channels, frames, time, inputDelay) {
+        if (!this.exactBoundaryDue(key, entry, inputDelay, frames)) {
             return this.dspBinding.instanceProcess(entry.id, audioPtr, channels, frames, time);
         }
         let first = 0;
         for (const boundary of this.streamBoundaries) {
-            if (boundary.done.has(key)) continue;
+            if ((!boundary.start && !boundary.end) || boundary.done.has(key)) continue;
             if (entry.lastStreamBoundaryFrame === boundary.frame) {
                 boundary.done.add(key);
                 continue;
@@ -4109,7 +4130,7 @@ class PluginProcessor extends AudioWorkletProcessor {
                     entry.id, audioPtr, channels, frames, first, offset - first, time);
                 if (status !== 0) return status;
             }
-            if (!this.finishStreamBoundaryInstance(entry.id, 'RhythmAnalyzerPlugin', frames)) return -2;
+            if (!this.finishStreamBoundaryInstance(entry.id, entry.type, frames)) return -2;
             entry.lastStreamBoundaryFrame = boundary.frame;
             boundary.done.add(key);
             this.pluginContexts.delete(key);
@@ -4154,6 +4175,7 @@ class PluginProcessor extends AudioWorkletProcessor {
             for (const plugin of this.plugins) this.prepareSpectrumAnalyzerContext(plugin);
             this.currentFrame = 0;
             this.telemetryContextFrameOffset = globalThis.currentFrame;
+            this.midiHarmonySeekFrame = null;
             this.clearAudioProcessingOverload();
             this.audioLevelMonitoring.lastInputActiveTime = 0;
             this.audioLevelMonitoring.lastOutputActiveTime = 0;
@@ -5012,9 +5034,11 @@ class PluginProcessor extends AudioWorkletProcessor {
                 entry.paramsHash === source.paramsHash &&
                 entry.params.length === source.params.length) {
                 if (entry.params.every((value, index) => value === source.params[index])) continue;
-                // Display mode does not change Rhythm Analyzer's beat tracker.
-                if (entry.type === 'RhythmAnalyzerPlugin' && entry.params.length === 4 &&
-                    entry.params.every((value, index) => index === 3 || value === source.params[index]) &&
+                // Keep the tracker and its history when only display options change.
+                const displayOnly = (entry.type === 'RhythmAnalyzerPlugin' && entry.params.length === 4) ||
+                    (entry.type === 'NoteSpectrogramPlugin' && entry.params.length === 6);
+                const displayStart = entry.type === 'RhythmAnalyzerPlugin' ? 3 : 4;
+                if (displayOnly && entry.params.every((value, index) => index >= displayStart || value === source.params[index]) &&
                     this.dspBinding.instanceSetParams(entry.id, source.params, source.paramsHash) === 0) {
                     entry.params = source.params;
                     continue;
@@ -5065,6 +5089,11 @@ class PluginProcessor extends AudioWorkletProcessor {
         if (this.dspBinding) this.dspBinding.destroyInstance(entry.id);
         this.soundFontMidiMeteringEntries.delete(entry);
         this.wasmInstances.delete(pluginId);
+        // A replacement no longer needs a dry ramp once its processing instance is gone.
+        for (const deferred of this.dspDeferredAssetStages.values()) {
+            if (deferred.pluginId !== pluginId) continue;
+            this.commitDspAssetCandidate(pluginId, deferred.slot, deferred.candidate);
+        }
     }
 
     postDspRuntimeEvent(plugin, entry, force = false) {
@@ -5533,12 +5562,15 @@ class PluginProcessor extends AudioWorkletProcessor {
 
     shouldDeferDspAssetStage(pluginId, slot, candidate, previousDescriptor) {
         if (candidate.replayEpoch !== null || !previousDescriptor) return false;
+        const entry = this.wasmInstances.get(pluginId);
+        if (!entry?.ready || !this.dspLive || !this.dspBinding) return false;
         const plugin = this.plugins.find(entry => entry.id === pluginId);
         if (!FIR_CONVOLVER_PLUGIN_TYPES.has(plugin?.type)) return false;
         const previousState = this.dspAssetStates.get(pluginId)?.get(slot) ?? 0;
         const previousRevision = this.dspAssetStateRevisions.get(pluginId)?.get(slot);
         return (previousState & 0xff) === 3 &&
-            previousRevision === previousDescriptor.operationRevision;
+            previousRevision === previousDescriptor.operationRevision &&
+            (this.dspBinding.instanceAssetState(entry.id, slot) & 0xff) === 3;
     }
 
     firReplacementDryParams(params) {
@@ -5576,43 +5608,43 @@ class PluginProcessor extends AudioWorkletProcessor {
     }
 
     commitDspAssetCandidate(pluginId, slot, candidate) {
-        const stageResult = this.stageDspAsset(pluginId, slot, candidate);
-        if (stageResult === false) return;
-        let slots = this.dspAssetCache.get(pluginId);
-        if (!slots) {
-            slots = new Map();
-            this.dspAssetCache.set(pluginId, slots);
+        const wasDeferred = this.dspDeferredAssetStages.delete(`${pluginId}:${slot}`);
+        try {
+            const stageResult = this.stageDspAsset(pluginId, slot, candidate);
+            if (stageResult === false) return;
+            let slots = this.dspAssetCache.get(pluginId);
+            if (!slots) {
+                slots = new Map();
+                this.dspAssetCache.set(pluginId, slots);
+            }
+            slots.set(slot, candidate);
+            if (stageResult === null) {
+                this.postAssetState(
+                    pluginId,
+                    slot,
+                    1,
+                    candidate.operationRevision,
+                    true,
+                    candidate.replayEpoch
+                );
+            }
+            if (this.isDspAssetWakeEligible(pluginId)) {
+                this.audioLevelMonitoring.isSleepMode = false;
+                this.powerPolicy.pendingConfigWake = true;
+            }
+            return true;
+        } finally {
+            if (wasDeferred) this.restoreFirParams(pluginId);
         }
-        slots.set(slot, candidate);
-        if (stageResult === null) {
-            this.postAssetState(
-                pluginId,
-                slot,
-                1,
-                candidate.operationRevision,
-                true,
-                candidate.replayEpoch
-            );
-        }
-        if (this.isDspAssetWakeEligible(pluginId)) {
-            this.audioLevelMonitoring.isSleepMode = false;
-            this.powerPolicy.pendingConfigWake = true;
-        }
-        return true;
     }
 
     flushDeferredDspAssetStages() {
-        for (const [key, deferred] of this.dspDeferredAssetStages) {
+        for (const deferred of this.dspDeferredAssetStages.values()) {
             const entry = this.wasmInstances.get(deferred.pluginId);
-            if (!entry || !this.dspLive || !this.dspBinding ||
+            if (entry?.ready && this.dspLive && this.dspBinding &&
                 (this.dspBinding.instanceAssetState(entry.id, deferred.slot) &
                     ET_DSP_FIR_REPLACEMENT_DRY_READY) === 0) continue;
-            this.dspDeferredAssetStages.delete(key);
-            try {
-                this.commitDspAssetCandidate(deferred.pluginId, deferred.slot, deferred.candidate);
-            } finally {
-                this.restoreFirParams(deferred.pluginId);
-            }
+            this.commitDspAssetCandidate(deferred.pluginId, deferred.slot, deferred.candidate);
         }
     }
 
@@ -6845,10 +6877,10 @@ class PluginProcessor extends AudioWorkletProcessor {
             return ET_DSP_PIPELINE_FALLBACK;
         }
         for (const plugin of (this.executionPlugins || this.plugins)) {
-            if (plugin.type !== 'RhythmAnalyzerPlugin') continue;
+            if (ET_STREAM_BOUNDARY_TIMING[plugin.type] !== 'exact') continue;
             const entry = this.wasmInstances.get(plugin.id);
             const delay = this.dspLatencyPlan?.tapPositions?.[plugin.id]?.input ?? 0;
-            if (entry && this.rhythmBoundaryDue(plugin.id, entry, delay, frameCount)) {
+            if (entry && this.exactBoundaryDue(plugin.id, entry, delay, frameCount)) {
                 return ET_DSP_PIPELINE_FALLBACK;
             }
         }
@@ -7123,8 +7155,8 @@ class PluginProcessor extends AudioWorkletProcessor {
             }
             try {
                 const time = blockStartFrame / (this.dspSampleRate || globalThis.sampleRate);
-                const status = entry.type === 'RhythmAnalyzerPlugin'
-                    ? this.processRhythmStreamBlock(tapId, entry, ptr, 2, frameCount, time,
+                const status = ET_STREAM_BOUNDARY_TIMING[entry.type] === 'exact'
+                    ? this.processExactStreamBlock(tapId, entry, ptr, 2, frameCount, time,
                         this.visualizerTapInputDelay())
                     : this.dspBinding.instanceProcess(entry.id, ptr, 2, frameCount, time);
                 if (status !== 0) {
@@ -7913,6 +7945,13 @@ class PluginProcessor extends AudioWorkletProcessor {
         this.blockNetworkReceiveActive = this.networkReceiveSession.active;
         this.blockNetworkSendId = this.networkSendId;
         this.blockNetworkRouteRevision = this.networkTapRevision;
+        // A seek owns the MIDI scheduler's accepted start frame. Promote it to
+        // the context clock only when that frame enters a render quantum.
+        if ((inputBlockSize || outputBlockSize) && this.midiHarmonySeekFrame !== null &&
+            this.midiHarmonySeekFrame < blockStart + blockSize) {
+            this.reserveStreamBoundary('harmony', this.midiHarmonySeekFrame + this.telemetryContextFrameOffset);
+            this.midiHarmonySeekFrame = null;
+        }
         if (this.streamBoundaries.length) this.applyStreamBoundaries(blockSize);
         if (inputBlockSize || outputBlockSize) this.processMidiTransport(blockStart, blockSize);
         const keepAlive = this.processPipeline(inputs, outputs, parameters);
@@ -9284,8 +9323,8 @@ class PluginProcessor extends AudioWorkletProcessor {
                     let status = 0;
                     let processError = null;
                     try {
-                        status = plugin.type === 'RhythmAnalyzerPlugin'
-                            ? this.processRhythmStreamBlock(plugin.id, wasmEntry, audioPtr,
+                        status = ET_STREAM_BOUNDARY_TIMING[plugin.type] === 'exact'
+                            ? this.processExactStreamBlock(plugin.id, wasmEntry, audioPtr,
                                 numProcessingChannels, blockSize, time,
                                 this.dspLatencyPlan?.tapPositions?.[plugin.id]?.input ?? 0)
                             : this.dspBinding.instanceProcess(

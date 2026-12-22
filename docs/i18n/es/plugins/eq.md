@@ -28,6 +28,7 @@ En móvil, 5Band PEQ, 5Band FIR PEQ, Group Delay PEQ, Target Adjust de Headphone
 - [Earphone Cable Sim](#earphone-cable-sim) - Ayuda a comprobar lo pequeñas que suelen ser las variaciones de respuesta en frecuencia causadas por cables de auriculares normales
 - [Group Delay EQ](#group-delay-eq) - Ajusta el retardo de cada banda de frecuencia sin cambiar el tono
 - [Group Delay PEQ](#group-delay-peq) - Control paramétrico de cinco bandas del retardo por frecuencia sin cambiar el tono
+- [Harmonic EQ](#harmonic-eq) - Ajusta la fundamental y los armónicos presentes en el sonido según su orden
 - [Headphone EQ](#headphone-eq) - Corrección FIR que acerca la respuesta de tus auriculares a una curva objetivo a partir de su medición
 - [Hi Pass Filter](#hi-pass-filter) - Elimina frecuencias bajas no deseadas con precisión
 - [Lo Pass Filter](#lo-pass-filter) - Elimina frecuencias altas no deseadas con precisión
@@ -505,9 +506,32 @@ La latencia total es el valor de Latency más la mitad de Taps. No cambia al mov
 - La línea de estado muestra la latencia total en muestras y milisegundos, y el Ripple de magnitud del filtro. Ripple mide cuánto se aparta la respuesta de magnitud realizada del objetivo de diseño plano: cuanto menor sea el valor, más cerca estará del objetivo, y 0,3 dB es el umbral del aviso de precisión.
 - Pasa el cursor sobre el gráfico, o tócalo y desliza el dedo sobre él, para leer los valores en ese punto.
 
+## Harmonic EQ
+
+Harmonic EQ ajusta el equilibrio entre la frecuencia fundamental y los armónicos que ya están presentes en la música. El segundo armónico tiene el doble de frecuencia que la fundamental, y el tercero, el triple. Este efecto estima el orden de los armónicos a partir del espectro conforme cambia la altura de la nota. Así puedes ajustar el timbre de las voces y los instrumentos con los mismos valores aunque suenen notas distintas. Los ajustes también son comunes a las notas simultáneas y a los dos canales de un par estéreo.
+
+Cuando los componentes de varias notas coinciden en frecuencia o hay ruido, reverberación o espectros complejos, el orden de los armónicos puede resultar ambiguo. Algunos componentes pueden cambiar menos de lo solicitado y otros pueden verse afectados sin que lo hayas previsto.
+
+### Guía de mejora del sonido
+
+- Sube H2 a +2 dB y escucha una voz o un instrumento acústico para apreciar el efecto de reforzar el segundo armónico. Compara con los ajustes iniciales.
+- Prueba a bajar de H8 a H16 a -2 dB para suavizar el equilibrio de los armónicos superiores. Cambia unos pocos órdenes cada vez y escucha música variada.
+- Los ajustes de ganancia muy grandes también pueden acentuar cambios no deseados en otros componentes. Empieza con ajustes pequeños y aumenta su intensidad gradualmente.
+- Un realce fuerte puede elevar considerablemente los picos de la señal. Reduce el nivel antes del efecto para dejar margen suficiente y comprueba los picos de salida para evitar el recorte de la señal.
+
+### Parámetros
+
+- **H1 Fundamental (dB)** - Ajusta la fundamental estimada de cada nota entre -18 y +18 dB. Sube el valor para reforzarla o bájalo para atenuarla con respecto a los armónicos superiores.
+- **H2 (dB)–H16 (dB)** - Ajusta individualmente los armónicos cuyas frecuencias son de 2 a 16 veces la fundamental, entre -18 y +18 dB. Un valor positivo realza el armónico y uno negativo lo atenúa. Con 0 dB no se especifica ningún ajuste para ese orden.
+- **Reset All to 0 dB** - Restablece las dieciséis ganancias a 0 dB.
+
+El efecto admite frecuencias de muestreo de procesamiento de 44,1, 48, 88,2, 96, 176,4, 192, 352,8 y 384 kHz. Elige Stereo para audio mono o estéreo, o un par estéreo para audio multicanal. En la versión web y en la reproducción con el controlador Estándar se requiere WASM. También se admite DSP nativo. Si no se cumplen las condiciones de procesamiento, el efecto se omite.
+
+Mientras el efecto esté activado, el retardo es de unos 100 ms a 48 kHz y 109 ms a 44,1 kHz, incluso con todas las ganancias a 0 dB. El procesamiento de archivos normalmente termina al alcanzar la duración original de la entrada. Para conservar el final, añade al archivo de entrada un tramo de silencio de al menos la latencia total de la cadena de efectos.
+
 ## Headphone EQ
 
-Headphone EQ corrige la respuesta en frecuencia de tus auriculares hacia una curva objetivo. Busca tu modelo de auriculares y el plugin descargará del proyecto AutoEQ su medición y una curva objetivo acorde, y diseñará un filtro de corrección FIR que reduce la diferencia entre ambas. También puedes cargar tus propios archivos de medición y de objetivo. La misma corrección se aplica a todos los canales. A diferencia de importar ajustes ya preparados en 15Band PEQ, Headphone EQ diseña la propia corrección, por lo que puedes cambiar en cualquier momento su intensidad, su rango de frecuencias, el límite de refuerzo y el objetivo. En la versión Web y la reproducción Standard de escritorio, Headphone EQ requiere el motor WASM DSP; si no está disponible, la señal pasa sin cambios. La reproducción nativa de escritorio también admite esta corrección.
+Headphone EQ corrige la respuesta en frecuencia de tus auriculares hacia una curva objetivo. Busca tu modelo de auriculares y el plugin descargará del proyecto AutoEQ su medición y una curva objetivo acorde, y diseñará un filtro de corrección FIR que reduce la diferencia entre ambas. También puedes cargar tus propios archivos de medición y de objetivo. La misma corrección se aplica a todos los canales. A diferencia de importar ajustes ya preparados en 15Band PEQ, Headphone EQ diseña la propia corrección, por lo que puedes cambiar en cualquier momento su intensidad, su rango de frecuencias, el límite de refuerzo y el objetivo. En la versión Web y la reproducción de escritorio con el controlador Estándar, Headphone EQ requiere el motor WASM DSP; si no está disponible, la señal pasa sin cambios. La reproducción nativa de escritorio también admite esta corrección.
 
 ### Guía de mejora del sonido
 

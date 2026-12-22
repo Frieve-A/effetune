@@ -16,7 +16,7 @@ Une collection de plugins qui améliorent le rendu de votre musique dans vos cas
 - [Multiband Balance](#multiband-balance) - Contrôle de balance stéréo dépendant de la fréquence à 5 bandes
 - [Phase Select EQ](#phase-select-eq) - Accentue ou atténue les composantes fréquentielles selon la différence de phase G/D et Balance
 - [Spatial Mapper](#spatial-mapper) - Sépare le son Direct, Diffuse et Residual et achemine chaque composante entre les canaux
-- [Speaker Virtualizer](#speaker-virtualizer) - Simule au casque deux enceintes stéréo placées devant vous
+- [Speaker Virtualizer](#speaker-virtualizer) - Simule au casque des enceintes stéréo et surround
 - [Stereo Blend](#stereo-blend) - Contrôle la largeur stéréo de mono à stéréo élargie ou inversion de side
 
 ## Crossfeed Filter
@@ -371,23 +371,60 @@ Une ligne de sortie routée remplace le canal correspondant du bus par le résul
 
 ## Speaker Virtualizer
 
-Si la musique semble venir de l’intérieur de votre tête au casque ou avec des écouteurs, essayez Speaker Virtualizer. Il utilise des fonctions de transfert liées à la tête (HRTF) mesurées pour reproduire le trajet du son de chaque enceinte avant jusqu’aux deux oreilles. Aucune mesure ni aucun téléchargement supplémentaire ne sont nécessaires. Pour simplement atténuer une séparation stéréo excessive, [Crossfeed Filter](#crossfeed-filter) mélange à chaque canal une copie de l’autre, légèrement retardée et atténuée dans les aigus.
+Speaker Virtualizer reproduit au casque ou avec des écouteurs le son d’enceintes disposées dans une pièce virtuelle. Il utilise des fonctions de transfert liées à la tête (HRTF) mesurées pour simuler la façon dont le son de chaque enceinte atteint les deux oreilles. Vous pouvez ainsi écouter de la musique stéréo comme si les enceintes se trouvaient devant vous, ou retrouver les canaux surround et en hauteur d’une source multicanale. Vous n’avez aucune mesure ni aucun téléchargement manuel à effectuer.
 
-Choisissez un morceau avec une voix au centre. Réglez **Head** sur **KU100**, **Speaker Angle** sur 30° et **Room** sur 0 %. Comparez les profils et gardez celui qui situe la voix bien en face de vous. Si le son est trop sec, essayez **Room** à 10 %.
+Dans l’application web, y compris si elle est installée en tant que PWA, connectez-vous à Internet lors de la première utilisation d’un Layout multicanal. Les données nécessaires sont téléchargées automatiquement et restent utilisables hors connexion tant qu’elles sont en cache.
+
+### Conseils d’écoute
+
+- **Musique stéréo** — Conservez **Layout** sur 2.0. Choisissez un morceau avec une voix au centre. Réglez **Head** sur **KU100**, **Speaker Angle** sur 30° et **Room** sur 0 %. Comparez les profils et gardez celui qui situe la voix bien en face de vous. Si le son est trop sec, essayez **Room** à 10 %. Pour simplement atténuer une séparation stéréo excessive, essayez aussi [Crossfeed Filter](#crossfeed-filter).
+- **Musique multicanale** — Pour écouter un fichier 5.1 compatible (WAV, FLAC ou DSD) au casque, réglez **Canaux de sortie** sur 6 dans **Configuration audio**, ajoutez Speaker Virtualizer vers la fin de la chaîne d’effets et choisissez 5.1 pour **Layout**. Si les canaux de la source sont dans un ordre différent, placez [Matrix](basics.md#matrix) avant cet effet pour les réorganiser.
+- **Musique stéréo convertie en surround** — Réglez **Canaux de sortie** sur 6 ou 12, ajoutez [Spatial Mapper](#spatial-mapper) avec le préréglage **5.1 Upmix** ou **7.1.4 Upmix**, puis Speaker Virtualizer avec le Layout correspondant.
+
+Le lecteur accepte les fichiers de six canaux au maximum. Utilisez Spatial Mapper ou Matrix pour créer et router les canaux des dispositions plus étendues. Vous pouvez aussi placer Speaker Virtualizer vers la fin d’une chaîne destinée à des enceintes multicanales pour l’écouter au casque.
+
+Même avec un casque stéréo ordinaire, vous pouvez traiter jusqu’à 16 canaux. Dans les dispositions multicanales, les enceintes virtuelles sont restituées sur les canaux 1 et 2, les autres canaux de la disposition deviennent muets et les canaux hors de cette disposition restent intacts. L’exportation de fichiers conserve le nombre de canaux de traitement, avec le mixage pour casque sur les canaux 1 et 2.
 
 ### Paramètres
 
+- **Layout** — Sélectionne la disposition des enceintes virtuelles, de 2.0 à 9.1.6, en fonction des canaux à l’entrée. 2.0 utilise une paire stéréo.
+- **Speaker Angle** — Règle l’angle de chaque enceinte avant par rapport à l’axe frontal, de 20° à 60° par pas de 10°. Un angle plus grand écarte davantage les enceintes.
+- **Surround Angle** — Règle l’angle des enceintes surround latérales par rapport à l’avant (90°, 100°, 110° ou 120°). Un angle plus grand les déplace vers l’arrière. Commencez à 110° pour les dispositions 5.1 et à 90° pour les dispositions 7.1 et 9.1.
+- **Rear Angle** — Règle l’angle des enceintes arrière par rapport à l’avant (120°, 135° ou 150°). En l’augmentant, vous rapprochez les enceintes l’une de l’autre derrière vous. Commencez à 135°.
+- **Height Angle** — Règle l’élévation des enceintes en hauteur par rapport au plan horizontal (30°, 45° ou 60°). Un angle plus grand les rapproche du plafond. Commencez à 45°.
+- **LFE Gain** — Ajuste le niveau du canal d’effets de basse fréquence (LFE) de -24 à +24 dB. Ce canal est ajouté à parts égales aux deux oreilles, indépendamment de Strength, Tone Correction et Room. Commencez à 0 dB et augmentez le gain si la source l’exige, par exemple pour un enregistrement prévu pour une restitution LFE à +10 dB.
 - **Head** — Sélectionne les mesures d’une tête artificielle (KU100 ou KEMAR) ou d’une personne (Subject 1 à 18). Ce choix modifie le timbre et la direction perçue.
-- **Speaker Angle** — Règle l’angle de chaque enceinte par rapport à l’axe frontal, de 20° à 60° par pas de 10°. Plus l’angle est grand, plus les enceintes sont écartées.
 - **Head Size** — Ajuste le décalage entre les instants où le son atteint chaque oreille. À 100 %, le décalage mesuré est conservé. En l’augmentant, les sons peuvent sembler venir davantage des côtés.
 - **Tone Correction** — À 0 %, le timbre reste sans correction. En approchant de 100 %, vous atténuez les grandes bosses et les creux de la réponse en fréquence des sons centrés.
 - **Room** — Ajoute des réflexions précoces et de la réverbération. À 0 %, seul le son direct est audible.
 - **Room Decay** — Règle le temps de décroissance de la réverbération en millisecondes. Augmentez-le pour prolonger la réverbération. Disponible si Room dépasse 0 %.
-- **Strength** — Dose le mélange entre le signal stéréo d’origine (0 %) et les enceintes virtuelles (100 %).
-- **Output Gain** — Commencez à 0 dB. Le volume se règle automatiquement pour rester proche de celui que vous entendez quand l’effet est désactivé. Un écart peut subsister selon le morceau. Baissez la valeur si le son sature.
+- **Strength** — Dose le mélange entre le signal habituel au casque (0 %) et les enceintes virtuelles (100 %). Avec une entrée multicanale, à 0 % tous les canaux de la disposition choisie sont réunis en stéréo.
+- **Output Gain** — Commencez à 0 dB. Baissez la valeur si le son sature ou devient trop fort.
 - **Latency** — Une valeur basse réduit le retard de traitement. Essayez une valeur plus élevée si le son se coupe. Le filtre ajoute un retard fixe même à 0 échantillon.
 
-Après chaque modification, attendez que les enceintes virtuelles soient prêtes. Le retard affiché en échantillons et en millisecondes inclut le retard fixe du filtre. Si l’effet est désactivé automatiquement, vérifiez que vous utilisez une paire stéréo à 44,1, 48, 88,2, 96, 176,4 ou 192 kHz.
+Les réglages des enceintes absentes de la disposition choisie sont désactivés.
+
+### Dispositions multicanales
+
+Dans **Canaux de sortie**, sélectionnez au moins le nombre de canaux indiqué dans le tableau. Pour 2.0, vous pouvez choisir une paire stéréo quelconque via le routage des canaux. Les autres dispositions commencent au canal 1.
+
+| Layout | Canaux nécessaires | Ordre des canaux |
+| --- | ---: | --- |
+| 2.0 | 2 | L, R |
+| 5.1 | 6 | L, R, C, LFE, Ls, Rs |
+| 5.1.2 | 8 | L, R, C, LFE, Ls, Rs, Ltm, Rtm |
+| 5.1.4 | 10 | L, R, C, LFE, Ls, Rs, Ltf, Rtf, Ltb, Rtb |
+| 7.1 | 8 | L, R, C, LFE, Ls, Rs, Lb, Rb |
+| 7.1.2 | 10 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltm, Rtm |
+| 7.1.4 | 12 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltf, Rtf, Ltb, Rtb |
+| 7.1.6 | 14 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltf, Rtf, Ltm, Rtm, Ltb, Rtb |
+| 9.1.2 | 12 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltm, Rtm |
+| 9.1.4 | 14 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltf, Rtf, Ltb, Rtb |
+| 9.1.6 | 16 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltf, Rtf, Ltm, Rtm, Ltb, Rtb |
+
+L/R = avant gauche/droite, C = centre, LFE = effets de basse fréquence, Ls/Rs = surround gauche/droite, Lb/Rb = arrière gauche/droite, Lw/Rw = large gauche/droite, Ltf/Rtf = haut avant gauche/droite, Ltm/Rtm = haut milieu gauche/droite, Ltb/Rtb = haut arrière gauche/droite.
+
+Après chaque modification, attendez que les enceintes virtuelles soient prêtes. Le retard affiché en échantillons et en millisecondes inclut le retard fixe du filtre. Si l’effet est désactivé automatiquement, vérifiez que **Canaux de sortie** est suffisant pour la disposition choisie et que la fréquence d’échantillonnage est de 44,1, 48, 88,2, 96, 176,4 ou 192 kHz. L’extension du navigateur permet uniquement la disposition 2.0.
 
 Mesures issues de [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 

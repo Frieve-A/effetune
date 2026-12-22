@@ -1,9 +1,9 @@
 # EffeTune DSP Library
 
-Version: 0.23.0
+Version: 0.24.0
 Python package: effetune
 npm package: @effetune/dsp
-Catalog entries: 116
+Catalog entries: 120
 
 Canonical resources:
 - https://effetune.frieve.com/dsp/

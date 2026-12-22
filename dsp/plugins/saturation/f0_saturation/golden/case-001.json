@@ -1,0 +1,30 @@
+{
+  "formatVersion": 1,
+  "type": "F0SaturationPlugin",
+  "id": "mix-zero-delay-44k",
+  "stimulus": "imp",
+  "sampleRate": 44100,
+  "channels": 1,
+  "frameCount": 12000,
+  "blockSize": 37,
+  "channelMode": "mono",
+  "channel": "L",
+  "caseIndex": 0,
+  "seed": "0xeffe7a5e",
+  "params": {
+    "dr": 2,
+    "bs": 0,
+    "mx": 0
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:42aa8b2f01aa94191debdb66091d3e2583365484a6fc50563c4f64022320523d",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type F0SaturationPlugin --promote-production-native",
+  "outputFloats": 12000,
+  "byteLength": 48000,
+  "binary": "case-001.f32"
+}

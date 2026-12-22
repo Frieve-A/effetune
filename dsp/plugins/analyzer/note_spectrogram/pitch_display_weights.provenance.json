@@ -1,0 +1,20 @@
+{
+  "artifact": "pitch_display_weights.bin",
+  "model": "ParkGate dual-resolution residual pitch-display head",
+  "weights_bytes": 18016,
+  "weights_sha256": "57d3d8236cf6aaf929c11afd2795c9fba17a11ab52e66cdc1246626eb59b95de",
+  "architecture": {
+    "recurrent_input": 64,
+    "short_window_features": 72,
+    "hidden": 32,
+    "pitch_biases": 88,
+    "output": "bounded immediate display logit correction"
+  },
+  "training_sources": [
+    "Slakh2100",
+    "MusicNet",
+    "GuitarSet"
+  ],
+  "training": "Fit a causal residual to annotated pitch activity with JIT-MPE S teacher predictions. Existing HarmNet features are frozen. Additional short-window harmonic features come from PCM already received at the display deadline.",
+  "working_precision": "Float32 with exact little-endian binary32 values; all coefficients fixed during inference."
+}

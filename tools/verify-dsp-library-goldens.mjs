@@ -15,7 +15,7 @@ const DEFAULT_SUMMARY = path.join(
   '.tmp',
   'dsp-library-goldens-summary.json'
 );
-const GOLDEN_CASE_COUNT = 1071;
+const GOLDEN_CASE_COUNT = 1087;
 const EXPECTED_BACKENDS = Object.freeze({
   'python-native': GOLDEN_CASE_COUNT,
   'javascript-baseline': GOLDEN_CASE_COUNT,
@@ -29,12 +29,12 @@ const SOUND_FONT_FIXTURE = path.join(
   'soundfont-sine-v1.etsf'
 );
 const EXPECTED_WORKLET_GOLDEN = Object.freeze({
-  'chromium-audioworklet-baseline': 118,
-  'chromium-audioworklet-simd': 118
+  'chromium-audioworklet-baseline': 122,
+  'chromium-audioworklet-simd': 122
 });
 const EXPECTED_WORKLET_NONIDENTITY = Object.freeze({
-  'chromium-audioworklet-nonidentity-baseline': 107,
-  'chromium-audioworklet-nonidentity-simd': 107
+  'chromium-audioworklet-nonidentity-baseline': 110,
+  'chromium-audioworklet-nonidentity-simd': 110
 });
 const PYTHON_STATE_CONTRACTS = Object.freeze([
   'sameSeed',
@@ -1457,10 +1457,10 @@ export async function runAcceptance(options = {}) {
     backends: [],
     status: 'failed'
   };
-  if (inventorySummary.effects !== 116 ||
+  if (inventorySummary.effects !== 120 ||
       inventorySummary.total !== GOLDEN_CASE_COUNT ||
       inventorySummary.assetCases !== 35 ||
-      inventorySummary.eventCases !== 173) {
+      inventorySummary.eventCases !== 177) {
     throw new Error(
       `Frozen inventory mismatch: ${JSON.stringify(inventorySummary)}`
     );

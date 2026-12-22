@@ -341,7 +341,7 @@ test('host bounds live sessions, reuses same-tab sessions and retains terminal s
 
 test('captured-stream teardown retains input only when explicitly requested', async () => {
     let stopped = 0;
-    const io = { stopDevicePoll() {}, releaseAudioInput() { stopped++; } };
+    const io = { stopDevicePoll() {}, _clearMediaOutput() {}, releaseAudioInput() { stopped++; } };
     AudioIOManager.prototype.cleanupAudio.call(io, { releaseInput: false });
     assert.equal(stopped, 0);
     AudioIOManager.prototype.cleanupAudio.call(io);

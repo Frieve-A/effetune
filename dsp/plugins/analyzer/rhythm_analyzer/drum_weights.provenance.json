@@ -1,12 +1,12 @@
 {
-  "artifact": "drum_weights.h",
+  "artifact": "drum_weights.bin",
   "checkpoint_sha256": "b4d35fd97dce60012df8c2ece2762f56411858a22ba69c52f469b54ff5b2740f",
   "weights": "EMA",
   "ema_sha256": "34daa7660838cebd1cf5148128462f169ab0c4478c97baa463f3d3bd1acf63da",
   "ema_hash_format": "Concatenated little-endian float32 tensors in the listed tensor order",
   "export_sha256": "1d30dfe0d0a983bf22a2b7fa9a2b79219c4730ea4571c249dabc4d3f76bec235",
   "network_bytes": 1133338,
-  "header_sha256": "092eb87d81c3d9690b46c22afc60789a67fdabdc685ba1b0bc0941f9cde5bb43",
+  "artifact_sha256": "e56956ce98ad6ee3695218c315bdc7cb26073a40e5e657dd0d09affc0999f67f",
   "model": "Causal CRNN r4own-vs4",
   "parameters": 566669,
   "tensors": [

@@ -1,6 +1,6 @@
 ---
 title: "Modulation Plugins - Chorus, Phaser & Pitch Shifter - EffeTune"
-description: "Modulation effects including Auto Filter, Auto Pan, Chorus, Doppler Distortion, Frequency Shifter, Phaser, Pitch Shifter, Rotary Speaker, Tremolo, and Wow Flutter."
+description: "Modulation effects including Auto Filter, Auto Pan, Chorus, Doppler Distortion, Frequency Shifter, Phaser, Pitch Correction, Pitch Shifter, Rotary Speaker, Tremolo, and Wow Flutter."
 lang: en
 ---
 
@@ -16,12 +16,13 @@ A collection of plugins that add movement and variation to your music through mo
 - [Doppler Distortion](#doppler-distortion) - Simulates the natural, dynamic shifts in sound from subtle speaker cone movement
 - [Frequency Shifter](#frequency-shifter) - Translates frequencies, applies ring modulation, or creates a barber-pole shift
 - [Just Intonation](#just-intonation) - Retunes practice recordings and MIDI accompaniments toward just intonation
-- [Mode Swap](#mode-swap) - Lets you hear the same recording in major and minor
+- [Mode Swap](#mode-swap) - Compare scales and modes without changing the home note
 - [Phaser](#phaser) - Creates moving peaks and notches with classic or barber-pole sweeps
+- [Pitch Correction](#pitch-correction) - Corrects the pitch of individual musical notes, including notes sounding together
 - [Pitch Shifter](#pitch-shifter) - Changes the pitch of your music without affecting playback speed
 - [Pitch Shifter HQ](#pitch-shifter-hq) - Changes pitch with fewer phase artifacts when sound quality matters more than latency or CPU use
 - [Rotary Speaker](#rotary-speaker) - Combines independent horn and drum motion for a rotary-speaker effect
-- [Swing](#swing) - Moves offbeats earlier or later while preserving pitch
+- [Swing](#swing) - Adjusts swing strength and timing without changing pitch
 - [Tremolo](#tremolo) - Creates rhythmic volume variations for a pulsing, dynamic sound
 - [Wow Flutter](#wow-flutter) - Recreates the gentle pitch variations of vinyl records and tape players
 
@@ -177,7 +178,7 @@ For use in Python, JavaScript, or AudioWorklet, see the [DSP Library API referen
 
 ## Mode Swap
 
-Mode Swap lets you hear a major-key recording in natural, harmonic, or melodic minor, or hear a minor-key recording in major. It keeps the same home note and shifts selected pitches by a semitone while preserving the rhythm.
+Mode Swap lets you hear the same recording in different scales. It raises or lowers selected notes by a semitone while keeping the home note and rhythm. Set **Conversion** to **Swap** (default) to switch between major and minor, or **Scales** to choose both scales yourself.
 
 ### Listening Guide
 
@@ -185,11 +186,15 @@ Mode Swap lets you hear a major-key recording in natural, harmonic, or melodic m
 - With **Melodic**, listen to a phrase like G–A–B–A–G. The intended result is G–A–B–A♭–G. The first A is approached from below and stays A. The second is approached from above and becomes A♭.
 - For a passage in C minor, select **Minor** and set **Key** to **C**. E♭, A♭, and B♭ are raised to E, A, and B where present. Any A or B already in the recording keeps its pitch.
 - If you don't know the key, start with **Auto** and a passage that stays in one key. The estimate takes time to settle and can lag behind key changes. If the effect shifts the wrong notes, try setting the input mode and key manually.
+- For a passage in C Dorian, choose **Scales**, set **Key** to **C** and **From** to **Dorian**. Switch **To** between **Dorian** and **Harmonic Minor**. Listen for A moving down to A♭ and B♭ moving up to B, even when the two notes sound together.
 
 ### Parameters
 
+**Key** sets the recording's home note from **C** to **B**. Set it manually in **Scales** or when you select **Major** or **Minor** in **Swap**.
+
+#### Swap
+
 - **Input Mode** selects the mode of the recording. **Auto** (default) estimates the input key and mode. The audio keeps its original pitches while the key is undetermined. **Major** converts to the selected minor scale, and **Minor** converts to major.
-- **Key** sets the recording's home note from **C** to **B** and is available in **Major** and **Minor**.
 - **Minor Scale** selects the output scale for major input, including when **Auto** detects a major key. With **Input Mode** set to **Minor**, the control is disabled and retains its selection.
 
 | **Minor Scale** | Notes lowered by a semitone | What you hear for E, A, and B in C major |
@@ -197,6 +202,14 @@ Mode Swap lets you hear a major-key recording in natural, harmonic, or melodic m
 | **Natural** (default) | Third, sixth, and seventh | E♭, A♭, B♭ |
 | **Harmonic** | Third and sixth | E♭, A♭, B |
 | **Melodic** | Third always. Sixth and seventh when approached from above. | E♭, A, B ascending. E♭, A♭, B♭ descending. |
+
+#### Scales
+
+- **From** selects the scale of the recording. **To** selects the scale you want to hear. Start with **Ionian** for major or **Aeolian** for natural minor. Each note moves to the same position in the new scale. Notes outside **From** keep their pitch. Choose the same scale in both fields to hear the original with the same delay.
+- **Melodic Minor (Ascending)** uses the ascending form even when the melody descends. To hear the sixth and seventh change with the direction of the melody, use **Swap** with **Melodic**.
+- Open **Edit degrees** under either scale to customize it. Count from the home note (1). Relative to major, **♭** lowers a note by a semitone and **♯** raises it by a semitone. Adjust 2, 3, 6 and 7 individually. For 4 and 5, choose **4 / 5**, **♯4 / 5** or **4 / ♭5**. Each field offers 48 scales in all. Nine have names and the others show **Custom** with the selected degrees.
+
+### Status
 
 The status line below the controls shows the delay added by the effect (**Latency**) in milliseconds. In **Auto**, it also shows the detected key before conversion, such as **C Major** or **A Minor**. A dash means the key is still unknown.
 
@@ -231,6 +244,39 @@ Phaser mixes the original sound with filtered copies to create moving peaks and 
 - **Mix** (0–100%) — linearly blends dry and phased sound; the middle region normally produces the deepest cancellation.
 
 Changing Mode, Stages, or Direction may briefly emphasize the original sound to keep the transition smooth.
+
+## Pitch Correction
+
+Pitch Correction brings musical notes in a recording closer to the pitches of a selected scale in equal temperament. It adjusts each detected note separately, even in chords and ensembles, while leaving unpitched sounds such as percussion and consonants largely intact. Use it to correct out-of-tune singing or instruments, or to reduce expressive pitch variation for a deliberately synthetic sound.
+
+### Listening Guide
+
+- **Natural** (default, **Speed** 250 ms, **Chromatic**) corrects the center pitch of notes while preserving most vibrato and expressive slides. Start with this preset for everyday listening and lower **Amount** if the result sounds overly corrected.
+- **Fast Tune** (**Speed** 5 ms, **Chromatic**) makes sustained notes steadier. Try it for a more synthesizer-like sound in orchestral recordings or to reduce pitch fluctuations in fretless or upright bass recordings. Increase **Speed** to retain more natural slides.
+- **Hard Tune** (**Speed** 0 ms, **Auto**) produces the stepped, electronic-sounding pitch changes associated with strongly corrected vocals. Set **Scale** and **Key** to match the music if the automatic estimate is incorrect.
+
+### Parameters
+
+- **Amount** (0–100%, default 100%) sets the strength of the correction. At 0% the pitch is unchanged. At 100% the full calculated correction is applied.
+- **Speed** (0–500 ms, default 250 ms) controls how quickly the correction follows pitch changes. Lower values flatten vibrato and slides. At 0 ms the correction follows pitch changes immediately, making transitions between notes sound stepped. Higher values preserve more of the original pitch movement while correcting the center of sustained notes.
+- **Scale** chooses the allowed target notes. **Chromatic** (default) allows all 12 notes in each octave. **Auto** uses the detected major or minor scale, with chromatic correction while the key is unknown. For manual selection, choose **Ionian** (major), **Dorian**, **Phrygian**, **Lydian**, **Mixolydian**, **Aeolian** (natural minor), **Locrian**, **Harmonic Minor**, or **Melodic Minor (Ascending)**.
+- **Key** sets the tonic from **C** to **B**, including the sharps. This control is disabled with **Chromatic** or **Auto**.
+- **Reference** (400–480 Hz, default 440 Hz) sets the frequency of A4. For a recording originally tuned to A = 442 Hz, change this to 442 Hz to retain that tuning.
+
+All three system presets set **Amount** to 100% and retain your selected **Key** and **Reference**.
+
+### Status
+
+**Latency** below the controls shows the delay added by the effect in milliseconds. With **Auto**, **Key** shows the estimated key, such as **C Major** or **A Minor**. A dash indicates that the key is still unknown. If the estimate is incorrect, choose the scale and key manually.
+
+### Compatibility and Limits
+
+- When several singers or instruments play the same note, the effect adjusts their combined pitch. Beating between performers can remain. Closely spaced harmonics, particularly those less than about 8 Hz apart, may be corrected together according to the stronger note, and overlapping harmonics can produce imperfect correction or audible traces of the original pitch.
+- The beginnings of notes may be incompletely corrected while their pitches are being detected. Incorrectly detected pitches can move toward the wrong scale note, and reverb tails can retain some of the original pitch.
+- At very low **Speed**, slides between notes become more stepped along with the reduction in vibrato. The effect corrects up to eight simultaneous pitches. When many pitches fluctuate at once, the less prominent ones may retain pitch variation even with **Speed** set to 0 ms.
+- The supported fundamental pitch range is A0 to C8 (approximately 27.5 Hz to 4.19 kHz at standard tuning). Harmonics above approximately 12.8 kHz retain their original pitch.
+- Use a processing rate of 44.1, 48, 88.2, 96, 176.4, 192, 352.8, or 384 kHz. For **Channel**, choose **Stereo** for mono output or the first stereo pair, or select another available stereo pair. If the effect is unavailable, the audio passes through unchanged and the reason appears below the controls.
+- Pitch Correction adds about a quarter of a second of fixed delay. Audio file export ends at the input file's length, so add silence at the end of the input file equal to at least the total effect latency to retain the ending.
 
 ## Pitch Shifter
 
@@ -301,7 +347,7 @@ Rotary Speaker splits the sound between a high-frequency horn and low-frequency 
 
 ## Swing
 
-Swing follows the beat and changes the timing of the whole mix between beats. The beats stay in place and the pitch stays steady. Use it to add swing to an even rhythm or soften the swing already in a recording.
+Swing follows the beat and changes the timing of the whole mix between beats. Pitch stays steady. By default, each beat starts in the same place. Use it to add swing to an even rhythm or soften the swing already in a recording.
 
 Swing follows the beat positions and tempo changes in a MIDI file first. Otherwise, it can share the beat detected by **Rhythm Analyzer**. Place it directly before Swing on the same bus and channels, keep the range at 40–240 BPM and turn **Metronome Click** off. If neither source is available, Swing detects the beat itself.
 
@@ -311,7 +357,7 @@ For two evenly spaced hi-hat hits per beat, try **Light Swing**. It sets **1/4**
 
 ### Parameters
 
-Each slider shifts the midpoint of its cycle by −12.5% to +12.5% of the cycle’s length. Positive values delay the sound and negative values bring it forward. Set all three to **0%** to keep the original rhythm.
+Each of the three note sliders shifts the midpoint of its cycle by −12.5% to +12.5% of the cycle’s length. Positive values delay the sound and negative values bring it forward. Set all three to **0%** to keep the original rhythm.
 
 | Slider | Cycles per beat | Default | Delay at +10% and 120 BPM |
 |---|---:|---:|---:|
@@ -319,7 +365,11 @@ Each slider shifts the midpoint of its cycle by −12.5% to +12.5% of the cycle�
 | **1/8** | 2 | 0% | 25 ms |
 | **1/16** | 4 | 0% | 12.5 ms |
 
-The table shows the delay at each midpoint with only that slider active. When you combine sliders, **1/16** shifts the shortest subdivisions first. **1/8** then moves those sounds together, followed by **1/4**. The start of each beat stays in place.
+The table shows the delay at each midpoint with only that slider active. When you combine sliders, **1/16** shifts the shortest subdivisions first. **1/8** then moves those sounds together, followed by **1/4**.
+
+**Phase** (−50% to +50% of one beat, default 0%) moves the starting point of all three cycles together. Positive values move it later and negative values move it earlier. If Swing detects the offbeat as the beat, try **+50%** with **1/4** alone. This keeps the midpoint between detected beats fixed and shifts the sounds on the detected beats.
+
+The meter shows the current combined shift as a percentage of one beat. The center means no shift. The bar extends left for earlier sounds and right for later sounds. **Latency** below the meter shows the fixed processing delay separately.
 
 ### Compatibility and Limits
 

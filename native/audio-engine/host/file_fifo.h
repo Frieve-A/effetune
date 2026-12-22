@@ -19,6 +19,7 @@ public:
     unsigned rate, channels;
     float gain;
     bool fadeIn = false;
+    bool harmonySeek = false;
   };
   struct Snapshot {
     std::uint64_t generation = 0, track = 0, readFrame = 0, writtenFrames = 0, queuedFrames = 0,
@@ -42,7 +43,7 @@ public:
   bool flush(std::uint64_t generation) noexcept;
   bool cancelNext(std::uint64_t generation, std::uint64_t track) noexcept;
   void mix(float *planar, unsigned channels, unsigned frames, std::uint64_t position, void *context,
-           Boundary boundary) noexcept;
+           Boundary boundary, Boundary onSeek = nullptr) noexcept;
   bool popEvent(Event &event) noexcept;
   bool activeThisBlock() const noexcept { return activeThisBlock_; }
   bool hasPlaybackIntent() const noexcept {

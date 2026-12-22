@@ -909,6 +909,7 @@ public:
       auto control = 0u;
       sf2_timing_fade_start_ = timing_fade_;
       const auto *detection_frames = event_detection_ ? view->eventFrames : view->frames;
+      const auto detection_count = event_detection_ ? view->eventCount : view->count;
       for (auto frame = 0u; frame <= frames; ++frame) {
         modulation_block_frame_ = frame;
         modulation_host_time_ = info.timeSeconds + static_cast<double>(frame) / rate_;
@@ -918,7 +919,7 @@ public:
           while (control < midi_count_ && (*midi_events_)[control].offset_frames <= frame)
             midiEvent((*midi_events_)[control++], midi_flags_);
         }
-        while (event < view->count && detection_frames[event].sampleOffset <= frame) {
+        while (event < detection_count && detection_frames[event].sampleOffset <= frame) {
           if (bank() && bank()->state_ == ET_ASSET_STATE_ACTIVE)
             detect(detection_frames[event], minimum, maximum, sample_clock_ + frame);
           ++event;
@@ -4931,10 +4932,28 @@ private:
   void detect(const NoteAnalysisFrame &frame, std::uint32_t minimum, std::uint32_t maximum,
               std::uint64_t sample_time) noexcept {
     const auto threshold = bounded(params_.threshold, .01F, 1.0F, .5F);
-    const auto off = threshold > kHysteresis + .005F ? threshold - kHysteresis : .005F;
+
     const auto retrigger_drop = bounded(params_.retriggerDropDb, 1.0F, 96.0F, 18.0F);
     const auto hold_frames = static_cast<std::uint32_t>(
         std::round(bounded(params_.noteHoldMs, 0.0F, 100.0F, 0.0F) * rate_ * .001F));
+    unsigned present = 0;
+    for (auto midi = minimum; midi <= maximum && present <= 4u; ++midi)
+      present += frame.probabilities[midi - 21u] > .5F;
+    const auto dense = present > (event_detection_ ? 4u : 2u);
+    // Confidence without an onset peak needs a margin. Taper it off for sensitive settings.
+    const auto margin = std::min(.8F * (1.F - threshold), std::max(0.F, threshold - .55F));
+    // The learned Classic fallback margins are calibrated at the default threshold.
+    // Taper them to zero at high sensitivity and at the maximum probability.
+    const auto margin_scale = threshold <= .75F ? std::max(0.F, threshold - .55F) / (.75F - .55F)
+                                                : (1.F - threshold) * 4.F;
+    const auto fallback = threshold + margin_scale * (.9995F - .75F);
+    const auto rejoin = threshold + margin_scale * (.90611804F - .75F);
+    // At higher sensitivity, a pitch strong enough to start on its own must
+    // not drop during a momentary dip in the continuation score.
+    const auto release_limit = threshold < .75F ? fallback : 1.1F;
+    const auto keep = dense ? threshold / 3.F : threshold;
+    // At high sensitivity allow a sustained pitch to start when joining mid-note.
+    const auto pending_onset = std::max(.20F, .50F - threshold);
     const auto mask = (params_.playLowest >= .5F ? 1u : 0u) |
                       (params_.playMiddle >= .5F ? 2u : 0u) |
                       (params_.playHighest >= .5F ? 4u : 0u);
@@ -4960,20 +4979,65 @@ private:
       auto &rule = onset_rules_[pitch];
       const bool onset_range = midi <= analyzer::harmnet_weights::kOnsetMaximumMidi;
       const bool was_latched = rule.latched();
-      const OnsetRuleSettings settings{
-          threshold,
-          off,
-          analyzer::harmnet_weights::kOnsetThreshold,
-          analyzer::harmnet_weights::kOnsetProminence,
-          analyzer::harmnet_weights::kOnsetGate,
-          onset_range ? analyzer::harmnet_weights::kOnsetRefractoryFrames : 0u};
-      const auto decision = event_detection_
-                                ? rule.stepEvent(frame.starts[pitch], frame.ends[pitch])
-                                : rule.step(frame.probabilities[pitch],
-                                            onset_range ? frame.onsets[pitch] : 0.0F, settings);
+      const bool learned_release =
+          !event_detection_ && analyzer::harmnet_weights::hasClassicRelease(pitch);
+      // Reclaim only the part of Note Hold that elapsed during release confirmation.
+      const auto elapsed_hold =
+          event_detection_ || learned_release ? frame.releaseLead[pitch] * hop_ : 0u;
+      OnsetDecision decision;
+      if (event_detection_) {
+        // A weak peak on a sustained pitch is less reliable in sparse passages.
+        const auto start =
+            frame.starts[pitch] && (!was_latched || !frame.weakRepeats[pitch] || dense);
+        decision = rule.stepEvent(start, frame.ends[pitch] || elapsed_hold != 0u);
+        decision.delta = frame.startOffset[pitch];
+      } else {
+        // Let a pending release rejoin at lower confidence during Note Hold.
+        const auto pending = note_off_at_[pitch] != 0u;
+        OnsetRuleSettings settings{};
+        if (learned_release) {
+          // The continuation score controls the latch independently of the attack peak.
+          // Don't strand a strong attack during the two hops in which it
+          // cannot retrigger. A confirmed early release still takes effect.
+          const bool protected_attack =
+              rule.cooldown() > 1u && !elapsed_hold && frame.probabilities[pitch] >= threshold;
+          const bool release =
+              !protected_attack && frame.continuation[pitch] < (dense ? -.6342447F : -.01608184F);
+          const auto rise = frame.attackLevels[pitch] + 5.F - frame.levels[pitch];
+          const auto start_threshold =
+              (dense ? .2795437F : .2817454F) +
+              (was_latched ? .14210099F
+               : pending   ? 0.F
+                           : .05F) -
+              (pitch < 28u ? .062194426F : 0.F) - (rule.recentAttack() ? .14159971F : 0.F) -
+              (rise > 1.164495F ? .10165056F : 0.F) - (!frame.fading[pitch] ? .046077266F : 0.F);
+          settings = {pending ? rejoin : fallback,
+                      release ? release_limit : 0.F,
+                      start_threshold,
+                      .19795649F,
+                      .55273104F,
+                      3u,
+                      .25F};
+        } else {
+          const auto on = threshold + (pending ? .5F * margin : margin);
+          const auto drop = frame.fading[pitch] ? threshold + 1.25F * margin : keep;
+          settings = {onset_range ? on : threshold,
+                      onset_range ? drop : std::max(.005F, threshold - kHysteresis),
+                      dense ? .30F : .36F,
+                      .19795649F,
+                      .51F,
+                      onset_range ? (dense ? 4u : 3u) : 0u,
+                      pending_onset};
+        }
+        decision = rule.step(frame.probabilities[pitch], onset_range ? frame.onsets[pitch] : 0.F,
+                             settings);
+        if (learned_release && decision.fire == OnsetFire::Onset)
+          decision.delta = std::max(-.5, decision.delta - .30839806795);
+      }
       if (decision.released && roles_[pitch]) {
         released_at_[pitch] = sample_time;
-        const auto extension = std::max(hold_frames, rule.cooldown() * hop_);
+        const auto remaining = hold_frames > elapsed_hold ? hold_frames - elapsed_hold : 0u;
+        const auto extension = std::max(remaining, rule.cooldown() * hop_);
         if (extension) {
           note_off_at_[pitch] = sample_time + extension;
           scheduleNoteEvent(note_off_at_[pitch]);
@@ -4983,8 +5047,7 @@ private:
         }
       }
       trigger[pitch] = decision.fire != OnsetFire::None;
-      // Only the classic onset head was trained with the triangular sub-frame target.
-      delta[pitch] = event_detection_ ? 0.0 : decision.delta;
+      delta[pitch] = decision.delta;
       if (decision.fire == OnsetFire::Fallback && roles_[pitch] && note_off_at_[pitch] &&
           hold_frames && sample_time <= released_at_[pitch] + hold_frames) {
         // Only Note Hold, rather than a refractory extension, continues a fallback.
@@ -5088,13 +5151,14 @@ private:
       const auto pitch = midi - 21u;
       if (!onset_rules_[pitch].latched())
         continue;
+      const auto level = frame.attackLevels[pitch];
       // Keep the admitted role until its note-off deadline or disabling that role.
       if (roles_[pitch]) {
         if (trigger[pitch])
-          scheduleNoteOn(pitch, frame.levels[pitch], sample_time, delta[pitch]);
+          scheduleNoteOn(pitch, level, sample_time, delta[pitch]);
       } else if (candidates[pitch] && (!event_detection_ || trigger[pitch])) {
         roles_[pitch] = candidates[pitch];
-        scheduleNoteOn(pitch, frame.levels[pitch], sample_time, delta[pitch]);
+        scheduleNoteOn(pitch, level, sample_time, delta[pitch]);
         if (!event_detection_ && midi > analyzer::harmnet_weights::kOnsetMaximumMidi)
           startOnset(pitch, frame.levels[pitch]);
       }
@@ -5127,6 +5191,10 @@ private:
         for (auto &v : *voices_)
           if (v.midi == midi && v.preview == preview && (!incoming || !incoming->generated) &&
               (!voiceScriptNote(v) || !voiceScriptNote(v)->generated)) {
+            // Detected notes share one key per pitch. A fading voice must not
+            // consume the replacement note's unlabelled note-off.
+            if (v.region && !preview && !script_session_)
+              v.keyDown = false;
             if (v.region && v.region[LoopMode] == 1.0F) {
               if (bank()->modulation_)
                 fadeVoice(v, fade_length_);

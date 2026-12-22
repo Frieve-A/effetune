@@ -483,6 +483,7 @@ Si está disponible, adjunta el archivo de diagnóstico siguiendo los pasos de l
 | Analyzer  | Spectrogram        | Muestra los cambios del espectro de frecuencias a lo largo del tiempo     | [Detalles](plugins/analyzer.md#spectrogram)             |
 | Analyzer  | Spectrum Analyzer  | Muestra en tiempo real la intensidad de graves, medios y agudos           | [Detalles](plugins/analyzer.md#spectrum-analyzer)       |
 | Analyzer  | Stereo Meter       | Visualiza el equilibrio estéreo y la correlación entre canales            | [Detalles](plugins/analyzer.md#stereo-meter)            |
+| Analyzer  | Tuning Meter | Estima la afinación de música mezclada, como A4 = 440 Hz o 442 Hz | [Detalles](plugins/analyzer.md#tuning-meter) |
 | Audio Unit / Audio Unit Instruments | (tus plugins instalados) | Ejecuta los efectos e instrumentos Audio Unit instalados en el Mac con Core Audio. | [Detalles](au.md) |
 | Basics    | Bass Management    | Redirige las frecuencias bajas a uno o más subwoofers y suma el canal LFE con los graves de los canales principales | [Detalles](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider    | Divide la señal estéreo en bandas de frecuencia y enruta cada banda a pares de salida estéreo separados | [Detalles](plugins/basics.md#channel-divider)      |
@@ -517,6 +518,7 @@ Si está disponible, adjunta el archivo de diagnóstico siguiendo los pasos de l
 | EQ        | Earphone Cable Sim | Ayuda a comprobar lo pequeñas que suelen ser las variaciones de respuesta en frecuencia causadas por cables de auriculares normales | [Detalles](plugins/eq.md#earphone-cable-sim) |
 | EQ        | Group Delay EQ | Ajusta el retardo de cada banda de frecuencia sin cambiar el tono | [Detalles](plugins/eq.md#group-delay-eq) |
 | EQ        | Group Delay PEQ | Control paramétrico de cinco bandas del retardo por frecuencia sin cambiar el tono | [Detalles](plugins/eq.md#group-delay-peq) |
+| EQ        | Harmonic EQ | Ajusta la fundamental y los armónicos presentes en el sonido según su orden | [Detalles](plugins/eq.md#harmonic-eq) |
 | EQ        | Headphone EQ | Corrección FIR que acerca la respuesta de tus auriculares a una curva objetivo a partir de su medición | [Detalles](plugins/eq.md#headphone-eq) |
 | EQ        | Hi Pass Filter | Elimina con precisión las frecuencias bajas no deseadas | [Detalles](plugins/eq.md#hi-pass-filter) |
 | EQ        | Lo Pass Filter | Elimina con precisión las frecuencias altas no deseadas | [Detalles](plugins/eq.md#lo-pass-filter) |
@@ -553,10 +555,11 @@ Si está disponible, adjunta el archivo de diagnóstico siguiendo los pasos de l
 | Modulation | Just Intonation | Acerca a la afinación justa las grabaciones de práctica y los acompañamientos MIDI | [Detalles](plugins/modulation.md#just-intonation) |
 | Modulation | Mode Swap | Permite escuchar la misma grabación en modo mayor y menor | [Detalles](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | Crea picos y muescas móviles con barridos clásicos o barber-pole | [Detalles](plugins/modulation.md#phaser) |
+| Modulation | Pitch Correction | Corrige la afinación de cada nota, también en acordes | [Detalles](plugins/modulation.md#pitch-correction) |
 | Modulation | Pitch Shifter | Sube o baja el tono de la música sin cambiar el tempo | [Detalles](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | Sube o baja el tono con menos artefactos de fase para una escucha atenta | [Detalles](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | Combina el movimiento independiente de bocina y tambor | [Detalles](plugins/modulation.md#rotary-speaker) |
-| Modulation | Swing | Adelanta o retrasa los contratiempos sin cambiar la altura de las notas | [Detalles](plugins/modulation.md#swing) |
+| Modulation | Swing | Ajusta la intensidad del swing y el punto del pulso donde se aplica sin cambiar la altura de las notas | [Detalles](plugins/modulation.md#swing) |
 | Modulation | Tremolo | Efecto de modulación basado en volumen | [Detalles](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | Añade una sutil fluctuación de tono tipo cinta o disco para carácter vintage | [Detalles](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | Aprende a predecir el audio para extraer el residuo o crear resonancias que evolucionan | [Detalles](plugins/resonator.md#adaptive-prediction) |
@@ -576,6 +579,7 @@ Si está disponible, adjunta el archivo de diagnóstico siguiendo los pasos de l
 | Saturation| Bass Extender | Genera graves una octava por debajo del contenido adecuado | [Detalles](plugins/saturation.md#bass-extender) |
 | Saturation| Dynamic Saturation | Simula el desplazamiento no lineal de conos de altavoz | [Detalles](plugins/saturation.md#dynamic-saturation) |
 | Saturation| Exciter | Añade contenido armónico para mejorar la claridad y presencia | [Detalles](plugins/saturation.md#exciter) |
+| Saturation| F0 Saturation | Satura por separado las notas estimadas para reducir la intermodulación en acordes | [Detalles](plugins/saturation.md#f0-saturation) |
 | Saturation| Hard Clipping | Efecto de recorte duro digital | [Detalles](plugins/saturation.md#hard-clipping) |
 | Saturation | Harmonic Distortion | Añade carácter con distorsión armónica ajustable de 2.º a 5.º orden | [Detalles](plugins/saturation.md#harmonic-distortion) |
 | Saturation| Multiband Saturation | Añade calidez o filo por separado a graves, medios y agudos | [Detalles](plugins/saturation.md#multiband-saturation) |
@@ -588,7 +592,7 @@ Si está disponible, adjunta el archivo de diagnóstico siguiendo los pasos de l
 | Spatial   | Multiband Balance | Control de balance estéreo dependiente de frecuencia de 5 bandas | [Detalles](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | Realza o atenúa componentes de frecuencia según la diferencia de fase L/R y Balance | [Detalles](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Separa sonido Direct, Diffuse y Residual para un enrutamiento multicanal flexible | [Detalles](plugins/spatial.md#spatial-mapper) |
-| Spatial   | Speaker Virtualizer | Simula con auriculares dos altavoces estéreo situados frente a ti | [Detalles](plugins/spatial.md#speaker-virtualizer) |
+| Spatial   | Speaker Virtualizer | Simula altavoces estéreo y envolventes con auriculares | [Detalles](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | Controla la anchura estéreo desde polaridad lateral invertida, pasando por mono, hasta estéreo ampliado | [Detalles](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (plugins instalados) | Usa los efectos VST 3 y los instrumentos VST 3 instalados con un controlador de audio nativo en la aplicación de escritorio. VST is a registered trademark of Steinberg Media Technologies GmbH. | [Detalles](vst3.md) |
 | Others    | Distortion Correction | Reduce la distorsión de tus propios altavoces a partir de una medición hecha en EffeTune | [Detalles](plugins/others.md#distortion-correction) |

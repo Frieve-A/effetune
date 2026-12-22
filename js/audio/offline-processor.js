@@ -1195,6 +1195,7 @@ export class OfflineProcessor {
             }
             const executionUnsupported = getPluginExecutionUnsupportedReason(plugin, {
                 sampleRate,
+                channelCount: outputChannelCount,
                 channelMode: this.offlineChannelModeForRouting(routing)
             }) !== null;
 

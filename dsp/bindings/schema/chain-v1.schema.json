@@ -96,6 +96,9 @@
           "$ref": "#/$defs/StereoMeter"
         },
         {
+          "$ref": "#/$defs/TuningMeter"
+        },
+        {
           "$ref": "#/$defs/BassManagement"
         },
         {
@@ -193,6 +196,9 @@
         },
         {
           "$ref": "#/$defs/GroupDelayPEQ"
+        },
+        {
+          "$ref": "#/$defs/HarmonicEQ"
         },
         {
           "$ref": "#/$defs/HeadphoneEQ"
@@ -303,6 +309,9 @@
           "$ref": "#/$defs/Phaser"
         },
         {
+          "$ref": "#/$defs/PitchCorrection"
+        },
+        {
           "$ref": "#/$defs/PitchShifter"
         },
         {
@@ -373,6 +382,9 @@
         },
         {
           "$ref": "#/$defs/Exciter"
+        },
+        {
+          "$ref": "#/$defs/F0Saturation"
         },
         {
           "$ref": "#/$defs/HardClipping"
@@ -929,6 +941,49 @@
               "maximum": 1,
               "x-effetune-unit": "s",
               "default": 0.1
+            }
+          }
+        }
+      }
+    },
+    "TuningMeter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "parameters"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "type": {
+          "const": "TuningMeter"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "channel": {
+          "$ref": "#/$defs/channel"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "referenceA4": {
+              "type": "number",
+              "minimum": 400,
+              "maximum": 480,
+              "default": 440
+            },
+            "averagingSeconds": {
+              "type": "number",
+              "minimum": 2,
+              "maximum": 60,
+              "default": 10
             }
           }
         }
@@ -3954,6 +4009,66 @@
           "properties": {
             "impulseResponse": {
               "$ref": "#/$defs/assetReference"
+            }
+          }
+        }
+      }
+    },
+    "HarmonicEQ": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "parameters"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "type": {
+          "const": "HarmonicEQ"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "channel": {
+          "$ref": "#/$defs/channel"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "harmonicGain": {
+              "type": "array",
+              "minItems": 16,
+              "maxItems": 16,
+              "items": {
+                "type": "number",
+                "minimum": -18,
+                "maximum": 18,
+                "x-effetune-unit": "dB"
+              },
+              "default": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
             }
           }
         }
@@ -7105,6 +7220,26 @@
                 "Melodic"
               ],
               "default": "Natural"
+            },
+            "conversion": {
+              "type": "string",
+              "enum": [
+                "Swap",
+                "Scales"
+              ],
+              "default": "Swap"
+            },
+            "fromScale": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 47,
+              "default": 0
+            },
+            "toScale": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 47,
+              "default": 14
             }
           }
         }
@@ -7206,6 +7341,93 @@
               "maximum": 100,
               "x-effetune-unit": "%",
               "default": 50
+            }
+          }
+        }
+      }
+    },
+    "PitchCorrection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "parameters"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "type": {
+          "const": "PitchCorrection"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "channel": {
+          "$ref": "#/$defs/channel"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "x-effetune-unit": "%",
+              "default": 100
+            },
+            "speed": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 500,
+              "x-effetune-unit": "ms",
+              "default": 250
+            },
+            "scale": {
+              "type": "string",
+              "enum": [
+                "Chromatic",
+                "Auto",
+                "Ionian",
+                "Dorian",
+                "Phrygian",
+                "Lydian",
+                "Mixolydian",
+                "Aeolian",
+                "Locrian",
+                "Harmonic Minor",
+                "Melodic Minor (Ascending)"
+              ],
+              "default": "Chromatic"
+            },
+            "key": {
+              "type": "string",
+              "enum": [
+                "C",
+                "C#",
+                "D",
+                "D#",
+                "E",
+                "F",
+                "F#",
+                "G",
+                "G#",
+                "A",
+                "A#",
+                "B"
+              ],
+              "default": "C"
+            },
+            "reference": {
+              "type": "number",
+              "minimum": 400,
+              "maximum": 480,
+              "x-effetune-unit": "Hz",
+              "default": 440
             }
           }
         }
@@ -7456,6 +7678,13 @@
               "type": "number",
               "minimum": -12.5,
               "maximum": 12.5,
+              "x-effetune-unit": "%",
+              "default": 0
+            },
+            "phase": {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 50,
               "x-effetune-unit": "%",
               "default": 0
             }
@@ -9140,6 +9369,57 @@
                 8
               ],
               "default": 1
+            }
+          }
+        }
+      }
+    },
+    "F0Saturation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "parameters"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "type": {
+          "const": "F0Saturation"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "channel": {
+          "$ref": "#/$defs/channel"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "drive": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 64,
+              "x-effetune-unit": "x",
+              "default": 2
+            },
+            "bias": {
+              "type": "number",
+              "minimum": -0.3,
+              "maximum": 0.3,
+              "default": 0
+            },
+            "mix": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "x-effetune-unit": "%",
+              "default": 50
             }
           }
         }

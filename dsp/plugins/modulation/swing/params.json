@@ -5,6 +5,7 @@
   "fields": [
     { "name": "quarterNote", "key": "am4", "kind": "float", "min": -12.5, "max": 12.5, "step": 0.5, "default": 12.5, "unit": "%", "automation": true },
     { "name": "eighthNote", "key": "am8", "kind": "float", "min": -12.5, "max": 12.5, "step": 0.5, "default": 0, "unit": "%", "automation": true },
-    { "name": "sixteenthNote", "key": "am16", "kind": "float", "min": -12.5, "max": 12.5, "step": 0.5, "default": 0, "unit": "%", "automation": true }
+    { "name": "sixteenthNote", "key": "am16", "kind": "float", "min": -12.5, "max": 12.5, "step": 0.5, "default": 0, "unit": "%", "automation": true },
+    { "name": "phase", "key": "ph", "kind": "float", "min": -50, "max": 50, "step": 0.5, "default": 0, "unit": "%", "automation": true }
   ]
 }

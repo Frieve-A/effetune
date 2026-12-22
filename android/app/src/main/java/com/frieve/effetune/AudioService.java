@@ -353,7 +353,7 @@ public final class AudioService extends Service {
             // The DSP block matches the Web worklet and desktop default; larger device callbacks are split.
             int savedRate = getSharedPreferences("audio", MODE_PRIVATE).getInt("sampleRate", 48000);
             preferredOutputDevice = savedDevice("outputDevice", AudioManager.GET_DEVICES_OUTPUTS, 0);
-            int width = outputWidth(preferredOutputDevice, getSharedPreferences("audio", MODE_PRIVATE).getInt("channelCount", 2));
+            int width = savedOutputWidth();
             engine = new NativeEngine(SAMPLE_RATES.contains(savedRate) ? savedRate : 48000, 128, width);
             ssdp = new Ssdp(this, control, packet -> send("upnp-device", packet));
             networkOutput = new NetworkOutput(this, control, this::send, this::sessionState);
@@ -364,7 +364,7 @@ public final class AudioService extends Service {
             int legacyLatency = audioPrefs.getInt("latencyMode", 1);
             bufferBursts = audioPrefs.getInt("bufferBursts", legacyLatency == 0 ? 2 : legacyLatency == 2 ? -1 : 0);
             if (!validBufferBursts(bufferBursts)) bufferBursts = 0;
-            engine.setOutput(preferredOutputDevice, bufferBursts);
+            engine.setOutput(preferredOutputDevice, bufferBursts, playbackOutputWidth(preferredOutputDevice, width));
             inputDevice = savedDevice("inputDevice", AudioManager.GET_DEVICES_INPUTS, -1);
             assets = new AssetTransfers(this);
             measurement = new MeasurementCapture(this, () -> send("measurement-invalidated", object("reason", "audio-conditions-changed")));
@@ -998,9 +998,8 @@ public final class AudioService extends Service {
                         if (args.has("channelCount") || device != preferredOutputDevice || rate != engine.getSampleRate()) {
                             int requested = args.optInt("channelCount", savedOutputWidth());
                             if (requested < 2 || requested > 16) throw outputFormatError();
-                            int width = outputWidth(device, requested);
-                            if (width != engine.getChannelCount() || rate != engine.getSampleRate())
-                                setEngineFormat(rate, width, device, bursts);
+                            if (requested != engine.getChannelCount() || rate != engine.getSampleRate())
+                                setEngineFormat(rate, requested, device, bursts);
                         }
                         // Only a changed setting reopens the output, and both settings share one reopen.
                         boolean reopen = device != preferredOutputDevice || bursts != bufferBursts;
@@ -1734,15 +1733,9 @@ public final class AudioService extends Service {
         if (autoSuspended) engine.prepareResume();
         if (metering) {
             openMeterStreams();
-        } else if (engine.start() < 0) {
+        } else if (!recoverSelectedOutput()) {
             focusHeld = false;
             audioManager.abandonAudioFocusRequest(focus); updateForeground();
-            if (engine.getChannelCount() > 2 && outputWidth(preferredOutputDevice, 2) == 2) {
-                setEngineFormat(engine.getSampleRate(), 2, preferredOutputDevice, bufferBursts);
-                remoteRepack = true;
-                send("pipeline-changed", snapshot());
-                throw outputFormatError();
-            }
             throw new HostError("audio-unavailable", "The audio device is unavailable. Reconnect it and try again.");
         }
         engine.setPowerSettings((float) Math.pow(10, silenceThresholdDb / 20), 60, temporalMustProcess || !previews.isEmpty() || powerMode.equals("continuous"));
@@ -1808,7 +1801,7 @@ public final class AudioService extends Service {
     private boolean reopenOutput(int device, int bursts) {
         if (meterChannel >= 0) endMeasurementInput();
         measurement.invalidate(engine);
-        if (engine.setOutput(device, bursts) < 0) return false;
+        if (engine.setOutput(device, bursts, playbackOutputWidth(device, engine.getChannelCount())) < 0) return false;
         preferredOutputDevice = device;
         if (acquiredInputDevice >= 0 && engine.setInputDevice(acquiredInputDevice) < 0) {
             engine.setInputDevice(-1); acquiredInputDevice = -1; microphone = false;
@@ -1820,26 +1813,19 @@ public final class AudioService extends Service {
     private void restoreOutputDevice() {
         if (engine == null) return;
         int device = savedDevice("outputDevice", AudioManager.GET_DEVICES_OUTPUTS, 0);
-        int width = outputWidth(device, savedOutputWidth());
+        int width = playbackOutputWidth(device, engine.getChannelCount());
         if (meterChannel >= 0) {
-            outputRestorePending = device != preferredOutputDevice || width != engine.getChannelCount();
+            outputRestorePending = device != preferredOutputDevice || width != engine.getOutputChannelCount();
             return;
         }
         outputRestorePending = false;
-        if (width != engine.getChannelCount()) {
-            try {
-                setEngineFormat(engine.getSampleRate(), width, device, bufferBursts);
-                preferredOutputDevice = device;
-                remoteRepack = true;
-                send("pipeline-changed", snapshot());
-            } catch (HostError error) { send("error", object("code", error.code, "message", error.getMessage())); }
-            return;
-        }
-        if (device != preferredOutputDevice && !reopenOutput(device, bufferBursts)) Log.w("EffeTuneAudio", "Cannot restore the saved audio output");
+        if ((device != preferredOutputDevice || width != engine.getOutputChannelCount()) && !reopenOutput(device, bufferBursts))
+            Log.w("EffeTuneAudio", "Cannot restore the saved audio output");
     }
 
     private int savedOutputWidth() {
-        return getSharedPreferences("audio", MODE_PRIVATE).getInt("channelCount", 2);
+        int width = getSharedPreferences("audio", MODE_PRIVATE).getInt("channelCount", 2);
+        return width >= 2 && width <= 16 ? width : 2;
     }
 
     // The measurement page owns its input like the desktop measurement device: the input only
@@ -1892,7 +1878,12 @@ public final class AudioService extends Service {
     }
 
     private boolean recoverSelectedOutput() {
-        if (meterChannel < 0) return engine.start() >= 0;
+        if (meterChannel < 0) {
+            int width = playbackOutputWidth(preferredOutputDevice, engine.getChannelCount());
+            if (width != engine.getOutputChannelCount() && engine.setOutput(preferredOutputDevice, bufferBursts, width) < 0)
+                return false;
+            return engine.start() >= 0;
+        }
         try { openMeterStreams(); return true; }
         catch (HostError error) {
             Log.w("EffeTuneAudio", "Cannot restore measurement devices", error);
@@ -2658,6 +2649,10 @@ public final class AudioService extends Service {
         return width;
     }
 
+    private int playbackOutputWidth(int device, int requested) {
+        return Math.min(requested, outputWidth(device, requested));
+    }
+
     private static HostError outputFormatError() {
         return new HostError("unsupported-format", "The output device cannot use these settings. Choose another device or change the audio settings.");
     }
@@ -3047,8 +3042,9 @@ public final class AudioService extends Service {
             Log.w("EffeTuneAudio", "The engine could not be created for the requested format", error);
             throw outputFormatError();
         }
-        next.setOutput(device, bursts);
-        if (width > 2 && !next.checkOutputFormat()) {
+        int outputWidth = playbackOutputWidth(device, width);
+        next.setOutput(device, bursts, outputWidth);
+        if (outputWidth > 2 && !next.checkOutputFormat()) {
             next.close();
             throw outputFormatError();
         }

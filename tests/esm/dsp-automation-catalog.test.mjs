@@ -52,9 +52,9 @@ test('production schemas expose the audited automation population', async () => 
     .filter(([, parameters]) => parameters.length === 0)
     .map(([type]) => type);
 
-  assert.equal(entries.length, 122);
-  assert.equal(entries.filter(([, parameters]) => parameters.length !== 0).length, 101);
-  assert.equal(entries.reduce((count, [, parameters]) => count + parameters.length, 0), 1069);
+  assert.equal(entries.length, 126);
+  assert.equal(entries.filter(([, parameters]) => parameters.length !== 0).length, 104);
+  assert.equal(entries.reduce((count, [, parameters]) => count + parameters.length, 0), 1098);
   for (const effect of specs) {
     const expectedLeaves = [];
     let packedOffset = 0;
@@ -86,14 +86,18 @@ test('production schemas expose the audited automation population', async () => 
   }
   assert.equal(
     createHash('sha256').update(JSON.stringify(catalog.effects)).digest('hex'),
-    'e29edcea882c6c8477a2650f47b75f04d6ee39d04f6bf7a5e2499da4fa3d384d'
+    '1024fb8b0e2cecdf7e627d29c218a0b486c83180413daa6c299295c1848b4678'
+  );
+  assert.deepEqual(
+    catalog.effects.F0SaturationPlugin.map(parameter => parameter.key),
+    ['dr', 'bs', 'mx']
   );
   assert.deepEqual(privateEffects, [
     'AnalogMeterPlugin', 'BassManagementPlugin', 'ChromaSpiralPlugin', 'FIRCrossoverPlugin', 'FiveBandFIRPEQPlugin', 'GroupDelayEqPlugin',
     'GroupDelayPEQPlugin', 'HeadphoneEQPlugin', 'LevelMeterPlugin', 'MatrixPlugin', 'MutePlugin', 'NetworkReceivePlugin',
     'NetworkSendPlugin', 'NoteSpectrogramPlugin',
     'OscilloscopePlugin', 'PitchMeterPlugin', 'PolarityInversionPlugin', 'RhythmAnalyzerPlugin', 'SpectrogramPlugin',
-    'SpectrumAnalyzerPlugin', 'StereoMeterPlugin'
+    'SpectrumAnalyzerPlugin', 'StereoMeterPlugin', 'TuningMeterPlugin'
   ]);
   const nonAutomatedByReason = {
     hostOwned: {
@@ -102,7 +106,9 @@ test('production schemas expose the audited automation population', async () => 
     },
     analyzerOnly: {
       AnalogMeterPlugin: ['mode', 'integration', 'attack', 'release', 'detector', 'needleResponse', 'overshoot'],
-      NoteSpectrogramPlugin: ['minimumMidi', 'maximumMidi', 'timbreEnabled', 'chordKeyEnabled'],
+      NoteSpectrogramPlugin: [
+        'minimumMidi', 'maximumMidi', 'timbreEnabled', 'chordKeyEnabled', 'pitchDisplay', 'highPrecision'
+      ],
       OscilloscopePlugin: [
         'displayTime', 'triggerMode', 'triggerLevel', 'triggerEdge', 'holdoff',
         'displayLevel', 'verticalOffset'
@@ -111,7 +117,8 @@ test('production schemas expose the audited automation population', async () => 
       RhythmAnalyzerPlugin: ['minimumBpm', 'maximumBpm', 'metronomeClick', 'displayMode'],
       SpectrogramPlugin: ['dBRange', 'points', 'highQualityLog'],
       SpectrumAnalyzerPlugin: ['dBRange', 'points', 'highQualityLog'],
-      StereoMeterPlugin: ['windowTime']
+      StereoMeterPlugin: ['windowTime'],
+      TuningMeterPlugin: ['referenceA4', 'averagingSeconds']
     },
     requiresAssetRestage: {
       FIRCrossoverPlugin: ['latencyMode', 'filterDelaySamples', 'bandCount'],
@@ -123,7 +130,9 @@ test('production schemas expose the audited automation population', async () => 
       RoomTuningReverbPlugin: ['channelMode', 'latency', 'convRate'],
       CrosstalkCancellationPlugin: ['latencyMode', 'filterDelaySamples'],
       RoomEqPlugin: ['latencyMode', 'filterDelaySamples'],
-      SpeakerVirtualizerPlugin: ['latencyMode', 'filterDelaySamples']
+      SpeakerVirtualizerPlugin: [
+        'latencyMode', 'filterDelaySamples', 'layoutChannels', 'lfeIndex', 'leftMask', 'centerMask', 'lfeScale'
+      ]
     },
     changesCompensatedLatency: {
       BrickwallLimiterPlugin: ['lookahead', 'oversampling'],

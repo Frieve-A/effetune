@@ -1411,6 +1411,8 @@
   "visualizer.param.arrowAspect": "箭头尖端长宽比",
   "visualizer.param.hubSize": "轴心圆点大小",
   "visualizer.param.showReadout": "数值读数",
+  "visualizer.param.rf": "参考 A4",
+  "visualizer.param.av": "平均时间",
   "visualizer.param.showChannel": "通道标题",
   "visualizer.param.showMode": "模式标题",
   "visualizer.param.showSigns": "− / + 标记",
@@ -1764,6 +1766,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "声部",
   "visualizer.param.lyricsVerse": "段落",

@@ -10,6 +10,7 @@ export type {
   SpectrogramOptions,
   SpectrumAnalyzerOptions,
   StereoMeterOptions,
+  TuningMeterOptions,
   BassManagementOptions,
   ChannelDividerOptions,
   DCOffsetOptions,
@@ -48,6 +49,7 @@ export type {
   EffectOptionsByType,
   EffectType,
   ExciterOptions,
+  F0SaturationOptions,
   ExpanderOptions,
   FDNReverbOptions,
   FMRadioSimulatorOptions,
@@ -66,6 +68,7 @@ export type {
   GroupDelayPEQOptions,
   HardClippingOptions,
   HarmonicDistortionOptions,
+  HarmonicEQOptions,
   HeadphoneEQOptions,
   HiPassFilterOptions,
   HornResonatorOptions,
@@ -89,6 +92,7 @@ export type {
   OscillatorOptions,
   PhaserOptions,
   PhaseSelectEQOptions,
+  PitchCorrectionOptions,
   PitchShifterOptions,
   PitchShifterHQOptions,
   BandwidthExtenderOptions,
@@ -135,6 +139,7 @@ export {
   Spectrogram,
   SpectrumAnalyzer,
   StereoMeter,
+  TuningMeter,
   BassManagement,
   ChannelDivider,
   DCOffset,
@@ -171,6 +176,7 @@ export {
   EFFECT_METADATA,
   EFFECT_TYPES,
   Exciter,
+  F0Saturation,
   Expander,
   FDNReverb,
   FMRadioSimulator,
@@ -189,6 +195,7 @@ export {
   GroupDelayPEQ,
   HardClipping,
   HarmonicDistortion,
+  HarmonicEQ,
   HeadphoneEQ,
   HiPassFilter,
   HornResonator,
@@ -211,6 +218,7 @@ export {
   Oscillator,
   Phaser,
   PhaseSelectEQ,
+  PitchCorrection,
   PitchShifter,
   PitchShifterHQ,
   BandwidthExtender,
@@ -254,6 +262,7 @@ export {
   createSpectrogram,
   createSpectrumAnalyzer,
   createStereoMeter,
+  createTuningMeter,
   createBassManagement,
   createChannelDivider,
   createDCOffset,
@@ -288,6 +297,7 @@ export {
   createEarphoneCableSim,
   createEffect,
   createExciter,
+  createF0Saturation,
   createExpander,
   createFDNReverb,
   createFMRadioSimulator,
@@ -306,6 +316,7 @@ export {
   createGroupDelayPEQ,
   createHardClipping,
   createHarmonicDistortion,
+  createHarmonicEQ,
   createHeadphoneEQ,
   createHiPassFilter,
   createHornResonator,
@@ -328,6 +339,7 @@ export {
   createOscillator,
   createPhaser,
   createPhaseSelectEQ,
+  createPitchCorrection,
   createPitchShifter,
   createPitchShifterHQ,
   createBandwidthExtender,
@@ -665,6 +677,23 @@ export interface PitchMeterTelemetryFrame extends TelemetryFrameBase {
   readonly voiced: boolean;
 }
 
+export interface TuningMeterTelemetryFrame extends TelemetryFrameBase {
+  readonly kind: 'tuning';
+  readonly sampleRate: number;
+  readonly timeSeconds: number;
+  readonly hopSeconds: number;
+  readonly frameIndex: number;
+  readonly generation: number;
+  /** Estimated frequency of A4 in Hz, or 0 when no tuning is detected. */
+  readonly a4Hz: number;
+  /** Offset of the estimate from the reference A4. */
+  readonly cents: number;
+  readonly confidence: number;
+  readonly valid: boolean;
+  /** Relative energy in 100 one-cent steps above the semitone grid of A4 = 440 Hz. */
+  readonly distribution: Float32Array;
+}
+
 export interface AnalogMeterTelemetryChannel {
   /** Needle dB, or channel Momentary LUFS in Loudness mode. */
   readonly needleDb: number;
@@ -859,7 +888,8 @@ export type TelemetryFrame =
   | PitchMeterTelemetryFrame
   | RhythmAnalyzerTelemetryFrame
   | StereoTelemetryFrame
-  | TonalBalanceEQTelemetryFrame;
+  | TonalBalanceEQTelemetryFrame
+  | TuningMeterTelemetryFrame;
 
 export type TelemetryCallback = (frame: TelemetryFrame) => void;
 

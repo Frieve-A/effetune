@@ -291,7 +291,7 @@ export async function collectDiagnosticFile(win = window, translate = (_, fallba
             applied: ios && native ? pick(native.session, 'sampleRate deviceRate inputChannels outputChannels') ?? UNAVAILABLE
                 : context ? { ...pick(context, 'state sampleRate baseLatency outputLatency'),
                 destination: pick(context.destination, 'channelCount maxChannelCount') } : UNAVAILABLE,
-            route: { ...pick(contextManager, 'useMediaStreamOutput'), ...pick(io, 'audioContextSinkMode directOutputMode'),
+            route: { ...pick(io, 'audioContextSinkMode directOutputMode'),
                 ...pick(deviceStatus, noInput ? 'outputMatch route' : 'inputMatch outputMatch route') },
             input: { ...pick(io?.getInputSnapshot?.(), 'state inputAvailability inputGeneration inputRouteConnected trackState'),
                 ...(browserRate > 0 && { browserSampleRate: browserRate }) },

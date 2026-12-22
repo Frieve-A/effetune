@@ -1,0 +1,23 @@
+{
+  "artifact": "beat_calibration.bin",
+  "sha256": "11b2e5b9f262a5f772704e67f32acebbce1ead0d1050a91ec9a61e41653315b1",
+  "format": "74 little-endian IEEE 754 binary64 coefficients",
+  "kConfidence": "Existing confidence gate intercept and slope",
+  "kTemporal": "36 coefficients for early beat timing",
+  "kJoint": "36 coefficients for early beat timing and interval agreement",
+  "training": "Two logistic regressions fitted on development inputs with related start and level variations grouped together.",
+  "development_datasets": [
+    "AAM",
+    "Ballroom",
+    "BRID",
+    "Candombe",
+    "Groove MIDI",
+    "GTZAN",
+    "GuitarSet",
+    "MusicNet public-domain recordings",
+    "Salsa",
+    "Schubert Winterreise public-domain recordings",
+    "Slakh2100-redux",
+    "SMC"
+  ]
+}

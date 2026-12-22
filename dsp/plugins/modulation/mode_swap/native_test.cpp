@@ -23,8 +23,8 @@ void exercise(unsigned rate, unsigned latency) {
   check(instance && et_instance_latency(engine, instance) == latency, "declared delay");
   auto render = [&](unsigned block, float mode, double hz, float scale = kNatural) {
     check(et_instance_reset(engine, instance) == ET_OK, "reset");
-    const float params[] = {mode, 0, scale};
-    check(et_instance_set_params(engine, instance, params, 3,
+    const float params[] = {mode, 0, scale, 0, 0, 14};
+    check(et_instance_set_params(engine, instance, params, std::size(params),
                                  effetune::generated::ModeSwapPluginParams::kHash, 0) == ET_OK,
           "input mode");
     std::vector<float> data(rate / 2 + latency);
@@ -103,6 +103,90 @@ void scaleDegrees() {
 
 double frequency(int note) { return 440 * std::exp2((note - 69) / 12.0); }
 
+void fixedScales() {
+  const auto degrees = [](int code) {
+    return std::array{0,
+                      (code & 1) ? 1 : 2,
+                      (code & 2) ? 3 : 4,
+                      (code & 16) ? 6 : 5,
+                      (code & 32) ? 6 : 7,
+                      (code & 4) ? 8 : 9,
+                      (code & 8) ? 10 : 11};
+  };
+  for (int key = 0; key < 12; ++key) {
+    for (int from = 0; from < 48; ++from) {
+      for (int to = 0; to < 48; ++to) {
+        const auto map = makeScaleMap(key, from, to);
+        const auto input = degrees(from), output = degrees(to);
+        bool up = false, down = false;
+        for (int pitch = 0; pitch < 12; ++pitch) {
+          const int degree = (pitch + 12 - key) % 12;
+          const auto found = std::find(input.begin(), input.end(), degree);
+          const bool member = found != input.end();
+          const int shift = member ? output[found - input.begin()] - degree : 0;
+          check(map.member[pitch] == member && map.shift[pitch] == shift, "fixed scale degree");
+          up |= shift > 0;
+          down |= shift < 0;
+        }
+        check(map.up == up && map.down == down, "active directions");
+      }
+    }
+  }
+
+  std::array<float, 80> embedding{};
+  std::array<int, 20> moves{};
+  for (int candidate = 0; candidate < 10; ++candidate) {
+    float features[62];
+    for (int i = 0; i < 62; ++i)
+      features[i] = ((candidate * 62 + i) % 13) / 16.F;
+    embedScale(features, embedding.data() + 8 * candidate);
+    moves[candidate] = candidate % 2 ? 1 : -1;
+  }
+  check(std::abs(embedding[0] - 1.6807615F) < 1e-5F && std::abs(embedding[1] - .7528058F) < 1e-5F &&
+            embedding[2] == 0,
+        "fixed scale feature embedding");
+  const auto mask = scaleMask(embedding, moves);
+  check(std::abs(mask[0] - .15729055F) < 1e-5F && std::abs(mask[1] - .46384856F) < 1e-5F &&
+            mask[0] + mask[1] <= 1.F,
+        "nearest, adjacent and residual probabilities");
+}
+
+void opposingVoices() {
+  // C Dorian to C harmonic minor lowers A, raises B-flat and leaves C and the foreign F-sharp.
+  constexpr unsigned length = 36000;
+  std::vector<float> input(length + kLatency);
+  for (int note : {57, 70, 72, 78}) {
+    const double step = 2 * std::numbers::pi * frequency(note) / 48000;
+    for (unsigned i = 0; i < length; ++i)
+      input[i] += static_cast<float>(.1 * std::sin(step * i));
+  }
+  auto transport = std::make_unique<Transport>(48000.F, 0u, 0u);
+  const auto render = [&](int to, unsigned block) {
+    transport->reset();
+    auto data = input;
+    for (unsigned i = 0; i < data.size(); i += block) {
+      const auto n = std::min(block, static_cast<unsigned>(data.size()) - i);
+      transport->push(data.data() + i, 1, n, {0, 10, to}, [](const auto &, unsigned) { return 0; });
+    }
+    return data;
+  };
+  const auto output = render(6, 128);
+  check(output == render(6, 37), "bidirectional block splits");
+  const auto identity = render(10, 37);
+  check(std::equal(input.begin(), input.begin() + length, identity.begin() + kLatency),
+        "identical scales preserve delayed signal after reset");
+  const auto magnitude = [&](int note) {
+    std::complex<double> sum{};
+    const double step = 2 * std::numbers::pi * frequency(note) / 48000;
+    for (unsigned i = 8000; i < length - 4000; ++i)
+      sum += static_cast<double>(output[kLatency + i]) * std::polar(1., step * i);
+    return std::abs(sum);
+  };
+  check(magnitude(56) > magnitude(57) && magnitude(71) > magnitude(70),
+        "simultaneous downward and upward motion");
+  check(magnitude(72) > 600 && magnitude(78) > 600, "shared and foreign tones retained");
+}
+
 void melody() {
   // Repeated A after an ascent, then a long rest, then a new attack on A.
   constexpr int notes[] = {67, 69, 71, 69, 67, 69, 69, 69, 0, 0, 0, 69, 71, 72, 71, 69, 67, 64};
@@ -122,7 +206,7 @@ void melody() {
   for (int scale : {kHarmonic, kMelodic}) {
     auto transport = std::make_unique<Transport>(48000.F, 0u, 0u);
     auto data = input;
-    transport->push(data.data(), 1, static_cast<unsigned>(data.size()), scale,
+    transport->push(data.data(), 1, static_cast<unsigned>(data.size()), {scale},
                     [](const auto &, unsigned) { return 0; });
     for (unsigned i = 0; i < std::size(notes); ++i) {
       if (!notes[i])
@@ -169,7 +253,7 @@ std::vector<float> transitions(unsigned block, bool changeWhileMinor) {
         buffer[count + i] = tone(frequency(t < 12000 ? 84 : t < boundary ? 83 : 64));
       }
       // Supply the same unknown, major and minor key decisions at exact sample times.
-      transport->push(buffer.data(), 2, count, scale, [start](const auto &, unsigned offset) {
+      transport->push(buffer.data(), 2, count, {scale}, [start](const auto &, unsigned offset) {
         const auto t = start + offset;
         return t < 6000 ? kUnknown : t >= 42000 && t < 60000 ? 12 : 0;
       });
@@ -184,6 +268,8 @@ std::vector<float> transitions(unsigned block, bool changeWhileMinor) {
 
 int main() {
   scaleDegrees();
+  fixedScales();
+  opposingVoices();
   melody();
   check(transitions(37, true) == transitions(128, false),
         "stereo boundaries and block splits, including ineffective scale changes");

@@ -629,7 +629,8 @@ test('Electron rolling seeks fade opposite sample levels with the shared playbac
                 }
                 const state = { isPlaying: true, playbackMode: 'rollingPcm' };
                 const manager = Object.assign(Object.create(AudioContextManager.prototype), {
-                  audioPlayer: { audioContext: context }, rollingTransport: transport,
+                  audioPlayer: { audioContext: context }, audioManager: { broadcastToActiveWorklets() {} },
+                  rollingTransport: transport,
                   rollingSeekRequestToken: 0, pauseRequestToken: 0,
                   privatePipelineSourceGates: new WeakMap([[transport.sourceNode, gate]]),
                   getCurrentState: () => state, getUseInputWithPlayer: () => true,

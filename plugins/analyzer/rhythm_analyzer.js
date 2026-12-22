@@ -6,6 +6,8 @@ const RHYTHM_ANALYZER_MAX_EVENTS = 16;
 const RHYTHM_ANALYZER_TEMPOGRAM_OFFSET = 64;
 const RHYTHM_ANALYZER_EVENTS_OFFSET = 832;
 const RHYTHM_ANALYZER_EVENT_BYTES = 32;
+// The detector can announce a beat about 49 ms ahead of the analysis clock.
+const RHYTHM_ANALYZER_LOOKAHEAD_SECONDS = 0.064;
 // Beats per row of the Groove view (JS-only display key sp).
 const RHYTHM_ANALYZER_SPANS = [4, 6, 8, 12, 16];
 // ck is the kernel's Metronome Click; vt/vm/ve/vl show the tempogram, timing lanes, echo rows and beat lens.
@@ -55,6 +57,11 @@ const RHYTHM_ANALYZER_LENS_LABEL_ROW = 1.25 / 0.35;
 const RHYTHM_ANALYZER_LED_FADE_SECONDS = 0.09;
 // Ease corrections to the displayed clock and onset positions, not their audio timestamps.
 const RHYTHM_ANALYZER_POSITION_SMOOTHING_MS = 100;
+// Window edges of the timing lanes plus up to six echo rows.
+const RHYTHM_ANALYZER_TIMELINE_EDGES = 8;
+// Share of a display correction made at changeTime that is still left at wallTime.
+const rhythmAnalyzerCorrectionWeight = (wallTime, changeTime) =>
+    Math.exp(-Math.max(0, wallTime - changeTime) / RHYTHM_ANALYZER_POSITION_SMOOTHING_MS);
 const RHYTHM_ANALYZER_MINUS = '−';
 const RHYTHM_ANALYZER_DASH = '—';
 
@@ -311,7 +318,11 @@ class RhythmAnalyzerPlugin extends PluginBase {
             this[key] = visible;
         }
         if (this.mn !== previous.mn || this.mx !== previous.mx) this.beginTelemetryEpoch();
-        else if (this.sp !== previous.sp) this.refreshNovelty();
+        else if (this.sp !== previous.sp) {
+            // The corrections of the older window edges belong to the previous span.
+            this.timelineEdgeOffsets.fill(0, 1);
+            this.refreshNovelty();
+        }
         if (this.mn !== previous.mn || this.mx !== previous.mx || this.sp !== previous.sp || this.dm !== previous.dm || panelsChanged) this.drawGraph();
         if (panelsChanged && this.isVisible) this._refreshAnimationState();
         this.updateParameters();
@@ -390,6 +401,41 @@ class RhythmAnalyzerPlugin extends PluginBase {
             console.warn('Rhythm Analyzer: ignored an invalid telemetry frame', frame);
         }
         return snapshot;
+    }
+
+    // The optional timeline occupies unused slots at the end of the emptier v5 event array.
+    // A frame with no extension leaves the last complete estimate in force.
+    readTimeline(payload, bands, drums) {
+        const free = (RHYTHM_ANALYZER_MAX_EVENTS - Math.min(bands, drums)) * RHYTHM_ANALYZER_EVENT_BYTES;
+        const header = (bands < drums ? 1344 : RHYTHM_ANALYZER_PAYLOAD_BYTES) - 32;
+        const u32 = offset => payload.getUint32(offset, true);
+        if (free < 32 || u32(header) !== 0x31334c54 || typeof payload.getFloat64 !== 'function') return null;
+        const epoch = u32(header + 4);
+        const received = payload.getFloat64(header + 8, true);
+        const total = u32(header + 16);
+        const pending = u32(header + 20);
+        const history = u32(header + 24);
+        const end = u32(header + 28);
+        const bytes = history * 32 + pending * 16;
+        if (!Number.isFinite(received) || received < 0 || pending > 12 || history > 12 || history > total ||
+            bytes + 32 > free || end > 1) return null;
+        const beats = [];
+        let offset = header - bytes;
+        for (let i = 0; i < history + pending; ++i) {
+            const committed = i < history;
+            const time = payload.getFloat64(offset, true);
+            const periodSeconds = payload.getFloat32(offset + 8, true);
+            const id = u32(offset + 12);
+            const beatEpoch = committed ? u32(offset + 16) : epoch;
+            const previous = beats.at(-1);
+            if (!Number.isFinite(time) || !Number.isFinite(periodSeconds) || periodSeconds <= 0 ||
+                (committed && u32(offset + 20) !== 0) ||
+                (previous?.epoch === beatEpoch && previous.time >= time) ||
+                beats.some(beat => beat.id === id && beat.epoch === beatEpoch)) return null;
+            beats.push({ time, periodSeconds, id, epoch: beatEpoch, committed });
+            offset += committed ? 32 : 16;
+        }
+        return { epoch, received, total, history, beats, end: !!end };
     }
 
     readSnapshot(payload) {
@@ -501,6 +547,7 @@ class RhythmAnalyzerPlugin extends PluginBase {
                 snapshot.previewBeats.push(beat);
             }
         }
+        snapshot.timeline = this.readTimeline(payload, snapshot.eventCount, u32(1500));
         return snapshot;
     }
 
@@ -538,6 +585,14 @@ class RhythmAnalyzerPlugin extends PluginBase {
         this.forwardTail = [];
         this.previewEpoch = null;
         this.previewPeriod = 0;
+        this.timelineBeats = null;
+        this.timelineSegments = new Map();
+        this.timelineEpoch = null;
+        this.timelineSerial = 0;
+        this.timelineOffset = 0;
+        this.timelinePauses = [];
+        this.timelineEdgeOffsets = new Float64Array(RHYTHM_ANALYZER_TIMELINE_EDGES);
+        this.timelineChangeTime = 0;
         this.displayU = null;
         this.displayOffsetU = 0;
         this.displayChangeTime = 0;
@@ -569,6 +624,11 @@ class RhythmAnalyzerPlugin extends PluginBase {
     // generation but keeps the display: the new generation's frames and lock epochs continue after the previous ones.
     spliceGeneration(generation) {
         this.pendingOnsets.clear();
+        this.timelineSerial = 0;
+        this.timelineEpoch = null;
+        if (this.timelineBeats) {
+            while (this.timelineBeats.length && !this.timelineBeats.at(-1).committed) this.timelineBeats.pop();
+        }
         this.activeGeneration = generation;
         if (this.lastFrameCount !== null) this.frameBase = this.lastFrameCount;
         this.epochBase += 2 ** 32;
@@ -610,6 +670,7 @@ class RhythmAnalyzerPlugin extends PluginBase {
         }
         const now = performance.now();
         const previousU = this.displayU === null ? null : this.displayClock(this.audioNow(now), now);
+        const previousEdges = this.timelineBeats && this.displayedTimelineEdges(now);
         const generationChanged = this.activeGeneration !== null && snapshot.generation !== this.activeGeneration;
         if (this.activeGeneration === null) {
             const afterTimeFence = this.timeFence === null || snapshot.timeSeconds > this.timeFence;
@@ -626,9 +687,11 @@ class RhythmAnalyzerPlugin extends PluginBase {
         this.rebaseSnapshot(snapshot);
         // A stopped producer may resume at its old audio frame. Keep the elapsed display interval,
         // allowing ordinary delivery jitter within the existing two-column receipt budget.
-        const interrupted = this.idleScroll || (this.snapshot && now - this.columnFrameTime -
+        const stalled = this.snapshot && now - this.columnFrameTime -
             Math.max(0, snapshot.frameCount - this.snapshot.frameCount) * snapshot.hopSeconds * 1000 >
-            RHYTHM_ANALYZER_SCROLL_LIMIT_COLUMNS * RHYTHM_ANALYZER_COLUMN_SECONDS * 1000);
+            RHYTHM_ANALYZER_SCROLL_LIMIT_COLUMNS * RHYTHM_ANALYZER_COLUMN_SECONDS * 1000;
+        const interrupted = this.idleScroll || stalled;
+        const previousTime = stalled ? this.audioNow(now) : null;
         if (!this.writeTempogram(snapshot, now)) return;
         // Committed anchors come first, so lane annotations find their analysis epoch.
         this.advanceClock(snapshot);
@@ -641,9 +704,32 @@ class RhythmAnalyzerPlugin extends PluginBase {
         if (previousU !== null && (interrupted || generationChanged)) {
             this.displayTimelineOffset = previousU - target.position;
         }
+        if (stalled && this.timelineBeats) {
+            this.timelinePauses.push({ until: this.snapshot.frameCount * this.snapshot.hopSeconds, offset: this.timelineOffset });
+            if (this.timelinePauses.length > RHYTHM_ANALYZER_MAX_SEGMENTS) this.timelinePauses.shift();
+            this.timelineOffset += previousTime - snapshot.frameCount * snapshot.hopSeconds;
+        }
+        // An end flush may freeze one forecast just beyond the last audio block.
+        // Leave room for it before the next recording starts on its own clock.
+        if (generationChanged && this.timelineBeats?.length) {
+            this.timelinePauses = [];
+            const start = this.frameBase * snapshot.hopSeconds;
+            this.timelineOffset = Math.max(this.timelineOffset, this.timelineBeats.at(-1).time + snapshot.hopSeconds - start);
+        }
+        const correctionWeight = rhythmAnalyzerCorrectionWeight(now, this.timelineChangeTime);
+        for (const beat of this.timelineBeats ?? []) beat.displayOffset *= correctionWeight;
+        this.timelineChangeTime = now;
+        if (snapshot.timeline) this.updateTimeline(snapshot);
+        const firstNewSerial = this.eventSerial;
         for (const event of snapshot.events) this.storeEvent(event, now);
-        this.refreshProvisionalEvents(snapshot, now);
+        if (this.timelineBeats) this.refreshTimelineOnsets(snapshot, now, firstNewSerial);
+        else this.refreshProvisionalEvents(snapshot, now);
         this.snapshot = snapshot;
+        this.timelineEdgeOffsets.fill(0);
+        if (previousEdges) {
+            const edges = this.displayedTimelineEdges(now);
+            for (let i = 0; i < edges.length; i++) this.timelineEdgeOffsets[i] = previousEdges[i] - edges[i];
+        }
         const position = target.position + this.displayTimelineOffset;
         this.displayOffsetU = idle || previousU === null ? 0 : previousU - position;
         this.displayChangeTime = now;
@@ -808,7 +894,105 @@ class RhythmAnalyzerPlugin extends PluginBase {
         return segment;
     }
 
-    // Receive immutable shown events immediately; future beats wait until their audio time arrives.
+    // Keep suspended wall time in the scrolling lanes without changing audio timestamps.
+    laneTime(time) {
+        for (const pause of this.timelinePauses) if (time <= pause.until) return time + pause.offset;
+        return time + this.timelineOffset;
+    }
+
+    // Each delivery repeats recent commits and replaces the whole provisional suffix.
+    // IDs survive corrections, but insertions mean only time determines the beat order.
+    updateTimeline(snapshot) {
+        const { epoch, total, history, beats } = snapshot.timeline;
+        // A backlog can delay the first extension while legacy onsets arrive.
+        // Keep their audio times and identities, then measure them on the new grid.
+        if (!this.timelineBeats && this.eventSerial) {
+            for (let serial = this.oldestSerial(); serial < this.eventSerial; ++serial) {
+                const index = serial % RHYTHM_ANALYZER_EVENT_CAPACITY;
+                this.eventTimelineOffset[index] = this.laneTime(this.eventTime[index]) - this.eventTime[index];
+                this.eventTimed[index] = this.eventLocated[index] = this.eventNovel[index] = 0;
+                this.eventReference[index] = null;
+                this.pendingOnsets.add(serial);
+            }
+            this.referenceRevision++;
+        }
+        const rows = this.timelineBeats ??= [];
+        const base = this.frameBase * snapshot.hopSeconds;
+        if (total < this.timelineSerial) return;
+        if (this.timelineEpoch === null) {
+            // A range reset can keep the generation and repeat commits of its old epoch.
+            let old = 0;
+            while (old < history && beats[old].epoch !== epoch) ++old;
+            this.timelineSerial = total - history + old;
+        }
+        this.timelineEpoch = epoch + this.epochBase;
+        const revised = [];
+        while (rows.length && !rows.at(-1).committed) revised.push(rows.pop());
+        for (let i = 0; i < beats.length; ++i) {
+            const beat = beats[i];
+            const serial = total - history + i + 1;
+            if (serial <= this.timelineSerial) continue;
+            beat.epoch += this.epochBase;
+            beat.time = this.laneTime(beat.time + base);
+            const previous = revised.find(old => old.id === beat.id && old.epoch === beat.epoch);
+            beat.displayOffset = previous ? previous.time + previous.displayOffset - beat.time : 0;
+            const left = rows.at(-1);
+            if (left && beat.time <= left.time) continue;
+            const missing = i <= history && serial > this.timelineSerial + 1;
+            beat.breakBefore = !!left && (left.epoch !== beat.epoch || missing ||
+                beat.time - left.time > 2 * Math.max(left.periodSeconds, beat.periodSeconds));
+            beat.position = left ? left.position + (beat.breakBefore
+                ? (beat.time - left.time) / left.periodSeconds : 1) : 0;
+            rows.push(beat);
+            if (!this.timelineSegments.has(beat.epoch)) {
+                this.timelineSegments.set(beat.epoch, { epoch: beat.epoch, startU: Infinity, endU: null, straight: 0, triplet: 0 });
+                if (this.timelineSegments.size > RHYTHM_ANALYZER_MAX_SEGMENTS) {
+                    this.timelineSegments.delete(this.timelineSegments.keys().next().value);
+                }
+            }
+            if (beat.committed) {
+                this.timelineSerial = serial;
+                const segment = this.timelineSegments.get(beat.epoch);
+                if (segment.endU === null) segment.startU = beat.position;
+                segment.endU = beat.position;
+            }
+        }
+        if (rows.length > RHYTHM_ANALYZER_CLOCK_CAPACITY) rows.splice(0, rows.length - RHYTHM_ANALYZER_CLOCK_CAPACITY);
+    }
+
+    // Convert in either direction on the same piecewise-linear time axis. Outside the
+    // measured intervals extrapolation sizes the viewport only; it never creates a grid line.
+    timelineCoordinate(value, byPosition = false) {
+        const beats = this.timelineBeats;
+        let first = 0;
+        let last = beats.length;
+        while (first < last) {
+            const mid = (first + last) >>> 1;
+            if ((byPosition ? beats[mid].position : beats[mid].time) < value) first = mid + 1;
+            else last = mid;
+        }
+        const left = beats[first - 1];
+        const right = beats[first];
+        const base = left ?? right;
+        const time = base?.time ?? 0;
+        const position = base?.position ?? 0;
+        const period = left && right ? (right.time - left.time) / (right.position - left.position)
+            : base?.periodSeconds || this.displayPeriod || 0.5;
+        return { value: byPosition ? time + (value - position) * period : position + (value - time) / period,
+            left, right, period };
+    }
+
+    // Right window edges of the lanes, newest first: each older edge lies one span further back.
+    // A delivery moves the measured edges at once; the drawn ones close the gap smoothly.
+    displayedTimelineEdges(wallTime) {
+        const weight = rhythmAnalyzerCorrectionWeight(wallTime, this.timelineChangeTime);
+        const newest = this.timelineCoordinate(this.audioNow(wallTime) + this.timelineOffset +
+            RHYTHM_ANALYZER_LOOKAHEAD_SECONDS).value;
+        return Array.from(this.timelineEdgeOffsets, (offset, i) =>
+            this.timelineCoordinate(newest - i * this.sp, true).value + offset * weight);
+    }
+
+    // Queue received shown beats once. Only the draw step can light one ahead of its audio time.
     updateBeatLed(snapshot) {
         if (snapshot.confidence === 0 && snapshot.strongestBpm === 0) {
             this.clearBeatLed();
@@ -827,13 +1011,13 @@ class RhythmAnalyzerPlugin extends PluginBase {
         this.advanceBeatLed(now);
     }
 
-    advanceBeatLed(now) {
-        while (this.pendingBeats.length && this.pendingBeats[0].time <= now) {
+    advanceBeatLed(now, allowance = 0) {
+        while (this.pendingBeats.length && this.pendingBeats[0].time <= now + allowance) {
             const event = this.pendingBeats.shift();
             this.ledBeat = event.time;
             this.ledStrength = event.strength;
         }
-        const level = this.ledBeat === null ? 0 : 1 - (now - this.ledBeat) / RHYTHM_ANALYZER_LED_FADE_SECONDS;
+        const level = this.ledBeat === null ? 0 : 1 - Math.max(0, now - this.ledBeat) / RHYTHM_ANALYZER_LED_FADE_SECONDS;
         this.ledLevel = (level > 0 ? level : 0) * this.ledStrength;
     }
 
@@ -890,14 +1074,16 @@ class RhythmAnalyzerPlugin extends PluginBase {
             return this.idleStartU + (this.displayPeriod > 0
                 ? Math.max(0, wallTime - this.displayChangeTime) / 1000 / this.displayPeriod : 0);
         }
-        const weight = Math.exp(-Math.max(0, wallTime - this.displayChangeTime) / RHYTHM_ANALYZER_POSITION_SMOOTHING_MS);
+        const weight = rhythmAnalyzerCorrectionWeight(wallTime, this.displayChangeTime);
         return this.clockAt(audioTime) + this.displayTimelineOffset + this.displayOffsetU * weight;
     }
 
     displayedEvent(index, wallTime = this.renderWallTime) {
-        const weight = Math.exp(-Math.max(0, wallTime - this.eventCorrectionTime[index]) / RHYTHM_ANALYZER_POSITION_SMOOTHING_MS);
-        return { u: this.eventU[index] + this.eventTimelineOffset[index] + this.eventOffsetU[index] * weight,
-            deviation: this.eventDeviation[index] + this.eventOffsetDeviation[index] * weight };
+        const weight = rhythmAnalyzerCorrectionWeight(wallTime, this.eventCorrectionTime[index]);
+        const deviation = this.eventDeviation[index] + this.eventOffsetDeviation[index] * weight;
+        // The timeline corrects the beats around a hit, never the hit's own time.
+        if (this.timelineBeats) return { u: this.eventTime[index] + this.eventTimelineOffset[index], deviation };
+        return { u: this.eventU[index] + this.eventTimelineOffset[index] + this.eventOffsetU[index] * weight, deviation };
     }
 
     // Preserve the onset's wire identity when provisional positions are replaced with committed annotations.
@@ -905,7 +1091,7 @@ class RhythmAnalyzerPlugin extends PluginBase {
         const previousSerial = this.onsetIndices.get(event.identity);
         const serial = previousSerial ?? this.eventSerial++;
         const index = serial % RHYTHM_ANALYZER_EVENT_CAPACITY;
-        if (previousSerial !== undefined && this.eventTimed[index]) return;
+        if (previousSerial !== undefined && (this.timelineBeats || this.eventTimed[index])) return;
         const previous = previousSerial === undefined ? null : this.displayedEvent(index, now);
         if (previousSerial === undefined) {
             this.pendingOnsets.delete(serial - RHYTHM_ANALYZER_EVENT_CAPACITY);
@@ -915,12 +1101,19 @@ class RhythmAnalyzerPlugin extends PluginBase {
             this.onsetIndices.set(event.identity, serial);
             this.eventTimelineOffset[index] = this.displayTimelineOffset;
         }
-        const segment = event.annotated || event.provisional ? this.segments.get(event.epoch) : undefined;
-        const u = segment ? event.position + segment.offset : this.clockAt(event.time);
-        this.eventU[index] = u;
         this.eventTime[index] = event.time;
         this.eventBand[index] = event.band;
         this.eventStrength[index] = event.strength;
+        if (this.timelineBeats) {
+            this.eventTimelineOffset[index] = this.laneTime(event.time) - event.time;
+            this.eventTimed[index] = this.eventLocated[index] = this.eventNovel[index] = 0;
+            this.eventDeviation[index] = this.eventOffsetDeviation[index] = 0;
+            this.pendingOnsets.add(serial);
+            return;
+        }
+        const segment = event.annotated || event.provisional ? this.segments.get(event.epoch) : undefined;
+        const u = segment ? event.position + segment.offset : this.clockAt(event.time);
+        this.eventU[index] = u;
         this.eventEpoch[index] = event.epoch;
         const wasTimed = this.eventTimed[index];
         this.eventTimed[index] = event.annotated && segment ? 1 : 0;
@@ -934,6 +1127,46 @@ class RhythmAnalyzerPlugin extends PluginBase {
         this.eventOffsetU[index] = previous ? previous.u - u - this.eventTimelineOffset[index] : 0;
         this.eventOffsetDeviation[index] = previous ? previous.deviation - this.eventDeviation[index] : 0;
         this.eventCorrectionTime[index] = now;
+    }
+
+    // Hits keep their original times. Only adjacent beats in a continuous interval
+    // can give them a timing measurement, frozen when both endpoints commit.
+    // Hits stored since firstNewSerial appear in place; a revised measurement moves the drawn hit smoothly.
+    refreshTimelineOnsets(snapshot, now, firstNewSerial) {
+        for (const serial of this.pendingOnsets) {
+            const index = serial % RHYTHM_ANALYZER_EVENT_CAPACITY;
+            const time = this.eventTime[index] + this.eventTimelineOffset[index];
+            const { value: u, left, right, period } = this.timelineCoordinate(time);
+            const previous = this.displayedEvent(index, now).deviation;
+            const ease = () => {
+                this.eventOffsetDeviation[index] = serial < firstNewSerial ? previous - this.eventDeviation[index] : 0;
+                this.eventCorrectionTime[index] = now;
+            };
+            if (right?.committed || snapshot.timeline?.end) this.pendingOnsets.delete(serial);
+            if (!left || !right || right.breakBefore) {
+                this.eventLocated[index] = 0;
+                this.eventU[index] = u;
+                this.eventDeviation[index] = 0;
+                ease();
+                continue;
+            }
+            const segment = this.timelineSegments.get(right.epoch);
+            if (!segment) continue;
+            const triplet = segment.triplet > segment.straight ? 1 : 0;
+            if (!right.committed && this.eventLocated[index] && this.eventU[index] === u &&
+                this.eventPreviewPeriod[index] === period && this.eventPreviewTriplet[index] === triplet &&
+                this.eventReference[index]?.revision === this.referenceRevision) continue;
+            this.eventPreviewPeriod[index] = period;
+            this.eventPreviewTriplet[index] = triplet;
+            this.eventEpoch[index] = right.epoch;
+            this.eventU[index] = u;
+            this.eventLocated[index] = 1;
+            this.eventTimed[index] = right.committed ? 1 : 0;
+            if (right.committed) this.referenceRevision++;
+            this.annotateEvent({ beatFraction: (time - left.time) / period, periodSeconds: period,
+                epoch: right.epoch, annotated: right.committed }, segment, serial, u);
+            ease();
+        }
     }
 
     // Each fresh path corrects recent onsets at their original audio timestamps.
@@ -1020,7 +1253,7 @@ class RhythmAnalyzerPlugin extends PluginBase {
         for (let serial = beforeSerial - 1; serial >= oldest; serial--) {
             const index = serial % RHYTHM_ANALYZER_EVENT_CAPACITY;
             const u = midi ? this.midiEventPosition(index) : displayed ? this.displayedEvent(index).u : this.eventU[index];
-            if (!displayed && u < from - 1) break;
+            if ((!displayed || (this.timelineBeats && !midi)) && u < from - 1) break;
             if (u >= from && u <= to) visit(index);
         }
     }
@@ -1058,7 +1291,7 @@ class RhythmAnalyzerPlugin extends PluginBase {
     // A timed onset is new when the same band had no timed onset one or two spans earlier in its epoch.
     isNovel(serial) {
         const index = serial % RHYTHM_ANALYZER_EVENT_CAPACITY;
-        const segment = this.segments.get(this.eventEpoch[index]);
+        const segment = (this.timelineBeats ? this.timelineSegments : this.segments).get(this.eventEpoch[index]);
         const span = this.sp;
         const u = this.eventU[index];
         if (!segment || u - span < segment.startU + 0.5) return false;
@@ -1087,15 +1320,16 @@ class RhythmAnalyzerPlugin extends PluginBase {
     // Beat lens of the current epoch over the last 32 beats: per band and slot, the offset from the
     // weighted-median slot and the spread, plus swing and jitter. Requires a committed analysis anchor.
     lensSummary() {
-        const segment = this.snapshot?.analysisValid ? this.openSegment : null;
-        if (!segment) return null;
+        const segment = this.timelineBeats ? this.timelineSegments.get(this.timelineEpoch) : this.openSegment;
+        if (!segment || segment.endU === null || !this.snapshot?.analysisValid) return null;
+        const cutoff = segment.endU - RHYTHM_ANALYZER_LENS_BEATS;
         const count = new Float64Array(this.laneCount * 6);
         const sum = new Float64Array(this.laneCount * 6);
         const squareSum = new Float64Array(this.laneCount * 6);
         const fractions = [];
-        this.forEachEvent(this.beatClock - RHYTHM_ANALYZER_LENS_BEATS, Infinity, index => {
+        this.forEachEvent(cutoff, Infinity, index => {
             if (!this.eventTimed[index] || this.eventEpoch[index] !== segment.epoch ||
-                this.eventU[index] <= this.beatClock - RHYTHM_ANALYZER_LENS_BEATS) return;
+                this.eventU[index] <= cutoff) return;
             const cell = this.eventBand[index] * 6 + this.eventSlot[index];
             const deviation = this.eventDeviation[index];
             count[cell]++;
@@ -1137,7 +1371,7 @@ class RhythmAnalyzerPlugin extends PluginBase {
             return null;
         }
         const now = performance.now();
-        const epoch = this.openSegment?.epoch;
+        const epoch = this.timelineEpoch ?? this.openSegment?.epoch;
         const previous = this.lensDisplay?.epoch === epoch ? this.lensDisplay : null;
         const weight = previous ? 1 - Math.exp(-(now - previous.time) / RHYTHM_ANALYZER_LENS_SMOOTHING_MS) : 1;
         const cells = new Array(this.laneCount * 6);
@@ -1379,7 +1613,9 @@ class RhythmAnalyzerPlugin extends PluginBase {
                     strokeColor: style && !style.beatUsePalette ? style.beatStrokeColor : color,
                     fillOpacity: style?.beatFillOpacity ?? 0.3, strokeOpacity: style?.beatStrokeOpacity ?? 1 },
                     (canvas.width - size) / 2, canvas.height / 2, size, lineWidth);
-                const phase = midi ? midi.beat.quarter : this.displayU;
+                // Remove the idle/resume scroll offset to recover the audio beat phase.
+                const phase = midi ? midi.beat.quarter :
+                    (this.idleScroll || this.displayU === null ? null : this.displayU - this.displayTimelineOffset);
                 if (style?.beatOrbitDot !== false && (midi ? midi.playing || midi.paused : gateOpen) && Number.isFinite(phase)) {
                     const angle = 2 * Math.PI * (phase % 1) - Math.PI / 2;
                     target.beginPath();
@@ -1492,10 +1728,17 @@ class RhythmAnalyzerPlugin extends PluginBase {
     // row, echo rows of the previous spans and beat lens are enabled, reflowed into the remaining height.
     // Panels span the full width; tick labels and axis names are drawn over the plot, as in the other graphs.
     drawGroove(context, { width, height, palette, showText, showAxes, text, drawSignal, markerColor, positionColor, tempogramColor, visualizer = false }) {
+        const previousPaint = this.renderWallTime;
         this.renderWallTime = performance.now();
         if (this.snapshot) {
             const now = this.audioNow(this.renderWallTime);
-            this.advanceBeatLed(now);
+            // Choose the nearest draw, allowing for hop timing and ignoring long pauses between paints.
+            const elapsed = (this.renderWallTime - previousPaint) / 1000;
+            let frame = this.ledFrame ?? 1 / 60;
+            if (elapsed >= .003 && elapsed <= .040) frame += .25 * (elapsed - frame);
+            frame = Math.min(1 / 40, frame);
+            this.ledFrame = frame;
+            this.advanceBeatLed(now, Math.min(frame, .5 * frame + .25 * this.snapshot.hopSeconds));
             this.displayU = this.displayClock(now, this.renderWallTime);
         }
         const dpr = this.graphDpr || 1;
@@ -1713,8 +1956,13 @@ class RhythmAnalyzerPlugin extends PluginBase {
         }
         const { strip, main, echo, lens: lensRect } = rects;
         const views = [];
-        const displayU = this.midiSnapshot?.beat.quarter ?? this.displayU ?? this.beatClock;
-        if (main) views.push({ ...main, uRight: displayU, span, echo: false, dpr });
+        const timeline = this.timelineBeats && !this.midiSnapshot;
+        const edges = timeline && this.displayedTimelineEdges(this.renderWallTime);
+        const now = timeline && edges[0] - RHYTHM_ANALYZER_LOOKAHEAD_SECONDS;
+        const displayU = timeline ? this.timelineCoordinate(now).value
+            : this.midiSnapshot?.beat.quarter ?? this.displayU ?? this.beatClock;
+        const right = timeline ? this.timelineCoordinate(now + RHYTHM_ANALYZER_LOOKAHEAD_SECONDS).value : displayU;
+        if (main) views.push({ ...main, uRight: right, span, echo: false, dpr });
         const rowCount = echo ? Math.floor(echo.height / (22 * dpr)) : 0;
         const rows = !echo ? 0 : rowCount < 4 ? 4 : rowCount > 6 ? 6 : rowCount;
         // The timing lanes already show the newest window, so the echo rows then start one window back.
@@ -1722,9 +1970,16 @@ class RhythmAnalyzerPlugin extends PluginBase {
         for (let row = 0; row < rows; row++) {
             views.push({
                 left: echo.left, top: echo.top + row * echo.height / rows, width: echo.width, height: echo.height / rows,
-                uRight: displayU - (row + firstWindow) * span, span, echo: true, dpr
+                uRight: right - (row + firstWindow) * span, span, echo: true, dpr
             });
         }
+        // Each row spans the selected number of beats. Within a row, horizontal
+        // distances are real durations so a timing correction moves the line, not the hit.
+        if (timeline) views.forEach((view, i) => {
+            view.startTime = edges[i + 1];
+            view.endTime = edges[i];
+            view.now = now;
+        });
         // Only the shown panels take part in the cursor readout.
         const panels = [strip, main, echo, lensRect].filter(Boolean);
         const scroll = this.tempogramScroll();
@@ -1812,7 +2067,9 @@ class RhythmAnalyzerPlugin extends PluginBase {
         const strength = this.eventStrength[index] > 1 ? 1 : this.eventStrength[index];
         const displayed = this.displayedEvent(index);
         const u = this.midiSnapshot ? this.midiEventPosition(index) : displayed.u;
-        const x = view.left + (u - view.uRight + view.span) / view.span * view.width;
+        const fraction = view.startTime === undefined ? (u - view.uRight + view.span) / view.span
+            : (u - view.startTime) / (view.endTime - view.startTime);
+        const x = view.left + fraction * view.width;
         const band = this.eventBand[index];
         let y;
         let radius;
@@ -1825,7 +2082,7 @@ class RhythmAnalyzerPlugin extends PluginBase {
             const limit = RHYTHM_ANALYZER_DEVIATION_MS;
             // Beyond the lane's ±limit range the dot leaves its lane; the lane draw clips it there.
             y = view.top + (this.lanes.rows[band] + 0.5) * lane -
-                (this.eventLocated[index] ? deviation / limit * 0.45 * lane : 0);
+                deviation / limit * 0.45 * lane;
             radius = (0.025 + 0.04 * strength) * lane;
         }
         const minimum = 1.5 * view.dpr;
@@ -1833,9 +2090,8 @@ class RhythmAnalyzerPlugin extends PluginBase {
         return { x, y, radius: radius < minimum ? minimum : radius > maximum ? maximum : radius };
     }
 
-    // One beat-clock window: searching shade, beat grid over locked stretches, re-align marks and onsets.
-    _drawLane(context, view, { palette, showText, showAxes, write, drawSignal, signalColor, positionColor, dpr }) {
-        const confidence = this.onsetOpacity;
+    // MIDI and older producers supply a clock with uniformly spaced beat positions.
+    _drawClockGrid(context, view, { palette, showText, showAxes, write, signalColor, dpr }) {
         const from = view.uRight - view.span;
         const to = view.uRight;
         const xOf = u => view.left + (u - from) / view.span * view.width;
@@ -1899,6 +2155,75 @@ class RhythmAnalyzerPlugin extends PluginBase {
                 context.setLineDash([]);
             }
         }
+    }
+
+    _drawTimelineGrid(context, view, { palette, showText, showAxes, write, signalColor, dpr }) {
+        const { startTime, endTime, top, height, now } = view;
+        const weight = rhythmAnalyzerCorrectionWeight(this.renderWallTime, this.timelineChangeTime);
+        const timeOf = beat => beat.time + beat.displayOffset * weight;
+        const xOf = time => view.left + (time - startTime) / (endTime - startTime) * view.width;
+        const line = (time, color, width) => {
+            if (!showAxes || time <= startTime || time > endTime) return;
+            context.strokeStyle = color;
+            context.lineWidth = width * dpr;
+            context.beginPath();
+            context.moveTo(xOf(time), top);
+            context.lineTo(xOf(time), top + height);
+            context.stroke();
+        };
+        let widest = 0;
+        let center = 0;
+        const shade = (start, end) => {
+            const left = Math.max(start, startTime);
+            const right = Math.min(end, endTime, now);
+            if (right <= left) return;
+            context.fillStyle = palette.subtleGrid;
+            context.globalAlpha = 0.45;
+            context.fillRect(xOf(left), top, xOf(right) - xOf(left), height);
+            context.globalAlpha = 1;
+            if (right - left > widest) {
+                widest = right - left;
+                center = (left + right) / 2;
+            }
+        };
+        if (now < endTime && showAxes) {
+            context.fillStyle = signalColor;
+            context.globalAlpha = 0.1;
+            context.fillRect(xOf(now), top, xOf(endTime) - xOf(now), height);
+            context.globalAlpha = 1;
+            line(now, signalColor, 1);
+        }
+        let next = null;
+        for (let i = this.timelineBeats.length - 1; i >= 0; --i) {
+            const beat = this.timelineBeats[i];
+            const time = timeOf(beat);
+            if (next?.breakBefore) shade(time, timeOf(next));
+            else if (next && !view.echo) line((time + timeOf(next)) / 2, palette.subtleGrid, 0.5);
+            else if (!next) shade(time + beat.periodSeconds, endTime);
+            if (time <= startTime) break;
+            context.globalAlpha = beat.committed ? 1 : 0.75;
+            line(time, palette.strongGrid, 1);
+            context.globalAlpha = 1;
+            if (beat.breakBefore && showAxes) {
+                context.setLineDash([2 * dpr, 2 * dpr]);
+                line(time, signalColor, 1);
+                context.setLineDash([]);
+            }
+            next = beat;
+        }
+        shade(startTime, this.timelineBeats.length ? timeOf(this.timelineBeats[0]) : endTime);
+        if (!view.echo && showText && widest > 0.12 * (endTime - startTime)) {
+            write('searching', xOf(center), top + height / 2, palette.label, 'center');
+        }
+    }
+
+    _drawLane(context, view, style) {
+        const { palette, showAxes, drawSignal, signalColor, positionColor, dpr } = style;
+        const confidence = this.onsetOpacity;
+        const from = view.startTime ?? (view.uRight - view.span);
+        const to = view.endTime ?? view.uRight;
+        if (view.startTime === undefined) this._drawClockGrid(context, view, style);
+        else this._drawTimelineGrid(context, view, style);
         // Dotted guides at +-20 ms around each lane's centre line (0 ms).
         const lane = view.height / this.laneCount;
         if (!view.echo && showAxes) {
@@ -2274,10 +2599,13 @@ class RhythmAnalyzerPlugin extends PluginBase {
         const view = frame.views.find(item => y >= item.top && y <= item.top + item.height &&
             (panel === frame.main) === !item.echo);
         if (!view) return null;
-        const u = view.uRight - view.span + (x - view.left) / view.width * view.span;
+        const from = view.startTime ?? (view.uRight - view.span);
+        const to = view.endTime ?? view.uRight;
+        const at = from + (x - view.left) / view.width * (to - from);
+        const u = view.startTime === undefined ? at : this.timelineCoordinate(at).value;
         let nearest = null;
         let nearestDistance = (12 * view.dpr) ** 2;
-        this.forEachEvent(view.uRight - view.span, view.uRight, index => {
+        this.forEachEvent(from, to, index => {
             const point = this._eventPoint(index, view);
             const distance = (point.x - x) ** 2 + (point.y - y) ** 2;
             if (distance < nearestDistance) {
@@ -2285,7 +2613,8 @@ class RhythmAnalyzerPlugin extends PluginBase {
                 nearest = index;
             }
         }, this.eventSerial, true);
-        const cursor = `${format.number(frame.displayU - u, 1)} beats ago`;
+        const cursor = u > frame.displayU ? `${format.number(u - frame.displayU, 1)} beats ahead` :
+            `${format.number(frame.displayU - u, 1)} beats ago`;
         if (nearest === null) return { cursor, rows: [] };
         const band = this.eventBand[nearest];
         return {

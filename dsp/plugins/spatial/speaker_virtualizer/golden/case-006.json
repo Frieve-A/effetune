@@ -1,0 +1,125 @@
+{
+  "formatVersion": 1,
+  "type": "SpeakerVirtualizerPlugin",
+  "id": "surround-5-1-with-room",
+  "stimulus": "noise",
+  "sampleRate": 48000,
+  "channels": 6,
+  "frameCount": 2048,
+  "blockSize": 63,
+  "channelMode": "all",
+  "channel": "A",
+  "caseIndex": 5,
+  "seed": "0xeffe7a5b",
+  "params": {
+    "lt": "128",
+    "fd": 160,
+    "st": 70,
+    "og": 0,
+    "lc": 6,
+    "li": 3,
+    "lm": 17,
+    "cm": 4,
+    "lf": 0.5,
+    "lg": 3
+  },
+  "events": [],
+  "asset": {
+    "slot": 0,
+    "format": 1,
+    "channels": 1,
+    "frames": 6702,
+    "topology": 0,
+    "headBlock": 128,
+    "rateDivider": 1,
+    "ir": {
+      "kind": "speaker-matrix-v1",
+      "matrix": {
+        "channels": 10,
+        "frames": 256,
+        "topology": 4,
+        "pathCount": 10,
+        "rateDivider": 1,
+        "paths": [
+          {
+            "input": 0,
+            "output": 0,
+            "irChannel": 0
+          },
+          {
+            "input": 0,
+            "output": 1,
+            "irChannel": 5
+          },
+          {
+            "input": 1,
+            "output": 0,
+            "irChannel": 1
+          },
+          {
+            "input": 1,
+            "output": 1,
+            "irChannel": 6
+          },
+          {
+            "input": 2,
+            "output": 0,
+            "irChannel": 2
+          },
+          {
+            "input": 2,
+            "output": 1,
+            "irChannel": 7
+          },
+          {
+            "input": 4,
+            "output": 0,
+            "irChannel": 3
+          },
+          {
+            "input": 4,
+            "output": 1,
+            "irChannel": 8
+          },
+          {
+            "input": 5,
+            "output": 0,
+            "irChannel": 4
+          },
+          {
+            "input": 5,
+            "output": 1,
+            "irChannel": 9
+          }
+        ],
+        "ir": {
+          "kind": "sparse-decay-v1",
+          "seed": 13206,
+          "tapCount": 13
+        }
+      },
+      "tail": {
+        "channels": 4,
+        "frames": 1024,
+        "topology": 3,
+        "rateDivider": 1,
+        "ir": {
+          "kind": "sparse-decay-v1",
+          "seed": 13207,
+          "tapCount": 31
+        }
+      }
+    }
+  },
+  "tolerance": {
+    "abs": 0.0002,
+    "policy": "per-sample"
+  },
+  "performanceBudgetMs": 2500,
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:e686d781e8043f08bacadc0bc7ac39f5a716387d488b9ad5a4be2e960e3dee9b",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type SpeakerVirtualizerPlugin --promote-production-native",
+  "outputFloats": 12288,
+  "byteLength": 49152,
+  "binary": "case-006.f32"
+}

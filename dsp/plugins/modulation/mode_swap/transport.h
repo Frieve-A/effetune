@@ -15,6 +15,14 @@ constexpr int kMaskAge = 3, kRenderAge = kMaskAge + 4;
 constexpr int kLatency = kWindow + (kRenderAge + 1) * kHop;
 constexpr int kSlot = 16, kSlots = kHop / kSlot;
 
+struct Conversion {
+  int minorScale;
+  int from = -1, to = -1;
+
+  bool scales() const noexcept { return from >= 0; }
+  bool operator==(const Conversion &) const = default;
+};
+
 inline void shift(Spectrum &output, int bin, float offset, float re, float im, float cosine,
                   float sine) noexcept {
   // PFFFT packs Nyquist into the imaginary part of DC. Centering the analysis
@@ -116,7 +124,7 @@ public:
     index_ = 0;
     segment_ = 0;
     previousKey_ = kUnknown;
-    scale_ = kNatural;
+    conversion_ = {kNatural};
     direction_.reset();
     tracking_ = false;
     firstCleanMask_ = 0;
@@ -131,7 +139,8 @@ public:
   }
 
   template <class KeySource>
-  void push(float *audio, unsigned channels, unsigned frames, int scale, KeySource keyAt) noexcept {
+  void push(float *audio, unsigned channels, unsigned frames, Conversion conversion,
+            KeySource keyAt) noexcept {
     channels_ = static_cast<int>(channels);
     for (unsigned i = 0; i < frames; ++i) {
       auto &delayed = dry_[dryIndex_];
@@ -147,7 +156,7 @@ public:
       while (level < stages_.size() && stages_[level].decimate(difference, channels))
         ++level;
       if (level == stages_.size())
-        advance(difference, channels, keyAt(difference, i), scale);
+        advance(difference, channels, keyAt(difference, i), conversion);
       else
         difference = stages_[level].second;
       while (level)
@@ -162,7 +171,7 @@ public:
   }
 
 private:
-  void advance(Sample &sample, unsigned channels, int key, int scale) noexcept {
+  void advance(Sample &sample, unsigned channels, int key, const Conversion &conversion) noexcept {
     for (unsigned c = 0; c < channels; ++c) {
       input_[c][tick_ % kRing] = sample[c];
       auto &difference = correction_[c][tick_ % kRing];
@@ -171,27 +180,30 @@ private:
     }
     ++tick_;
     if (tick_ >= kWindow / 2 && tick_ % kSlot == 0)
-      runSlot(static_cast<int>((tick_ - kWindow / 2) % kHop) / kSlot, key, scale);
+      runSlot(static_cast<int>((tick_ - kWindow / 2) % kHop) / kSlot, key, conversion);
   }
 
   Frame &frame(int age) noexcept {
     return history_[index_ < static_cast<unsigned>(age) ? 0 : (index_ - age) % history_.size()];
   }
 
-  void runSlot(int slot, int key, int scale) noexcept {
+  void runSlot(int slot, int key, Conversion conversion) noexcept {
     const auto start = tick_ - slot * kSlot;
     if (slot == 0 && index_ >= kMaskAge) {
       auto &current = frame(kMaskAge);
-      if (key >= 12)
-        scale = kNatural;
-      if (key != previousKey_ || scale != scale_) {
+      // Latch effective settings once per mask. Rendering runs four hops later.
+      if (key >= 12 || conversion.scales())
+        conversion.minorScale = kNatural;
+      if (key != previousKey_ || conversion != conversion_) {
         ++segment_;
         previousKey_ = key;
-        scale_ = scale;
+        conversion_ = conversion;
+        if (conversion.scales())
+          map_ = makeScaleMap(key, conversion.from, conversion.to);
         direction_.reset();
         tracking_ = false;
       }
-      if (scale_ == kMelodic) {
+      if (conversion.minorScale == kMelodic) {
         // The newest completed spectrum is t+2. On entry, feed t and t+1
         // first. Defer boundary resets to this slot so a hop uses one decision.
         if (tick_ >= firstCleanMask_) {
@@ -205,7 +217,9 @@ private:
       }
       current.segment = segment_;
       current.key = key;
-      if (key < 24) {
+      current.down = conversion.scales() ? map_.down : key < 12;
+      current.up = conversion.scales() ? map_.up : key >= 12 && key < 24;
+      if (current.down || current.up) {
         for (int j = 0; j < current.count; ++j) {
           auto &p = current.peaks[j];
           p.past = persistence(p, frame(kMaskAge + 2));
@@ -215,10 +229,16 @@ private:
     }
     if (index_ >= kMaskAge) {
       auto &current = frame(kMaskAge);
-      if (current.key < 24)
-        for (int j = slot * current.count / kSlots; j < (slot + 1) * current.count / kSlots; ++j)
-          current.peaks[j].mask =
-              infer(current, current.peaks[j], bins_, rate_, scale_, direction_.logits);
+      if (current.down || current.up) {
+        for (int j = slot * current.count / kSlots; j < (slot + 1) * current.count / kSlots; ++j) {
+          auto &p = current.peaks[j];
+          if (conversion_.scales())
+            p.mask = inferScales(current, p, bins_, rate_, map_);
+          else
+            p.mask[current.up ? kUp : kDown] =
+                infer(current, p, bins_, rate_, conversion_.minorScale, direction_.logits);
+        }
+      }
     }
     // Offset transform bursts independently of the audio and analysis clocks.
     const int position = slot - stagger_;
@@ -226,8 +246,11 @@ private:
       analyze(position / 12, position % 12, start - kWindow);
     if (position == channels_ * 12)
       frame(0).findPeaks(bins_, channels_ == 2);
-    if (index_ >= kRenderAge && frame(kRenderAge).key < 24 && position >= 0 && position < 30)
-      synthesize(position, start + kHop);
+    if (index_ >= kRenderAge && position >= 0 && position < 30) {
+      const auto &render = frame(kRenderAge);
+      if (render.down || render.up)
+        synthesize(position, start + kHop);
+    }
     if (slot == kSlots - 1)
       ++index_;
   }
@@ -242,7 +265,7 @@ private:
     t.advance(step, 12);
   }
 
-  float smooth(const Frame &current, int bin) noexcept {
+  float smooth(const Frame &current, int bin, unsigned direction) noexcept {
     constexpr float weights[] = {1.0F, .45783336F, .04393693F, .00088383F};
     float numerator = 0, denominator = 0;
     for (int i = -3; i <= 3; ++i) {
@@ -251,25 +274,26 @@ private:
         continue;
       if (const auto *p = other.at(bin)) {
         const auto w = weights[std::abs(i)];
-        numerator += w * p->mask;
+        numerator += w * p->mask[direction];
         denominator += w;
       }
     }
     return numerator / denominator;
   }
 
-  void movePeak(Frame &current, Peak &p) noexcept {
-    const double delta = current.key < 12 ? -.05612568731830647 : .05946309435929526;
+  void movePeak(Frame &current, Peak &p, unsigned direction) noexcept {
+    const double delta = direction == kDown ? -.05612568731830647 : .05946309435929526;
     const auto &previous = frame(kRenderAge + 1);
-    p.phase = 0;
+    auto &phase = p.phase[direction];
+    phase = 0;
     if (index_ > kRenderAge && previous.segment == current.segment) {
       const auto *q = previous.at(p.bin);
       if (q && std::abs(p.x - q->x) <= 1.35F + .003F * p.x)
-        p.phase = q->phase + (p.x + q->x) * delta * (std::numbers::pi * kHop / kWindow);
+        phase = q->phase[direction] + (p.x + q->x) * delta * (std::numbers::pi * kHop / kWindow);
     }
-    const auto cosine = static_cast<float>(std::cos(p.phase));
-    const auto sine = static_cast<float>(std::sin(p.phase));
-    const auto mask = smooth(current, p.bin);
+    const auto cosine = static_cast<float>(std::cos(phase));
+    const auto sine = static_cast<float>(std::sin(phase));
+    const auto mask = smooth(current, p.bin, direction);
     for (int b = std::max(0, p.bin - 4); b <= std::min(bins_ - 1, p.bin + 4); ++b) {
       if (current.at(b) != &p)
         continue;
@@ -299,8 +323,12 @@ private:
       }
     }
     if (step < 8) {
-      for (int i = step * current.count / 8; i < (step + 1) * current.count / 8; ++i)
-        movePeak(current, current.peaks[i]);
+      for (int i = step * current.count / 8; i < (step + 1) * current.count / 8; ++i) {
+        if (current.down)
+          movePeak(current, current.peaks[i], kDown);
+        if (current.up)
+          movePeak(current, current.peaks[i], kUp);
+      }
       return;
     }
     const int c = (step - 8) / 11, part = (step - 8) % 11;
@@ -335,7 +363,8 @@ private:
   float rate_;
   int bins_, stagger_, channels_ = 0, begin_ = 0, end_ = 0, previousKey_ = kUnknown;
   DirectionTracker direction_;
-  int scale_ = kNatural;
+  Conversion conversion_{kNatural};
+  ScaleMap map_;
   bool tracking_ = false;
   std::uint64_t firstCleanMask_ = 0;
   std::uint64_t tick_ = 0, index_ = 0, segment_ = 0;

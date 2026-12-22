@@ -1413,6 +1413,8 @@
   "visualizer.param.arrowAspect": "तीर की नोक का अनुपात",
   "visualizer.param.hubSize": "धुरी के निशान का आकार",
   "visualizer.param.showReadout": "संख्यात्मक रीडिंग",
+  "visualizer.param.rf": "संदर्भ A4",
+  "visualizer.param.av": "औसत समय",
   "visualizer.param.showChannel": "चैनल का शीर्षक",
   "visualizer.param.showMode": "मोड का शीर्षक",
   "visualizer.param.showSigns": "− / + निशान",
@@ -1766,6 +1768,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "भाग",
   "visualizer.param.lyricsVerse": "अंतरा",

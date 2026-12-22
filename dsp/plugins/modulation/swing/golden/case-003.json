@@ -14,7 +14,8 @@
   "params": {
     "am4": 0,
     "am8": 0,
-    "am16": 0
+    "am16": 0,
+    "ph": 0
   },
   "events": [],
   "tolerance": {
@@ -22,7 +23,7 @@
     "policy": "per-sample"
   },
   "referenceEngine": "production-native-promoted-v1",
-  "referenceHash": "sha256:16c4ff604226d57c21f3225560caa69983bc2787f2c8dfc96106ae534e6faefc",
+  "referenceHash": "sha256:a6affd9544967a5a394e46890443738e0aee80195cb7a591c21c4e4d0c346fff",
   "generationCommand": "node tools/dsp-parity/generate.mjs --type SwingPlugin --promote-production-native",
   "outputFloats": 28674,
   "byteLength": 114696,

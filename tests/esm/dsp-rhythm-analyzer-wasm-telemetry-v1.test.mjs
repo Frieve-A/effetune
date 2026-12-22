@@ -15,15 +15,19 @@ const BEAT_SECONDS = 0.5;
 const DURATION_SECONDS = 10;
 const READ_EVERY_BLOCKS = 32;
 
+function createNoise() {
+  let seed = 0x1234567;
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2147483648 - 1;
+  };
+}
+
 // A steady 120 BPM groove: kick on every beat, snare on beats 2 and 4, hats on eighths.
 function renderGroove(sampleRate) {
   const length = Math.round(DURATION_SECONDS * sampleRate);
   const signal = new Float32Array(length);
-  let seed = 0x1234567;
-  const noise = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 2147483648 - 1;
-  };
+  const noise = createNoise();
   const add = (start, seconds, voice) => {
     const first = Math.round(start * sampleRate);
     const count = Math.round(seconds * sampleRate);
@@ -110,6 +114,38 @@ function checkFrame(payload) {
   }
 }
 
+function decodeTimeline(payload) {
+  const u32 = offset => payload.getUint32(offset, true);
+  const bands = u32(28);
+  const drums = u32(1500);
+  const header = bands < drums ? 1312 : 1992;
+  if (Math.min(bands, drums) === 16 || u32(header) !== 0x31334c54) return null;
+  const epoch = u32(header + 4);
+  const received = payload.getFloat64(header + 8, true);
+  const total = u32(header + 16);
+  const pending = u32(header + 20);
+  const history = u32(header + 24);
+  const end = u32(header + 28);
+  assert.ok(pending <= 12 && history <= Math.min(total, 12) && end <= 1);
+  let offset = header - 16 * pending - 32 * history;
+  assert.ok(offset >= (bands < drums ? 832 + 32 * bands : 1512 + 32 * drums));
+  const beats = [];
+  for (let i = 0; i < history + pending; ++i) {
+    const committed = i < history;
+    const time = payload.getFloat64(offset, true);
+    const period = payload.getFloat32(offset + 8, true);
+    const id = u32(offset + 12);
+    const beatEpoch = committed ? u32(offset + 16) : epoch;
+    const decision = committed ? payload.getFloat64(offset + 24, true) : received;
+    assert.ok(Number.isFinite(time) && Number.isFinite(period) && period > 0);
+    assert.ok(decision >= 0 && decision <= received);
+    if (beats.at(-1)?.epoch === beatEpoch) assert.ok(time > beats.at(-1).time);
+    beats.push({ time, period, id, epoch: beatEpoch, decision });
+    offset += committed ? 32 : 16;
+  }
+  return { epoch, received, total, end, history: beats.slice(0, history), pending: beats.slice(history) };
+}
+
 function decode(payload) {
   const step = payload.getUint32(8, true) / payload.getFloat32(0, true);
   const events = [];
@@ -140,6 +176,7 @@ function decode(payload) {
   return {
     sampleRate: payload.getFloat32(0, true),
     generation: payload.getUint32(4, true),
+    timeline: decodeTimeline(payload),
     time: payload.getUint32(12, true) * step,
     dropped: payload.getUint32(24, true),
     gateOpen: (payload.getUint32(32, true) & 1) !== 0,
@@ -156,6 +193,45 @@ function decode(payload) {
     previewCount: payload.getUint32(1344, true),
     previewPeriod: payload.getFloat32(1348, true)
   };
+}
+
+function checkTimeline(states, last) {
+  const commits = [];
+  const positions = new Map();
+  let revised = false;
+  for (const { timeline, time } of states) {
+    assert.equal(timeline.end, 0);
+    assert.ok(Math.abs(timeline.received - time) <= BLOCK_SIZE / 48000 + 1e-9);
+    assert.ok(timeline.total >= commits.length);
+    const start = timeline.total - timeline.history.length;
+    assert.ok(start <= commits.length);
+    for (const [index, beat] of timeline.history.entries()) {
+      if (start + index < commits.length) assert.deepEqual(beat, commits[start + index]);
+      else commits.push(beat);
+    }
+    for (const beat of timeline.pending) {
+      const key = `${beat.epoch}:${beat.id}`;
+      if (positions.has(key) && positions.get(key) !== beat.time) revised = true;
+      positions.set(key, beat.time);
+    }
+  }
+  assert.ok(revised, 'a pending beat can move without changing identity');
+  const tail = states.at(-1).timeline;
+  assert.ok(tail.pending.length > 1);
+  assert.equal(last.end, 1);
+  assert.equal(last.pending.length, 0);
+  assert.equal(last.total, commits.length + tail.pending.length);
+  assert.deepEqual(last.history.slice(-tail.pending.length), tail.pending.map(beat => ({
+    ...beat, decision: last.received
+  })));
+  commits.push(...last.history.slice(-tail.pending.length));
+  // Skip a second of updates at a time and recover the same immutable prefix.
+  const recovered = [];
+  for (const timeline of [...states.filter((_, i) => i % 60 === 0).map(s => s.timeline), last]) {
+    const missing = timeline.total - recovered.length;
+    if (missing) recovered.push(...timeline.history.slice(-missing));
+  }
+  assert.deepEqual(recovered, commits);
 }
 
 const beatError = time => {
@@ -191,9 +267,9 @@ function checkCommittedHistory(states) {
   assert.ok(anchors > 1, 'the fixture exercises multiple committed anchor summaries');
 }
 
-// Runs the groove through one instance and returns the decoded states, the click onsets found in
+// Runs a signal through one instance and returns the decoded states, the click onsets found in
 // the output (output minus the pass-through contract), and the binding for follow-up checks.
-async function runGroove(artifact, params, body, sampleRate = 48000) {
+async function runAnalyzer(artifact, params, body, { sampleRate = 48000, signal = renderGroove(sampleRate) } = {}) {
   const bytes = fs.readFileSync(new URL(`../../plugins/dsp/${artifact}`, import.meta.url));
   const binding = await instantiateDsp(bytes);
   try {
@@ -209,7 +285,6 @@ async function runGroove(artifact, params, body, sampleRate = 48000) {
     assert.ok(packer);
     assert.equal(binding.instanceSetParams(instanceId, packer.pack(params), packer.hash), 0);
 
-    const signal = renderGroove(sampleRate);
     const arena = binding.getArenaViews();
     const packet = new ArrayBuffer(TELEMETRY_BYTES);
     const states = [];
@@ -245,8 +320,6 @@ async function runGroove(artifact, params, body, sampleRate = 48000) {
       }
     }
     states.push(...readFrames(binding, packet).map(decode));
-    if (sampleRate === 48000) assert.ok(states.some(state => state.previewCount > 0 && state.period === 0),
-      'the current path reaches the UI before the first committed period');
     await body({ binding, instanceId, arena, packet, states, clicks });
   } finally {
     binding.close();
@@ -255,9 +328,11 @@ async function runGroove(artifact, params, body, sampleRate = 48000) {
 
 for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
   test(`Rhythm Analyzer in ${artifact} publishes immediate and committed positions through v5 telemetry`, async () => {
-    await runGroove(artifact, { mn: 40, mx: 240, ck: false }, ({ binding, instanceId, arena, packet, states, clicks }) => {
+    await runAnalyzer(artifact, { mn: 40, mx: 240, ck: false }, ({ binding, instanceId, arena, packet, states, clicks }) => {
       assert.equal(clicks.length, 0);
       assert.ok(states.length > 100);
+      assert.ok(states.some(state => state.previewCount > 0 && state.period === 0),
+        'the current path reaches the UI before the first committed period');
       const generation = states[0].generation;
       assert.notEqual(generation, 0);
       for (const state of states) {
@@ -307,7 +382,8 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
       const forwards = states.flatMap(state => state.forwardBeats);
       const shown = states.flatMap(state => state.shownBeats);
       const analyses = states.flatMap(state => state.analysisBeats);
-      assert.ok(forwards.length > shown.length && shown.length > 0, 'hidden forward events are transported too');
+      assert.equal(shown.length, DURATION_SECONDS / BEAT_SECONDS, 'all beats in the steady groove are shown');
+      assert.equal(forwards.length, shown.length);
       assert.equal(new Set(forwards.map(event => `${event.epoch}:${event.index}`)).size, forwards.length);
       assert.ok(analyses.length > 1, 'all committed beat callbacks are transported');
       for (let i = 1; i < analyses.length; i++) if (analyses[i].epoch === analyses[i - 1].epoch) {
@@ -315,6 +391,10 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
         assert.ok(analyses[i].time > analyses[i - 1].time);
       }
 
+      assert.equal(binding.streamBoundaryInstance(instanceId), 0);
+      const end = readFrames(binding, packet).map(decode).at(-1);
+      assert.equal(end.generation, generation);
+      checkTimeline(states, end.timeline);
       assert.equal(binding.resetInstance(instanceId), 0);
       binding.telemetryRead(packet);
       for (let block = 0; block < READ_EVERY_BLOCKS; block++) {
@@ -327,6 +407,8 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
       assert.ok(afterReset.length > 0);
       for (const state of afterReset) {
         assert.notEqual(state.generation, generation, 'reset starts a new analysis generation');
+        assert.equal(state.timeline.total, 0);
+        assert.equal(state.timeline.pending.length, 0);
         assert.equal(state.gateOpen, false);
         assert.equal(state.period, 0);
         assert.equal(state.confidence, 0);
@@ -336,14 +418,18 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
   });
 
   test(`Rhythm Analyzer in ${artifact} clicks once for each shown beat event`, async () => {
-    await runGroove(artifact, { mn: 40, mx: 240, ck: true }, ({ states, clicks }) => {
+    await runAnalyzer(artifact, { mn: 40, mx: 240, ck: true }, ({ states, clicks }) => {
       const shown = states.flatMap(state => state.shownBeats.map(event => ({ ...event, decision: state.time })));
-      assert.ok(shown.length > 0, 'the fixture exercises shown beats');
+      assert.equal(shown.length, DURATION_SECONDS / BEAT_SECONDS);
       assert.equal(clicks.length, shown.length, 'every shown event produces one click');
+      // The opening attack is reported before a complete interval is available.
+      assert.ok(clicks[0] < 0.02, 'the first click follows the opening attack');
+      assert.ok(shown[0].period >= 60 / 240 && shown[0].period <= 60 / 40);
       const identities = new Set();
       for (let i = 0; i < shown.length; i++) {
         const event = shown[i];
-        assert.ok(Math.abs(event.period - BEAT_SECONDS) < 0.005, `shown period was ${event.period} s`);
+        assert.ok(Math.abs(event.time - i * BEAT_SECONDS) < 0.02, `beat ${i} was at ${event.time} s`);
+        if (i > 0) assert.ok(Math.abs(event.period - BEAT_SECONDS) < 0.005, `shown period was ${event.period} s`);
         const identity = `${event.epoch}:${event.index}`;
         assert.ok(!identities.has(identity), 'shown events have immutable unique identities');
         identities.add(identity);
@@ -352,6 +438,17 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
           `click ${clicks[i]} must occur at the beat or the next available output sample`);
       }
     });
+  });
+
+  test(`Rhythm Analyzer in ${artifact} transports hidden beats without clicking on them`, async () => {
+    const noise = createNoise();
+    const signal = Float32Array.from({ length: 4 * 48000 }, () => 0.01 * noise());
+    await runAnalyzer(artifact, { mn: 40, mx: 240, ck: true }, ({ states, clicks }) => {
+      const shown = states.flatMap(state => state.shownBeats);
+      const forwards = states.flatMap(state => state.forwardBeats);
+      assert.ok(forwards.length > shown.length, 'stationary noise exercises the closed gate');
+      assert.equal(clicks.length, shown.length);
+    }, { signal });
   });
 }
 
@@ -414,10 +511,11 @@ for (const artifact of ['effetune-dsp.wasm', 'effetune-dsp.simd.wasm']) {
 // rate rule and preserves playback with analysis unavailable. Both frames follow the same contract.
 for (const [sampleRate, frameRate] of [[44100, 48000], [64000, 64000]]) {
   test(`Rhythm Analyzer frames at ${sampleRate} Hz preserve the supported-rate contract`, async () => {
-    await runGroove('effetune-dsp.simd.wasm', { mn: 40, mx: 240, ck: sampleRate === 64000 }, ({ states, clicks }) => {
+    await runAnalyzer('effetune-dsp.simd.wasm', { mn: 40, mx: 240, ck: sampleRate === 64000 }, ({ states, clicks }) => {
       for (const state of states) assert.equal(state.sampleRate, frameRate);
       const final = states.at(-1);
       if (sampleRate === 64000) {
+        assert.equal(final.timeline, null);
         assert.equal(final.gateOpen, false);
         assert.equal(final.period, 0);
         assert.equal(clicks.length, 0);
@@ -436,6 +534,6 @@ for (const [sampleRate, frameRate] of [[44100, 48000], [64000, 64000]]) {
       assert.ok(Math.abs(beatError(latestAnalysis.anchor)) < 0.02, `committed beat was ${latestAnalysis.anchor} s`);
       checkCommittedHistory(states);
       assert.ok(states.flatMap(state => state.events).length > 40, 'hits are reported as onset events');
-    }, sampleRate);
+    }, { sampleRate });
   });
 }

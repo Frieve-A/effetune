@@ -102,6 +102,8 @@ const rules = {
         return p.tm === 'Off' && samples > 2048 ? rate / 30 : samples / 2;
     }),
     StereoMeterPlugin: rule((p, rate) => Math.ceil(rate * bounded(p.wt, 0.1, 0.01, 1)) / 2),
+    // Half the FFT window plus the hop over which the analysis stages are spread.
+    TuningMeterPlugin: rule((p, rate) => rate * (0.17 + 0.085)),
     spectrumOverlay: rule((params, rate) => {
         const timing = SpectrumTapContract.profile(params?.quality, rate);
         return timing.windowAgeFrames + timing.completionFrames;

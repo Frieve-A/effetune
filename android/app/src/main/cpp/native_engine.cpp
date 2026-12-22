@@ -161,7 +161,8 @@ double NativeEngine::livePosition() const noexcept {
 
 NativeEngine::NativeEngine(std::int32_t sampleRate, std::int32_t maxFrames,
                            std::uint32_t channels)
-    : sampleRate_(sampleRate), maxFrames_(maxFrames), channels_(channels), streamChannels_(channels) {
+    : sampleRate_(sampleRate), maxFrames_(maxFrames), channels_(channels),
+      playbackChannels_(channels), streamChannels_(channels) {
   if (sampleRate < 8000 || sampleRate > 192000 || maxFrames < 64 ||
       maxFrames > 4096 || channels < 1 || channels > 16) {
     throw std::invalid_argument("Invalid audio format");
@@ -195,13 +196,13 @@ std::vector<std::uint64_t> NativeEngine::benchmark(
 }
 
 int NativeEngine::openOutput() {
-  if (channels_ < 2) return lastOutputError_ = static_cast<int>(oboe::Result::ErrorInvalidFormat);
+  if (playbackChannels_ < 2) return lastOutputError_ = static_cast<int>(oboe::Result::ErrorInvalidFormat);
   outputError_ = std::make_shared<OutputError>();
   const bool lowLatency = bufferBursts_ >= 0;
   oboe::AudioStreamBuilder builder;
   builder.setDirection(oboe::Direction::Output)
       ->setFormat(oboe::AudioFormat::Float)
-      ->setChannelCount(channels_)
+      ->setChannelCount(playbackChannels_)
       ->setSampleRate(sampleRate_)
       ->setSampleRateConversionQuality(
           oboe::SampleRateConversionQuality::Medium)
@@ -225,8 +226,8 @@ int NativeEngine::openOutput() {
   }
   if (status != oboe::Result::OK)
     return lastOutputError_ = static_cast<int>(status);
-  if (output_->getChannelCount() != channels_ ||
-      (channels_ > 2 && preferredOutput_ > 0 && output_->getDeviceId() != preferredOutput_)) {
+  if (output_->getChannelCount() != playbackChannels_ ||
+      (playbackChannels_ > 2 && preferredOutput_ > 0 && output_->getDeviceId() != preferredOutput_)) {
     output_->close();
     output_.reset();
     return lastOutputError_ = static_cast<int>(oboe::Result::ErrorInvalidFormat);
@@ -299,10 +300,11 @@ void NativeEngine::stop() {
   applyPending();
   if (capture_)
     capture_->invalidate();
-  if (streamChannels_ != channels_) {
+  if ((directMeasurementStreams_ && streamChannels_ != channels_) ||
+      streamChannels_ != playbackChannels_) {
     capture_.reset();
     std::vector<float>().swap(measurementPlanar_);
-    streamChannels_ = channels_;
+    streamChannels_ = playbackChannels_;
   }
   directMeasurementStreams_ = false;
   measurementNoise_.clear();
@@ -547,22 +549,27 @@ void NativeEngine::prepareResume() {
   submit(command);
 }
 
-int NativeEngine::setOutput(int deviceId, int bufferBursts) {
+int NativeEngine::setOutput(int deviceId, int bufferBursts, int playbackChannels) {
   if (deviceId < 0)
     throw std::invalid_argument("Invalid output device");
   if (bufferBursts < -1 || bufferBursts == 1 || bufferBursts > 12)
     throw std::invalid_argument("Invalid output buffer size");
+  if (playbackChannels < 2 || playbackChannels > channels_)
+    throw std::invalid_argument("Invalid output channel count");
   const bool restart = running_;
   const int previousDevice = preferredOutput_, previousBursts = bufferBursts_;
+  const int previousChannels = playbackChannels_;
   stop();
   preferredOutput_ = deviceId;
   bufferBursts_ = bufferBursts;
+  playbackChannels_ = streamChannels_ = playbackChannels;
   if (!restart)
     return 0;
   const int result = start();
   if (result != 0) {
     preferredOutput_ = previousDevice;
     bufferBursts_ = previousBursts;
+    playbackChannels_ = streamChannels_ = previousChannels;
     start();
   }
   return result;
@@ -1964,7 +1971,8 @@ oboe::DataCallbackResult NativeEngine::onAudioReady(oboe::AudioStream *,
       }
     }
     auto *audio = measurementPlanar_.empty() ? planarIn_.data() : measurementPlanar_.data();
-    const int samples = frames * streamChannels_;
+    const int processingChannels = directMeasurementStreams_ ? streamChannels_ : channels_;
+    const int samples = frames * processingChannels;
     std::fill_n(audio, samples, 0.0F);
     int microphoneFrames = 0;
     bool inputReady = input_ != nullptr;
@@ -2036,7 +2044,7 @@ oboe::DataCallbackResult NativeEngine::onAudioReady(oboe::AudioStream *,
     if (!held && !measuring && liveInput_ && liveInput_->route && session_.io()->receiving &&
         liveInput_->route == session_.io()->receiveGeneration) {
       if (session_.pipeline()->receiveId()) std::fill_n(audio, samples, 0.f);
-      if (!liveInput_->render(audio, frames, streamChannels_, sampleRate_, playerGain_.load(std::memory_order_relaxed)))
+      if (!liveInput_->render(audio, frames, processingChannels, sampleRate_, playerGain_.load(std::memory_order_relaxed)))
         starved = true;
     }
     starved = starved || (playing && consumed < static_cast<std::uint32_t>(frames));

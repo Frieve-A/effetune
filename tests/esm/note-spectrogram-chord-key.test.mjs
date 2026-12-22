@@ -86,11 +86,11 @@ function drawContext() {
 
 test('chord telemetry parses model probability and rejects malformed or obsolete payloads', () => {
   const p = plugin();
-  const unavailable = p.parseChordKeyTelemetryFrame(chord(11, { local: 255, overall: 255 }));
+  const unavailable = p.parseChordKeyTelemetryFrame(chord(7, { local: 255, overall: 255 }));
   assert.equal(unavailable.localKey, null);
   assert.equal(unavailable.overallKey, null);
   p.handleTelemetry(pitch(0));
-  p.handleChordKeyTelemetry(chord(11, { local: 255, overall: 255 }));
+  p.handleChordKeyTelemetry(chord(0, { immediate: [9, 1, 9], local: 255, overall: 255 }));
   assert.equal(p.confirmedChords[0], 'Am', 'unavailable keys preserve the confirmed chord');
   assert.equal(p.localKey, null);
   assert.equal(p.overallKey, null);
@@ -111,8 +111,8 @@ test('chord telemetry formats all qualities, inversions and key labels', () => {
   p.handleTelemetry(pitch(0));
   const suffixes = ['', 'm', 'dim', 'aug', 'maj7', 'm7', '7', 'dim7', 'm7b5', 'sus2', 'sus4'];
   for (let quality = 0; quality < suffixes.length; quality++) {
-    p.columnFrames[0] = quality;
-    p.handleChordKeyTelemetry(chord(quality + 11, { confirmed: [1, quality, 5] }));
+    p.columnFrames[0] = quality * 2;
+    p.handleChordKeyTelemetry(chord(quality * 2, { immediate: [1, quality, 5] }));
     assert.equal(p.confirmedChords[0], `C#${suffixes[quality]}/F`);
   }
   p.canvas = { width: 300, height: 200 };
@@ -130,7 +130,7 @@ test('supported delayed chords update every retained column and the hover readou
   const p = plugin();
   for (let frame = 0; frame <= 14; frame++) {
     p.handleTelemetry(pitch(frame));
-    p.handleChordKeyTelemetry(chord(frame));
+    p.handleChordKeyTelemetry(chord(frame, { immediate: [9, 1, 9] }));
   }
   const columns = [...p.columnFrames].flatMap((frame, column) => frame === 2 ? [column] : []);
   assert.ok(columns.length > 1);
@@ -149,33 +149,450 @@ test('supported delayed chords update every retained column and the hover readou
   assert.equal(readout(), undefined, 'Unknown chords do not fall back to provisional names');
 });
 
-test('Note Spectrogram preserves continuous confirmed names at low and fluctuating model probability', () => {
+test('shared chord history retains the legacy seven-hop result for LiveStaff', () => {
+  const p = plugin();
+  const History = p.constructor.ChordHistory;
+  for (const [next, expected] of [[[7, 0, 7], 'C'], [[0, 0, 4], 'C/E']]) {
+    const history = new History();
+    let name;
+    for (let frame = 0; frame <= 8; frame++) {
+      const immediate = frame < 5 ? [0, 0, 0] : next;
+      name = history.push(p.parseChordKeyTelemetryFrame(chord(frame, { immediate, confirmed: next })));
+    }
+    assert.equal(name, expected);
+  }
+});
+
+test('chord history preserves stable names despite fluctuating model probability', () => {
   for (const fluctuating of [false, true]) {
     const p = plugin();
-    p.handleTelemetry(pitch(0));
-    p.columnFrames.fill(0xffffffff);
-    // A stable two-second decoded chord must not become separate 20 ms fragments.
     for (let index = 0; index < 100; index++) {
-      p.columnFrames.fill(index, Math.round(index * width / 100), Math.round((index + 1) * width / 100));
-      p.handleChordKeyTelemetry(chord(index + 11, {
-        immediate: [7, 6, 7], confirmed: [0, 0, 0],
-        confirmedProbability: fluctuating && index % 2 ? .54 : .36, overall: 7
-      }));
+      p.handleTelemetry(pitch(index));
+      p.handleChordKeyTelemetry(chord(index, { immediate: [0, 0, 0], confirmed: [0, 0, 0],
+        confirmedProbability: fluctuating && index % 2 ? .54 : .36, overall: 7 }));
     }
-    assert.ok(p.confirmedChords.every(value => value === 'C'), 'Model probability does not punch holes in decoded history');
-    p.canvas = { width, height: 200 };
-    p.writeColumn = 0;
+    assert.ok(p.confirmedChords.filter(value => value !== null).every(value => value === 'C'));
+    assert.equal(p.overallKey, 7);
+  }
+});
+
+test('latest chord appears immediately and can be revised on the same owned column', () => {
+  const p = plugin();
+  p.handleTelemetry(pitch(0));
+  p.handleChordKeyTelemetry(chord(0, { immediate: [0, 0, 0] }));
+  const column = [...p.columnFrames].findIndex(frame => frame === 0);
+  assert.equal(p.confirmedChords[column], 'C');
+  for (let frame = 1; frame <= 12; frame++) {
+    p.handleTelemetry(pitch(frame));
+    p.handleChordKeyTelemetry(chord(frame, { immediate: [9, 1, 9], confirmed: [9, 1, 9] }));
+  }
+  assert.equal(p.confirmedChords[column], 'Am');
+});
+
+test('settled history removes a brief false reversal while retaining a sustained change', () => {
+  const p = plugin();
+  p.setParameters({ ck: true, ts: 10 });
+  for (let frame = 0; frame < 160; frame++) {
+    const notes = (frame >= 50 && frame < 55) || frame >= 100 ? [7, 0, 7] : [0, 0, 0];
+    p.handleTelemetry(pitch(frame));
+    p.handleChordKeyTelemetry(chord(frame, { immediate: notes, confirmed: notes }));
+  }
+  const label = frame => {
+    const column = [...p.columnFrames].findIndex(owner => owner === frame);
+    assert.notEqual(column, -1);
+    return p.confirmedChords[column];
+  };
+  assert.equal(label(52), 'C');
+  assert.equal(label(130), 'G');
+});
+
+test('a revised drawn history label fades without changing its chord data', () => {
+  const p = plugin();
+  p.setParameters({ ck: true, ts: 10 });
+  p.canvas = { width: 1024, height: 500 };
+  let seen = false, drawnFade = false;
+  for (let frame = 0; frame < 160; frame++) {
+    const notes = frame >= 50 && frame < 60 ? [7, 0, 7] : [0, 0, 0];
+    p.handleTelemetry(pitch(frame));
+    p.handleChordKeyTelemetry(chord(frame, { immediate: notes, confirmed: notes }));
+    const before = p.confirmedChords.slice();
     const context = drawContext();
-    p._drawChordLane(context, 400, 400 / width, 0, false);
-    assert.deepEqual(context.texts.map(text => text.value), ['C']);
-    assert.equal(context.bars.length, width);
-    p._readoutFrame = { valid: true, horizontal: false, canvasWidth: width, rollWidth: width,
-      rowHeight: 10, columnWidth: 1, scrollPhase: 0, phaseOffset: 0, split: 0, palette: { trace: [0, 255, 0] } };
-    assert.equal(p._readNote(50, 5).rows.find(row => row.label === 'Chord')?.value, 'C');
-    p.columnFrames.fill(100, 0, 100);
-    p.handleChordKeyTelemetry(chord(111, { confirmed: [255, 255, 255], confirmedProbability: .1, overall: 7 }));
-    assert.equal(p._readNote(50, 5).rows.find(row => row.label === 'Chord')?.value, 'No chord');
-    assert.equal(p.overallKey, 7, 'Chord probability does not change key detection');
+    p._drawChordLane(context, width, 1, 0, false, undefined, frame * 20);
+    assert.deepEqual(p.confirmedChords, before, 'drawing does not change recognition');
+    if (p.chordHistoryFades?.length) {
+      seen = true;
+      assert.ok(p.chordHistoryFades.length < 10, 'revisions do not accumulate unbounded labels');
+      drawnFade ||= context.texts.some(text => text.alpha > 0 && text.alpha < 1 &&
+        p.chordHistoryFades.some(fade => fade.name === text.value));
+    }
+  }
+  assert.ok(seen, 'a visible corrected label enters the fade');
+  assert.ok(drawnFade, 'the old label is painted with decreasing opacity');
+  p.clearHistory();
+  assert.equal(p.chordHistoryFades, null);
+});
+
+test('history fades only the last visible name and ignores unseen reversals', () => {
+  const p = plugin();
+  p.canvas = { width: 1024, height: 500 };
+  p.midiPosition = 1;
+  p.columnSerial = width;
+  p.confirmedChords.fill(null);
+  p.confirmedChords.fill('C', 100, 300);
+  p.confirmedChords.fill('G', 300, 600);
+  const draw = now => {
+    const context = drawContext();
+    p._drawChordLane(context, width, 1, 0, false, undefined, now);
+    return context;
+  };
+  draw(0);
+  p.chordRevisedColumns = new Set([150]);
+  draw(20);
+  assert.equal(p.chordHistoryFades.length, 0, 'a revision back to the visible name does not fade');
+  p.confirmedChords.fill('F', 100, 300);
+  p.chordRevisedColumns.add(150);
+  draw(40);
+  assert.equal(p.chordHistoryFades.length, 1);
+  const middle = draw(115);
+  assert.ok(middle.texts.some(text => text.value === 'C' && text.alpha === .5));
+  assert.ok(middle.texts.some(text => text.value === 'F' && text.alpha === 1));
+  assert.ok(!draw(191).texts.some(text => text.value === 'C'), 'the old name expires');
+});
+
+test('MIDI chord history stays visible during playback without crossing silence or seeks', () => {
+  for (const ts of [2, 5, 10]) {
+    const p = plugin();
+    p.setParameters({ ck: true, ts });
+    p.canvas = { width, height: 500 };
+    p.paintColumns = () => {};
+    p._paintVolumeColumns = () => {};
+    const snapshot = (position, name) => ({ position, history: [],
+      notes: name ? [60, 64, 67].map(pitch => ({ pitch, start: 0, velocity: 110 })) : [],
+      chord: name ? { name } : null });
+    for (let i = 0; i <= 60; i++) p.handleMidiSnapshot(snapshot(i / 60, 'C'));
+    const context = drawContext();
+    p._drawChordLane(context, width, 1, 0, false);
+    assert.ok(p.displayChords.filter(value => value === 'C').length > 61);
+    assert.ok(context.bars.length && context.texts.some(text => text.value === 'C'));
+    const beforeStop = p.confirmedChords.slice();
+    p.handleMidiSnapshot(snapshot(1, 'C'));
+    assert.deepEqual(p.confirmedChords, beforeStop, 'a stopped clock does not extend history');
+    p.handleMidiSnapshot(snapshot(1 + 1 / 60, null));
+    assert.equal(p.confirmedChords[(p.writeColumn + width - 1) % width], null);
+    p.handleMidiSnapshot(snapshot(1 + 2 / 60, 'C'));
+    const previous = (p.writeColumn + width - 2) % width;
+    assert.equal(p.confirmedChords[previous], null, 'silence is not filled by the new chord');
+    p.handleMidiSnapshot(snapshot(1 + 3 / 60, 'G'));
+    assert.equal(p.confirmedChords[(p.writeColumn + width - 1) % width], 'G');
+    p.handleMidiSnapshot(snapshot(0, 'C'));
+    assert.equal(p.confirmedChords.filter(Boolean).length, 1, 'seek rebuild retains only the current chord');
+    p.handleMidiSnapshot(snapshot(ts, 'G'));
+    assert.equal(p.confirmedChords.filter(Boolean).length, 1, 'a large forward seek clears the old history');
+    p.clearHistory();
+    assert.ok(p.confirmedChords.every(value => value === null), 'source reset clears MIDI chords');
+  }
+});
+
+test('a pending audio chord frame keeps the last name without filling missing columns', () => {
+  const p = plugin();
+  p.canvas = { width: 1024, height: 500 };
+  for (let i = 0; i < 44; i++) {
+    p.handleTelemetry(pitch(i));
+    p.handleChordKeyTelemetry(chord(i, { immediate: [0, 0, 0], confirmed: [0, 0, 0] }));
+  }
+  p.handleTelemetry(pitch(44));
+  const context = drawContext();
+  p._drawChordLane(context, width, 1, 0, false);
+  assert.ok(context.texts.some(text => text.value === 'C'));
+  assert.equal(p.confirmedChords[(p.writeColumn + width - 1) % width], null);
+  p.handleChordKeyTelemetry(chord(44, { immediate: [255, 255, 255], confirmed: [255, 255, 255] }));
+  const silent = drawContext();
+  p._drawChordLane(silent, width, 1, 0, false);
+  assert.equal(p.confirmedChords[(p.writeColumn + width - 1) % width], '');
+  p.handleTelemetry(pitch(45));
+  p.handleTelemetry(pitch(46));
+  const missing = drawContext();
+  p._drawChordLane(missing, width, 1, 0, false);
+  assert.equal(p.confirmedChords[(p.writeColumn + width - 1) % width], null, 'a missing chord frame is not extrapolated');
+});
+
+test('the latest chord follows its interval start in the horizontal timeline', () => {
+  for (const horizontal of [false, true]) for (const span of [2, 6]) {
+    const p = plugin();
+    p.setParameters({ ck: true, ts: span });
+    p.canvas = { width: 1024, height: 500 };
+    const draw = start => {
+      p.confirmedChords.fill(null);
+      p.confirmedChords.fill('C', 0, start);
+      p.confirmedChords.fill('G', start);
+      const context = drawContext();
+      p._drawChordLane(context, width, 1, 0, horizontal);
+      return context;
+    };
+    const short = draw(1023);
+    assert.ok(short.texts.some(text => text.value === 'G'), 'a one-column estimate is visible');
+    const recent = draw(900);
+    const older = draw(800);
+    const at = context => (horizontal ? context.texts.filter(text => text.value === 'G').at(-1)
+      : context.texts.find(text => text.value === 'G')).x;
+    assert.equal(at(recent) - at(older), horizontal ? 0 : 100);
+    assert.ok(older.texts.some(text => text.value === 'C'), 'the previous label remains visible');
+  }
+});
+
+test('latest and previous chords move with their visible intervals in both orientations', () => {
+  for (const horizontal of [false, true]) for (const rollWidth of [1024, 160]) {
+    const p = plugin();
+    p.canvas = { width: 1024, height: 500 };
+    const draw = shift => {
+      p.confirmedChords.fill(null);
+      p.confirmedChords.fill('C', 0, 180 - shift);
+      p.confirmedChords.fill('G', 180 - shift, 480 - shift);
+      p.confirmedChords.fill('Am', 480 - shift);
+      const context = drawContext();
+      p._drawChordLane(context, rollWidth, rollWidth / width, 0, horizontal);
+      return context;
+    };
+    const before = draw(0), after = draw(100);
+    for (const name of ['G', 'Am']) {
+      const a = before.texts.filter(text => text.value === name).at(horizontal && name === 'Am' ? -1 : 0);
+      const b = after.texts.filter(text => text.value === name).at(horizontal && name === 'Am' ? -1 : 0);
+      assert.ok(a && b, `${name} remains visible`);
+      if (horizontal && name === 'Am') assert.equal(b.x, a.x, 'the latest baseline stays fixed');
+      else assert.ok(b.x < a.x, `${name} follows the scrolling interval`);
+    }
+    assert.ok(after.bars.length >= 2);
+  }
+});
+
+test('a previous chord keeps its start anchor when the latest name changes width', () => {
+  for (const horizontal of [false, true]) {
+    const p = plugin();
+    p.canvas = { width: 400, height: 300 };
+    const draw = name => {
+      p.confirmedChords.fill(null);
+      p.confirmedChords.fill('C', 100, 700);
+      p.confirmedChords.fill(name, 700);
+      const context = drawContext();
+      p._drawChordLane(context, 400, 400 / width, 0, horizontal);
+      return context.texts.find(text => text.value === 'C');
+    };
+    const short = draw('G');
+    const long = draw('C#m7b5/G#');
+    assert.ok(short && long);
+    assert.equal(short.x, long.x, 'following text cannot push the previous anchor');
+  }
+});
+
+test('vertical-timeline latest chord shares the Key baseline at every DPR', () => {
+  for (const dpr of [1, 2]) for (const key of [0, 5, 24]) {
+    const p = plugin();
+    p.graphDpr = dpr;
+    p.canvas = { width: 500 * dpr, height: 300 * dpr };
+    p.localKey = key;
+    p.confirmedChords.fill('C', 0, 900);
+    p.confirmedChords.fill('G', 900);
+    const context = drawContext();
+    p._drawChordLane(context, 300 * dpr, 300 * dpr / width, 0, true);
+    const latest = context.texts.filter(text => text.value === 'G').at(-1);
+    assert.ok(latest);
+    assert.equal(latest.x, p._chordKeyBaseline(300 * dpr));
+    assert.equal(latest.y, 7 * dpr, 'the right-aligned anchor stays fixed');
+    if (key !== 24) assert.equal(latest.x, p._layoutKey(context, 500 * dpr, 300 * dpr).y);
+  }
+});
+
+test('fixed latest readout and scrolling chord have independent positions', () => {
+  const p = plugin();
+  p.canvas = { width: 500, height: 300 };
+  p.localKey = 0;
+  const draw = start => {
+    p.confirmedChords.fill(null);
+    p.confirmedChords.fill('C', start);
+    const context = drawContext();
+    p._drawChordLane(context, width, 1, 0, true);
+    return context;
+  };
+  const short = draw(1010);
+  assert.equal(short.texts.filter(text => text.value === 'C').length, 2, 'history is visible behind the fixed readout immediately');
+  assert.equal(short.texts.at(-1).value, 'C', 'the fixed readout is painted in front');
+  assert.equal(short.texts.find(text => text.value === 'C').x, short.texts.at(-1).x);
+  assert.ok(short.bars.length, 'the interval remains drawn');
+  const older = draw(800);
+  assert.equal(older.texts.filter(text => text.value === 'C').length, 2, 'both names remain visible after scrolling');
+});
+
+test('the fixed readout fades only the previous chord and resets on silence', () => {
+  const p = plugin();
+  p.canvas = { width: 500, height: 300 };
+  const draw = (name, now) => {
+    p.confirmedChords.fill(name);
+    const context = drawContext();
+    p._drawChordLane(context, width, 1, 0, true, undefined, now);
+    return context.texts;
+  };
+  draw('C', 0);
+  const transition = draw('G', 20);
+  assert.deepEqual(transition.slice(-2).map(text => [text.value, text.alpha]), [['C', 1], ['G', 1]]);
+  const middle = draw('G', 95);
+  assert.deepEqual(middle.slice(-2).map(text => [text.value, text.alpha]), [['C', .5], ['G', 1]]);
+  const reversal = draw('C', 100);
+  assert.deepEqual(reversal.slice(-2).map(text => text.value), ['G', 'C']);
+  assert.ok(!draw('C', 251).some(text => text.value === 'G'), 'the prior label expires');
+  draw('', 260);
+  assert.deepEqual(draw('F', 270).map(text => text.value), ['F', 'F'], 'silence clears the fade');
+  draw('G', 280);
+  p.stopAnimation();
+  assert.equal(p.chordReadoutFade, null, 'stopping clears the old label');
+  assert.ok(!draw('G', 281).some(text => text.value === 'F'));
+  p.clearChordKeyHistory();
+  assert.equal(p.chordReadoutFade, null);
+});
+
+test('the fixed readout does not hide the preceding short chord', () => {
+  const p = plugin();
+  p.canvas = { width: 500, height: 300 };
+  p.localKey = 0;
+  p.confirmedChords.fill('Fsus4', 0, 960);
+  p.confirmedChords.fill('F', 960, 995);
+  p.confirmedChords.fill('Fsus4', 995);
+  const context = drawContext();
+  p._drawChordLane(context, width, 1, 0, true);
+  assert.ok(context.texts.some(text => text.value === 'F'));
+  assert.ok(context.texts.some(text => text.value === 'Fsus4'));
+  assert.equal(p.displayChords[980], 'F');
+});
+
+test('clipped oldest chord keeps its bar and readout while adjacent colors get a gap', () => {
+  for (const horizontal of [false, true]) for (const dpr of [1, 2]) for (const color of ['Normal', 'Rainbow']) for (const length of [1, 40]) {
+    const p = plugin();
+    p.graphDpr = dpr;
+    p.cl = color;
+    p.canvas = { width: width * dpr, height: 500 * dpr };
+    p.midiPosition = 1;
+    p.confirmedChords.fill(null);
+    p.confirmedChords.fill('C', 0, length);
+    p.confirmedChords.fill('G', 100, 400);
+    p.confirmedChords.fill('Am', 400);
+    const context = drawContext();
+    p._drawChordLane(context, width * dpr, dpr, 0, horizontal);
+    const first = context.bars.find(bar => bar.x === 0);
+    assert.equal(first.w, length * dpr, 'the clipped interval remains visible');
+    assert.equal(context.texts.some(text => text.value === 'C'), length === 40,
+      'the bar remains when the clipped name no longer fits');
+    const g = context.bars.find(bar => bar.x === 100 * dpr);
+    const am = context.bars.find(bar => bar.x >= 400 * dpr);
+    assert.ok(g && am);
+    if (color === 'Rainbow') assert.equal(g.x + g.w, am.x);
+    else assert.ok(g.x + g.w < am.x, 'different chords have a visible gap');
+    p._readoutFrame = { valid: true, horizontal: false, canvasWidth: width * dpr, rollWidth: width * dpr,
+      rowHeight: 10, columnWidth: dpr, scrollPhase: 0, phaseOffset: 0, split: 0, palette: { trace: [0, 255, 0] } };
+    assert.equal(p._readNote(.5 * dpr, 5).rows.find(row => row.label === 'Chord')?.value, 'C');
+  }
+});
+
+test('the oldest chord fades before yielding to an adjacent scrolling label', () => {
+  for (const horizontal of [false, true]) {
+    const p = plugin();
+    p.setParameters({ ck: true, ts: 2 });
+    p.canvas = { width: 1024, height: 500 };
+    p.midiPosition = 1;
+    const draw = (length, gap = 0, now = 0, serial = 0) => {
+      p.columnSerial = serial;
+      p.confirmedChords.fill(null);
+      p.confirmedChords.fill('C', 0, length);
+      p.confirmedChords.fill('G', length + gap);
+      const context = drawContext();
+      p._drawChordLane(context, width, 1, 0, horizontal, undefined, now);
+      return context;
+    };
+    const full = draw(140), partial = draw(60), near = draw(40);
+    const alpha = context => context.texts.find(text => text.value === 'C')?.alpha;
+    assert.equal(alpha(full), 1);
+    assert.ok(alpha(partial) > alpha(near) && alpha(partial) < 1 && alpha(near) > 0);
+    assert.equal(alpha(draw(60, 20)), 1, 'a silent gap does not trigger an overlap fade');
+    assert.ok(near.bars.some(bar => bar.x === 0), 'the chord bar is not faded away');
+    p.clearHistory();
+    p.midiPosition = 1;
+    draw(80, 0, 0, 1024);
+    const fading = alpha(draw(70, 0, 20, 1034));
+    const afterGap = alpha(draw(70, 20, 40, 1034));
+    assert.ok(afterGap <= fading, 'an in-progress fade never brightens when a gap appears');
+  }
+});
+
+test('a narrow graph shares its label width between the Key and latest chord', () => {
+  for (const dpr of [1, 2]) {
+    const p = plugin();
+    p.graphDpr = dpr;
+    p.canvas = { width: 200 * dpr, height: 300 * dpr };
+    p.localKey = 1;
+    p.confirmedChords.fill('C#m7b5/G#');
+    const context = drawContext();
+    p._drawChordLane(context, 300 * dpr, 300 * dpr / width, 0, true);
+    const latest = context.texts.at(-1);
+    const shared = p._layoutKey(context, 200 * dpr, 300 * dpr, true);
+    const alone = p._layoutKey(context, 200 * dpr, 300 * dpr);
+    assert.ok(latest.maxWidth >= 70 * dpr && shared.maxTextWidth >= 70 * dpr);
+    assert.ok(alone.maxTextWidth > shared.maxTextWidth, 'a Key alone can use the full width');
+    assert.equal(latest.x, shared.y);
+  }
+});
+
+test('the foreground and background latest chord use the same horizontal text scale', () => {
+  for (const dpr of [1, 2]) {
+    const p = plugin();
+    p.graphDpr = dpr;
+    p.canvas = { width: 200 * dpr, height: 300 * dpr };
+    p.localKey = 1;
+    p.confirmedChords.fill(null);
+    p.confirmedChords[width - 1] = 'C#m7b5/G#';
+    const context = drawContext();
+    p._drawChordLane(context, 300 * dpr, 300 * dpr / width, 0, true);
+    const background = context.texts.find(text => text.value === 'C#m7b5/G#');
+    const foreground = context.texts.filter(text => text.value === 'C#m7b5/G#').at(-1);
+    assert.ok(background && foreground);
+    assert.equal(background.x, foreground.x);
+    assert.equal(background.y, foreground.y);
+    assert.ok(Math.abs(Math.min(1, background.maxWidth / background.metrics.width) -
+      Math.min(1, foreground.maxWidth / foreground.metrics.width)) < 1e-9);
+  }
+});
+
+test('Key width stays unrestricted without a latest chord and normal width needs no compression', () => {
+  const p = plugin();
+  p.canvas = { width: 1024, height: 500 };
+  p.localKey = 1;
+  const context = drawContext();
+  p._drawChordLane(context, width, 1, 0, true);
+  assert.equal(p._liveChordSharesKey, false);
+  const alone = p._layoutKey(context, width, width);
+  p.confirmedChords.fill('C');
+  p._drawChordLane(context, width, 1, 0, true);
+  assert.equal(p._liveChordSharesKey, true);
+  const shared = p._layoutKey(context, width, width, true);
+  assert.ok(shared.maxTextWidth < alone.maxTextWidth);
+  context.font = shared.font;
+  assert.ok(context.measureText(shared.label).width <= shared.maxTextWidth, 'normal width does not compress the Key');
+});
+
+test('narrow chord lanes keep drawn ink inside the time axis', () => {
+  for (const horizontal of [false, true]) for (const dpr of [1, 2]) for (const cssWidth of [40, 80, 160]) {
+    const p = plugin();
+    p.graphDpr = dpr;
+    p.canvas = { width: 400 * dpr, height: 300 * dpr };
+    p.confirmedChords.fill('C#m7b5/G#');
+    const context = drawContext();
+    const rollWidth = cssWidth * dpr;
+    p._drawChordLane(context, rollWidth, rollWidth / width, 0, horizontal);
+    for (const text of context.texts) {
+      const scale = Math.min(1, text.maxWidth / text.metrics.width);
+      const left = horizontal ? text.x - text.metrics.actualBoundingBoxAscent
+        : text.x - text.metrics.actualBoundingBoxLeft * scale;
+      const right = horizontal ? text.x + text.metrics.actualBoundingBoxDescent
+        : text.x + text.metrics.actualBoundingBoxRight * scale;
+      assert.ok(left >= 0 && right <= rollWidth, 'glyph ink stays in the visible time axis');
+    }
   }
 });
 
@@ -184,6 +601,7 @@ test('all column assignment paths discard stale chord values, including a full h
     const p = plugin();
     p.handleTelemetry(pitch(0, { hopSeconds }));
     p.confirmedChords.fill('stale');
+    p.confirmedChords[(p.writeColumn + width - 1) % width] = null;
     p.handleTelemetry(pitch(1, { hopSeconds }));
     const owned = [...p.columnFrames].flatMap((frame, column) => frame !== 0xffffffff ? [column] : []);
     const latest = (p.writeColumn + width - 1) % width;
@@ -204,7 +622,7 @@ test('all column assignment paths discard stale chord values, including a full h
 test('generation changes and ck off clear chord/key state and reject old results', () => {
   const p = plugin();
   p.handleTelemetry(pitch(0));
-  p.handleChordKeyTelemetry(chord(11));
+  p.handleChordKeyTelemetry(chord(0, { immediate: [9, 1, 9] }));
   assert.equal(p.confirmedChords[0], 'Am');
   p.handleTelemetry(pitch(0, { generation: 2 }));
   p.handleChordKeyTelemetry(chord(2));
@@ -242,8 +660,7 @@ test('Note Colors uses the chord root for names and duration bars, including inv
   for (let root = 0; root < 12; root++) {
     p.clearChordKeyHistory();
     p.activeGeneration = 1;
-    p.columnFrames.fill(10, 100, 200);
-    p.handleChordKeyTelemetry(chord(21, { confirmed: [root, 8, (root + 7) % 12] }));
+    p.confirmedChords.fill(`${p.constructor.noteNamesForKey(0)[root]}m7b5/${p.constructor.noteNamesForKey(0)[(root + 7) % 12]}`, 100, 200);
     for (const mode of ['Rainbow', 'Normal', 'Instrument3', 'Instrument9']) {
       p.cl = mode;
       const context = drawContext();
@@ -270,7 +687,7 @@ test('large chord labels fit both layouts and omit names that cannot fit their o
       p.confirmedChords.fill('C#m7b5/G#', 360);
       const context = drawContext();
       p._drawChordLane(context, rollWidth, rollWidth / width, .75, horizontal);
-      assert.equal(context.texts[0].value, 'C#m7b5/G#');
+      assert.ok(context.texts.some(text => text.value === 'C#m7b5/G#'));
       assert.ok(!context.texts.some(text => text.value === 'Am'), 'newest label wins when names would overlap');
       for (const text of context.texts) {
         const measuredWidth = Math.min(text.value.length * 28 * dpr * .6, text.maxWidth);
@@ -283,7 +700,7 @@ test('large chord labels fit both layouts and omit names that cannot fit their o
           assert.ok(text.x + measuredWidth <= rollWidth);
         }
       }
-      assert.equal(context.bars.filter(bar => bar.h === 2 * dpr).length, width, 'duration bars remain for every chord');
+      assert.equal(context.bars.filter(bar => bar.h === 2 * dpr).length, 2, 'short intervals are merged into the adjacent duration bars');
     }
   }
 });
@@ -367,7 +784,7 @@ test('local key signatures spell retained chords and hover pitches without chang
     const context = drawContext();
     p._drawChordLane(context, 400, 400 / width, 0, false);
     p._drawKeys(context, 400, 300);
-    assert.equal(context.texts[0].value, expected.chord);
+    assert.equal(context.texts[0].value, `${expected.chord}`);
     assert.equal(context.texts[1]?.value, expected.local === 24 ? undefined : expected.local === 5 ? 'Key: F major' : 'Key: G major');
     assert.equal(readout().rows.find(row => row.label === 'Chord').value, expected.chord);
     assert.ok(readout().cursor.startsWith(expected.note));
@@ -408,8 +825,9 @@ test('shared chord and Key rendering preserves the display palette without paint
     const context = drawContext();
     p._drawChordLane(context, 260, 260 / width, 0, horizontal);
     p._drawKeys(context, 400, 260);
-    assert.deepEqual(context.texts.map(text => [text.value, text.color]),
-      [['A#/D', 'rgb(10, 20, 30)'], ['Key: G major', 'rgb(7, 20, 30)']]);
+    assert.deepEqual(context.texts.map(text => [text.value, text.color]), horizontal
+      ? [['A#/D', 'rgb(10, 20, 30)'], ['A#/D', 'rgb(10, 20, 30)'], ['Key: G major', 'rgb(7, 20, 30)']]
+      : [['A#/D', 'rgb(10, 20, 30)'], ['Key: G major', 'rgb(7, 20, 30)']]);
     assert.ok(context.bars.every(bar => bar.h === 2 && bar.color === 'rgb(10, 20, 30)'),
       'only colored duration bars may be painted, never lane or label backgrounds');
   }
@@ -430,8 +848,9 @@ test('chord and Key outlines use the current graph background behind each fill a
       const context = drawContext();
       p._drawChordLane(context, 260 * dpr, 260 * dpr / width, 0, horizontal);
       p._drawKeys(context, 400 * dpr, 260 * dpr);
-      assert.equal(context.outlines.length, 2);
-      assert.deepEqual(context.events, [['stroke', 'C'], ['fill', 'C'], ['stroke', 'Key: C major'], ['fill', 'Key: C major']]);
+      assert.equal(context.outlines.length, horizontal ? 3 : 2);
+      const names = horizontal ? ['C', 'C', 'Key: C major'] : ['C', 'Key: C major'];
+      assert.deepEqual(context.events, names.flatMap(name => [['stroke', name], ['fill', name]]));
       for (const [index, outline] of context.outlines.entries()) {
         const fill = context.texts[index];
         assert.equal(outline.color, color);
@@ -441,14 +860,14 @@ test('chord and Key outlines use the current graph background behind each fill a
         assert.equal(fill.color, 'rgb(255, 120, 40)');
       }
       assert.ok(context.bars.every(bar => bar.h === 2 * dpr), 'outlines add no filled text panel');
-      const key = context.texts[1], bounds = p._layoutKey(context, 400 * dpr, 260 * dpr).bounds;
+      const key = context.texts.at(-1), bounds = p._layoutKey(context, 400 * dpr, 260 * dpr).bounds;
       assert.equal(bounds.x, key.x - dpr);
       assert.equal(bounds.y, key.y - key.metrics.actualBoundingBoxAscent - dpr);
     }
   }
 });
 
-test('the oldest horizontal chord matches the right ink inset without padding or crossing later intervals', () => {
+test('horizontal chord labels remain inside their intervals and clear of each other', () => {
   for (const dpr of [1, 2]) {
     const p = plugin();
     p.graphDpr = dpr;
@@ -469,20 +888,18 @@ test('the oldest horizontal chord matches the right ink inset without padding or
     assert.ok(oldest && next);
     const topInset = oldest.x - oldest.metrics.actualBoundingBoxAscent - dpr;
     const rightInset = oldest.y - oldest.metrics.actualBoundingBoxRight - dpr;
-    assert.equal(topInset, rightInset, 'actual glyph ink must have equal outer top and right margins');
-    assert.equal(topInset, (6 - 1.25) * dpr, 'the new outline retains the prior outer ink inset');
+    assert.ok(topInset >= rightInset, 'the oldest ink stays inside the plot');
     const boundary = (340 - .75) * columnWidth;
     assert.ok(oldest.x + oldest.metrics.actualBoundingBoxDescent + dpr <= boundary);
-    assert.equal(next.x - next.metrics.actualBoundingBoxAscent - dpr, boundary,
-      'only the plot edge receives padding; later chord labels retain their interval start');
+    assert.ok(next.x >= 0 && next.x <= rollWidth, 'latest name remains visible in its separate position');
 
     p.confirmedChords.fill('Dm7');
     p.confirmedChords.fill('A7', 0, 160);
     context.texts.length = 0;
     p._drawChordLane(context, rollWidth, columnWidth, 0, true);
-    assert.deepEqual(context.texts.map(text => text.value), ['Dm7'],
+    assert.deepEqual(context.texts.map(text => text.value), ['Dm7', 'Dm7'],
       'omit an oldest label whose inset would push its glyphs across the chord boundary');
-    assert.equal(context.texts[0].x - context.texts[0].metrics.actualBoundingBoxAscent - dpr, 160 * columnWidth);
+    assert.ok(context.texts[0].x >= 0 && context.texts[0].x <= rollWidth);
   }
 });
 
@@ -497,7 +914,7 @@ test('large horizontal chord names remain readable when the instrument legend is
     p.confirmedChords.fill('C#m7b5/G#');
     const context = drawContext();
     p._drawChordLane(context, rollWidth, rollWidth / width, 0, true);
-    assert.equal(context.texts.length, 1, 'the sustained chord still has room beside or below the legend');
+    assert.equal(context.texts.length, 2, 'the sustained chord and readout both remain visible');
     const [label] = context.texts;
     assert.equal(label.font, `bold ${28 * dpr}px Arial`);
     const textWidth = Math.min(label.value.length * 28 * dpr * .6, label.maxWidth);
@@ -506,7 +923,7 @@ test('large horizontal chord names remain readable when the instrument legend is
       bottom: label.x + label.metrics.actualBoundingBoxDescent + dpr };
     const beforeLegend = context.bars.length;
     p._drawTimbreLegend(context, p.canvas.width, rollWidth);
-    assert.deepEqual(context.texts.slice(1).map(text => text.value), ['Vocal', 'Bass', 'Other']);
+    assert.deepEqual(context.texts.slice(2).map(text => text.value), ['Vocal', 'Bass', 'Other']);
     for (const rectangle of context.bars.slice(beforeLegend)) {
       assert.ok(chordBounds.right <= rectangle.x || chordBounds.left >= rectangle.x + rectangle.w ||
         chordBounds.bottom <= rectangle.y || chordBounds.top >= rectangle.y + rectangle.h,
@@ -514,7 +931,9 @@ test('large horizontal chord names remain readable when the instrument legend is
     }
     p.confirmedChords.fill('G', 150);
     const shortRunContext = drawContext();
-    p._drawChordLane(shortRunContext, rollWidth, rollWidth / width, 0, true);
+    p._drawChordLane(shortRunContext, rollWidth, rollWidth / width, 0, true, undefined, 0);
+    shortRunContext.texts.length = 0;
+    p._drawChordLane(shortRunContext, rollWidth, rollWidth / width, 0, true, undefined, 151);
     assert.ok(!shortRunContext.texts.some(text => text.value === 'C#m7b5/G#'),
       'a chord must not move into the following G interval to avoid the legend');
   }

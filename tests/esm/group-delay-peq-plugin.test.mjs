@@ -1195,7 +1195,7 @@ test('Group Delay PEQ is registered and styled under its own class names', () =>
     );
     assert.ok(index > 0, 'plugins.txt entry missing');
     assert.match(registry[index - 1], /^eq\/group_delay_eq: Group Delay EQ /);
-    assert.match(registry[index + 1], /^eq\/headphone_eq: Headphone EQ /);
+    assert.match(registry[index + 1], /^eq\/harmonic_eq: Harmonic EQ /);
 
     assert.match(pluginCss, /\.group-delay-peq-plugin-ui \.group-delay-peq-graph/);
     assert.doesNotMatch(pluginCss, /legend/);

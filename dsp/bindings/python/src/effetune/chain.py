@@ -195,7 +195,7 @@ def _effect_channels(
             "AdaptivePredictionEffect processes one or two channels; "
             "select stereo or a single channel."
         )
-    if effect_type in {"JustIntonation", "ModeSwap"} and channels > 1 and count != 2:
+    if effect_type in {"JustIntonation", "ModeSwap", "PitchCorrection", "HarmonicEQ", "F0Saturation"} and channels > 1 and count != 2:
         raise ValidationError(f"{effect_type} requires mono audio or a stereo pair.")
     return count
 

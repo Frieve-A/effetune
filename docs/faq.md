@@ -109,7 +109,10 @@ Your input and output devices may be looping back. Ensure EffeTune's output does
 Effects that require WebAssembly show a notice at the top of their controls when they cannot run. In **Audio Configuration**, enable **Use WebAssembly audio processing**. If it is already enabled, choose **Reset Audio** or reload EffeTune. The notice disappears when the effect is running again.
 
 ### 2.5. Multichannel output mismatch
-EffeTune outputs channels in numeric order, up to 16 channels. Match **Output Channels** to the layout configured for your device. For a 7.1ch setup, set both the device and EffeTune to 8ch and use the device's channel labels when routing rear audio. For a 16-channel setup, select 16 channels in both places and confirm the device's channel mapping.
+
+EffeTune supports up to 16 processing channels. For multichannel speaker playback, match **Output Channels** in **Audio Configuration** to the device layout. For instance, set both to 8 channels for 7.1 playback and use the device's channel labels when routing rear audio. In the web app and with the Standard driver, physical output generally follows the channels recognized by the browser. On Linux, Standard can use an alternative output path of up to eight channels when a wider PulseAudio output is confirmed. Browsers with audio-element-only device selection send a stereo signal to explicitly selected outputs.
+
+For processing multichannel audio on stereo headphones, you can select more channels than the output device supports. EffeTune sends the channels in numeric order, starting at channel 1, and drops channels the device cannot play. Use [Speaker Virtualizer](plugins/spatial.md#speaker-virtualizer) to combine the surround channels into a headphone signal before output.
 
 ### 2.6. Display troubleshooting
 
@@ -166,7 +169,7 @@ EffeTune currently supports up to 16 output channels.
 | Which playlist formats can Music Library import or export? | Music Library can import M3U, M3U8, PLS, and XSPF playlists, and can export M3U8 or XSPF playlists. |
 | Does Music Library change my audio files? | No. Scanning, metadata reading, artwork caching, playlist editing, and playback actions stay inside the app and never modify audio files on disk. |
 | Why is output device selection unavailable in the web app? | Browser support and permissions vary. Use Chrome/Chromium on a secure page, or set the desired DAC/AMP as the OS/browser default output. |
-| Why did Sample Rate or Output Channels fall back to another value? | The settings screen shows 96 kHz as the Sample Rate default, but before you save a setting the app may start at the OS or browser default. In the Web version, the browser or device may reject 96 kHz or another unsupported value, so EffeTune uses an available rate instead. Check the effective Sample Rate shown in the app. Output-channel support also depends on the browser and device. |
+| Why did Sample Rate fall back to another value? | The settings screen shows 96 kHz as the Sample Rate default, but before you save a setting the app may start at the OS or browser default. In the Web version, the browser or device may reject 96 kHz or another unsupported value, so EffeTune uses an available rate instead. Check the effective Sample Rate shown in the app. |
 | Why did the sample-rate and channel indicator turn red? | EffeTune detected that enabled effect processing could not finish in real time. The red warning disappears about 10 seconds after processing recovers. Reduce the number of enabled effects. |
 | Does the web player remember my playlist? | Repeat/shuffle settings are saved, but the selected music files are not restored after reload because browsers do not keep normal file selections. |
 | Does mobile playback continue when the screen turns off? | Not reliably on all browsers, especially iOS. EffeTune uses Wake Lock where available, but background playback is browser-dependent. |

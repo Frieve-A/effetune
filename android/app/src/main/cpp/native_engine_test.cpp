@@ -96,6 +96,23 @@ void wideOutputTests() {
   check(engine.writePcm(input.data(), frames, engine.beginSource()) == frames, "Queue six-channel PCM");
   engine.onAudioReady(nullptr, output.data(), frames);
   check(input == output, "Each output channel retains its samples across short callback slices");
+
+  for (const int width : {6, 8, 10, 12, 14, 16}) {
+    NativeEngine stereoOutput(48000, 64, width);
+    check(stereoOutput.setOutput(0, 0, 2) == 0, "Set stereo output with a wider pipeline");
+    std::vector<float> wideInput(frames * width);
+    for (int i = 0; i < frames * width; ++i)
+      wideInput[i] = static_cast<float>(i + 1) / 4096;
+    std::array<float, frames * 2> stereo{};
+    stereoOutput.setPlaying(true);
+    check(stereoOutput.writePcm(wideInput.data(), frames, stereoOutput.beginSource()) == frames,
+          "Queue wider PCM for the stereo output");
+    stereoOutput.onAudioReady(nullptr, stereo.data(), frames);
+    for (int frame = 0; frame < frames; ++frame)
+      for (int channel = 0; channel < 2; ++channel)
+        check(stereo[frame * 2 + channel] == wideInput[frame * width + channel],
+              "Only the first two channels reach the stereo output");
+  }
 }
 
 void outputErrorTests() {

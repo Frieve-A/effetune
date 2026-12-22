@@ -6,6 +6,12 @@ lang: en
 
 # Version History
 
+### Version 2.24.0 (Dec 25, 2026)
+- Added F0 Saturation, Harmonic EQ, Pitch Correction and Tuning Meter effects
+- Added multichannel surround layouts to Speaker Virtualizer
+- Expanded multichannel processing to stereo output devices
+- Various minor improvements
+
 ### Version 2.23.0 (Dec 18, 2026)
 - Added Mode Swap, Room Tuning Reverb, Speaker Virtualizer and Swing effects
 - Added Live Staff to the Visualizer

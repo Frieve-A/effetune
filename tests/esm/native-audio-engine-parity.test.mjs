@@ -112,6 +112,52 @@ for (const name of Object.values(executableNames(process.platform, process.arch)
       });
     });
 
+    await context.test('Harmonic EQ updates H2 and isolates consecutive tracks after upstream latency', async () => {
+      const sampleRate = 96000, channels = 2;
+      const plugins = [1, 2].map(id => ({ id, type: 'HarmonicEQPlugin', channel: null }));
+      const tolerance = await pipelineTolerance(plugins);
+      const latency = 9726;
+      const frames = 32768;
+      // The first (flat) instance delays the change of track to an exact quantum boundary.
+      const tail = 2;
+      const start = tail + 2 * latency;
+      const input = new Float32Array(frames * channels);
+      for (let i = 0; i < frames; ++i) {
+        const phase = 2 * Math.PI * 281.25 * i / sampleRate;
+        for (let h = 1; h <= 16; ++h) input[(h === 2 ? 0 : frames) + i] += 0.2 * Math.sin(h * phase) / h;
+      }
+      const render = sign => withNativeWorkletParity(executable, { plugins, sampleRate, channels }, async harness => {
+        await harness.streamBoundary(frames + tail);
+        const first = input.map(sample => sample * sign);
+        const dry = await harness.render(first);
+        assertParity(dry, tolerance, channels);
+        assert.ok(dry.actual.subarray(0, 2 * latency).every(sample => Math.abs(sample) < 1e-6));
+        assert.ok(dry.actual.subarray(2 * latency, frames).every((sample, i) => Math.abs(sample - first[i]) < 1e-6));
+        await harness.update({ ...plugins[1], parameters: { g1: 18 } });
+        const next = input.slice();
+        for (const offset of [0, frames]) next.set(first.subarray(offset, offset + tail), offset);
+        const result = await harness.render(next);
+        assertParity(result, tolerance, channels);
+        assert.ok(result.actual.subarray(start - 128, start).some(sample => Math.abs(sample) > 0.05));
+        assert.ok(result.actual.subarray(start, start + 128).every((sample, i) =>
+          Math.abs(sample - next[tail + i]) < 1e-6), 'the new track begins dry while the first clean window fills');
+        // The left contains H2 alone. Its harmonic context comes from the right.
+        const steady = result.actual.subarray(frames - 4096, frames);
+        const amplitude = Math.sqrt(2 * steady.reduce((sum, sample) => sum + sample * sample, 0) / steady.length);
+        const gainDb = 20 * Math.log10(amplitude / 0.1);
+        assert.ok(Math.abs(gainDb - 18) < 0.1, `H2 gain after +18 dB: ${gainDb} dB`);
+        return result;
+      });
+      const positive = await render(1), negative = await render(-1);
+      for (const host of ['actual', 'expected']) {
+        for (const offset of [0, frames]) {
+          const second = positive[host].subarray(offset + start, offset + frames);
+          assert.ok(second.every((value, i) => Math.abs(value - negative[host][offset + start + i]) < 1e-6),
+            `${host} second track retained the previous analysis`);
+        }
+      }
+    });
+
     await context.test('FIR banks fade to dry and exchange on the same quantum as the worklet', async group => {
       for (const config of firReplacementCases()) {
         await group.test(config.type, async () => {

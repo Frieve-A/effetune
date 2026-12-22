@@ -1,0 +1,51 @@
+{
+  "formatVersion": 1,
+  "type": "F0SaturationPlugin",
+  "id": "drive-bias-and-mix-update-48k",
+  "stimulus": "sin1k",
+  "sampleRate": 48000,
+  "channels": 2,
+  "frameCount": 48000,
+  "blockSize": 32,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 1,
+  "seed": "0xeffe7a5f",
+  "params": {
+    "dr": 1,
+    "bs": 0,
+    "mx": 100
+  },
+  "events": [
+    {
+      "frame": 7201,
+      "params": {
+        "dr": 4,
+        "bs": 0.1
+      }
+    },
+    {
+      "frame": 14401,
+      "params": {
+        "dr": 64,
+        "bs": -0.3
+      }
+    },
+    {
+      "frame": 24001,
+      "params": {
+        "mx": 0
+      }
+    }
+  ],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:42aa8b2f01aa94191debdb66091d3e2583365484a6fc50563c4f64022320523d",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type F0SaturationPlugin --promote-production-native",
+  "outputFloats": 96000,
+  "byteLength": 384000,
+  "binary": "case-002.f32"
+}

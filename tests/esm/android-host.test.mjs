@@ -1279,7 +1279,7 @@ test('Android native parameters include values added for the DSP payload', () =>
     }
     const record = prepareAndroidPipeline([new NoteSpectrogramPlugin()]).plugins[0];
     assert.equal(record.parameters.te, 1);
-    assert.deepEqual(record.parameterValues, [21, 108, 1, 0]);
+    assert.deepEqual(record.parameterValues, [21, 108, 1, 0, 0, 0]);
 });
 
 test('Android native parameters leave held keyboard preview state to the Service', () => {

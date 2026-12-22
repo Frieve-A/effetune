@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <optional>
 namespace effetune::audio {
 namespace {
 using Object = JsonValue::Object;
@@ -36,7 +37,7 @@ void handleOutputControl(DeviceHost &host, Session &branch, const Frame &frame) 
     };
     auto nodes = std::make_shared<Reservations>();
     unsigned replace = 0;
-    const auto add = [&](const char *key, unsigned kind) {
+    const auto add = [&](const char *key, unsigned kind, bool pipeline = false) {
       const auto *value = m.Find(key);
       if (!value)
         return;
@@ -47,10 +48,13 @@ void handleOutputControl(DeviceHost &host, Session &branch, const Frame &frame) 
       if (!frameNumber || !std::isfinite(*frameNumber) || *frameNumber < 0 ||
           *frameNumber > 9007199254740991.)
         throw std::runtime_error("invalid stream boundary");
-      nodes->incoming.push_back({static_cast<std::uint64_t>(std::round(*frameNumber)), kind});
+      const auto number = static_cast<std::uint64_t>(std::round(*frameNumber));
+      nodes->incoming.push_back({number, kind, pipeline ? std::optional(number) : std::nullopt});
     };
     add("frame", 1);
     add("endFrame", 2);
+    add("harmonyFrame", 4);
+    add("harmonyPipelineFrame", 4, true);
     if (!host.submit([&branch, nodes, replace](Session &) {
           branch.reserveBoundaries(replace, nodes->incoming, nodes->reclaimed);
         }))

@@ -233,6 +233,19 @@ test('Room Tuning creates a room model, compares layouts and exports the complet
         await page.reload();
         await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('Ready'));
         await activeTab(page,layoutTab).waitFor();
+        const graphField=key=>page.locator('#graph-controls').getByLabel(labels[key],{exact:true});
+        await graphField('source').selectOption('R');
+        await graphField('compare').selectOption('byChannel');
+        assert.equal(await graphField('source').count(),0);
+        for(const layout of ['current','plan']){
+            await graphField('graphLayout').selectOption(layout);
+            for(const channel of ['L','R']){
+                await legend.getByText(labels[layout]+' · '+labels[channel],{exact:true}).waitFor();
+            }
+        }
+        await graphField('compare').selectOption('byLayout');
+        assert.equal(await graphField('source').inputValue(),'R');
+        await legend.getByText(labels.plan,{exact:true}).waitFor();
         await page.evaluate(async()=>{
             const {RoomEngine}=await import('./engine.js'),actions=RoomEngine.prototype.actions;
             RoomEngine.prototype.actions=async function(...args){

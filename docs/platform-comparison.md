@@ -54,7 +54,7 @@ features:
   share-folders: Share music folders on the network
   subsonic: Play music from a Subsonic server
 notes:
-  multichannel: Available output channels depend on the selected device, including on Android and iOS. The browser also determines which channels are available in the web app and with the Standard driver on desktop or iOS. If Linux Standard reports too few, it can use an alternative output path for 3–8 channels. The extension is stereo. The DSP Library processes multichannel buffers supplied by the host application, which handles audio output.
+  multichannel: Set Output Channels to use up to 16 processing channels, even with a stereo device. The device receives only as many channels as it supports, starting with channel 1. In the web app and with the Standard driver on desktop or iOS, physical output generally follows the channels recognized by the browser. On Linux, Standard can use an alternative output path of up to eight channels when a wider PulseAudio output is confirmed. Browsers with audio-element-only device selection send a stereo signal to explicitly selected outputs. The extension is stereo. The DSP Library processes multichannel buffers supplied by the host application, which handles audio output.
   local-files: In the web app, folder access depends on the browser. You may need to select your folder again when you reopen the app. On iOS, choose the music folder in Files to give EffeTune access.
   system-audio: Choose an EffeTune output device other than the Windows default output.
   app-audio: On macOS 15 or later, use Core Audio and select the same stereo output device as the source app.
@@ -75,10 +75,10 @@ effect_notes:
   measurement: Import the measurement in the extension. With the DSP Library, provide the prepared correction data.
   distortion: Import a compatible speaker distortion measurement to use Distortion Correction in the extension.
   just-intonation: Use a processing rate of 48 or 96 kHz. In the app, choose the default Stereo routing (also works with mono output) or a stereo pair. All and individual channel selections bypass the effect. In the DSP Library, use mono or stereo audio, or select a stereo pair on a multichannel bus.
-  mode-swap: Use mono audio or a stereo pair at 44.1, 48, 88.2, 96, 176.4, 192, 352.8, or 384 kHz.
+  mono-stereo-8-rates: Use mono audio or a stereo pair at 44.1, 48, 88.2, 96, 176.4, 192, 352.8, or 384 kHz.
   swing: Use a processing rate of 44.1, 48, 88.2, 96, 176.4, or 192 kHz.
   room-tuning-reverb: Use a stereo pair. The extension can play saved reverb but cannot generate it. Restore a backup containing the preset and its impulse response (IR).
-  speaker-virtualizer: Use a stereo pair at 44.1, 48, 88.2, 96, 176.4, or 192 kHz.
+  speaker-virtualizer: Use a stereo pair or select a surround layout with enough processing channels at 44.1, 48, 88.2, 96, 176.4 or 192 kHz. The browser extension supports only layout 2.0.
   bass-extender: Use a processing sample rate of 44.1, 48, 88.2, 96, 176.4, or 192 kHz. In the app, choose the default Stereo routing (also works with mono output) or a stereo pair. In the DSP Library, supply one or two input channels.
   soundfont-note: The extension cannot apply a preset with a selected instrument bank or stream the samples needed for normal SF2/SF3 playback.
   hosted-au: The iOS app hosts mono and stereo AUv3 effects and instruments.

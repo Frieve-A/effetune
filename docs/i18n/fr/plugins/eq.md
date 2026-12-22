@@ -28,6 +28,7 @@ Sur mobile, 5Band PEQ, 5Band FIR PEQ, Group Delay PEQ, Target Adjust de Headphon
 - [Earphone Cable Sim](#earphone-cable-sim) - Vérifie à quel point les variations de réponse en fréquence des câbles d'écouteurs ordinaires restent généralement faibles
 - [Group Delay EQ](#group-delay-eq) - Règle le retard de chaque bande de fréquence sans modifier le timbre
 - [Group Delay PEQ](#group-delay-peq) - Contrôle paramétrique à cinq bandes du retard par fréquence sans modifier le timbre
+- [Harmonic EQ](#harmonic-eq) - Ajuste la fondamentale et les harmoniques présentes dans le signal selon leur rang
 - [Headphone EQ](#headphone-eq) - Correction FIR qui rapproche la réponse de votre casque d'une courbe cible à partir de sa mesure
 - [Hi Pass Filter](#hi-pass-filter) - Éliminez avec précision les basses fréquences indésirables
 - [Lo Pass Filter](#lo-pass-filter) - Éliminez avec précision les hautes fréquences indésirables
@@ -502,6 +503,29 @@ La latence totale vaut le réglage Latency plus la moitié des Taps. Elle ne cha
 - Les marqueurs numérotés correspondent aux cinq bandes. Faites-les glisser horizontalement pour modifier Freq et verticalement pour modifier Delay. Le marqueur se pose sur la courbe uniquement avec Peak : un shelf passe par la moitié de Delay à Freq, et Filter GD atteint sa valeur extrême en dessous de Freq : juste en dessous à Q élevé, et de plus en plus bas à mesure que Q diminue, jusqu'à ce qu'à un Q d'environ 0,577 ou moins la valeur extrême se situe à l'extrémité grave du graphique.
 - La ligne d'état indique la latence totale en samples et en millisecondes, ainsi que l'ondulation d'amplitude du filtre. L'ondulation mesure l'écart entre la réponse en amplitude réalisée et l'objectif de conception plat : plus la valeur est faible, plus elle est proche de l'objectif, et 0,3 dB est le seuil d'avertissement de précision.
 - Survolez le graphique, ou touchez-le et faites glisser, pour lire les valeurs à cet endroit.
+
+## Harmonic EQ
+
+Harmonic EQ ajuste l'équilibre entre la fréquence fondamentale et les harmoniques déjà présentes dans la musique. La deuxième harmonique a une fréquence double de celle de la fondamentale, et la troisième une fréquence triple. L'effet déduit le rang des harmoniques du spectre au fil des changements de hauteur. Vous pouvez ainsi modeler le timbre des voix et des instruments avec les mêmes réglages d'une note à l'autre. Les réglages s'appliquent aussi aux notes simultanées et aux deux canaux d'une paire stéréo.
+
+Lorsque les fréquences de plusieurs notes se superposent ou que l'enregistrement contient du bruit, de la réverbération ou des spectres complexes, le rang des harmoniques peut être difficile à déterminer. Certaines composantes peuvent être moins modifiées que prévu et d'autres peuvent être affectées involontairement.
+
+### Guide d'amélioration du son
+
+- Réglez H2 sur +2 dB et écoutez une voix ou un instrument acoustique pour apprécier l'effet du renforcement de la deuxième harmonique. Comparez avec les réglages initiaux.
+- Essayez de régler H8 à H16 sur -2 dB pour adoucir l'équilibre des harmoniques supérieures. Modifiez quelques rangs à la fois et écoutez différents morceaux.
+- Des réglages de gain importants peuvent également accentuer des modifications involontaires d'autres composantes. Commencez par de faibles corrections et augmentez-les progressivement.
+- Un renforcement important peut faire nettement monter les crêtes du signal. Réduisez le niveau en amont de l'effet pour conserver une marge suffisante et vérifiez les crêtes en sortie pour éviter l'écrêtage.
+
+### Paramètres
+
+- **H1 Fundamental (dB)** - Ajuste la fondamentale estimée de chaque note entre -18 et +18 dB. Augmentez cette valeur pour renforcer la fondamentale ou diminuez-la pour l'atténuer par rapport aux harmoniques supérieures.
+- **H2 (dB)–H16 (dB)** - Ajuste indépendamment les harmoniques de fréquence égale à 2 à 16 fois la fondamentale, entre -18 et +18 dB. Une valeur positive renforce l'harmonique, une valeur négative l'atténue. La valeur 0 dB ne demande aucun ajustement de ce rang.
+- **Reset All to 0 dB** - Ramène les seize gains à 0 dB.
+
+L'effet fonctionne aux fréquences d'échantillonnage de traitement de 44,1, 48, 88,2, 96, 176,4, 192, 352,8 et 384 kHz. Sélectionnez Stereo pour un signal mono ou stéréo, ou une paire stéréo pour un signal multicanal. WASM est nécessaire dans la version web et avec le mode de lecture Standard. Le DSP natif est également pris en charge. Si les conditions requises ne sont pas remplies, l'effet est contourné.
+
+Lorsque l'effet est activé, même si tous les gains sont à 0 dB, la latence est d'environ 100 ms à 48 kHz et de 109 ms à 44,1 kHz. Le traitement d'un fichier se termine normalement à la durée du signal d'entrée. Pour conserver la fin du morceau, ajoutez à l'entrée un silence d'au moins la durée totale de la latence de votre chaîne d'effets.
 
 ## Headphone EQ
 

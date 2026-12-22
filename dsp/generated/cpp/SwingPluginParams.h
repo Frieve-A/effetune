@@ -10,10 +10,11 @@ struct SwingPluginParams {
   float quarterNote;
   float eighthNote;
   float sixteenthNote;
-  static constexpr std::uint32_t kHash = 0x378f6edau;
-  static constexpr std::uint32_t kFloatCount = 3u;
+  float phase;
+  static constexpr std::uint32_t kHash = 0x115074b9u;
+  static constexpr std::uint32_t kFloatCount = 4u;
 };
-static_assert(3u == 0u || sizeof(SwingPluginParams) == sizeof(float) * 3u);
+static_assert(4u == 0u || sizeof(SwingPluginParams) == sizeof(float) * 4u);
 
 } // namespace effetune::generated
 

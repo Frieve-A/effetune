@@ -49,7 +49,7 @@ export function packed(plugin, rate, channels, kernels) {
   const packer = DSP_PARAM_PACKERS.get(type);
   const compatible = packer && (!Array.isArray(kernels) ||
     kernels.some(kernel => kernel.name === type && kernel.hash === packer.hash));
-  const reason = getPluginExecutionUnsupportedReason(capabilities, {sampleRate:rate,
+  const reason = getPluginExecutionUnsupportedReason(capabilities, {sampleRate:rate,channelCount:channels,
     channelMode:getPluginExecutionChannelMode(channel,channels)}) ||
     (!compatible ? 'nativeUnavailable' : null);
   const floats = packer && !reason ? plugin.wasmParams ?? packer.pack(parameters) : new Float32Array(0);
@@ -219,6 +219,11 @@ export class EnginePort extends EventTarget {
     if (message.type === 'resetProcessingState' && !this.branch) m.flushFeed();
     if (message.type === 'pluginHostSetState' || message.type === 'pluginHostReset') this.pluginHostSent.set(message.id,message.rev);
     const { payload, ...wire } = message;
+    if (wire.type === 'streamBoundary' && wire.direct === true && Number.isFinite(wire.harmonyFrame)) {
+      wire.harmonyPipelineFrame = m.toEngineFrame(wire.harmonyFrame);
+      delete wire.harmonyFrame;
+      delete wire.direct;
+    }
     if (payload instanceof ArrayBuffer) wire.attachment = payload;
     else if (ArrayBuffer.isView(payload)) wire.attachment = payload.buffer.slice(payload.byteOffset,payload.byteOffset+payload.byteLength);
     else if (payload !== undefined) wire.payload = payload;

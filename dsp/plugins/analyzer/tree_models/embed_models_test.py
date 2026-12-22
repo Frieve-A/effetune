@@ -8,17 +8,101 @@ import tempfile
 import unittest
 
 from compact_model import compact_model
-from embed_models import embed_model, read_model, unpack_array
+from embed_models import DENSE_ALIGNMENT, embed_model, read_model, symbol, unpack_array
 
 
 class ModelEmbeddingTest(unittest.TestCase):
     def test_production_models(self):
         for folder, names in (
                 ("rhythm_analyzer", ("rhythm_d_low", "rhythm_d_mid",
-                                     "rhythm_d_high")),):
+                                     "rhythm_d_high", "tc_tcn_weights", "beat_calibration",
+                                     "drum_weights")),
+                ("note_spectrogram", ("harmnet_weights", "timbre_weights", "chord_key_weights",
+                                      "pedal_trajectory_weights", "pitch_display_weights"))):
             for name in names:
                 with self.subTest(model=name):
-                    read_model(Path(__file__).parent.parent / folder / (name + ".json"))
+                    path = Path(__file__).parent.parent / folder / (name + ".json")
+                    _, manifest, arrays, data = read_model(path)
+                    if manifest.get("layout") == "dense":
+                        self.assert_dense_embedding(path, arrays, data)
+
+    def assert_dense_embedding(self, path, arrays, data):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            name = path.stem
+            for target in ("coff-x64", "coff-arm64", "elf", "macho", "wasm"):
+                out = root / target
+                embed_model(path, out, target)
+                header = (out / f"{name}.generated.h").read_text()
+                self.assertEqual(header.count(f"alignas({DENSE_ALIGNMENT})"), len(arrays))
+                if target.startswith("coff"):
+                    obj = (out / f"{name}.obj").read_bytes()
+                    _, section_count, _, symbols, count, _, _ = struct.unpack_from("<HHIIIHH", obj)
+                    self.assertEqual(section_count, 1)
+                    self.assertEqual(count, len(arrays))
+                    _, _, _, section_size, raw_data, _, _, _, _, flags = struct.unpack_from("<8sIIIIIIHHI", obj, 20)
+                    self.assertEqual(flags & 0x00f00000, DENSE_ALIGNMENT.bit_length() << 20)
+                    previous_end = 0
+                    strings = symbols + count * 18
+                    for i, (suffix, _, _, offset, size) in enumerate(arrays):
+                        _, name_offset, position, section, _, _, _ = struct.unpack_from("<IIIhHBB", obj, symbols + 18 * i)
+                        label = obj[strings + name_offset:].split(b"\0", 1)[0].decode("ascii")
+                        self.assertEqual(label, symbol(name, suffix))
+                        self.assertEqual(section, 1)
+                        self.assertEqual(position % DENSE_ALIGNMENT, 0)
+                        self.assertLessEqual(position + size, section_size)
+                        self.assertEqual(obj[raw_data + previous_end:raw_data + position], b"\0" * (position - previous_end))
+                        self.assertEqual(obj[raw_data + position:raw_data + position + size], data[offset:offset + size])
+                        previous_end = position + size
+                else:
+                    assembly = (out / f"{name}.S").read_text()
+                    self.assertEqual(assembly.count(f".p2align {DENSE_ALIGNMENT.bit_length()-1}\n"), len(arrays))
+                    for suffix, _, _, offset, size in arrays:
+                        label = ("_" if target == "macho" else "") + symbol(name, suffix)
+                        self.assertIn(f".globl {label}\n.p2align {DENSE_ALIGNMENT.bit_length()-1}\n{label}:\n", assembly)
+                        self.assertIn(f', {offset}, {size}\n', assembly)
+
+    def test_dense_mixed_precision_preserves_binary_and_alignment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            path = root / "test_dense.json"
+            data = struct.pack("<f4x4d", -0.0, 0.25, -1.0, 0.5, 1.0)
+            manifest = {"formatVersion": 1, "layout": "dense", "sha256": hashlib.sha256(data).hexdigest(),
+                        "arrays": [{"name": "projection", "type": "float", "shape": [1], "container": "stdArray"},
+                                   {"name": "local_key::profile", "type": "double", "shape": [2, 2], "container": "array"}]}
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            path.with_suffix(".bin").write_bytes(data)
+            _, _, arrays, checked = read_model(path)
+            self.assertEqual([array[3:] for array in arrays], [(0, 4), (8, 32)])
+            self.assertEqual(checked, data)
+            self.assert_dense_embedding(path, arrays, data)
+
+    def test_invalid_dense_data_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary).resolve() / "test_dense.json"
+            data = struct.pack("<f", 0.5)
+            manifest = {"formatVersion": 1, "layout": "dense",
+                        "arrays": [{"name": "weights", "type": "float", "shape": [1], "container": "array"}]}
+            for value, hash_data, message in ((data[:-1], data, "byte count"),
+                                              (data, data + b"x", "SHA-256"),
+                                              (struct.pack("<f", float("inf")), struct.pack("<f", float("inf")), "non-finite")):
+                manifest["sha256"] = hashlib.sha256(hash_data).hexdigest()
+                path.write_text(json.dumps(manifest), encoding="utf-8")
+                path.with_suffix(".bin").write_bytes(value)
+                with self.assertRaisesRegex(ValueError, message):
+                    embed_model(path, path.parent / "generated", "coff-x64")
+                self.assertFalse((path.parent / "generated").exists())
+
+    def test_nonfinite_binary16_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary).resolve() / "test_dense.json"
+            data = struct.pack("<e", float("nan"))
+            manifest = {"formatVersion": 1, "layout": "dense", "sha256": hashlib.sha256(data).hexdigest(),
+                        "arrays": [{"name": "weights", "type": "binary16", "shape": [1], "container": "array"}]}
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            path.with_suffix(".bin").write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "non-finite"):
+                read_model(path)
 
     def test_invalid_data_is_rejected_before_outputs_are_created(self):
         with tempfile.TemporaryDirectory() as temporary:

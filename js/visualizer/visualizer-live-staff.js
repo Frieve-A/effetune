@@ -1,3 +1,5 @@
+import { TelemetryFrameType } from '../audio/telemetry-hub.js';
+
 // Staff steps count letters from middle C. Two steps make one line spacing.
 const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const FLATS = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -88,7 +90,7 @@ export class LiveStaffDisplay {
         this.lastIndex = null;
         this.signature = null;
         this.keyIndex = null;
-        this.chords = [];
+        this.clearChords();
         this.key = null;
         this.levelReference = -Infinity;
         this.levelReferenceHold = 0;
@@ -108,7 +110,7 @@ export class LiveStaffDisplay {
 
     setParameters(changed) {
         if (changed.spelling !== undefined) this.signature = null;
-        if (changed.chordLane !== undefined) this.chords = [];
+        if (changed.chordLane !== undefined) this.clearChords();
         this.params = { ...this.params, ...changed };
         this.mn = this.params.mn;
         this.mx = this.params.mx;
@@ -119,13 +121,32 @@ export class LiveStaffDisplay {
         }
     }
 
+    clearChords() {
+        this.chordHistory = null;
+        this.chords = [];
+        this.chordBase = 0;
+        this.chordDrawnRuns = null;
+        this.chordHistoryFades = null;
+        this.chordRevisedColumns = new Set();
+    }
+
     handleMidiSnapshot(snapshot) {
-        if (this.midiSnapshot && snapshot.position < this.midiSnapshot.position) this.chords = [];
+        if (this.midiSnapshot && snapshot.position < this.midiSnapshot.position) this.clearChords();
         this.midiSnapshot = snapshot;
     }
 
     handleTelemetry(frame) {
         const Note = window.NoteSpectrogramPlugin;
+        if (frame.frameType === TelemetryFrameType.TAP_NOTE_REVISION) {
+            if (this.midiSnapshot) return;
+            const record = this.pending.at(-2);
+            const levels = Note.oneHopLevels(frame, this.source, this.generation, this.lastIndex, record);
+            if (levels) {
+                record.levels = levels;
+                record.peaks = peaks(levels, record.volumes, this.params.th);
+            }
+            return;
+        }
         if (frame.frameType === 32) {
             const chord = Note.prototype.parseChordKeyTelemetryFrame(frame);
             if (chord && frame.source === this.source && chord.generation === this.generation &&
@@ -134,14 +155,33 @@ export class LiveStaffDisplay {
                 this.key = chord.localKey;
                 if (this.params.chordLane && chord.confirmed) {
                     const offset = this.midiSnapshot ? 0 : (chord.frameIndex - this.lastIndex) | 0;
-                    const time = (this.midiSnapshot?.position ?? this.latestFrameTimeSeconds) +
-                        (offset - Note.chordConfirmedLag) * chord.hopSeconds;
-                    const name = chord.confirmed.name;
-                    const last = this.chords.at(-1);
-                    if (!last || name !== last.name) {
-                        this.chords.push({ name, text: Note.chordName(name, chord.localKey), time });
+                    const time = this.midiSnapshot?.position ?? this.latestFrameTimeSeconds + offset * chord.hopSeconds;
+                    const history = this.chordHistory ??= new Note.ChordHistory();
+                    history.push(chord);
+                    const frames = this.chords;
+                    const last = frames.at(-1);
+                    if (last && time === last.time) {
+                        frames.pop();
+                        if (last.name !== chord.immediate.name) this.chordRevisedColumns.add(this.chordBase + frames.length);
+                    } else if (last && ((chord.frameIndex - last.frameIndex) >>> 0) !== 1) {
+                        frames.push({ time: last.time + chord.hopSeconds, name: null });
                     }
-                    while (this.chords.length > 1 && this.chords[1].time < time - HISTORY_SECONDS) this.chords.shift();
+                    frames.push({ time, frameIndex: chord.frameIndex, name: chord.immediate.name });
+                    for (let i = frames.length - 2; i >= 0; i--) {
+                        const frame = frames[i];
+                        if (frame.name === null) break;
+                        const age = (chord.frameIndex - frame.frameIndex) >>> 0;
+                        if (age >= history.revisionLength) break;
+                        const name = history.nameAt(age, frame.name);
+                        if (name !== frame.name) {
+                            this.chordRevisedColumns.add(this.chordBase + i);
+                            frame.name = name;
+                        }
+                    }
+                    while (frames.length > 1 && frames[1].time < time - HISTORY_SECONDS) {
+                        frames.shift();
+                        this.chordRevisedColumns.delete(this.chordBase++);
+                    }
                 }
             }
             return;
@@ -334,7 +374,8 @@ export class LiveStaffDisplay {
             ctx.save();
             if (placed.length && !this.displayOptions.separateAnnotations) ctx.globalCompositeOperation = 'destination-over';
             ctx.fillStyle = ctx.strokeStyle = theme.get('text-primary');
-            if (laneHeight) drawChords(ctx, this.chords, now, speed, left, right, width, laneHeight);
+            if (laneHeight) drawChords(ctx, this, ms, now, speed, left, right, width, laneHeight,
+                this.displayOptions.orientChordText);
             ctx.lineWidth = Math.max(.75, unit * .048);
             for (const treble of [true, false]) {
                 if (!grand && treble !== (staff === 'treble')) continue;
@@ -422,29 +463,63 @@ export class LiveStaffDisplay {
 
 // Follow the onset, keeping the current chord readable through long holds.
 // Newer labels take priority when changes are too close for both names.
-function drawChords(ctx, chords, now, speed, left, right, width, height) {
+function drawChords(ctx, display, ms, now, speed, left, right, width, height, orient) {
+    const { chords, key, chordBase } = display;
     ctx.save();
     ctx.font = `600 ${height * .62}px sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     const gap = height * .2;
-    let limit = width - gap;
-    for (let i = chords.length - 1; i >= 0; i--) {
-        const { time, text } = chords[i];
-        if (time > now) continue;
-        const onset = right + (time - now) * speed;
-        if (!text) {
-            if (onset <= left) break;
-            continue;
+    const Note = window.NoteSpectrogramPlugin;
+    const label = name => {
+        const text = Note.chordName(name, key);
+        return { text, size: Math.min(ctx.measureText(text).width, width - left - gap) };
+    };
+    const spans = [];
+    let count = chords.length;
+    while (count && chords[count - 1].time > now) count--;
+    let first = 0;
+    while (first + 1 < count && chords[first + 1].time <= now + (left - right) / speed) first++;
+    for (let begin = first; begin < count;) {
+        const { name } = chords[begin];
+        let end = begin + 1;
+        while (end < count && chords[end].name === name) end++;
+        if (name) {
+            const { text, size } = label(name);
+            const duration = (end === count ? now : chords[end].time) - chords[begin].time;
+            spans.push({ name, begin, end, text, size, fits: duration * speed >= size + gap, live: end === count });
         }
-        const size = Math.min(ctx.measureText(text).width, width - left - gap);
-        const x = Math.max(left, Math.min(onset, width - gap - size));
+        begin = end;
+    }
+    const runs = Note.ChordHistory.resolve(spans, i => chords[i].name);
+    const position = (begin, size) => Math.max(left, Math.min(
+        right + (chords[begin].time - now) * speed, width - gap - size));
+    const paint = (text, x, size, opacity) => {
+        ctx.save();
+        ctx.globalAlpha *= opacity;
+        if (orient) orient(ctx, x, height / 2);
+        ctx.fillText(text, x, height / 2, size);
+        ctx.restore();
+    };
+    Note.ChordHistory.fadeRevisions(display, runs, chordBase, count, ms, (name, begin, end, alpha) => {
+        const { text, size } = label(name);
+        paint(text, position(begin, size), size, alpha);
+    });
+    const drawn = [];
+    let limit = width - gap;
+    for (let i = runs.length - 1; i >= 0; i--) {
+        const { begin, end, name, text, size } = runs[i];
+        const x = position(begin, size);
         if (x <= limit - size) {
-            ctx.fillText(text, x, height / 2, size);
+            const opacity = x === left && limit < width - gap
+                ? clamp((limit - x - size) / (.15 * speed)) : 1;
+            paint(text, x, size, opacity);
+            drawn.push({ begin: chordBase + begin, end: chordBase + end, name, opacity });
             limit = x - gap;
         }
-        if (onset <= left) break;
+        if (x <= left) break;
     }
+    display.chordDrawnRuns = drawn;
     ctx.restore();
 }
 

@@ -470,8 +470,8 @@ test('Audio Configuration switches drivers, renders the player feed and carries 
     };
     assert.deepEqual(await recover({deviceRate:44100},2,44100),
       {persistedContext:true,ready:0,rate:48000,tap:2,endpoint:2});
-    assert.deepEqual(await recover({outputChannels:1},1,44100,true),
-      {persistedContext:true,ready:1,rate:48000,tap:1,endpoint:1});
+    assert.deepEqual(await recover({outputChannels:1},2,44100,true),
+      {persistedContext:true,ready:1,rate:48000,tap:2,endpoint:2});
     await waitForVisualizerFrames({replacedTap:afterPreset.tapId});
     await page.evaluate(() => window.stopFixtureVisualizer());
     await page.locator('#effectPipelineButton').click();
@@ -632,7 +632,7 @@ test('Audio Configuration switches drivers, renders the player feed and carries 
     await page.waitForFunction(() => !window.audioManager._parallelActive && window.audioManager.currentPipeline === 'A');
     await waitForPlaybackPeak(initialGain);
 
-    await recover({unavailableOutputId:'null-out'},1,44100);
+    await recover({unavailableOutputId:'null-out'},2,44100);
     await page.waitForFunction(() => window.audioManager.ioManager.currentOutputDeviceId === 'default' &&
       window.audioPreferences.outputDeviceId === 'null-out');
     assert.equal(await page.evaluate(() => window.audioManager.session.inputChannels),0);

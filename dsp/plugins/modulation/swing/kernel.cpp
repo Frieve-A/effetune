@@ -1,6 +1,7 @@
 #include "effetune/kernel.h"
 #include "SwingPluginParams.h"
 #include "audio.h"
+#include "binary_io.h"
 #include "tracker.h"
 
 #include <algorithm>
@@ -46,6 +47,16 @@ public:
     tracker_.reset();
   }
 
+  void writeTelemetry(TelemetryWriter &writer) noexcept override {
+    if (!ready_)
+      return;
+    std::uint8_t payload[12];
+    binary_io::writeU32(payload, static_cast<std::uint32_t>(limits_.sampleRate));
+    binary_io::writeU32(payload + 4, latencySamples());
+    binary_io::writeF32(payload + 8, tracker_.correctionPercent(renderer_.outputPosition()));
+    (void)writer.write(37u, 1u, payload, sizeof(payload));
+  }
+
   void process(float *audio, std::uint32_t channels, std::uint32_t frames,
                const ProcessInfo &info) noexcept override {
     if (!ready_ || !audio || !channels || channels > limits_.maxChannels || !frames ||
@@ -54,9 +65,12 @@ public:
     if (channels_ && channels_ != channels)
       reset();
     channels_ = channels;
-    swing::Amounts amounts{params_.quarterNote, params_.eighthNote, params_.sixteenthNote};
-    for (float &value : amounts)
-      value = std::isfinite(value) ? std::clamp(value, -12.5f, 12.5f) : 0.f;
+    const auto bounded = [](float value, float limit) {
+      return std::isfinite(value) ? std::clamp(value, -limit, limit) : 0.f;
+    };
+    const swing::Amounts amounts{
+        bounded(params_.quarterNote, 12.5f), bounded(params_.eighthNote, 12.5f),
+        bounded(params_.sixteenthNote, 12.5f), bounded(params_.phase, 50.f)};
     tracker_.beginBlock(info.rhythmAnalysis, info.timeSeconds, frames, channels);
     renderer_.process(audio, channels, frames, amounts, tracker_);
     tracker_.endBlock();

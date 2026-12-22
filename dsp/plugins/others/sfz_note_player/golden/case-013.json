@@ -40,7 +40,7 @@
     "policy": "per-sample"
   },
   "referenceEngine": "production-native-promoted-v1",
-  "referenceHash": "sha256:9c0bff3d1beb02082ff52371c818d1dff91a0dda8fa4e24600af00089209b401",
+  "referenceHash": "sha256:23e354ff882dec794864ac4c77aaef4590273e933d0db935fa1891d744e4b969",
   "generationCommand": "node tools/dsp-parity/generate.mjs --type SFZNotePlayerPlugin --promote-production-native",
   "outputFloats": 48000,
   "byteLength": 192000,

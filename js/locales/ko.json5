@@ -1411,6 +1411,8 @@
   "visualizer.param.arrowAspect": "화살촉 길이·너비 비율",
   "visualizer.param.hubSize": "회전축 표시 크기",
   "visualizer.param.showReadout": "수치 표시",
+  "visualizer.param.rf": "기준 A4",
+  "visualizer.param.av": "평균 시간",
   "visualizer.param.showChannel": "채널 제목",
   "visualizer.param.showMode": "모드 제목",
   "visualizer.param.showSigns": "− / + 표시",
@@ -1764,6 +1766,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "파트",
   "visualizer.param.lyricsVerse": "절",

@@ -771,7 +771,7 @@ test('PWA providers preserve shared references and stream through the existing m
   assert.equal(choosePlaybackMode(normalizePlaybackSourceDescriptor(first)).mode, 'media');
   const order = [];
   const element = { set crossOrigin(value) { order.push(['cors', value]); }, set src(value) { order.push(['src', value]); }, removeAttribute: name => order.push(['remove', name]) };
-  const manager = { openHomeCorsElements: new WeakSet() };
+  const manager = { openHomeCorsElements: new WeakSet(), cancelPendingHarmonyMediaSeek() {} };
   AudioContextManager.prototype.setAudioElementSource.call(manager, element, media);
   AudioContextManager.prototype.setAudioElementSource.call(manager, element, 'blob:local-file');
   assert.deepEqual(order, [['cors', 'anonymous'], ['src', media], ['remove', 'crossorigin'], ['src', 'blob:local-file']]);

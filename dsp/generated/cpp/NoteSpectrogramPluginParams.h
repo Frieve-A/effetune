@@ -11,10 +11,12 @@ struct NoteSpectrogramPluginParams {
   float maximumMidi;
   float timbreEnabled;
   float chordKeyEnabled;
-  static constexpr std::uint32_t kHash = 0xb8518943u;
-  static constexpr std::uint32_t kFloatCount = 4u;
+  float pitchDisplay;
+  float highPrecision;
+  static constexpr std::uint32_t kHash = 0x3df3c2adu;
+  static constexpr std::uint32_t kFloatCount = 6u;
 };
-static_assert(4u == 0u || sizeof(NoteSpectrogramPluginParams) == sizeof(float) * 4u);
+static_assert(6u == 0u || sizeof(NoteSpectrogramPluginParams) == sizeof(float) * 6u);
 
 } // namespace effetune::generated
 

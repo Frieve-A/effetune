@@ -23,6 +23,7 @@ export const TelemetryFrameType = Object.freeze({
     TAP_SW_RADIO_SIMULATOR: 18,
     TAP_TUBE_SIMULATOR: 19,
     TAP_PHASE_SELECT_MAP: 20,
+    TAP_NOTE_SPECTROGRAM: 24,
     TAP_TV_AUDIO_SIMULATOR: 25,
     TAP_PITCH_METER: 26,
     TAP_ANALOG_METER: 27,
@@ -32,7 +33,10 @@ export const TelemetryFrameType = Object.freeze({
     TAP_SFZ_SCRIPT_MESSAGE: 33,
     TAP_SFZ_KEYSWITCHES: 34,
     TAP_SOUNDFONT_MIXER: 35,
-    TAP_KEY_STATUS: 36
+    TAP_KEY_STATUS: 36,
+    TAP_SWING: 37,
+    TAP_NOTE_REVISION: 38,
+    TAP_TUNING_METER: 39
 });
 
 function defaultWarning(message) {
@@ -246,7 +250,22 @@ export class TelemetryHub {
             (frame.frameType === TelemetryFrameType.TAP_SPECTRUM ||
                 frame.frameType === TelemetryFrameType.TAP_SPECTROGRAM_COL);
         if (highQuality && sourcePort !== this.port) return;
-        const due = this.resolveDue(frame.tapId, endFrame, frame.tapId, frame, contextFrameOffset);
+        // A one-hop revision has no capture timestamp of its own. Keep it directly
+        // behind the corresponding pitch frame, even if the transport split them.
+        let due;
+        if (frame.frameType === TelemetryFrameType.TAP_NOTE_REVISION &&
+            frame.formatVersion === 1 && frame.payload.byteLength === 188) {
+            const generation = frame.payload.getUint32(0, true);
+            const sourceIndex = frame.payload.getUint32(4, true);
+            due = this.visualSyncQueue.find(({ frame: pitch }) =>
+                pitch.tapId === frame.tapId && pitch.source === frame.source &&
+                pitch.frameType === TelemetryFrameType.TAP_NOTE_SPECTROGRAM &&
+                pitch.formatVersion === 6 && pitch.payload.byteLength === 9192 &&
+                pitch.payload.getUint32(24, true) === generation &&
+                pitch.payload.getUint32(16, true) === sourceIndex)?.due;
+        } else {
+            due = this.resolveDue(frame.tapId, endFrame, frame.tapId, frame, contextFrameOffset);
+        }
         const now = this.now();
         if (!Number.isFinite(due) || due <= now) {
             if (this.visualSyncQueue[0]?.due <= now) {

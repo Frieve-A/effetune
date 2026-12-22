@@ -23,7 +23,7 @@
     "policy": "per-sample"
   },
   "referenceEngine": "production-native-promoted-v1",
-  "referenceHash": "sha256:85429f86ba68141156ec0ae3f84608ca0241869f2dad8140e7ddc45f332e6be6",
+  "referenceHash": "sha256:a6affd9544967a5a394e46890443738e0aee80195cb7a591c21c4e4d0c346fff",
   "generationCommand": "node tools/dsp-parity/generate.mjs --type RhythmAnalyzerPlugin --promote-production-native",
   "outputFloats": 384000,
   "byteLength": 1536000,

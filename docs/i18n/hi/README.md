@@ -483,6 +483,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer  | Spectrogram | समय के साथ frequency spectrum में बदलाव दिखाता है | [विवरण](plugins/analyzer.md#spectrogram) |
 | Analyzer  | Spectrum Analyzer | bass, mids और treble की strength real time में दिखाता है | [विवरण](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer  | Stereo Meter | stereo balance और channel correlation को visualize करता है | [विवरण](plugins/analyzer.md#stereo-meter) |
+| Analyzer  | Tuning Meter | मिक्स किए गए संगीत की tuning का अनुमान लगाता है, जैसे A4 = 440 Hz या 442 Hz | [विवरण](plugins/analyzer.md#tuning-meter) |
 | Audio Unit / Audio Unit Instruments | (इंस्टॉल किए गए प्लग-इन) | Mac पर इंस्टॉल किए गए Audio Unit इफ़ेक्ट और इंस्ट्रूमेंट को Core Audio के साथ चलाता है। | [विवरण](au.md) |
 | Basics    | Bass Management | कम आवृत्तियों को एक या अधिक सबवूफ़र पर भेजता है और LFE को मुख्य चैनलों के बास के साथ जोड़ता है | [विवरण](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider | stereo signal को frequency bands में बांटकर हर band को अलग stereo output pairs पर भेजता है | [विवरण](plugins/basics.md#channel-divider) |
@@ -517,6 +518,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | EQ        | Earphone Cable Sim | सामान्य ईयरफोन केबल से होने वाले आवृत्ति-प्रतिक्रिया बदलाव आम तौर पर कितने छोटे रहते हैं, यह जांचने में मदद करता है | [विवरण](plugins/eq.md#earphone-cable-sim) |
 | EQ        | Group Delay EQ | Tone बदले बिना हर frequency band की delay समायोजित करता है | [विवरण](plugins/eq.md#group-delay-eq) |
 | EQ        | Group Delay PEQ | Tone बदले बिना हर frequency की delay को पाँच parametric bands से नियंत्रित करता है | [विवरण](plugins/eq.md#group-delay-peq) |
+| EQ        | Harmonic EQ | ध्वनि में मौजूद मूल आवृत्ति और हार्मोनिक घटकों के स्तर को उनके क्रम के अनुसार समायोजित करता है | [विवरण](plugins/eq.md#harmonic-eq) |
 | EQ        | Headphone EQ | Headphone की measurement के आधार पर उसकी response को target curve के करीब लाने वाला FIR correction | [विवरण](plugins/eq.md#headphone-eq) |
 | EQ        | Hi Pass Filter | unwanted low frequencies को precision से हटाता है | [विवरण](plugins/eq.md#hi-pass-filter) |
 | EQ        | Lo Pass Filter | unwanted high frequencies को precision से हटाता है | [विवरण](plugins/eq.md#lo-pass-filter) |
@@ -553,10 +555,11 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Just Intonation | अभ्यास की रिकॉर्डिंग और MIDI संगत के स्वरों को शुद्ध स्वरानुपात के करीब लाता है | [विवरण](plugins/modulation.md#just-intonation) |
 | Modulation | Mode Swap | एक ही रिकॉर्डिंग को मेजर और माइनर में सुनने देता है | [विवरण](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | classic या barber-pole sweep से moving peaks और notches बनाता है | [विवरण](plugins/modulation.md#phaser) |
+| Modulation | Pitch Correction | कॉर्ड सहित संगीत के हर स्वर की पिच अलग से सुधारता है | [विवरण](plugins/modulation.md#pitch-correction) |
 | Modulation | Pitch Shifter | tempo बदले बिना music pitch ऊपर या नीचे करता है | [विवरण](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | ध्यान से सुनने के लिए कम phase artifacts के साथ pitch ऊपर या नीचे करता है | [विवरण](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | horn और drum की स्वतंत्र rotation को जोड़ता है | [विवरण](plugins/modulation.md#rotary-speaker) |
-| Modulation | Swing | सुर की ऊँचाई बनाए रखते हुए दो बीट के बीच की ध्वनियों को पहले या बाद में सुनाता है | [विवरण](plugins/modulation.md#swing) |
+| Modulation | Swing | सुर की ऊँचाई बदले बिना लय में झूल की मात्रा और बीट में उसकी जगह तय करता है | [विवरण](plugins/modulation.md#swing) |
 | Modulation | Tremolo | volume-based modulation effect | [विवरण](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | vintage character के लिए tape या record-style subtle pitch wavering जोड़ता है | [विवरण](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | ऑडियो का अनुमान लगाना सीखकर अवशेष निकालता है या बदलता हुआ अनुनाद बनाता है | [विवरण](plugins/resonator.md#adaptive-prediction) |
@@ -576,6 +579,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Saturation| Bass Extender | उपयुक्त low-frequency content से एक octave नीचे bass बनाता है | [विवरण](plugins/saturation.md#bass-extender) |
 | Saturation| Dynamic Saturation | speaker cones के nonlinear displacement को simulate करता है | [विवरण](plugins/saturation.md#dynamic-saturation) |
 | Saturation| Exciter | clarity और presence बढ़ाने के लिए harmonic content जोड़ता है | [विवरण](plugins/saturation.md#exciter) |
+| Saturation| F0 Saturation | स्वरों को अलग-अलग सैचुरेट करके कॉर्ड में इंटरमॉडुलेशन घटाता है | [विवरण](plugins/saturation.md#f0-saturation) |
 | Saturation| Hard Clipping | digital hard clipping effect | [विवरण](plugins/saturation.md#hard-clipping) |
 | Saturation | Harmonic Distortion | 2nd से 5th order तक adjustable harmonic distortion से character जोड़ता है | [विवरण](plugins/saturation.md#harmonic-distortion) |
 | Saturation| Multiband Saturation | low, mid और high ranges में warmth या edge अलग-अलग जोड़ता है | [विवरण](plugins/saturation.md#multiband-saturation) |
@@ -588,7 +592,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Multiband Balance | 5-band frequency-dependent stereo balance control | [विवरण](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | L/R phase difference और Balance से चुने गए frequency components को boost या cut करता है | [विवरण](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Direct, Diffuse और Residual ध्वनि को अलग करके flexible multichannel routing करता है | [विवरण](plugins/spatial.md#spatial-mapper) |
-| Spatial   | Speaker Virtualizer | हेडफ़ोन पर सामने रखे दो स्टीरियो स्पीकरों जैसा अनुभव देता है | [विवरण](plugins/spatial.md#speaker-virtualizer) |
+| Spatial   | Speaker Virtualizer | हेडफ़ोन पर स्टीरियो और सराउंड स्पीकरों के सुनने का अनुभव देता है | [विवरण](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | polarity-swapped stereo से mono होते हुए enhanced stereo तक stereo width control करता है | [विवरण](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (इंस्टॉल किए गए प्लग-इन) | डेस्कटॉप ऐप में नेटिव ऑडियो ड्राइवर के साथ इंस्टॉल किए गए VST 3 इफ़ेक्ट और VST 3 इंस्ट्रूमेंट चलाता है। VST is a registered trademark of Steinberg Media Technologies GmbH. | [विवरण](vst3.md) |
 | Others    | Distortion Correction | EffeTune में किए गए माप से आपके अपने स्पीकरों की विकृति घटाता है | [विवरण](plugins/others.md#distortion-correction) |

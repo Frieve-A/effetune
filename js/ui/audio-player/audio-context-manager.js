@@ -212,6 +212,7 @@ export class AudioContextManager {
     this.playerVolume = 100;
     this.playerMute = false;
     this.pendingPause = null;
+    this.pendingHarmonyMediaSeek = null;
     this.pauseRequestToken = 0;
     this.playbackStereoFloors = new WeakMap();
     
@@ -1011,7 +1012,7 @@ export class AudioContextManager {
       this.prepareRegionTransportPlan(this.activeRegion);
     }
 
-    await this.seekAudioElement(0);
+    await this.seekAudioElement(0, { notifyHarmony: false });
     this.notifyStreamBoundary();
     return true;
   }
@@ -1297,6 +1298,7 @@ export class AudioContextManager {
       }
       this.clearRegionBoundaryTimer();
       const nextSourceGeneration = ++this.sourceGenerationSequence;
+      this.cancelPendingHarmonyMediaSeek(audioElement);
       this.activeSourceGeneration = nextSourceGeneration;
       this.activeRegion = {
         region: nextRegion,
@@ -1429,6 +1431,7 @@ export class AudioContextManager {
    * Stop and detach the current backend before rebinding playback.
    */
   detachCurrentGraphNodesForRebind() {
+    this.cancelPendingHarmonyMediaSeek();
     this.clearRegionBoundaryTimer();
     if (this.pendingBufferSource) {
       this.releasePipelineSource(this.pendingBufferSource, true);
@@ -1469,6 +1472,7 @@ export class AudioContextManager {
    */
   removeAudioElementEventHandlers(audioElement) {
     if (!audioElement) return;
+    this.cancelPendingHarmonyMediaSeek(audioElement);
     const handlers = [
       ['ended', this.eventHandlers.ended],
       ['timeupdate', this.eventHandlers.timeupdate],
@@ -2397,6 +2401,7 @@ export class AudioContextManager {
   }
 
   invalidatePendingPlaybackOperations(transportIntent = null) {
+    this.cancelPendingHarmonyMediaSeek();
     const preserveGraphRebuild = this.invalidateGraphRebuild(transportIntent);
     this.clearRegionBoundaryTimer();
     this.stopRequestToken++;
@@ -2560,6 +2565,7 @@ export class AudioContextManager {
   // ===== AUDIO ELEMENT MANAGEMENT =====
 
   setAudioElementSource(audioElement, source) {
+    this.cancelPendingHarmonyMediaSeek(audioElement);
     if (isLoopbackOpenHomeMediaGatewayUrl(source) || isPwaNetworkMediaUrl(source)) {
       audioElement.crossOrigin = 'anonymous';
       this.openHomeCorsElements.add(audioElement);
@@ -2709,6 +2715,7 @@ export class AudioContextManager {
     
     this.eventHandlers.error = (e) => {
       if (!isCurrentAudioElementEvent(e)) return;
+      this.cancelPendingHarmonyMediaSeek(audioElement);
       recordMediaError(audioElement, 'current');
       if (this.pendingMediaActivation?.element === audioElement) {
         this.pendingMediaActivation.invalid = true;
@@ -3407,6 +3414,7 @@ export class AudioContextManager {
    * Stop audio element
    */
   async stopAudioElement() {
+    this.cancelPendingHarmonyMediaSeek();
     this.clearRegionBoundaryTimer();
     if (this.audioPlayer.audioElement) {
       this.audioPlayer.audioElement.pause();
@@ -3495,16 +3503,18 @@ export class AudioContextManager {
    * Seek in buffer source
    */
   async seekBufferSource(time) {
-    if (!this.currentBuffer) {
-      return;
-    }
-    
-    const clampedTime = Math.max(0, Math.min(time, this.currentBuffer.duration));
+    const buffer = this.currentBuffer;
+    if (!buffer) return;
+
+    const clampedTime = Math.max(0, Math.min(time, buffer.duration));
     const state = this.getCurrentState();
     const wasPlaying = !!state?.isPlaying;
     
     try {
-      await this.stopCurrentPlayback();
+      const stopping = this.stopCurrentPlayback();
+      const instanceId = this.currentInstanceId;
+      await stopping;
+      if (this.currentInstanceId !== instanceId || this.currentBuffer !== buffer) return;
 
       if (!wasPlaying) {
         const currentTime = this.audioPlayer.audioContext?.currentTime || 0;
@@ -3524,12 +3534,11 @@ export class AudioContextManager {
           bufferDuration: this.currentBuffer.duration,
           currentTrackPosition: clampedTime
         }, 'Buffer source seek position updated');
+        this.notifyHarmonySeek();
         return;
       }
       
-      const instanceId = this.currentInstanceId;
-      
-      this.currentBufferSource = this.createBufferSource(this.currentBuffer, instanceId);
+      this.currentBufferSource = this.createBufferSource(buffer, instanceId);
       
       const currentTime = this.audioPlayer.audioContext.currentTime;
       this.currentBufferSource.start(currentTime, clampedTime);
@@ -3547,6 +3556,7 @@ export class AudioContextManager {
         bufferDuration: this.currentBuffer.duration,
         currentTrackPosition: clampedTime
       }, 'Buffer source seek completed');
+      this.notifyHarmonySeek(currentTime);
       
       this.setupBufferMonitoring();
       this.rearmPreparedAutomaticMove();
@@ -3621,6 +3631,8 @@ export class AudioContextManager {
         isPaused: !resume,
         isStopped: false
       }, 'Rolling PCM seek completed');
+      if (!transport.nativeFile || !resume)
+        this.notifyHarmonySeek(resume ? transport.anchorContextTime : undefined, Boolean(transport.nativeFile));
       this.rollingSeekInFlight = null;
       if (resume) this.rearmPreparedAutomaticMove();
     } finally {
@@ -3644,8 +3656,10 @@ export class AudioContextManager {
   /**
    * Seek in audio element
    */
-  async seekAudioElement(time) {
+  async seekAudioElement(time, { notifyHarmony = true } = {}) {
     if (this.audioPlayer.audioElement && this.audioPlayer.audioElement.duration) {
+      const element = this.audioPlayer.audioElement;
+      this.cancelPendingHarmonyMediaSeek();
       this.clearRegionBoundaryTimer();
       const region = this.getActivePlaybackRegion();
       const logicalTime = region
@@ -3653,8 +3667,9 @@ export class AudioContextManager {
         : Math.max(0, Math.min(time, this.audioPlayer.audioElement.duration));
       const mediaTime = logicalTimeToMediaTime(region, logicalTime);
       const state = this.getCurrentState();
-      this.audioPlayer.audioElement.currentTime = mediaTime;
-      
+      element.currentTime = mediaTime;
+      if (notifyHarmony) this.notifyHarmonyWhenMediaSeekCompletes(element);
+
       const updates = {
         currentTrackPosition: logicalTime
       };
@@ -5399,6 +5414,44 @@ export class AudioContextManager {
     });
   }
 
+  cancelPendingHarmonyMediaSeek(element = this.pendingHarmonyMediaSeek?.element) {
+    const pending = this.pendingHarmonyMediaSeek;
+    if (!pending || pending.element !== element) return;
+    this.pendingHarmonyMediaSeek = null;
+    element.removeEventListener('seeked', pending.complete);
+  }
+
+  notifyHarmonyWhenMediaSeekCompletes(element) {
+    if (!element.seeking) {
+      this.notifyHarmonySeek();
+      return;
+    }
+    const pending = { element, generation: this.activeSourceGeneration, complete: null };
+    pending.complete = () => {
+      if (this.pendingHarmonyMediaSeek !== pending) return;
+      if (this.audioPlayer.audioElement !== element || this.activeSourceGeneration !== pending.generation) {
+        this.cancelPendingHarmonyMediaSeek(element);
+        return;
+      }
+      // A previous seeked event can arrive while the replacement seek is still in flight.
+      if (element.seeking) return;
+      this.cancelPendingHarmonyMediaSeek(element);
+      this.notifyHarmonySeek();
+    };
+    this.pendingHarmonyMediaSeek = pending;
+    element.addEventListener('seeked', pending.complete);
+  }
+
+  notifyHarmonySeek(time = this.audioPlayer.audioContext?.currentTime, direct = false) {
+    const sampleRate = this.audioPlayer.audioContext?.sampleRate;
+    if (!sampleRate || !Number.isFinite(time)) return;
+    this.audioManager.broadcastToActiveWorklets({
+      type: 'streamBoundary',
+      harmonyFrame: Math.round(time * sampleRate),
+      ...(direct ? { direct: true } : {})
+    });
+  }
+
   announceFiniteStreamEnd() {
     const context = this.audioPlayer.audioContext;
     const state = this.getCurrentState();
@@ -6155,6 +6208,7 @@ export class AudioContextManager {
   }
 
   teardownCommittedBackendForTransition(candidate) {
+    this.cancelPendingHarmonyMediaSeek();
     if (this.midiSource && this.midiSource !== candidate.source) {
       this.releaseMidiPlayback({ preserveCheckpoint: candidate.preserveMidiCheckpoint === true,
         preserveTransport: candidate.mode === 'midi' && candidate.midiPreparedGeneration === this.midiGeneration });

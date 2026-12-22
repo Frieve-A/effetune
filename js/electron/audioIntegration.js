@@ -650,14 +650,25 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
     const appPicker = appAudio ? bindAppAudioPicker({input:inputSelect, output:outputSelect,
       manager:window.audioManager,t,replaceOptions}) : null;
     const channelSelect = document.getElementById('output-channels');
+    const currentAudio = window.audioManager;
+    const channelChoices = [2, 4, 6, 8, 10, 12, 14, 16];
+    if (androidHost && Number.isInteger(nativeAudio?.channelCount) && nativeAudio.channelCount > 2 &&
+      nativeAudio.channelCount < 16 && !channelChoices.includes(nativeAudio.channelCount)) {
+      channelChoices.push(nativeAudio.channelCount);
+      channelChoices.sort((a, b) => a - b);
+    }
     let outputChannelsChanged = false;
     const updateChannelOptions = requested => {
-      const maximum = iosRoutes?.maximumOutputChannels;
-      const counts = androidHost
-        ? outputDevices.find(device => device.deviceId === outputSelect.value)?.channelCounts ?? [2]
-        : [2, 4, 6, 8, 10, 12, 14, 16];
-      const selected = androidHost ? counts.filter(count => count <= requested).at(-1) ?? counts[0] : requested;
-      replaceValueOptions(channelSelect, counts, selected,
+      const selectedDevice = outputDevices.find(device => device.deviceId === outputSelect.value);
+      const elementOnly = !isElectron && !androidHost && !iosHost && !outputSupport.hasAudioContextSink &&
+        outputSupport.hasElementSink && outputSelect.value !== 'default';
+      const currentOutput = currentAudio?.ioManager?.currentOutputDeviceId || audioPreferences?.outputDeviceId || 'default';
+      const maximum = iosRoutes?.maximumOutputChannels ?? selectedDevice?.channels ??
+        selectedDevice?.channelCounts?.at(-1) ??
+        (elementOnly ? 2 : driver === 'standard' && driver === originalDriver && outputSelect.value === currentOutput
+          ? currentAudio?.ioManager?.getPhysicalOutputChannelCapacity?.(currentOutput) ??
+            currentAudio?.audioContext?.destination?.maxChannelCount : undefined);
+      replaceValueOptions(channelSelect, channelChoices, requested,
         value => {
           const label = value === 2 ? t('dialog.audioConfig.outputChannels.stereoDefault') : String(value);
           return maximum > 0 && value > maximum ? `${label} (> ${maximum} ch)` : label;
@@ -670,9 +681,8 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
     updateChannelOptions(nativeAudio?.channelCount || audioPreferences?.outputChannels || 2);
     if (androidHost) {
       channelSelect.addEventListener('change', () => { outputChannelsChanged = true; });
-      outputSelect.addEventListener('change', () => updateChannelOptions(outputChannelsChanged
-        ? Number(channelSelect.value) : nativeAudio.preferredOutputChannelCount ?? nativeAudio.channelCount));
     }
+    outputSelect.addEventListener('change', () => updateChannelOptions(Number(channelSelect.value)));
     const defaultRate = iosHost ? IOS_DEFAULT_SAMPLE_RATE : androidHost ? 48000 : 96000;
     replaceValueOptions(
       document.getElementById('sample-rate'),
@@ -892,6 +902,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         replaceOptions(inputSelect, inputDeviceOptions, selected.input);
         renderOutputOptions(selected.output);
         driver = next;
+        updateChannelOptions(Number(channelSelect.value));
         backend = listing.backend;
         updateBufferControls();
         updateSystemAudioAvailability();
@@ -1004,16 +1015,6 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       const outputChannels = parseInt(outputChannelsSelect.value, 10);
       const useWasmDsp = useWasmDspCheckbox ? useWasmDspCheckbox.checked : audioPreferences.useWasmDsp;
       const selectedLatency = latencySelect.value;
-      if (!isElectron && !androidHost &&
-        selectedOutputDeviceId !== 'default' &&
-        outputChannels > 2 &&
-        !outputSupport.hasAudioContextSink
-      ) {
-        recordReplacement('multichannelSinkUnavailable');
-        console.warn('Output device selection requires AudioContext.setSinkId for multichannel output, using default output.');
-        selectedOutputDeviceId = 'default';
-        outputDevice = outputDevices.find(d => d.deviceId === 'default') || null;
-      }
       if (!isElectron && outputSupport.hasUserSelection && selectedOutputDeviceId !== 'default') {
         try {
           const selectedDevice = await navigator.mediaDevices.selectAudioOutput({ deviceId: selectedOutputDeviceId });

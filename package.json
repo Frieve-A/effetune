@@ -1,6 +1,6 @@
 {
   "name": "effetune",
-  "version": "2.23.0",
+  "version": "2.24.0",
   "private": true,
   "description": "Desktop Audio Effect Processor",
   "main": "electron/main.js",
@@ -78,7 +78,7 @@
   "author": "Frieve",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^45.6.1",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
@@ -436,6 +436,7 @@
       "global-agent": "4.1.8"
     },
     "@electron/asar": "4.3.4",
+    "plist": "6.0.1",
     "app-builder-lib": {
       "semver@~7.7.3": "7.8.6"
     },

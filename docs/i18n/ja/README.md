@@ -490,6 +490,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer  | Spectrogram         | 時間経過に伴う周波数スペクトルの変化を表示                                         | [詳細](plugins/analyzer.md#spectrogram)               |
 | Analyzer  | Spectrum Analyzer   | 低域・中域・高域の強さをリアルタイムに表示                                                  | [詳細](plugins/analyzer.md#spectrum-analyzer)         |
 | Analyzer  | Stereo Meter        | ステレオバランスとチャンネル相関を可視化                                              | [詳細](plugins/analyzer.md#stereo-meter)              |
+| Analyzer  | Tuning Meter | ミックス音源のチューニング（A4 = 440 Hz、442 Hzなど）を推定して表示 | [詳細](plugins/analyzer.md#tuning-meter) |
 | Audio Unit / Audio Unit Instruments | （インストール済みのプラグイン） | Mac にインストールした Audio Unit エフェクトやインストゥルメントを Core Audio で使用します。 | [詳細](au.md) |
 | Basics    | Bass Management     | 低域を1台以上のサブウーファーへ振り分け、LFEをメインチャンネルの低域と合算 | [詳細](plugins/basics.md#bass-management)             |
 | Basics    | Channel Divider     | ステレオ信号を周波数帯域に分割し、各帯域を別々のステレオ出力ペアへルーティング                         | [詳細](plugins/basics.md#channel-divider)             |
@@ -524,6 +525,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | EQ        | Earphone Cable Sim | 通常範囲のイヤホンケーブル差による周波数特性変化の小ささを確認 | [詳細](plugins/eq.md#earphone-cable-sim) |
 | EQ        | Group Delay EQ | 音色を変えずに帯域ごとの遅延を調整 | [詳細](plugins/eq.md#group-delay-eq) |
 | EQ        | Group Delay PEQ | 音色を変えずに周波数ごとの遅延を5バンドのパラメトリック操作で調整 | [詳細](plugins/eq.md#group-delay-peq) |
+| EQ        | Harmonic EQ | 音に含まれる基音や倍音の強さを倍音の次数ごとに調整 | [詳細](plugins/eq.md#harmonic-eq) |
 | EQ        | Headphone EQ | ヘッドホンの測定カーブをもとに、ターゲットカーブへ近づけるFIR補正 | [詳細](plugins/eq.md#headphone-eq) |
 | EQ        | Hi Pass Filter | 不要な低域を精密に除去 | [詳細](plugins/eq.md#hi-pass-filter) |
 | EQ        | Lo Pass Filter | 不要な高域を精密に除去 | [詳細](plugins/eq.md#lo-pass-filter) |
@@ -560,10 +562,11 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Just Intonation | 練習用の音源や MIDI 伴奏の音程を純正律に近づける | [詳細](plugins/modulation.md#just-intonation) |
 | Modulation | Mode Swap | 同じ音源を長調と短調で聴き比べる | [詳細](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | クラシックまたはバーバーポール方式のピークとノッチの動きを生成 | [詳細](plugins/modulation.md#phaser) |
+| Modulation | Pitch Correction | 和音も含め、録音中の音を一つずつ音程補正 | [詳細](plugins/modulation.md#pitch-correction) |
 | Modulation | Pitch Shifter | テンポを変えずに音楽のピッチを上げ下げ | [詳細](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 位相の乱れによる音のにじみを抑えてピッチを上げ下げ | [詳細](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | ホーンとドラムの異なる回転を組み合わせたロータリースピーカー効果 | [詳細](plugins/modulation.md#rotary-speaker) |
-| Modulation | Swing | 音の高さを保ちながら裏拍を前後にずらします | [詳細](plugins/modulation.md#swing) |
+| Modulation | Swing | 音の高さを保ちながら、リズムの跳ね方とスウィングの基準位置を調整します | [詳細](plugins/modulation.md#swing) |
 | Modulation | Tremolo | 音量ベースのモジュレーション効果 | [詳細](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | テープやレコード風のさりげないピッチ揺れでビンテージ感を追加 | [詳細](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | 音声の予測を学習し、残差の抽出や変化する共鳴音の生成に使います | [詳細](plugins/resonator.md#adaptive-prediction) |
@@ -583,6 +586,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Saturation| Bass Extender | 適した低域成分から1オクターブ下の低音を生成 | [詳細](plugins/saturation.md#bass-extender) |
 | Saturation| Dynamic Saturation | スピーカーコーンの非線形変位をシミュレート | [詳細](plugins/saturation.md#dynamic-saturation) |
 | Saturation| Exciter | 明瞭さと存在感を高める倍音成分を追加 | [詳細](plugins/saturation.md#exciter) |
+| Saturation| F0 Saturation | 同時に鳴る音を個別に飽和させ、和音の相互変調歪みを抑える | [詳細](plugins/saturation.md#f0-saturation) |
 | Saturation| Hard Clipping | デジタルハードクリッピング効果 | [詳細](plugins/saturation.md#hard-clipping) |
 | Saturation | Harmonic Distortion | 2次から5次の倍音歪みを調整してキャラクターを追加 | [詳細](plugins/saturation.md#harmonic-distortion) |
 | Saturation| Multiband Saturation | 低域・中域・高域に温かみやエッジを別々に追加 | [詳細](plugins/saturation.md#multiband-saturation) |
@@ -595,7 +599,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Multiband Balance | 5バンド周波数依存のステレオバランス制御 | [詳細](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | L/R位相差とBalanceで選んだ周波数成分をブーストまたはカット | [詳細](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | 音をDirect、Diffuse、Residualに分けて柔軟にマルチチャンネルへルーティング | [詳細](plugins/spatial.md#spatial-mapper) |
-| Spatial   | Speaker Virtualizer | ヘッドホンで前方の左右にスピーカーを置いたような聴こえ方を再現 | [詳細](plugins/spatial.md#speaker-virtualizer) |
+| Spatial   | Speaker Virtualizer | ヘッドホンでステレオやサラウンドのスピーカーを再現 | [詳細](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | 極性反転ステレオからモノラルを経て拡張ステレオまでステレオ幅を制御 | [詳細](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | （インストール済みのプラグイン） | インストール済みの VST 3 エフェクトと VST 3 インストゥルメントを、デスクトップ版でネイティブのオーディオドライバーを使って動かす。VST is a registered trademark of Steinberg Media Technologies GmbH. | [詳細](vst3.md) |
 | Others    | Distortion Correction | EffeTuneでの測定結果を使って、お使いのスピーカーの歪みを低減 | [詳細](plugins/others.md#distortion-correction) |

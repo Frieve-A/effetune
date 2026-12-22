@@ -16,7 +16,7 @@ Una colección de plugins que mejoran cómo suena la música en tus auriculares 
 - [Multiband Balance](#multiband-balance) - Control de balance estéreo dependiente de frecuencia de 5 bandas
 - [Phase Select EQ](#phase-select-eq) - Realza o atenúa componentes de frecuencia según la diferencia de fase L/R y Balance
 - [Spatial Mapper](#spatial-mapper) - Separa el sonido Direct, Diffuse y Residual y dirige cada componente entre los canales
-- [Speaker Virtualizer](#speaker-virtualizer) - Simula con auriculares dos altavoces estéreo situados frente a ti
+- [Speaker Virtualizer](#speaker-virtualizer) - Simula altavoces estéreo y envolventes con auriculares
 - [Stereo Blend](#stereo-blend) - Controla el ancho estéreo desde estéreo con polaridad lateral invertida, pasando por mono, hasta estéreo ampliado
 
 ## Crossfeed Filter
@@ -371,23 +371,60 @@ Una fila de salida con alguna ruta sustituye ese canal del bus por el resultado 
 
 ## Speaker Virtualizer
 
-Si al escuchar música con auriculares sientes que el sonido viene de dentro de tu cabeza, prueba Speaker Virtualizer. Utiliza mediciones de funciones de transferencia relacionadas con la cabeza (HRTF) para reproducir cómo llega el sonido de cada altavoz frontal a ambos oídos. No necesitas hacer mediciones ni descargar datos adicionales. Si solo quieres suavizar una separación excesiva entre canales, [Crossfeed Filter](#crossfeed-filter) mezcla en cada canal una copia del otro con un ligero retardo y los agudos atenuados.
+Speaker Virtualizer reproduce con auriculares el sonido de los altavoces distribuidos en una sala virtual. Utiliza funciones de transferencia relacionadas con la cabeza (HRTF) medidas para simular cómo llega el sonido de cada altavoz a ambos oídos. Permite escuchar música estéreo como si hubiera altavoces delante de ti o percibir el sonido envolvente y los canales de altura de una fuente multicanal. No necesitas hacer mediciones ni descargar datos manualmente.
 
-Elige una canción con la voz en el centro. Empieza con **Head** en **KU100**, **Speaker Angle** en 30° y **Room** en 0 %. Compara los perfiles y elige aquel con el que la voz se mantenga justo delante de ti. Si el sonido resulta demasiado seco, prueba con **Room** al 10 %.
+En la aplicación web, incluso si la has instalado como PWA, conéctate a Internet la primera vez que uses un Layout multicanal. Los datos necesarios se descargan automáticamente y se pueden reutilizar sin conexión mientras estén en caché.
+
+### Guía de escucha
+
+- **Música estéreo** — Mantén **Layout** en 2.0. Elige una canción con la voz en el centro. Empieza con **Head** en **KU100**, **Speaker Angle** en 30° y **Room** en 0 %. Compara los perfiles y elige aquel con el que la voz se mantenga justo delante de ti. Si el sonido resulta demasiado seco, prueba con **Room** al 10 %. Si solo quieres suavizar una separación estéreo excesiva, prueba [Crossfeed Filter](#crossfeed-filter).
+- **Música multicanal** — Para escuchar un archivo 5.1 compatible (WAV, FLAC o DSD) con auriculares, selecciona 6 en **Canales de salida** dentro de **Configuración de audio**, añade Speaker Virtualizer hacia el final de la cadena de efectos y elige 5.1 en **Layout**. Si la fuente sigue otro orden de canales, coloca [Matrix](basics.md#matrix) antes para reorganizarlos.
+- **Música estéreo expandida a sonido envolvente** — Selecciona 6 o 12 en **Canales de salida**. Añade [Spatial Mapper](#spatial-mapper) con el preajuste **5.1 Upmix** o **7.1.4 Upmix** y, a continuación, Speaker Virtualizer con el Layout correspondiente.
+
+El reproductor admite archivos de hasta seis canales. Utiliza Spatial Mapper o Matrix para crear y enrutar canales en disposiciones más amplias. También puedes colocar Speaker Virtualizer cerca del final de una cadena para altavoces multicanal y escucharla con auriculares.
+
+Incluso con unos auriculares estéreo normales, puedes procesar hasta 16 canales. En las disposiciones multicanal, el sonido de los altavoces virtuales sale por los canales 1 y 2, los demás canales de la disposición quedan en silencio y los que estén fuera de ella pasan sin cambios. Los archivos exportados mantienen el número de canales de procesamiento y contienen la mezcla para auriculares en los canales 1 y 2.
 
 ### Parámetros
 
+- **Layout** — Elige la disposición de altavoces virtuales, de 2.0 a 9.1.6, según los canales de entrada. 2.0 utiliza un par estéreo.
+- **Speaker Angle** — Define el ángulo de cada altavoz frontal con respecto al frente, de 20° a 60° en pasos de 10°. Un ángulo mayor separa más los dos altavoces.
+- **Surround Angle** — Define el ángulo de los altavoces envolventes laterales respecto al frente (90°, 100°, 110° o 120°). Un ángulo mayor los desplaza hacia atrás. Empieza en 110° para las disposiciones 5.1 y en 90° para las 7.1 y 9.1.
+- **Rear Angle** — Define el ángulo de los altavoces traseros (120°, 135° o 150° respecto al frente). Al aumentarlo se acercan entre sí por detrás de ti. Empieza en 135°.
+- **Height Angle** — Define la elevación de los altavoces superiores respecto al plano horizontal (30°, 45° o 60°). Cuanto mayor sea, más cerca estarán del techo. Empieza en 45°.
+- **LFE Gain** — Ajusta el nivel del canal de efectos de baja frecuencia (LFE) entre -24 y +24 dB. Se añade por igual a ambos oídos, independientemente de Strength, Tone Correction y Room. Empieza en 0 dB y súbelo si la grabación lo requiere, por ejemplo si está prevista para reproducir LFE a +10 dB.
 - **Head** — Elige las mediciones de una cabeza artificial (KU100 o KEMAR) o de una persona (Subject 1 a 18). El perfil modifica el timbre y la dirección desde la que percibes el sonido.
-- **Speaker Angle** — Define el ángulo de cada altavoz respecto al frente, de 20° a 60° en pasos de 10°. Cuanto mayor sea el ángulo, más separados estarán los altavoces.
 - **Head Size** — Ajusta la diferencia de tiempo con la que el sonido llega a cada oído. El 100 % conserva el valor medido. Al aumentarlo, el sonido puede parecer más desplazado hacia los lados.
 - **Tone Correction** — Al 0 % no hay corrección tonal. Al acercarte al 100 %, se suavizan los picos y valles amplios de la respuesta en frecuencia de los sonidos centrados.
 - **Room** — Añade reflexiones tempranas y reverberación. Al 0 % solo se oye el sonido directo.
 - **Room Decay** — Ajusta en milisegundos el tiempo que tarda en apagarse la reverberación. Auméntalo para prolongarla. Solo se activa cuando Room supera el 0 %.
-- **Strength** — Mezcla la señal estéreo original (0 %) con el sonido de los altavoces virtuales (100 %).
-- **Output Gain** — Empieza con 0 dB. El volumen se ajusta automáticamente para que se acerque al que oyes con el efecto desactivado, aunque puede haber diferencias según la canción. Si el sonido se distorsiona, baja el valor.
+- **Strength** — Mezcla la señal normal para auriculares (0 %) con el sonido de los altavoces virtuales (100 %). Con entrada multicanal, al 0 % todos los canales de la disposición seleccionada se combinan en estéreo.
+- **Output Gain** — Empieza en 0 dB y reduce el valor si el sonido satura o resulta demasiado fuerte.
 - **Latency** — Los valores bajos reducen el retardo de procesamiento. Prueba a subirlo si hay cortes. Incluso con 0 muestras, el filtro añade un retardo fijo.
 
-Después de cada cambio, espera a que los altavoces virtuales estén listos. El retardo que se muestra en muestras y milisegundos incluye el retardo fijo del filtro. Si el efecto se omite, comprueba que usas un par estéreo a 44,1, 48, 88,2, 96, 176,4 o 192 kHz.
+Los controles de altavoces ausentes de la disposición seleccionada quedan desactivados.
+
+### Disposiciones multicanal
+
+Selecciona en **Canales de salida** al menos el número de canales indicado en la tabla. Puedes elegir cualquier par estéreo mediante el enrutamiento de canales para 2.0. Los demás Layout empiezan por el canal 1.
+
+| Layout | Canales necesarios | Orden de canales |
+| --- | ---: | --- |
+| 2.0 | 2 | L, R |
+| 5.1 | 6 | L, R, C, LFE, Ls, Rs |
+| 5.1.2 | 8 | L, R, C, LFE, Ls, Rs, Ltm, Rtm |
+| 5.1.4 | 10 | L, R, C, LFE, Ls, Rs, Ltf, Rtf, Ltb, Rtb |
+| 7.1 | 8 | L, R, C, LFE, Ls, Rs, Lb, Rb |
+| 7.1.2 | 10 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltm, Rtm |
+| 7.1.4 | 12 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltf, Rtf, Ltb, Rtb |
+| 7.1.6 | 14 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltf, Rtf, Ltm, Rtm, Ltb, Rtb |
+| 9.1.2 | 12 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltm, Rtm |
+| 9.1.4 | 14 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltf, Rtf, Ltb, Rtb |
+| 9.1.6 | 16 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltf, Rtf, Ltm, Rtm, Ltb, Rtb |
+
+L/R = frontal izquierdo/derecho, C = central, LFE = efectos de baja frecuencia, Ls/Rs = envolvente izquierdo/derecho, Lb/Rb = trasero izquierdo/derecho, Lw/Rw = ancho izquierdo/derecho, Ltf/Rtf = superior frontal izquierdo/derecho, Ltm/Rtm = superior central izquierdo/derecho, Ltb/Rtb = superior trasero izquierdo/derecho.
+
+Después de cada modificación, espera a que los altavoces virtuales estén listos. El retardo que se muestra en muestras y milisegundos incluye el retardo fijo del filtro. Si el efecto se omite, comprueba que **Canales de salida** es suficiente para el Layout y que la tasa de muestreo es de 44,1, 48, 88,2, 96, 176,4 o 192 kHz. La extensión del navegador solo admite la disposición 2.0.
 
 Mediciones de [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 

@@ -484,6 +484,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer  | Spectrogram | 显示频谱随时间的变化 | [详情](plugins/analyzer.md#spectrogram) |
 | Analyzer  | Spectrum Analyzer | 实时显示低频、中频和高频的强弱 | [详情](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer  | Stereo Meter | 可视化立体声平衡与声道相关性 | [详情](plugins/analyzer.md#stereo-meter) |
+| Analyzer  | Tuning Meter | 估算混音音乐的调音，例如 A4 = 440 Hz 或 442 Hz | [详情](plugins/analyzer.md#tuning-meter) |
 | Audio Unit / Audio Unit Instruments | （已安装的插件） | 使用 Core Audio 运行 Mac 上已安装的 Audio Unit 效果器和乐器。 | [详情](au.md) |
 | Basics    | Bass Management | 将低频重定向到一个或多个低音炮，并将 LFE 与主声道低频相加 | [详情](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider | 将立体声信号分成多个频段，并把各频段路由到独立的立体声输出对 | [详情](plugins/basics.md#channel-divider) |
@@ -518,6 +519,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | EQ        | Earphone Cable Sim | 用于确认普通耳机线差异造成的频率响应变化通常很小 | [详情](plugins/eq.md#earphone-cable-sim) |
 | EQ        | Group Delay EQ | 在不改变音色的前提下调整各频段的延迟 | [详情](plugins/eq.md#group-delay-eq) |
 | EQ        | Group Delay PEQ | 在不改变音色的前提下用五个参量频段调整各频率的延迟 | [详情](plugins/eq.md#group-delay-peq) |
+| EQ        | Harmonic EQ | 按谐波次数调节声音中已有的基频和各次谐波的强度 | [详情](plugins/eq.md#harmonic-eq) |
 | EQ        | Headphone EQ | 根据耳机的测量曲线，用 FIR 滤波将其校正到目标曲线 | [详情](plugins/eq.md#headphone-eq) |
 | EQ        | Hi Pass Filter | 精确去除不需要的低频 | [详情](plugins/eq.md#hi-pass-filter) |
 | EQ        | Lo Pass Filter | 精确去除不需要的高频 | [详情](plugins/eq.md#lo-pass-filter) |
@@ -554,10 +556,11 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Just Intonation | 将练习录音和 MIDI 伴奏的音程调整得更接近纯律 | [详情](plugins/modulation.md#just-intonation) |
 | Modulation | Mode Swap | 对比同一录音在大调和小调下的听感 | [详情](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | 以经典或理发杆式扫频产生移动的峰和陷波 | [详情](plugins/modulation.md#phaser) |
+| Modulation | Pitch Correction | 逐个校正音乐中的音高，包括和弦中的音符 | [详情](plugins/modulation.md#pitch-correction) |
 | Modulation | Pitch Shifter | 在不改变速度的情况下升高或降低音乐音高 | [详情](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 减少相位伪影，更细致地升高或降低音高 | [详情](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | 结合高音号角与低音鼓的独立旋转 | [详情](plugins/modulation.md#rotary-speaker) |
-| Modulation | Swing | 在保持音高的同时提前或推迟反拍 | [详情](plugins/modulation.md#swing) |
+| Modulation | Swing | 在保持音高的同时调整摇摆节奏的强度和起始位置 | [详情](plugins/modulation.md#swing) |
 | Modulation | Tremolo | 基于音量的调制效果 | [详情](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | 加入轻微磁带或唱片式音高摇摆，营造复古特性 | [详情](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | 学习音频预测，用于提取残差或生成不断变化的共鸣声 | [详情](plugins/resonator.md#adaptive-prediction) |
@@ -577,6 +580,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Saturation| Bass Extender | 从合适的低频内容生成低一个八度的低音 | [详情](plugins/saturation.md#bass-extender) |
 | Saturation| Dynamic Saturation | 模拟扬声器振膜的非线性位移 | [详情](plugins/saturation.md#dynamic-saturation) |
 | Saturation| Exciter | 添加谐波内容以增强清晰度和存在感 | [详情](plugins/saturation.md#exciter) |
+| Saturation| F0 Saturation | 对估计出的各个音符分别施加饱和，减少和弦中的互调失真 | [详情](plugins/saturation.md#f0-saturation) |
 | Saturation| Hard Clipping | 数字硬削波效果 | [详情](plugins/saturation.md#hard-clipping) |
 | Saturation | Harmonic Distortion | 通过可调的 2 至 5 阶谐波失真添加个性 | [详情](plugins/saturation.md#harmonic-distortion) |
 | Saturation| Multiband Saturation | 分别为低频、中频和高频添加暖度或边缘感 | [详情](plugins/saturation.md#multiband-saturation) |
@@ -589,7 +593,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Multiband Balance | 5 频段频率相关立体声平衡控制 | [详情](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | 按 L/R 相位差和 Balance 选择并提升或衰减频率成分 | [详情](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | 将声音分为 Direct、Diffuse 和 Residual，以便灵活进行多通道路由 | [详情](plugins/spatial.md#spatial-mapper) |
-| Spatial   | Speaker Virtualizer | 用耳机模拟前方一对立体声扬声器的听感 | [详情](plugins/spatial.md#speaker-virtualizer) |
+| Spatial   | Speaker Virtualizer | 用耳机模拟立体声和环绕声扬声器 | [详情](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | 从极性互换的立体声经单声道到增强立体声，控制声场宽度 | [详情](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | （已安装的插件） | 在桌面版中使用原生音频驱动程序运行已安装的 VST 3 效果器和 VST 3 乐器。VST is a registered trademark of Steinberg Media Technologies GmbH. | [详情](vst3.md) |
 | Others    | Distortion Correction | 根据在 EffeTune 中对自己扬声器的测量结果降低扬声器失真 | [详情](plugins/others.md#distortion-correction) |

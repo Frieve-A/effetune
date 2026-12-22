@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../analyzer/note_spectrogram/matrix_rows.h"
+#include "scale_weights.h"
 #include "tuned_weights.h"
 #include "weights.h"
 #include <algorithm>
@@ -15,12 +16,45 @@ constexpr int kNatural = 0, kHarmonic = 1, kMelodic = 2;
 constexpr int kFirstNote = 24, kNotes = 84;
 using Directions = std::array<float, kNotes>;
 using Spectrum = std::array<float, kWindow>;
+using Mask = std::array<float, 2>;
+constexpr unsigned kDown = 0, kUp = 1;
+
+struct ScaleMap {
+  std::array<bool, 12> member{};
+  std::array<int, 12> shift{};
+  bool down = false, up = false;
+};
+
+inline ScaleMap makeScaleMap(int key, int from, int to) noexcept {
+  const auto degrees = [](int code) {
+    return std::array<int, 7>{0,
+                              2 - (code & 1),
+                              4 - ((code >> 1) & 1),
+                              5 + (code / 16 == 1),
+                              7 - (code / 16 == 2),
+                              9 - ((code >> 2) & 1),
+                              11 - ((code >> 3) & 1)};
+  };
+  const auto source = degrees(from), target = degrees(to);
+  ScaleMap map;
+  // Pair by degree, since a sharp fourth and a flat fifth have the same pitch.
+  for (unsigned i = 0; i < source.size(); ++i) {
+    const int pc = (key + source[i]) % 12;
+    const int shift = target[i] - source[i];
+    map.member[pc] = true;
+    map.shift[pc] = shift;
+    map.down |= shift < 0;
+    map.up |= shift > 0;
+  }
+  return map;
+}
 
 struct Peak {
   int bin;
   float x, magnitude, pan, alignment, curvature, prominence;
-  float past, future, mask;
-  double phase;
+  float past, future;
+  Mask mask;
+  std::array<double, 2> phase;
 };
 
 struct Frame {
@@ -28,6 +62,7 @@ struct Frame {
   std::array<Peak, kMaxBins / 2> peaks;
   std::array<int, kMaxBins> owner;
   int count, key;
+  bool down, up;
   float maximum;
   std::uint64_t segment;
 
@@ -109,47 +144,53 @@ inline void dense(const float *in, const std::array<float, Rows * Columns> &weig
     out[i] = std::max(0.0F, bias[i]);
 }
 
+struct Candidate {
+  int note, next;
+  std::array<float, 62> features;
+};
+
+// A pitch hypothesis with eight harmonic observations. Columns 3-5 depend on the model.
+inline Candidate candidate(const Frame &frame, const Peak &p, int bins, float rate, int k,
+                           float level) noexcept {
+  const double midi = 69.0 + 12.0 * std::log2(p.x * (rate / kWindow) / (440.0 * k));
+  const auto note = static_cast<int>(std::nearbyint(midi));
+  const int next = note + (midi > note) - (midi < note);
+  Candidate result{note,
+                   next,
+                   {std::clamp((note - 56) / 30.0F, -1.5F, 1.5F), 1.0F / k,
+                    static_cast<float>(2 * std::abs(midi - note)), 0, 0, 0, p.prominence,
+                    p.curvature, std::abs(p.pan - .5F), p.past, p.future, p.alignment, level,
+                    0.0F}};
+  for (int h = 1; h <= 8; ++h) {
+    const auto x = p.x * (static_cast<float>(h) / k);
+    const auto *q = frame.at(std::min(bins - 1, static_cast<int>(std::nearbyint(x))));
+    if (!q)
+      continue;
+    const float gap = (q->x - x) / (.72F + .008F * x);
+    const float support = std::exp(-.5F * gap * gap);
+    auto *f = result.features.data() + 14 + (h - 1) * 6;
+    f[0] = support;
+    f[1] = support * std::clamp(std::log(q->magnitude / p.magnitude) / 3, -1.0F, 1.0F);
+    f[2] = support * std::min(1.0F, 4.0F * std::abs(q->pan - p.pan));
+    f[3] = support * q->prominence;
+    f[4] = support * std::abs(q->alignment - p.alignment);
+    f[5] = support * std::abs((q->future - q->past) - (p.future - p.past));
+  }
+  return result;
+}
+
 inline float infer(const Frame &frame, const Peak &p, int bins, float rate, int scale,
                    const Directions &directions) noexcept {
   std::array<float, 120> embedding;
   const bool adapted = scale != kNatural && frame.key < 12;
   const auto level = std::log(p.magnitude / frame.maximum) / 5;
-  // Each possible fundamental supplies a pitch hypothesis and eight harmonic observations.
   for (int k = 1; k <= 10; ++k) {
-    const double midi = 69.0 + 12.0 * std::log2(p.x * (rate / kWindow) / (440.0 * k));
-    const auto note = static_cast<int>(std::nearbyint(midi));
-    const auto degree = classify(note, frame.key, scale, directions);
-    const int next = note + (midi > note) - (midi < note);
-    std::array<float, 62> features = {
-        std::clamp((note - 56) / 30.0F, -1.5F, 1.5F),
-        1.0F / k,
-        static_cast<float>(2 * std::abs(midi - note)),
-        degree == Degree::Move ? 1.0F : 0.0F,
-        degree == Degree::Shared ? 1.0F : 0.0F,
-        classify(next, frame.key, scale, directions) == Degree::Move ? 1.0F : 0.0F,
-        p.prominence,
-        p.curvature,
-        std::abs(p.pan - .5F),
-        p.past,
-        p.future,
-        p.alignment,
-        level,
-        0.0F};
-    for (int h = 1; h <= 8; ++h) {
-      const auto x = p.x * (static_cast<float>(h) / k);
-      const auto *q = frame.at(std::min(bins - 1, static_cast<int>(std::nearbyint(x))));
-      if (!q)
-        continue;
-      const float gap = (q->x - x) / (.72F + .008F * x);
-      const float support = std::exp(-.5F * gap * gap);
-      auto *f = features.data() + 14 + (h - 1) * 6;
-      f[0] = support;
-      f[1] = support * std::clamp(std::log(q->magnitude / p.magnitude) / 3, -1.0F, 1.0F);
-      f[2] = support * std::min(1.0F, 4.0F * std::abs(q->pan - p.pan));
-      f[3] = support * q->prominence;
-      f[4] = support * std::abs(q->alignment - p.alignment);
-      f[5] = support * std::abs((q->future - q->past) - (p.future - p.past));
-    }
+    auto row = candidate(frame, p, bins, rate, k, level);
+    auto &features = row.features;
+    const auto degree = classify(row.note, frame.key, scale, directions);
+    features[3] = degree == Degree::Move;
+    features[4] = degree == Degree::Shared;
+    features[5] = classify(row.next, frame.key, scale, directions) == Degree::Move;
     std::array<float, 40> hidden;
     dense<62, 40>(features.data(), adapted ? tuned::parentWeights : model::parentWeights,
                   adapted ? tuned::parentBias : model::parentBias, hidden.data());
@@ -165,5 +206,53 @@ inline float infer(const Frame &frame, const Peak &p, int bins, float rate, int 
   for (unsigned i = 0; i < joint.size(); ++i)
     result += joint[i] * logitWeights[i];
   return 1.0F / (1.0F + std::exp(adapted ? -result : -1.25F * result));
+}
+
+inline void embedScale(const float *features, float *out) noexcept {
+  std::array<float, 24> hidden;
+  dense<62, 24>(features, scale_model::parentWeights, scale_model::parentBias, hidden.data());
+  dense<24, 8>(hidden.data(), scale_model::embeddingWeights, scale_model::embeddingBias, out);
+}
+
+inline Mask scaleMask(const std::array<float, 80> &embedding,
+                      const std::array<int, 20> &moves) noexcept {
+  std::array<float, 24> joint;
+  dense<80, 24>(embedding.data(), scale_model::jointWeights, scale_model::jointBias, joint.data());
+  auto logits = scale_model::logitBias;
+  analyzer::harmnet_detail::accumulateRows<24, 24>(logits.data(), scale_model::logitWeights.data(),
+                                                   joint.data());
+  // Exclude the three SIMD padding columns. Group identical moves before the
+  // softmax division, weighting the unknown class by one half on the dry path.
+  const float maximum = *std::max_element(logits.begin(), logits.begin() + 21);
+  float down = 0, up = 0, hold = .5F * std::exp(logits[20] - maximum);
+  for (unsigned i = 0; i < moves.size(); ++i) {
+    const float weight = std::exp(logits[i] - maximum);
+    if (moves[i] < 0)
+      down += weight;
+    else if (moves[i] > 0)
+      up += weight;
+    else
+      hold += weight;
+  }
+  const float total = down + up + hold;
+  const float lower = down / total;
+  return {lower, std::min(up / total, 1.0F - lower)};
+}
+
+inline Mask inferScales(const Frame &frame, const Peak &p, int bins, float rate,
+                        const ScaleMap &map) noexcept {
+  std::array<float, 80> embedding;
+  std::array<int, 20> moves;
+  const auto level = std::log(p.magnitude / frame.maximum) / 5;
+  for (int i = 0; i < 10; ++i) {
+    auto row = candidate(frame, p, bins, rate, i + 1, level);
+    const int nearest = (row.note + 240) % 12, next = (row.next + 240) % 12;
+    row.features[3] = map.member[nearest];
+    row.features[4] = map.member[next];
+    moves[i] = map.shift[nearest];
+    moves[10 + i] = map.shift[next];
+    embedScale(row.features.data(), embedding.data() + 8 * i);
+  }
+  return scaleMask(embedding, moves);
 }
 } // namespace effetune::plugins::modulation::mode_swap

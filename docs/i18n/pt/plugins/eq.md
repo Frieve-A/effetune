@@ -28,6 +28,7 @@ No celular, 5Band PEQ, 5Band FIR PEQ, Group Delay PEQ, Target Adjust do Headphon
 - [Earphone Cable Sim](#earphone-cable-sim) - Ajuda a verificar como as mudanças de resposta em frequência causadas por cabos comuns de fones de ouvido costumam ser pequenas
 - [Group Delay EQ](#group-delay-eq) - Ajusta o atraso de cada banda de frequência sem alterar o timbre
 - [Group Delay PEQ](#group-delay-peq) - Controle paramétrico de cinco bandas do atraso por frequência sem alterar o timbre
+- [Harmonic EQ](#harmonic-eq) - Ajusta a fundamental e os harmônicos presentes no sinal de acordo com sua ordem
 - [Headphone EQ](#headphone-eq) - Correção FIR de fones de ouvido a partir de uma curva de medição em direção a uma curva-alvo
 - [Hi Pass Filter](#hi-pass-filter) - Remove frequências baixas indesejadas com precisão
 - [Lo Pass Filter](#lo-pass-filter) - Remove frequências altas indesejadas com precisão
@@ -505,9 +506,32 @@ A latência total é o valor de Latency mais metade dos Taps. Ela não muda enqu
 - A linha de status mostra a latência total em samples e milissegundos e a ondulação de magnitude do filtro. A ondulação mede quanto a resposta de magnitude realizada se afasta do objetivo de projeto plano: valores menores ficam mais perto do objetivo, e 0,3 dB é o limite do aviso de precisão.
 - Passe o cursor sobre o gráfico, ou toque e arraste, para ler os valores nesse ponto.
 
+## Harmonic EQ
+
+Harmonic EQ ajusta o equilíbrio entre a frequência fundamental e os harmônicos que já estão presentes na música. O segundo harmônico tem o dobro da frequência fundamental, e o terceiro, o triplo. O efeito estima a ordem dos harmônicos a partir do espectro à medida que a altura das notas muda. Assim, você pode ajustar o timbre de vozes e instrumentos com as mesmas configurações em diferentes notas. As configurações também se aplicam às notas simultâneas e aos dois canais de um par estéreo.
+
+Quando os componentes de várias notas coincidem em frequência ou a gravação contém ruído, reverberação ou espectros complexos, pode ser difícil determinar a ordem dos harmônicos. Alguns componentes podem mudar menos do que o desejado, e outros podem ser afetados involuntariamente.
+
+### Guia de aprimoramento do som
+
+- Ajuste H2 para +2 dB e ouça uma voz ou um instrumento acústico para perceber o efeito de realçar o segundo harmônico. Compare com as configurações iniciais.
+- Experimente reduzir H8 a H16 para -2 dB para suavizar o equilíbrio dos harmônicos superiores. Altere poucas ordens de cada vez e ouça músicas variadas.
+- Ajustes de ganho intensos também podem acentuar alterações indesejadas em outros componentes. Comece com pequenos ajustes e aumente sua intensidade gradualmente.
+- Realces fortes podem elevar consideravelmente os picos do sinal. Reduza o nível antes do efeito para manter uma margem suficiente e confira os picos de saída para evitar o clipping.
+
+### Parâmetros
+
+- **H1 Fundamental (dB)** - Ajusta a fundamental estimada de cada nota entre -18 e +18 dB. Aumente o valor para realçar a fundamental ou diminua-o para atenuá-la em relação aos harmônicos superiores.
+- **H2 (dB)–H16 (dB)** - Ajusta individualmente os harmônicos cujas frequências correspondem a 2 a 16 vezes a fundamental, entre -18 e +18 dB. Valores positivos realçam o harmônico e negativos o atenuam. Com 0 dB não se especifica ajuste para essa ordem.
+- **Reset All to 0 dB** - Restaura os dezesseis ganhos para 0 dB.
+
+O efeito funciona nas taxas de amostragem de processamento de 44,1, 48, 88,2, 96, 176,4, 192, 352,8 e 384 kHz. Selecione Stereo para áudio mono ou estéreo, ou um par estéreo para áudio multicanal. Na versão web e na reprodução Padrão, é necessário usar WASM. Também é possível usar DSP nativo. Quando as condições de processamento não são atendidas, o efeito é ignorado.
+
+Quando o efeito está ativado, mesmo com todos os ganhos em 0 dB, a latência é de cerca de 100 ms a 48 kHz e 109 ms a 44,1 kHz. O processamento de arquivos normalmente termina ao atingir a duração original da entrada. Para preservar o final da música, acrescente à entrada um trecho de silêncio com duração de pelo menos a latência total da cadeia de efeitos.
+
 ## Headphone EQ
 
-O Headphone EQ corrige a resposta em frequência dos seus fones de ouvido em direção a uma curva-alvo. Pesquise o modelo dos seus fones, e o plugin baixa do projeto AutoEQ a medição e uma curva-alvo correspondente e então projeta um filtro de correção FIR que reduz a diferença entre as duas. Você também pode carregar seus próprios arquivos de medição e de alvo. A mesma correção é aplicada a todos os canais. Ao contrário de importar configurações prontas para o 15Band PEQ, o Headphone EQ projeta a própria correção, de modo que você pode mudar a qualquer momento a intensidade, a faixa de frequências, o limite de reforço e o alvo. Na versão Web e na reprodução Standard no desktop, o Headphone EQ requer o motor WASM DSP; se ele não estiver disponível, o sinal passa sem alterações. A reprodução nativa no desktop também oferece essa correção.
+O Headphone EQ corrige a resposta em frequência dos seus fones de ouvido em direção a uma curva-alvo. Pesquise o modelo dos seus fones, e o plugin baixa do projeto AutoEQ a medição e uma curva-alvo correspondente e então projeta um filtro de correção FIR que reduz a diferença entre as duas. Você também pode carregar seus próprios arquivos de medição e de alvo. A mesma correção é aplicada a todos os canais. Ao contrário de importar configurações prontas para o 15Band PEQ, o Headphone EQ projeta a própria correção, de modo que você pode mudar a qualquer momento a intensidade, a faixa de frequências, o limite de reforço e o alvo. Na versão Web e na reprodução Padrão no desktop, o Headphone EQ requer o motor WASM DSP; se ele não estiver disponível, o sinal passa sem alterações. A reprodução nativa no desktop também oferece essa correção.
 
 ### Guia de aprimoramento do som
 

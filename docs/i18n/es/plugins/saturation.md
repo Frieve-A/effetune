@@ -14,6 +14,7 @@ Una colección de plugins para modelar armónicos y restaurar el ancho de banda.
 - [Bass Extender](#bass-extender) - Genera graves una octava por debajo del contenido adecuado
 - [Dynamic Saturation](#dynamic-saturation) - Simula el desplazamiento no lineal de los conos de altavoces
 - [Exciter](#exciter) - Agrega contenido armónico para mejorar la claridad y presencia
+- [F0 Saturation](#f0-saturation) - Satura por separado las notas estimadas para reducir la intermodulación en acordes
 - [Hard Clipping](#hard-clipping) - Agrega intensidad y borde al sonido
 - [Harmonic Distortion](#harmonic-distortion) - Añade carácter con distorsión no lineal ajustable de 2º a 5º orden
 - [Multiband Saturation](#multiband-saturation) - Moldea los rangos de frecuencia bajos, medios y altos de forma independiente
@@ -239,6 +240,31 @@ Un efecto que agrega contenido armónico para mejorar la claridad y presencia. A
 4. Mantén Bias cerca de 0.1 para un carácter ligeramente asimétrico
 5. Establece Mix en 25% y ajusta a gusto
 6. Afina todos los parámetros mientras escuchas
+
+## F0 Saturation
+
+F0 Saturation estima los sonidos con una altura definida presentes en la grabación y aplica saturación suave a cada uno por separado. Cuando es posible separarlos, reduce los tonos adicionales (distorsión por intermodulación) que la saturación convencional genera entre notas simultáneas. El resto de la grabación original se mantiene. La separación es menos fiable en arreglos densos, con notas de la misma altura o con armónicos compartidos. También permanece la distorsión ya presente en la grabación.
+
+### Guía de mejora auditiva
+
+- Prueba con acordes sostenidos de guitarra, piano o sintetizador, con **Drive** en 2.0x y **Mix** en 50%. Para una distorsión más intensa, sube Drive gradualmente hacia 64.0x o Mix hacia 100%.
+- Empieza con **Bias** en 0.0 para obtener una saturación simétrica. Prueba 0.1 o -0.1 para cambiar el carácter armónico. Con un Drive alto, un Bias muy positivo o muy negativo puede atenuar notablemente las notas más suaves.
+- La cantidad de distorsión depende del nivel de entrada. Con Bias en 0.0, las notas suaves se saturan menos que las fuertes. La saturación comprime los picos y puede modificar el volumen percibido. Compara a niveles de salida similares.
+- Los picos de salida pueden aumentar. Si se acercan al recorte, prueba a reducir la entrada 6 dB con un efecto Volume situado antes de F0 Saturation y vuelve a ajustar Drive y Mix.
+
+### Parámetros
+
+- **Drive** (1.0–64.0x, valor predeterminado 2.0x) - Controla la saturación de cada sonido estimado. Los valores más altos comprimen más las partes intensas y refuerzan los armónicos. Por encima de 4.0x, se compensa el nivel para limitar la pérdida de volumen causada por una saturación más intensa.
+- **Bias** (-0.3 a 0.3, valor predeterminado 0.0) - Ajusta la simetría de la curva de saturación. A cero, la curva es simétrica. Al alejarse de cero aparecen también armónicos de orden par. Los valores positivos acentúan el lado negativo de la onda y los negativos, el lado positivo.
+- **Mix** (0–100%, valor predeterminado 50%) - Controla qué proporción de la diferencia causada por la saturación se suma a la señal. Al 0% se obtiene el original con retardo; al 100% se aplica toda la saturación a cada sonido estimado.
+
+### Visualización
+
+El gráfico muestra la relación entre las amplitudes de entrada y salida de una sola nota estimada a un nivel de referencia de -20 dBFS RMS. La curva cambia al ajustar Drive, Bias y Mix, y puede variar con el nivel de las notas reales. Pasa el puntero por el gráfico o toca y arrastra para consultar los valores en ese punto.
+
+La línea de estado bajo los controles muestra en milisegundos el retardo que añade el efecto (**Latency**).
+
+F0 Saturation introduce un retardo de unos 220–228 ms, incluso con Mix al 0%. Admite audio mono o pares estéreo a 44.1, 48, 88.2, 96, 176.4, 192, 352.8 y 384 kHz. Selecciona Stereo para audio mono o estéreo, o un par estéreo para audio multicanal. El efecto requiere WebAssembly en la web o con el controlador Estándar y también admite DSP nativo. Si la frecuencia de muestreo, la selección de canales o el entorno de procesamiento no son compatibles, se omite el efecto y el audio pasa sin cambios. Elige una configuración compatible o desactiva el efecto.
 
 ## Hard Clipping
 

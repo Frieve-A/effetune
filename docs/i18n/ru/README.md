@@ -483,6 +483,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer  | Spectrogram | Показывает изменение спектра частот во времени | [Подробнее](plugins/analyzer.md#spectrogram) |
 | Analyzer  | Spectrum Analyzer | В реальном времени показывает силу баса, середины и верхов | [Подробнее](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer  | Stereo Meter | Визуализирует стереобаланс и корреляцию каналов | [Подробнее](plugins/analyzer.md#stereo-meter) |
+| Analyzer  | Tuning Meter | Оценивает строй сведённой музыки, например A4 = 440 Гц или 442 Гц | [Подробнее](plugins/analyzer.md#tuning-meter) |
 | Audio Unit / Audio Unit Instruments | (установленные плагины) | Использует установленные на Mac эффекты и инструменты Audio Unit с драйвером Core Audio. | [Подробнее](au.md) |
 | Basics    | Bass Management | Направляет низкие частоты на один или несколько сабвуферов и суммирует LFE с басом основных каналов | [Подробнее](plugins/basics.md#bass-management) |
 | Basics    | Channel Divider | Делит стереосигнал на частотные полосы и направляет каждую полосу в отдельные стереопары выходов | [Подробнее](plugins/basics.md#channel-divider) |
@@ -517,6 +518,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | EQ        | Earphone Cable Sim | Помогает проверить, насколько малы обычные сдвиги АЧХ из-за кабеля наушников | [Подробнее](plugins/eq.md#earphone-cable-sim) |
 | EQ        | Group Delay EQ | Регулирует задержку каждой полосы частот, не изменяя тембр | [Подробнее](plugins/eq.md#group-delay-eq) |
 | EQ        | Group Delay PEQ | Параметрическое управление задержкой по частоте в пяти полосах, не изменяя тембр | [Подробнее](plugins/eq.md#group-delay-peq) |
+| EQ        | Harmonic EQ | Регулирует уровень присутствующих в сигнале основного тона и гармоник по их порядку | [Подробнее](plugins/eq.md#harmonic-eq) |
 | EQ        | Headphone EQ | FIR-коррекция наушников по измеренной кривой к целевой кривой | [Подробнее](plugins/eq.md#headphone-eq) |
 | EQ        | Hi Pass Filter | Точно убирает нежелательные низкие частоты | [Подробнее](plugins/eq.md#hi-pass-filter) |
 | EQ        | Lo Pass Filter | Точно убирает нежелательные высокие частоты | [Подробнее](plugins/eq.md#lo-pass-filter) |
@@ -553,10 +555,11 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Just Intonation | Приближает звучание учебных записей и MIDI-аккомпанемента к чистому строю | [Подробнее](plugins/modulation.md#just-intonation) |
 | Modulation | Mode Swap | Позволяет послушать одну запись в мажоре и миноре | [Подробнее](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | Создаёт движущиеся пики и провалы классической или barber-pole-развёрткой | [Подробнее](plugins/modulation.md#phaser) |
+| Modulation | Pitch Correction | Корректирует высоту каждой ноты, в том числе в аккордах | [Подробнее](plugins/modulation.md#pitch-correction) |
 | Modulation | Pitch Shifter | Повышает или понижает высоту музыки без изменения темпа | [Подробнее](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | Повышает или понижает высоту с меньшим количеством фазовых артефактов | [Подробнее](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | Объединяет независимое движение рупора и барабана для эффекта вращающегося динамика | [Подробнее](plugins/modulation.md#rotary-speaker) |
-| Modulation | Swing | Сдвигает звуки между долями вперёд или назад, сохраняя высоту нот | [Подробнее](plugins/modulation.md#swing) |
+| Modulation | Swing | Регулирует выраженность свинга и его положение внутри доли без изменения высоты нот | [Подробнее](plugins/modulation.md#swing) |
 | Modulation | Tremolo | Эффект модуляции громкости | [Подробнее](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | Добавляет легкое дрожание высоты в стиле ленты или пластинки для винтажного характера | [Подробнее](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | Обучается предсказывать звук, выделять остаток и создавать развивающийся резонанс | [Подробнее](plugins/resonator.md#adaptive-prediction) |
@@ -576,6 +579,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Saturation| Bass Extender | Генерирует бас на октаву ниже подходящего низкочастотного материала | [Подробнее](plugins/saturation.md#bass-extender) |
 | Saturation| Dynamic Saturation | Имитирует нелинейное смещение диффузоров динамиков | [Подробнее](plugins/saturation.md#dynamic-saturation) |
 | Saturation| Exciter | Добавляет гармоники для ясности и присутствия | [Подробнее](plugins/saturation.md#exciter) |
+| Saturation| F0 Saturation | Раздельное насыщение оценённых нот для снижения интермодуляции в аккордах | [Подробнее](plugins/saturation.md#f0-saturation) |
 | Saturation| Hard Clipping | Цифровой эффект жесткого клиппирования | [Подробнее](plugins/saturation.md#hard-clipping) |
 | Saturation | Harmonic Distortion | Добавляет характер с настраиваемыми гармоническими искажениями 2-5-го порядка | [Подробнее](plugins/saturation.md#harmonic-distortion) |
 | Saturation| Multiband Saturation | Отдельно добавляет теплоту или остроту в низах, середине и верхах | [Подробнее](plugins/saturation.md#multiband-saturation) |
@@ -588,7 +592,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial   | Multiband Balance | 5-полосное управление стереобалансом по частотам | [Подробнее](plugins/spatial.md#multiband-balance) |
 | Spatial   | Phase Select EQ | Усиливает или ослабляет частотные компоненты, выбранные по разности фаз L/R и Balance | [Подробнее](plugins/spatial.md#phase-select-eq) |
 | Spatial   | Spatial Mapper | Разделяет звук на Direct, Diffuse и Residual для гибкой многоканальной маршрутизации | [Подробнее](plugins/spatial.md#spatial-mapper) |
-| Spatial   | Speaker Virtualizer | Воспроизводит в наушниках звучание пары стереоколонок перед слушателем | [Подробнее](plugins/spatial.md#speaker-virtualizer) |
+| Spatial   | Speaker Virtualizer | Воспроизводит в наушниках расположение стерео- и многоканальных колонок | [Подробнее](plugins/spatial.md#speaker-virtualizer) |
 | Spatial   | Stereo Blend | Управляет шириной стерео: от стерео с инвертированной полярностью через моно до расширенного стерео | [Подробнее](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (установленные плагины) | Запускает установленные эффекты VST 3 и инструменты VST 3 с нативным аудиодрайвером в настольном приложении. VST is a registered trademark of Steinberg Media Technologies GmbH. | [Подробнее](vst3.md) |
 | Others    | Distortion Correction | Снижает искажения ваших собственных колонок по измерению, выполненному в EffeTune | [Подробнее](plugins/others.md#distortion-correction) |

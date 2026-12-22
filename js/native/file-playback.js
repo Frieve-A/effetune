@@ -21,7 +21,7 @@ export class NativeFilePlayback {
     this.manager.filePort.postMessage({type,generation:entry.generation,track:entry.track,...fields});
   }
 
-  start(transport, frame, {gain, fadeIn, nextAfter}) {
+  start(transport, frame, {gain, fadeIn, harmonySeek, nextAfter}) {
     if (!this.available || nextAfter &&
         (this.current?.transport !== nextAfter || this.current.endFrame != null || this.next)) return null;
     if (!nextAfter) {
@@ -39,7 +39,10 @@ export class NativeFilePlayback {
     const entry = {transport,generation:this.generation,track:++this.track,sampleRate,channelCount,frame,gain};
     if (nextAfter) this.next = entry;
     else this.current = entry;
-    const begin = () => this.send(nextAfter ? 'fileNext' : 'fileStart',entry,{sampleRate,channelCount,gain:entry.gain,startFrame:frame,fadeIn});
+    const begin = () => this.send(nextAfter ? 'fileNext' : 'fileStart',entry,{
+      sampleRate,channelCount,gain:entry.gain,startFrame:frame,fadeIn,
+      ...(!nextAfter && harmonySeek && { harmonySeek: true })
+    });
     this.manager.appAudio?.syncMix();
     if (this.manager.appAudio?.busy && !this.manager.appAudio.shouldMix()) {
       entry.waitingForInput = true;

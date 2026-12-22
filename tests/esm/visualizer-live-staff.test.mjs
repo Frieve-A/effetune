@@ -108,7 +108,13 @@ function drawingFixture(t, now) {
     display.displayOptions = { themePalette: { get: role => role }, noteColor: () => [0, 0, 0],
         drawSignal: (_, draw) => draw(signal) };
     display.setParameters({ spelling: 'sharp', playhead: false, trailWidth: 0 });
-    return { display, send, strokes, lines, heads, xs, signal };
+    const play = (frameIndex, root, name) => {
+        send(frameIndex, []);
+        const label = { root, quality: 0, bass: root, name };
+        display.handleTelemetry({ frameType: 32, source: 1, generation: 1,
+            frameIndex, hopSeconds: .02, localKey: 0, immediate: label, confirmed: label });
+    };
+    return { display, send, play, strokes, lines, heads, xs, signal };
 }
 
 test('Live Staff scrolls by display time across late deliveries and stops one hop past the last frame', t => {
@@ -149,21 +155,22 @@ test('Live Staff traces original cents on corrected notes without moving the hea
     assert.ok(trace[1] > heads[0] && trace[2] < heads[0]);
 });
 
-test('Live Staff scrolls confirmed chord onsets with notes, merges repeats and clears on reset', t => {
+test('Live Staff scrolls revised chord onsets with notes, merges repeats and clears on reset', t => {
     const { display, send, xs } = drawingFixture(t);
     display.setParameters({ chordLane: true });
     const labels = [];
     display.ctx.measureText = () => ({ width: 50 });
     display.ctx.fillText = (text, x, y) => labels.push({ text, x, y });
-    const chord = (frameIndex, name) => display.handleTelemetry({ frameType: 32, source: 1, generation: 1,
-        frameIndex, hopSeconds: .02, localKey: 0, confirmed: { name } });
-    send(0, [65]);
-    send(11, []);
-    chord(11, 'C');
-    send(12, []);
-    chord(12, 'C');
-    send(45, []);
-    chord(45, 'G/B');
+    const chord = (frameIndex, root, bass, name) => {
+        const label = { root, quality: 0, bass, name };
+        display.handleTelemetry({ frameType: 32, source: 1, generation: 1,
+            frameIndex, hopSeconds: .02, localKey: 0, immediate: label, confirmed: label });
+    };
+    for (let i = 0; i <= 45; i++) {
+        send(i, i === 0 ? [65] : []);
+        if (i < 36) chord(i, 0, 0, 'C');
+        else chord(i, 7, 11, 'G/B');
+    }
     display.drawGraph(0);
     assert.deepEqual(labels.map(label => label.text), ['G/B', 'C']);
     assert.equal(labels[1].x, xs[0]);
@@ -171,6 +178,60 @@ test('Live Staff scrolls confirmed chord onsets with notes, merges repeats and c
     assert.ok(labels[0].y < display.canvas.height * .13);
     send(0, [], [], 2);
     assert.equal(display.chords.length, 0);
+});
+
+test('Live Staff corrects provisional names and merges repeats across a label too short to fit', t => {
+    const { display, play } = drawingFixture(t);
+    display.setParameters({ chordLane: true });
+    const labels = [];
+    display.ctx.measureText = () => ({ width: 100 });
+    display.ctx.fillText = text => labels.push(text);
+    play(0, 7, 'G');
+    assert.equal(display.chords[0].name, 'G');
+    for (let i = 1; i < 120; i++) {
+        if (i >= 50 && i < 65) play(i, 7, 'G');
+        else play(i, 0, 'C');
+    }
+    assert.equal(display.chords[0].name, 'C');
+    assert.ok(display.chords.some(frame => frame.name === 'G'));
+    display.drawGraph(0);
+    assert.deepEqual(labels, ['C']);
+    for (let i = 120; i < 200; i++) {
+        if (i < 155) play(i, 255, '');
+        else play(i, 0, 'C');
+    }
+    labels.length = 0;
+    display.drawGraph(0);
+    assert.deepEqual(labels, ['C', 'C']);
+});
+
+test('Live Staff fades only a visible corrected chord over 150 ms and clears it on reset', t => {
+    const { display, send, play } = drawingFixture(t);
+    display.setParameters({ chordLane: true });
+    const ctx = display.ctx, stack = [], labels = [];
+    ctx.globalAlpha = .8;
+    ctx.save = () => stack.push(ctx.globalAlpha);
+    ctx.restore = () => { ctx.globalAlpha = stack.pop(); };
+    ctx.measureText = () => ({ width: 50 });
+    ctx.fillText = text => labels.push([text, ctx.globalAlpha]);
+    const draw = ms => {
+        labels.length = 0;
+        display.drawGraph(ms);
+        return labels;
+    };
+    play(0, 7, 'G');
+    assert.deepEqual(draw(0), [['G', .8]]);
+    play(1, 0, 'C');
+    play(2, 7, 'G');
+    assert.deepEqual(draw(40), [['G', .8]]);
+    play(3, 0, 'C');
+    assert.deepEqual(draw(60), [['G', .8], ['C', .8]]);
+    assert.deepEqual(draw(135), [['G', .4], ['C', .8]]);
+    assert.deepEqual(draw(210), [['C', .8]]);
+    play(4, 7, 'G');
+    draw(230);
+    send(0, [], [], 2);
+    assert.deepEqual(draw(240), []);
 });
 
 test('A pitch correction fades the old head and ledger in place without displacing the replacement', t => {

@@ -19,7 +19,7 @@ When updating Electron or preparing a desktop release, check
 [Chromium issue 572363272](https://issues.chromium.org/issues/572363272),
 [the Chromium fix](https://chromium.googlesource.com/chromium/src/+/3d2d8d9b2e7f7fdf7179a452088bfd537d72ecb0),
 and [Symphonia #585](https://github.com/pdeljanov/Symphonia/issues/585).
-Development Electron 45.8.1 uses Chromium 156.0.8078.157, whose decoder source still has the
+Development Electron 45.8.2 uses Chromium 156.0.8078.159, whose decoder source still has the
 affected 32-bit side-channel path. An upstream fix alone is not enough: verify
 that the Electron runtime being shipped contains it.
 
@@ -360,11 +360,24 @@ npm run test:dsp:parity
   native-test warning check before building the modules.
 - `test:dsp:parity` checks both shipped modules against the committed JavaScript goldens.
 
-Note Spectrogram ships fixed float32 HarmNet weights in the generated hex-float
-header `dsp/plugins/analyzer/note_spectrogram/harmnet_weights.h`. Its adjacent
-`harmnet_weights.provenance.json` records the architecture, calibration, artifact
-digest, and dataset-level training proportions. Replace both when updating the
-model, then regenerate its native parity goldens and DSP modules.
+Note Spectrogram ships five immutable binary model files in
+`dsp/plugins/analyzer/note_spectrogram/`. These are `harmnet_weights.bin` (pitch
+and note boundaries), `timbre_weights.bin` (instrument recognition),
+`chord_key_weights.bin` (chords and keys), `pitch_display_weights.bin` (early
+display pitch correction), and `pedal_trajectory_weights.bin` (display pitch
+continuation). Each `.json` manifest has format version 1, `"layout": "dense"`,
+the ordered arrays' names, floating-point types and dimensions, declaration
+container (`stdArray` or `array`), and the complete binary's SHA-256. The
+binary stores the arrays in manifest order as little-endian IEEE 754 binary32
+(`float`) or binary64 (`double`), aligned to each element width. When replacing
+a model, export those exact values to the binary, apply zero padding for
+alignment, and update the manifest's hash and adjacent `.provenance.json`.
+The embedding step aligns each floating-point array to 32 bytes in the object
+file, independently of its offset in the canonical binary, and declares the
+same alignment for the compiler's vectorized loads.
+Retain dataset-level training provenance and update affected reference fixtures,
+native parity goldens and DSP modules when model predictions change. The small
+C++ headers retain the model interfaces and layout constants.
 
 Rhythm Analyzer's onset lanes (`rhythm_d_low`, `rhythm_d_mid`, and
 `rhythm_d_high` in `dsp/plugins/analyzer/rhythm_analyzer/`) ship learned tree
@@ -398,29 +411,32 @@ or `int8` leaves, and `int8` leaves require the oblivious layout, so pass `--lea
 together with `--oblivious`.
 
 CMake runs `embed_models.py` when a model or its generator changes, validating the
-hash, dimensions, feature and threshold indices, border order, and finite numeric
-values. It produces small declaration headers and embeds the data directly in a
-read-only section: assembler `.incbin` for Linux, macOS, and WASM, or a
+hash, dimensions and finite numeric values, and the feature and threshold indices
+and border order for tree models. It produces small declaration headers and
+embeds the data directly in a read-only section, using assembler `.incbin` for
+Linux, macOS, and WASM, or a
 relocation-free COFF object for MSVC x64 and ARM64. Generated files stay in the
-build directory. Models require no runtime file access, decoding pass, allocation,
-or extra copy, and do not pass through the C++ compiler as millions of numeric
-literals. Binary inputs are hashed byte-for-byte
+build directory. Embedding requires no runtime file access or parsing.
+The model arrays link directly into the DSP module. Binary inputs are hashed byte-for-byte
 by the DSP artifact freshness check. Model reader tests run in native CTest.
 
-Rhythm Analyzer's beat path uses the fixed T48M causal TCN in
-`tc_tcn_weights.h`: binary16 weights and float32 input normalization values.
+Rhythm Analyzer uses the same dense format for three model files.
+`tc_tcn_weights.bin` contains the dual-rate causal TCN's float32 input
+normalization and binary16 weights. The last three layers update every fourth
+hop. The network predicts beat activity now and 12 hops ahead, plus 61 tempo
+probabilities. `beat_calibration.bin` holds two confidence gate coefficients
+and two sets of 36 early beat coefficients, all binary64. The `binary16`
+manifest type represents finite IEEE 754 half values. The DSP receives their
+exact bit patterns as `std::uint16_t` for portable conversion to float32.
 `tc_constants.h` supplies derived frontend and rate-conversion tables;
 `rhythm_d_tables.h` supplies the onset detector and supported-rate constants.
-The RD6 decoder derives its state topology and transition constants during
-`Rd6Decoder::prepare`; these are not learned parameters. Its
-`rd6_decoder.provenance.json` records the decoder source and Python reference
-hashes and the derivation settings.
+See `rd6_decoder.provenance.json` for the decoder settings.
 
-Rhythm Analyzer's drum display uses `drum_weights.h`, a frozen EMA CRNN with
+Rhythm Analyzer's drum display uses `drum_weights.bin`, a frozen EMA CRNN with
 three causal convolution layers and two unidirectional GRU layers. The 566,669
 parameters are stored as binary16 (1,133,338 bytes) and expanded to float32 during
-prepare; frontend features and recurrent state remain float32. `drum_calibration.h`
-holds the fixed five-class logit thresholds, while `drum_weights.provenance.json`
+prepare. Frontend features and recurrent state remain float32. The file begins
+with five float32 logit thresholds (20 bytes). `drum_weights.provenance.json`
 records the checkpoint and shipped-artifact digests. The frontend uses 44.1 kHz,
 a 2048-sample periodic Hann window, a 441-sample hop and 128 HTK mel bands.
 A causal broadband AGC scales mel power before log compression using a
@@ -439,8 +455,9 @@ artifact digest, dataset-level training information or derived-constant method,
 and numerical or runtime contract. Update that provenance with the artifact;
 keep individual input files and selection records private.
 `tools/rhythm-analyzer/export.py` reproduces the frozen TCN export and generates
-weight and frontend header candidates, while the tools in the same directory
-provide the ordered numerical reference and evaluation checks. See
+the dense binary, manifest and derived frontend tables. The Python numerical
+reference covers the frontend and network. Use the native driver to evaluate
+production beat decoding. See
 `tools/rhythm-analyzer/README.md` for the required inputs and commands. Normal
 DSP builds compile or embed the committed artifacts without retraining or
 regenerating their values.

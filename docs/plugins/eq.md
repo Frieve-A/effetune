@@ -28,6 +28,7 @@ On mobile, 5Band PEQ, 5Band FIR PEQ, Group Delay PEQ, Headphone EQ's Target Adju
 - [Earphone Cable Sim](#earphone-cable-sim) - Helps check how small normal earphone-cable response shifts usually are
 - [Group Delay EQ](#group-delay-eq) - Adjusts the delay of each frequency band without changing the tone
 - [Group Delay PEQ](#group-delay-peq) - Five-band parametric control of per-frequency delay without changing the tone
+- [Harmonic EQ](#harmonic-eq) - Adjusts existing fundamental and harmonic components by harmonic order
 - [Headphone EQ](#headphone-eq) - FIR correction of headphones from a measurement curve toward a target curve
 - [Hi Pass Filter](#hi-pass-filter) - Remove unwanted low frequencies with precision
 - [Lo Pass Filter](#lo-pass-filter) - Remove unwanted high frequencies with precision
@@ -504,6 +505,29 @@ Total latency is the Latency setting plus half the Taps count. It stays the same
 - Numbered markers correspond to the five bands. Drag horizontally to change Freq and vertically to change Delay. The marker sits on the curve only for Peak: a shelf passes half of Delay at Freq, and Filter GD reaches its extreme value below Freq - just below it at high Q, and progressively further below as Q falls, until at Q of about 0.577 or less the extreme value sits at the low-frequency end of the graph.
 - The status line shows the total latency in samples and milliseconds, and the magnitude ripple of the filter. Ripple measures how far the realized magnitude response departs from the flat design target: smaller values are closer to the target, and 0.3 dB is the accuracy-warning threshold.
 - Hover over the graph, or touch and drag on it, to read the values at that point.
+
+## Harmonic EQ
+
+Harmonic EQ adjusts the balance of the fundamental and harmonics already present in music. For example, the second harmonic is at twice the fundamental frequency, and the third is at three times that frequency. The effect estimates harmonic orders from the spectrum as the pitch changes, so you can adjust the character of voices and instruments across different notes with the same settings. The same settings apply to simultaneous notes and to both channels of a stereo pair.
+
+When several notes share a frequency or the recording contains noise, reverberation, or complex spectra, the estimated harmonic orders may be ambiguous. Some components may change less than requested, or components you did not intend to change may be affected.
+
+### Sound Enhancement Guide
+
+- Raise H2 to +2 dB and listen to a voice or an acoustic instrument to hear the effect of more second-harmonic content. Compare with the default settings.
+- Try reducing H8 through H16 to -2 dB for a gentler balance of higher harmonics. Change a few orders at a time and listen with different music.
+- Large gain changes can also magnify unintended changes to other components. Start with small adjustments and increase the amounts gradually.
+- Strong boosts can substantially increase signal peaks. Reduce the level before the effect to leave plenty of headroom, then check the output peak level to avoid clipping.
+
+### Parameters
+
+- **H1 Fundamental (dB)** - Adjusts the estimated fundamental of each note, from -18 to +18 dB. Increase it to emphasize the fundamental or decrease it to reduce the fundamental relative to the higher harmonics.
+- **H2 (dB)–H16 (dB)** - Adjusts each harmonic at 2 to 16 times the fundamental frequency, from -18 to +18 dB. Positive values emphasize that harmonic, negative values reduce it, and 0 dB requests no adjustment to that order.
+- **Reset All to 0 dB** - Returns all sixteen gains to 0 dB.
+
+The effect works at processing sample rates of 44.1, 48, 88.2, 96, 176.4, 192, 352.8, and 384 kHz. Choose Stereo for mono or stereo audio, or a stereo pair for multichannel audio. The effect requires WASM on the web and with Standard playback, and also supports native DSP. It is bypassed when the processing conditions are unavailable.
+
+With the effect enabled, latency is about 100 ms at 48 kHz and 109 ms at 44.1 kHz, including when all gains are 0 dB. File processing normally ends at the original input length. To preserve the ending, add silence to the input equal to at least the total latency of your effect chain.
 
 ## Headphone EQ
 

@@ -30,6 +30,7 @@ struct SessionFormat {
   std::uint32_t periodFrames = 128;
   std::uint32_t deviceRate = 0, captureRate = 0;
   ResamplerQuality resamplerQuality = ResamplerQuality::Standard;
+  std::uint32_t pipelineChannels = 0;
   std::uint32_t width() const noexcept;
   // Largest session-rate block one device period renders in a single pass.
   std::uint32_t blockFrames() const noexcept;
@@ -59,6 +60,19 @@ public:
   void setFileInput(FileFifo *file) noexcept { file_ = file; }
   FileFifo *file() noexcept { return file_; }
   void noteFileBoundary(std::uint64_t frame) noexcept { boundaries_.addFileBoundary(frame); }
+  void noteFileSeek(std::uint64_t frame) noexcept { boundaries_.addFileBoundary(frame, true); }
+  void noteMidiSeek(std::uint64_t frame) noexcept { boundaries_.addMidiSeek(frame); }
+  void reserveMidiHarmonySeek(std::optional<std::uint64_t> frame) noexcept {
+    midiHarmonySeek_ = frame;
+  }
+  void retimeMidiHarmonySeek(std::uint64_t frame) noexcept {
+    if (midiHarmonySeek_)
+      midiHarmonySeek_ = frame;
+  }
+  void cancelMidiHarmonySeekAt(std::uint64_t frame) noexcept {
+    if (midiHarmonySeek_ && *midiHarmonySeek_ >= frame)
+      midiHarmonySeek_.reset();
+  }
   ClockedFifo &capture() noexcept;
   bool replaceInput(unsigned channels, unsigned sampleRate);
   IoPipeline *io() noexcept { return io_.get(); }
@@ -122,6 +136,7 @@ private:
   std::atomic<bool> latencyChanged_{false};
   std::atomic<bool> latencyReservationNeeded_{false};
   StreamBoundaries boundaries_;
+  std::optional<std::uint64_t> midiHarmonySeek_;
   OutputStage output_;
   std::unique_ptr<Telemetry> telemetry_;
   std::unique_ptr<PowerControl> power_;

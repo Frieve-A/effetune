@@ -56,6 +56,7 @@ function predictionGuideLink() {
 export class Dashboard {
     constructor(page) {
         this.page=page;this.kind='response';this.seat=null;this.source='combined';this.full=false;this.mode=null;
+        this.comparison='byLayout';this.graphLayout='current';
         this.hoveredReflection=null;
         this.graph=new RoomGraph(byId('graph-host'),hz=>{
             if(this.kind!=='decay')return;
@@ -160,22 +161,38 @@ export class Dashboard {
         controls.replaceChildren();
         const modes=selectableModes(visible);
         if(!modes.some(mode=>mode.index===this.mode))this.mode=this.page.pressureRequested?(modes[0]?.index??null):null;
-        if(this.kind==='response'||this.kind==='seatGraph') {
+        const response=usesMeasuredResponse(this.kind);
+        const byChannel=response&&this.comparison==='byChannel';
+        if(response) {
             if(this.kind==='response' && seats.length)select(controls,label('seat'),seats.map(o=>[o.id,objectName(p,o)]),this.seat,v=>{this.seat=v;this.render();});
-            if(sources.length)select(controls,label('source'),sources,this.source,v=>{this.source=v;this.render();});
+            select(controls,label('compare'),['byLayout','byChannel'],this.comparison,v=>{
+                this.comparison=v;this.graphLayout=session.layout;this.render();
+            });
+            if(byChannel){
+                if(!previewPrediction&&this.graphLayout==='preview')this.graphLayout=session.layout;
+                const layouts=['current','plan'];
+                if(previewPrediction)layouts.push('preview');
+                select(controls,label('graphLayout'),layouts,this.graphLayout,v=>{this.graphLayout=v;this.render();});
+            }else if(sources.length)select(controls,label('source'),sources,this.source,v=>{this.source=v;this.render();});
             check(controls,label('fullRange'),this.full,v=>{this.full=v;this.render();});
         }else if(this.kind==='decay') {
             if(modes.length)this.modePicker=select(controls,label('pressure'),[['','—'],...modes.map(m=>[String(m.index),modeLabel(m.frequency)])],
                 this.mode===null?'':String(this.mode),v=>this.selectMode(v===''?null:Number(v)));
             if(restoreModeFocus)this.modePicker?.focus({preventScroll:true});
         }
-        const active=measurements.active(p,this.seat,this.source);
+        const active=byChannel?null:measurements.active(p,this.seat,this.source);
         const measured=this.measurementOverlay(controls,measurements,active,current,overlayFocus);
         actions(controls,button('copyImage',()=>this.graph.copy().then(()=>this.page.report('copied')).catch(e=>this.page.report('clipboardError',e)),{disabled:!current}));
-        const datasets=[{name:label('current'),prediction:current}];
-        if(plan)datasets.push({name:label('plan'),prediction:plan});
-        if(previewPrediction)datasets.push({name:label('preview'),prediction:previewPrediction});
-        if(measured&&!measured.measuredAxis)datasets[0].name=label('predicted')+' · '+label('current');
+        const datasets=[];
+        if(byChannel){
+            const prediction={current,plan:plan??current,preview:previewPrediction}[this.graphLayout];
+            for(const source of ['L','R'])datasets.push({name:label(this.graphLayout)+' · '+label(source),prediction,source});
+        }else{
+            const name=measured&&!measured.measuredAxis?label('predicted')+' · '+label('current'):label('current');
+            datasets.push({name,prediction:current});
+            if(plan)datasets.push({name:label('plan'),prediction:plan});
+            if(previewPrediction)datasets.push({name:label('preview'),prediction:previewPrediction});
+        }
         const data=graphData(this.kind,datasets,{seat:this.seat,source:this.source,full:this.full,measured,
             mode:this.mode,activePrediction:visible,faceName:id=>faceName(p,id)});
         if(measured?.measuredAxis&&!data.lines.includes(measured)){

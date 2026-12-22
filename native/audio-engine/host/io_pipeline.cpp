@@ -77,10 +77,14 @@ bool IoPipeline::renderDevice(Session &session, float *output, unsigned frames,
       feed_->read(bus, block, block);
       if (auto *file = session.file(); file && !discard) {
         allocation_guard::Scope guard;
-        file->mix(bus, format.width(), block, session.position(), &session,
-                  [](void *context, std::uint64_t frame) noexcept {
-                    static_cast<Session *>(context)->noteFileBoundary(frame);
-                  });
+        file->mix(
+            bus, format.width(), block, session.position(), &session,
+            [](void *context, std::uint64_t frame) noexcept {
+              static_cast<Session *>(context)->noteFileBoundary(frame);
+            },
+            [](void *context, std::uint64_t frame) noexcept {
+              static_cast<Session *>(context)->noteFileSeek(frame);
+            });
         fileActive = file->activeThisBlock();
       }
       if (captureChannels_ && !synchronousInput)

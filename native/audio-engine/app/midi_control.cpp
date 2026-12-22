@@ -224,6 +224,7 @@ void handleMidiControl(DeviceHost &device, Session &session, const Frame &frame)
              branch = field(m, "branch");
   const auto anchor = position(m, "anchorFrame");
   const auto offset = m.GetUInt32("delayFrames");
+  const bool harmonySeek = m.GetBool("harmonySeek").value_or(false);
   bool accepted = true;
   if (type == "midiTransport") {
     // The worklet applies a transport inside its render quantum. Apply it on
@@ -256,12 +257,16 @@ void handleMidiControl(DeviceHost &device, Session &session, const Frame &frame)
           next.anchor = next.draining ? now : offset ? now + *offset : anchor;
           if (!p->midi.configure(next))
             return;
+          session.reserveMidiHarmonySeek(std::nullopt);
           // Configure swapped the previous timeline into the request, which the
           // control thread releases with this command.
           request->ok =
               (!resume || restoreCheckpoints(session, request->frame)) && p->prepareMidi();
-          if (request->ok)
+          if (request->ok) {
+            if (harmonySeek)
+              session.noteMidiSeek(now);
             session.power().mutation(*p);
+          }
         },
         [=] {
           if (!request->ok)
@@ -275,8 +280,10 @@ void handleMidiControl(DeviceHost &device, Session &session, const Frame &frame)
         [=, &session](Session &) {
           const auto now = session.position(), at = offset ? now + *offset : anchor;
           *ok = at >= now && p->midi.pause(gen, at, session.format().sampleRate);
-          if (*ok)
+          if (*ok) {
+            session.cancelMidiHarmonySeekAt(at);
             session.power().mutation(*p);
+          }
         },
         [=] {
           if (!*ok)
@@ -307,8 +314,10 @@ void handleMidiControl(DeviceHost &device, Session &session, const Frame &frame)
   } else if (type == "midiInputConfigure") {
     accepted =
         device.submit([=, &session, enabled = m.GetBool("enabled").value_or(false)](Session &) {
-          if (p->midi.configureInput(gen, enabled, anchor))
+          if (p->midi.configureInput(gen, enabled, anchor)) {
+            session.reserveMidiHarmonySeek(std::nullopt);
             session.power().mutation(*p);
+          }
         });
   } else if (type == "midiInputState") {
     std::vector<et_midi_event> events;
@@ -398,12 +407,19 @@ void handleMidiControl(DeviceHost &device, Session &session, const Frame &frame)
         });
   } else if (type == "midiStart") {
     accepted = device.submit([=, &session](Session &) {
-      if (p->midi.start(gen, offset ? session.position() + *offset : anchor))
+      const auto frame = offset ? session.position() + *offset : anchor;
+      if (p->midi.start(gen, frame)) {
+        session.reserveMidiHarmonySeek(harmonySeek ? std::optional<std::uint64_t>{frame}
+                                                   : std::nullopt);
         session.power().mutation(*p);
+      }
     });
   } else if (type == "midiSpeed") {
     accepted = device.submit([p, &session, speed = m.GetNumber("speed").value_or(1)](Session &) {
-      p->midi.speed(speed, session.position(), session.format().sampleRate);
+      const auto frame = session.position();
+      p->midi.speed(speed, frame, session.format().sampleRate);
+      if (speed > 0)
+        session.retimeMidiHarmonySeek(frame);
     });
   } else if (type == "midiGain") {
     accepted = device.submit(

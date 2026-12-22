@@ -8,6 +8,7 @@ import { readFloat32File, writeFloat32File } from './golden-io.mjs';
 import { DEFAULT_NOISE_SEED } from './stimuli.mjs';
 import { canonicalizeProcessingParameters } from '../../dsp/bindings/js/src/effect.js';
 import { packSfzAsset } from '../../js/sfz/asset.js';
+import { packSpeakerVirtualizerAsset } from '../../js/ir-library/ir-asset-payload.js';
 import {
   buildDspPipelineDescriptor,
   buildDspPipelineNodes
@@ -315,6 +316,11 @@ function syntheticSpeakerDistortionBytes(asset) {
 
 function syntheticIrBytes(asset, sampleRate) {
   const spec = asset.ir;
+  if (spec?.kind === 'speaker-matrix-v1') {
+    const matrix = syntheticIrBytes(spec.matrix, sampleRate);
+    const tail = syntheticIrBytes(spec.tail, sampleRate);
+    return new Uint8Array(packSpeakerVirtualizerAsset(matrix.buffer, tail.buffer));
+  }
   if (spec?.kind === 'speaker-distortion-v1') return syntheticSpeakerDistortionBytes(asset);
   if (!spec || spec.kind !== 'sparse-decay-v1') return null;
   if (!Number.isInteger(sampleRate) || sampleRate <= 0 ||

@@ -2,12 +2,15 @@
 #define EFFETUNE_NOTE_SPECTROGRAM_HARMNET_INFERENCE_H
 #include "event_kernel.h"
 #include "harmnet_weights.h"
+#include "pitch_display_weights.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #if defined(__wasm_simd128__)
 #include <wasm_simd128.h>
+#elif defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
 #endif
 namespace effetune::plugins::analyzer {
 namespace harmnet_detail::stem {
@@ -68,9 +71,46 @@ private:
     return harmnet_weights::kWeights.data() + offset;
   }
 
+  void inferArticulation(std::uint32_t pitch, const float *hp,
+                         const std::array<float, kHeads> &prob) noexcept {
+    using namespace harmnet_weights;
+    if (!hasClassicRelease(pitch)) {
+      const auto *row =
+          weight(pitch < kClassicBegin ? kOnsetWeight + pitch * kDenseStride
+                                       : kUpperWeight + (pitch - kClassicEnd) * kDenseStride);
+      auto onset = row[kHidden];
+      for (auto j = 0u; j < kHidden; ++j)
+        onset += row[j] * hp[j];
+      onset_logits_[pitch] = onset;
+      return;
+    }
+    // The order matches the trained projections. The previous probabilities cover one hop.
+    static constexpr std::array<unsigned, 37> attack = {
+        0,  2,  3,  4,  6,  7,  8,  9,  10, 12, 13, 14, 15, 19, 20, 22, 23, 25, 29,
+        30, 31, 32, 37, 40, 42, 43, 45, 46, 48, 49, 50, 52, 53, 54, 55, 56, 58};
+    static constexpr std::array<unsigned, 9> held = {4, 6, 9, 17, 29, 41, 43, 54, 61};
+    const auto *row = weight(kClassicWeight + (pitch - kClassicBegin) * kClassicStride);
+    auto onset = row[44], keep = row[57];
+    for (auto i = 0u; i < attack.size(); ++i)
+      onset += row[i] * hp[attack[i]];
+    for (auto i = 0u; i < kHeads; ++i)
+      onset += row[37u + i] * prob[i];
+    for (auto i = 0u; i < lag_[pitch].size(); ++i)
+      onset += row[41u + i] * lag_[pitch][i];
+    for (auto i = 0u; i < held.size(); ++i)
+      keep += row[45u + i] * hp[held[i]];
+    for (auto i = 0u; i < lag_[pitch].size(); ++i) {
+      keep += row[54u + i] * prob[i];
+      lag_[pitch][i] = prob[i];
+    }
+    onset_logits_[pitch] = onset;
+    continuation_[pitch] = keep;
+  }
+
 public:
   void reset() noexcept {
     position_ = 0u;
+    history_ready_ = use_history_ = false;
     history_.fill(0.0F);
     depthwise_.fill(0.0F);
     pointwise_.fill(0.0F);
@@ -80,9 +120,44 @@ public:
     hidden_.fill(0.0F);
     logits_.fill(0.0F);
     onset_logits_.fill(0.0F);
+    continuation_.fill(0.0F);
+    lag_ = {};
+    probabilities_ = {};
     resetEvent();
   }
-  void begin() noexcept { position_ = (position_ + 1u) % 3u; }
+  void begin() noexcept {
+    position_ = (position_ + 1u) % 3u;
+    use_history_ = history_ready_;
+    history_ready_ = false;
+  }
+  // After the recurrent stage, the two historical taps of the next convolution
+  // and the hidden-state projection are independent of the next input.
+  void prepareHistory(std::uint32_t part, std::uint32_t parts, std::uint32_t first,
+                      std::uint32_t last) noexcept
+    requires(!RetuneOnly)
+  {
+    // Relative scheduling units: two input channels, one depthwise row, three GRU gates.
+    constexpr auto dense = 2u * kChannels;
+    constexpr auto stem = dense + (kLayers - 2u) * kChannels;
+    const auto work = stem + 3u * (last - first);
+    const auto end = (part + 1u) * work / parts;
+    for (auto i = part * work / parts; i < end; ++i) {
+      if (i < dense) {
+        if (i % 2u == 0u)
+          prepareConvolution(0u, i / 2u);
+      } else if (i < stem) {
+        prepareConvolution(1u + (i - dense) / kChannels, (i - dense) % kChannels);
+      } else if ((i - stem) % 3u == 0u) {
+        const auto pitch = first + (i - stem) / 3u;
+        projectHidden(history_gates_.data() + pitch * kGates, hidden_.data() + pitch * kHidden);
+      }
+    }
+    if (part + 1u == parts) {
+      history_ready_ = true;
+      history_first_ = first;
+      history_last_ = last;
+    }
+  }
   void setInput(std::uint32_t channel, const float *features, std::uint32_t begin,
                 std::uint32_t end) noexcept {
     auto *dest = slot(0u, 0u) + channel * harmnet_detail::stem::ringStride(0u) +
@@ -165,8 +240,13 @@ public:
   }
   void inferEvents(std::uint32_t begin, std::uint32_t end) noexcept {
     if (event_enabled_)
-      for (auto p = begin; p < end; ++p)
-        event_onsets_[p] = sigmoid(event_.infer(p, hidden_.data() + p * kHidden));
+      for (auto p = std::max(begin, harmnet_weights::kEventMinimumMidi - 21u);
+           p < end && p + 21u <= harmnet_weights::kOnsetMaximumMidi; ++p) {
+        const std::array<float, 5> evidence{probability(p, 0), probability(p, 1), probability(p, 2),
+                                            probability(p, 3),
+                                            (static_cast<float>(p) - 36.F) / 30.F};
+        event_onsets_[p] = sigmoid(event_.infer(p, hidden_.data() + p * kHidden, evidence.data()));
+      }
   }
   void recurrent(std::uint32_t begin, std::uint32_t end,
                  bool includeOnsets = !RetuneOnly) noexcept {
@@ -175,11 +255,15 @@ public:
       const auto *x = normalized_.data() + p * kHidden;
       auto *hp = hidden_.data() + p * kHidden;
       std::copy_n(weight(harmnet_weights::kGruInputBias), kGates, gi.data());
-      std::copy_n(weight(harmnet_weights::kGruHiddenBias), kGates, gh.data());
       harmnet_detail::accumulateRows<kHidden, kGates>(gi.data(),
                                                       weight(harmnet_weights::kGruInputWeight), x);
-      harmnet_detail::accumulateRows<kHidden, kGates>(
-          gh.data(), weight(harmnet_weights::kGruHiddenWeight), hp);
+      if constexpr (RetuneOnly) {
+        projectHidden(gh.data(), hp);
+      } else if (use_history_ && p >= history_first_ && p < history_last_) {
+        std::copy_n(history_gates_.data() + p * kGates, kGates, gh.data());
+      } else {
+        projectHidden(gh.data(), hp);
+      }
 
       for (auto j = 0u; j < kHidden; ++j) {
         const auto r = sigmoid(gi[j] + gh[j]), z = sigmoid(gi[kHidden + j] + gh[kHidden + j]);
@@ -191,15 +275,14 @@ public:
       harmnet_detail::accumulateRows<kHidden, kHeads>(logit,
                                                       weight(harmnet_weights::kPresenceWeight), hp);
 
-      if (includeOnsets) {
-        const auto *onset_weights = weight(harmnet_weights::kOnsetWeight) + p * kHidden;
-        auto onset = weight(harmnet_weights::kOnsetBias)[p];
-        for (auto j = 0u; j < kHidden; ++j)
-          onset += onset_weights[j] * hp[j];
-        onset_logits_[p] = onset;
-      }
+      auto &prob = probabilities_[p];
+      for (auto i = 0u; i < kHeads; ++i)
+        prob[i] = sigmoid(logit[i]);
+      if (includeOnsets)
+        inferArticulation(p, hp, prob);
     }
   }
+  float continuation(std::uint32_t pitch) const noexcept { return continuation_[pitch]; }
   void copyTimbreFeatures(std::uint32_t pitch, float *a, float *z) const noexcept {
     for (auto h = 0u; h < harmnet_weights::kTimbreStarts.size(); ++h) {
       const auto bin = static_cast<int>(3u * pitch) + harmnet_weights::kTimbreStarts[h];
@@ -210,16 +293,84 @@ public:
     }
     std::copy_n(hidden_.data() + pitch * kHidden, kHidden, z);
   }
-  float probability(std::uint32_t pitch, std::uint32_t head) const noexcept {
-    return sigmoid(logits_[pitch * kHeads + head]);
+  template <class Extra> float displayPitch(unsigned p, const Extra &extra) const noexcept {
+    using namespace pitch_display_weights;
+    const auto &prob = probabilities_[p];
+    if (prob[0] <= .004F || prob[0] >= .985F)
+      return prob[0];
+    std::array<float, 32u> x{};
+    std::copy_n(bias, 32u, x.data());
+    harmnet_detail::accumulateRows<64u, 32u>(x.data(), projection, hidden_.data() + p * kHidden);
+    std::array<float, 72> features;
+    extra.features(features.data(), p);
+    harmnet_detail::accumulateRows<72u, 32u>(x.data(), projection + 64 * 32, features.data());
+    float y = individual[p];
+    for (unsigned j = 0; j < 32u; ++j)
+      y += output[j] * (x[j] > 0.0F ? x[j] : 0.0F);
+    return sigmoid(logits_[p * kHeads] + std::clamp(y, -4.F, 4.F));
   }
-  float onset(std::uint32_t pitch) const noexcept { return sigmoid(onset_logits_[pitch]); }
+
+  float probability(std::uint32_t pitch, std::uint32_t head) const noexcept {
+    return probabilities_[pitch][head];
+  }
+  float classicOnset(std::uint32_t pitch) const noexcept { return sigmoid(onset_logits_[pitch]); }
+  // Harmony uses its own calibration of the raw attack logit.
+  float onset(std::uint32_t pitch) const noexcept {
+    using namespace harmnet_weights;
+    if (!hasClassicRelease(pitch))
+      return classicOnset(pitch);
+    const auto *row = weight(kHarmonyWeight + (pitch - kClassicBegin) * kHarmonyStride);
+    const auto *hp = hidden_.data() + pitch * kHidden;
+    auto v = row[6];
+    v += row[0] * hp[1];
+    v += row[1] * hp[13];
+    v += row[2] * hp[33];
+    v += row[3] * hp[34];
+    v += row[4] * hp[62];
+    v += row[5] * onset_logits_[pitch];
+    return sigmoid(v);
+  }
+  float ending(unsigned p) const noexcept { return event_.ending(p); }
+  float sustain(unsigned p) const noexcept { return event_.sustain(p); }
   float eventOnset(std::uint32_t pitch) const noexcept { return event_onsets_[pitch]; }
 
   const auto &hidden() const noexcept { return hidden_; }
   const auto &logits() const noexcept { return logits_; }
 
 private:
+  static void projectHidden(float *gates, const float *hidden) noexcept {
+    // Reset and update biases are already included in the input projection.
+    std::fill_n(gates, 2u * kHidden, 0.0F);
+    std::copy_n(weight(harmnet_weights::kGruHiddenBias + 2u * kHidden), kHidden,
+                gates + 2u * kHidden);
+    harmnet_detail::accumulateRows<kHidden, kGates>(
+        gates, weight(harmnet_weights::kGruHiddenWeight), hidden);
+  }
+  void prepareConvolution(std::uint32_t layer, std::uint32_t channel) noexcept {
+    using namespace harmnet_detail::stem;
+    // The expired age-two slice becomes next hop's destination. The final layer
+    // writes to the gathered stem instead and has no spare ring slice.
+    auto *dest = slot(layer + 1u, 2u) + channel * ringStride(layer + 1u) + ringPadding(layer + 1u);
+    if (layer == 0u) {
+      std::fill_n(dest, kBins, weight(harmnet_weights::kConv0Bias)[channel]);
+      const auto *w = weight(harmnet_weights::kConv0Weight);
+      for (auto tap = 0u; tap < 2u; ++tap) {
+        const auto *source = slot(0u, 1u - tap) + ringPadding(0u);
+        for (auto ci = 0u; ci < 2u; ++ci)
+          convolveRow<7u>(dest, source + ci * ringStride(0u),
+                          w + ((channel * 2u + ci) * 3u + tap) * 7u, 1u, 0u, kBins);
+      }
+    } else {
+      const auto &block = kSeparable[layer];
+      std::fill_n(dest, kBins, weight(block.depthwise_bias)[channel]);
+      const auto *w = weight(block.depthwise_weight) + channel * 21u;
+      for (auto tap = 0u; tap < 2u; ++tap) {
+        const auto *source =
+            slot(layer, 1u - tap) + channel * ringStride(layer) + ringPadding(layer);
+        convolveRow<7u>(dest, source, w + tap * 7u, ringDilation(layer), 0u, kBins);
+      }
+    }
+  }
   float *slot(std::uint32_t layer, std::uint32_t age) noexcept {
     return history_.data() + harmnet_detail::stem::ringOffset(layer) +
            ((position_ + 3u - age) % 3u) * harmnet_detail::stem::ringInputs(layer) *
@@ -233,9 +384,9 @@ private:
     auto *output = slot(1u, 0u) + harmnet_detail::stem::ringPadding(1u);
     for (auto co = 0u; co < kChannels; ++co) {
       auto *dest = output + co * harmnet_detail::stem::ringStride(1u);
-      for (auto f = begin; f < end; ++f)
-        dest[f] = bias[co];
-      for (auto tap = 0u; tap < 3u; ++tap) {
+      if (!use_history_)
+        std::fill(dest + begin, dest + end, bias[co]);
+      for (auto tap = use_history_ ? 2u : 0u; tap < 3u; ++tap) {
         const auto *source = slot(0u, 2u - tap) + harmnet_detail::stem::ringPadding(0u);
         for (auto ci = 0u; ci < 2u; ++ci)
           convolveRow<7u>(dest, source + ci * harmnet_detail::stem::ringStride(0u),
@@ -261,6 +412,15 @@ private:
     for (auto c = 0u; c < kChannels; ++c) {
       auto *dest = depthwise_.data() + c * kBins;
       const auto *w = dw + c * 21u;
+      if (use_history_ && layer + 1u < kLayers) {
+        const auto *saved = slot(layer + 1u, 0u) +
+                            c * harmnet_detail::stem::ringStride(layer + 1u) +
+                            harmnet_detail::stem::ringPadding(layer + 1u);
+        std::copy(saved + begin, saved + end, dest + begin);
+        convolveRow<7u>(dest, slot(layer, 0u) + c * in_stride + in_padding, w + 14u, dil, begin,
+                        end);
+        continue;
+      }
       const auto bias = dw_bias[c];
       const float *rows[3];
       for (auto tap = 0u; tap < 3u; ++tap)
@@ -281,6 +441,23 @@ private:
             }
           }
           wasm_v128_store(dest + f, value);
+        }
+      }
+#elif defined(_M_X64) || defined(__SSE2__)
+      {
+        __m128 weights[21];
+        for (auto i = 0u; i < 21u; ++i)
+          weights[i] = _mm_set1_ps(w[i]);
+        for (; f + 4u <= end; f += 4u) {
+          auto value = _mm_set1_ps(bias);
+          for (auto tap = 0u; tap < 3u; ++tap) {
+            const auto *source = rows[tap] + static_cast<int>(f);
+            for (auto k = 0u; k < 7u; ++k) {
+              const auto samples = _mm_loadu_ps(source + step * (static_cast<int>(k) - 3));
+              value = _mm_add_ps(value, _mm_mul_ps(weights[tap * 7u + k], samples));
+            }
+          }
+          _mm_storeu_ps(dest + f, value);
         }
       }
 #endif
@@ -310,7 +487,19 @@ private:
         const auto w0 = w[0], w1 = w[kChannels], w2 = w[2u * kChannels], w3 = w[3u * kChannels];
         auto *acc0 = pointwise_.data(), *acc1 = acc0 + kBins, *acc2 = acc1 + kBins,
              *acc3 = acc2 + kBins;
-        for (auto f = begin; f < end; ++f) {
+        auto f = begin;
+#if defined(_M_X64) || defined(__SSE2__)
+        const auto a = _mm_set1_ps(w0), b0 = _mm_set1_ps(w1);
+        const auto c0 = _mm_set1_ps(w2), d0 = _mm_set1_ps(w3);
+        for (; f + 4u <= end; f += 4u) {
+          const auto v = _mm_loadu_ps(x + f);
+          _mm_storeu_ps(acc0 + f, _mm_add_ps(_mm_loadu_ps(acc0 + f), _mm_mul_ps(a, v)));
+          _mm_storeu_ps(acc1 + f, _mm_add_ps(_mm_loadu_ps(acc1 + f), _mm_mul_ps(b0, v)));
+          _mm_storeu_ps(acc2 + f, _mm_add_ps(_mm_loadu_ps(acc2 + f), _mm_mul_ps(c0, v)));
+          _mm_storeu_ps(acc3 + f, _mm_add_ps(_mm_loadu_ps(acc3 + f), _mm_mul_ps(d0, v)));
+        }
+#endif
+        for (; f < end; ++f) {
           const auto v = x[f];
           acc0[f] += w0 * v;
           acc1[f] += w1 * v;
@@ -357,18 +546,36 @@ private:
         wasm_v128_store(dest + f, value);
       }
     }
+#elif defined(_M_X64) || defined(__SSE2__)
+    {
+      __m128 weights[Kernel];
+      for (auto k = 0u; k < Kernel; ++k)
+        weights[k] = _mm_set1_ps(w[k]);
+      for (; f + 4u <= end; f += 4u) {
+        auto value = _mm_loadu_ps(dest + f);
+        for (auto k = 0u; k < Kernel; ++k) {
+          const auto offset =
+              static_cast<int>(dilation) * (static_cast<int>(k) - static_cast<int>(Kernel / 2u));
+          const auto samples = _mm_loadu_ps(source + static_cast<int>(f) + offset);
+          value = _mm_add_ps(value, _mm_mul_ps(weights[k], samples));
+        }
+        _mm_storeu_ps(dest + f, value);
+      }
+    }
 #endif
     for (; f < end; ++f) {
       auto value = dest[f];
+      const auto *center = source + static_cast<int>(f);
       for (auto k = 0u; k < Kernel; ++k)
-        value +=
-            w[k] *
-            source[static_cast<int>(f) + static_cast<int>(dilation) *
-                                             (static_cast<int>(k) - static_cast<int>(Kernel / 2u))];
+        value += w[k] * center[static_cast<int>(dilation) *
+                               (static_cast<int>(k) - static_cast<int>(Kernel / 2u))];
       dest[f] = value;
     }
   }
 
+  bool use_history_ = false, history_ready_ = false;
+  std::uint32_t history_first_ = 0u, history_last_ = 0u;
+  std::array<float, RetuneOnly ? 0u : kPitches * kGates> history_gates_{};
   std::uint32_t position_ = 0u;
   std::array<float, harmnet_detail::stem::kHistoryFloats> history_{};
   std::array<float, kChannels * kBins> depthwise_{};
@@ -376,7 +583,9 @@ private:
   std::array<float, kBins * kChannels> stem_{};
   std::array<float, kPitches * kHidden> gathered_{}, normalized_{}, hidden_{};
   std::array<float, kPitches * kHeads> logits_{};
-  std::array<float, kPitches> onset_logits_{};
+  std::array<float, kPitches> onset_logits_{}, continuation_{};
+  std::array<std::array<float, kHeads>, kPitches> probabilities_{};
+  std::array<std::array<float, 3>, kPitches> lag_{};
   harmnet_detail::EventKernel event_;
   std::array<float, kPitches> event_onsets_{};
   bool event_enabled_ = false;

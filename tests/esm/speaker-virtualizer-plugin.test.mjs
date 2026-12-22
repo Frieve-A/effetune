@@ -1,12 +1,23 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { HRIR_DATA } from '../../js/speaker-virtualizer/hrir-data.generated.js';
+import { MULTICHANNEL_HRIR_DATA } from '../../js/speaker-virtualizer/hrir-multichannel-data.generated.js';
 import { fdFor, SPEAKER_VIRTUALIZER_SAMPLE_RATES } from '../../js/speaker-virtualizer/config.js';
+import { SPEAKER_VIRTUALIZER_LAYOUTS } from '../../js/speaker-virtualizer/layouts.js';
 import { designSpeakerVirtualizer, findHrirOnset } from '../../js/speaker-virtualizer/design-core.js';
 import { createSpeakerVirtualizerDesigner } from '../../js/speaker-virtualizer/designer.js';
 import { describeEffect } from '../../js/remote/effect-describe.js';
-import { createPipelineModels } from '../../extension/model.js';
+import { applyParamsToPlugin } from '../../js/remote/pipeline-apply.js';
+import { applySerializedState, getSerializablePluginStateShort } from '../../js/utils/serialization-utils.js';
+import { createPipelineModels, validatePreset } from '../../extension/model.js';
+import { getPluginExecutionUnsupportedReason, getPluginFormatUnsupportedReason } from '../../js/audio/plugin-execution-capabilities.js';
 import { DSP_PARAM_PACKERS } from '../../js/audio/dsp-params.generated.js';
+import { instantiateDsp } from '../../js/audio/dsp-wasm-loader.js';
+import { OfflineProcessor } from '../../js/audio/offline-processor.js';
+import { AndroidAudioManager } from '../../js/android/audio-manager.js';
+import { collectEngineJob } from '../../js/native/offline-engine.js';
+import { buildPipelineProcessingSnapshot } from '../../js/pipeline-analyzer/pipeline-snapshot.js';
 import * as assets from '../../js/ir-library/ir-asset-payload.js';
 import { estimateIrKernelCommitFootprint } from '../../js/ir-library/ir-plugin-contract.js';
 import { loadFirPlugin, trueStereoAssetChannels } from '../helpers/fir-plugin-test-utils.mjs';
@@ -18,7 +29,7 @@ function loadPlugin(globals = {}) {
   });
 }
 
-function runtime(design = config => designSpeakerVirtualizer(config, HRIR_DATA), close = () => {}) {
+function runtime(design = config => designSpeakerVirtualizer(config, HRIR_DATA, MULTICHANNEL_HRIR_DATA), close = () => {}) {
   return {
     ...assets, estimateIrKernelCommitFootprint,
     createSpeakerVirtualizerDesigner: () => ({ design, close })
@@ -31,7 +42,8 @@ test('presets round-trip bundled head and design controls while delay stays deri
   const restored = new Plugin();
   t.after(() => { plugin.cleanup(); restored.cleanup(); });
   assert.deepEqual([...Plugin.executionCapabilities.supportedSampleRates], [...SPEAKER_VIRTUALIZER_SAMPLE_RATES]);
-  assert.deepEqual([...Plugin.executionCapabilities.supportedChannelModes], ['stereo-pair']);
+  assert.deepEqual([...Plugin.executionCapabilities.supportedChannelModes], ['stereo-pair', 'all']);
+  assert.deepEqual([...plugin.executionCapabilities.supportedChannelModes], ['stereo-pair']);
   assert.equal(Plugin.executionCapabilities.requiresWasm, true);
   assert.equal(plugin.getTemporalCapability(), 'reset-on-resume');
   const input = new Float32Array([0, 1]);
@@ -48,6 +60,317 @@ test('presets round-trip bundled head and design controls while delay stays deri
   restored.setParameters({ hd: 'ku100', sa: 20, fd: -1 });
   assert.equal(restored.fd, newRate.fd);
   assert.equal(restored._runtimeParameters().fd, newRate.fd);
+});
+
+test('layouts enforce routing and minimum output width, preserve preset angles, and disable irrelevant controls', async t => {
+  const Plugin = await loadPlugin();
+  const plugin = new Plugin();
+  t.after(() => plugin.cleanup());
+  plugin.createUI();
+  assert.ok(Object.values(plugin._layoutControls).every(control => control.disabled));
+  plugin.setParameters({ channel: '34' });
+  assert.equal(plugin.channel, '34');
+  plugin._setLayoutFromUI('5.1');
+  assert.equal(plugin.channel, 'A');
+  assert.equal(plugin.su, 110);
+  assert.equal(plugin._layoutControls.su.disabled, false);
+  assert.equal(plugin._layoutControls.lg.disabled, false);
+  assert.equal(plugin._layoutControls.ra.disabled, true);
+  assert.equal(plugin._layoutControls.ha.disabled, true);
+  assert.match(plugin._statusElement.textContent, /Output Channels to at least 6/);
+  assert.equal(getPluginFormatUnsupportedReason(plugin, { sampleRate: 48000, channelCount: 2 }), 'unsupportedChannelMode');
+  assert.equal(getPluginFormatUnsupportedReason(plugin, { sampleRate: 48000, channelCount: 6 }), null);
+  assert.equal(getPluginExecutionUnsupportedReason(plugin.getWorkletPluginData().executionCapabilities,
+    { sampleRate: 48000, channelMode: 'all', channelCount: 2 }), 'unsupportedChannelMode');
+  plugin.getParameters({ outputChannelCount: 6, commitSampleRate: true });
+  assert.doesNotMatch(plugin._statusElement.textContent, /bypassed/);
+  plugin.setParameters({ su: 120 });
+  plugin._setLayoutFromUI('5.1.2');
+  assert.equal(plugin.su, 120, 'same layout family retains an explicitly chosen angle');
+  plugin._setLayoutFromUI('7.1.2');
+  assert.equal(plugin.su, 90);
+  assert.equal(plugin._layoutControls.ra.disabled, false);
+  assert.equal(plugin._layoutControls.ha.disabled, false);
+  plugin.setSerializedParameters({ ly: '5.1.4', su: 100, ra: 150, ha: 60, lg: 10, ch: '34' });
+  assert.equal(plugin.su, 100);
+  const saved = plugin.getSerializableParameters();
+  assert.equal(saved.ly, '5.1.4');
+  assert.equal(saved.su, 100);
+  assert.equal(saved.ra, 150);
+  assert.equal(saved.ha, 60);
+  assert.equal(saved.lg, 10);
+  assert.equal(saved.ch, 'A');
+  for (const derived of ['lc', 'li', 'lm', 'cm', 'lf']) assert.equal(Object.hasOwn(saved, derived), false);
+  plugin.setSerializedParameters({ hd: 'kemar', sa: 40, ch: '34' });
+  assert.equal(plugin.ly, '2.0', 'older preset applied to an existing instance selects stereo');
+  assert.equal(plugin.channel, '34');
+  assert.equal(plugin.su, 110);
+  assert.equal(plugin.lg, 0);
+  plugin.setSerializedParameters({ ly: '2.0', ch: '56' });
+  assert.equal(plugin.channel, '56');
+  assert.ok(Object.values(plugin._layoutControls).every(control => control.disabled));
+});
+
+test('remote channel edits and deletion cannot override a multichannel layout', async t => {
+  const Plugin = await loadPlugin();
+  const plugin = new Plugin();
+  t.after(() => plugin.cleanup());
+  plugin.setParameters({ ly: '5.1' });
+  for (const [parameters, unset] of [[{ ch: '34' }, []], [{}, ['ch']], [{ ch: 'L', st: 45 }, []]]) {
+    applyParamsToPlugin(plugin, parameters, unset);
+    assert.equal(plugin.channel, 'A');
+    assert.equal(getSerializablePluginStateShort(plugin).ch, 'A');
+    assert.equal(plugin.getWorkletPluginData().channel, 'A');
+    assert.equal(plugin.getWorkletPluginData().parameters.channel, 'A');
+    assert.equal(getPluginFormatUnsupportedReason(plugin, { sampleRate: 48000, channelCount: 6 }), null);
+  }
+  // A long-format state writes its channel before applying its layout parameters.
+  applySerializedState(plugin, { name: 'Speaker Virtualizer', enabled: true, channel: '34', parameters: { ly: '2.0' } });
+  assert.equal(plugin.channel, '34');
+  assert.equal(getSerializablePluginStateShort(plugin).ch, '34');
+  applyParamsToPlugin(plugin, { ch: '56' });
+  assert.equal(plugin.getWorkletPluginData().channel, '56');
+  applyParamsToPlugin(plugin, {}, ['ch']);
+  assert.equal(plugin.channel, null);
+  assert.equal(Object.hasOwn(getSerializablePluginStateShort(plugin), 'ch'), false);
+});
+
+test('the multichannel live and offline descriptors carry identical routing and a single packed filter', async t => {
+  const Plugin = await loadPlugin();
+  const plugin = new Plugin();
+  t.after(() => plugin.cleanup());
+  plugin._getRuntime = async () => runtime();
+  plugin.setParameters({ ly: '9.1.6', rm: 100, rd: 500, lg: 10 });
+  plugin.getParameters({ sampleRate: 192000, outputChannelCount: 16, commitSampleRate: true });
+  assert.equal(await plugin._designAndStage(plugin._designGeneration), true);
+  const live = plugin.getWasmAssets().get(0);
+  assert.equal(live.processingChannels, 16);
+  assert.ok(live.footprintBytes < 32 * 1024 * 1024);
+  assert.equal(plugin.getWasmAssets().size, 1);
+  const parameters = plugin.getParameters();
+  assert.equal(parameters.lc, 16);
+  assert.equal(parameters.li, 3);
+  assert.equal(parameters.cm, 4);
+  assert.equal(parameters.lg, 10);
+  assert.ok(parameters.lf > 0);
+  const offline = await plugin.createOfflineDspState({ sampleRate: 192000 });
+  assert.deepEqual(offline.assets.get(0).payload, live.payload);
+  assert.equal(offline.parameters.lf, parameters.lf);
+  assert.equal(offline.parameters.lm, parameters.lm);
+  assert.equal(offline.parameters.lc, parameters.lc);
+});
+
+test('Android restores derived gain and delay from the matching native asset in an inactive slot', async t => {
+  for (const sampleRate of [48000, 96000]) {
+    await t.test(`${sampleRate} Hz retained 5.1 slot`, async () => {
+      const design = designSpeakerVirtualizer({ ly: '5.1', sampleRate }, HRIR_DATA, MULTICHANNEL_HRIR_DATA);
+      const signature = JSON.stringify([1, design.config, '128']);
+      const key = 'SpeakerVirtualizerPlugin:7:0';
+      const definition = { id: 'retained', externalAssetSignature: signature };
+      const window = { electronAPI: {}, dspParamPackers: DSP_PARAM_PACKERS };
+      const Plugin = await loadPlugin({ window, Map });
+      const requests = [];
+      const designs = [];
+      let native = { revision: 1, sampleRate, channelCount: 6, slot: 'A', pipelines: {
+        A: [], B: [{ id: 7, name: 'Speaker Virtualizer', type: 'SpeakerVirtualizerPlugin', enabled: true,
+          parameters: { ly: '5.1', channel: 'A', lf: 9.9, fd: 999 } }]
+      }, otherAssetDefinitions: { [key]: definition }, assetDefinitions: {}, assetRefs: {} };
+      const bridge = {
+        on() {},
+        async request(command, payload) {
+          requests.push({ command, payload });
+          if (command === 'pipeline.slot') {
+            native = { ...native, revision: native.revision + 1, slot: payload.slot,
+              assetRefs: { [key]: { id: definition.id } }, assetDefinitions: { [key]: definition }, otherAssetDefinitions: {} };
+          } else if (command === 'pipeline.set') {
+            native = { ...native, revision: native.revision + 1, pipelines: { ...native.pipelines, B: payload.plugins } };
+          }
+          return native;
+        }
+      };
+      await withGlobals({ window }, async () => {
+        const manager = new AndroidAudioManager(null, { bridge });
+        window.audioManager = manager;
+        const pluginManager = { pluginClasses: { 'Speaker Virtualizer': Plugin }, nextPluginId: 1,
+          createPlugin() {
+            const plugin = new Plugin();
+            plugin._getRuntime = async () => runtime(config => {
+              designs.push(config);
+              return designSpeakerVirtualizer(config, HRIR_DATA, MULTICHANNEL_HRIR_DATA);
+            });
+            return plugin;
+          } };
+        manager.acceptSnapshot(native);
+        try {
+          await manager.hydratePipeline(pluginManager);
+          const plugin = manager.pipelineB[0];
+          assert.equal(plugin.audioHostActive, false);
+          assert.equal(plugin.getParameters().lf, design.lfeGain);
+          assert.equal(plugin.getParameters().fd, fdFor(sampleRate));
+          assert.equal(plugin.getWasmAssets().get(0).externalAssetSignature, signature);
+          assert.equal(designs.length, 1);
+          assert.equal(manager.inactiveAssets.resident.get('7:0'), plugin.getWasmAssets().get(0));
+          await manager.setCurrentPipeline('B');
+          assert.equal(manager.pipeline[0], plugin);
+          assert.equal(plugin.audioHostActive, true);
+          assert.equal(manager.nativeAssets.resident.get('7:0'), plugin.getWasmAssets().get(0));
+          plugin.setParameters({ st: 50, og: -3 });
+          await manager.pendingMutation;
+          const write = requests.filter(request => request.command === 'pipeline.set').at(-1);
+          assert.equal(write.payload.plugins[0].parameters.lf, design.lfeGain);
+          assert.equal(write.payload.plugins[0].parameters.fd, fdFor(sampleRate));
+          assert.equal(write.payload.plugins[0].parameters.st, 50);
+          assert.equal(write.payload.plugins[0].parameters.og, -3);
+          assert.equal(designs.length, 1);
+          assert.equal(requests.some(request => request.command.startsWith('pipeline.asset.')), false);
+        } finally {
+          manager.nativeAssets.dispose();
+          manager.inactiveAssets?.dispose();
+          for (const plugin of manager.pipelineB || []) plugin.cleanup();
+        }
+      });
+    });
+  }
+});
+
+test('native asset hydration cannot install a mismatched or superseded design', async t => {
+  const window = { audioManager: { getNativeSampleRate: () => 48000 } };
+  const Plugin = await loadPlugin({ window });
+  const plugin = new Plugin();
+  t.after(() => plugin.cleanup());
+  plugin.audioHostActive = false;
+  plugin.setParameters({ ly: '5.1' });
+  const design = designSpeakerVirtualizer({ ly: '5.1' }, HRIR_DATA, MULTICHANNEL_HRIR_DATA);
+  const definition = { externalAssetSignature: JSON.stringify([1, design.config, '128']) };
+  const pending = Promise.withResolvers();
+  let designs = 0;
+  plugin._getRuntime = async () => runtime(() => { designs++; return pending.promise; });
+  const options = { isCurrent: () => true, nativeHydration: { branch: 0 } };
+  assert.equal(await plugin.hydrateExternalAsset({ externalAssetSignature: JSON.stringify([1, { ...design.config, sampleRate: 96000 }, '128']) }, options), false);
+  assert.equal(await plugin.hydrateExternalAsset({ externalAssetSignature: JSON.stringify([1, { ...design.config, sa: 50 }, '128']) }, options), false);
+  assert.equal(designs, 0);
+  const hydration = plugin.hydrateExternalAsset(definition, options);
+  await flushMicrotasks();
+  assert.equal(designs, 1);
+  plugin.setParameters({ su: 120 });
+  pending.resolve(design);
+  assert.equal(await hydration, false);
+  assert.equal(plugin.getWasmAssets().size, 0);
+  assert.equal(plugin.getParameters().lf, 0);
+});
+
+test('ordinary, native-hosted and iOS offline jobs use the file-rate multichannel filter and parameters', async t => {
+  const type = 'SpeakerVirtualizerPlugin';
+  const window = { audioContext: { sampleRate: 48000 }, dspParamPackers: DSP_PARAM_PACKERS };
+  const Plugin = await loadPlugin({ window, Map });
+  const plugin = new Plugin();
+  t.after(() => plugin.cleanup());
+  plugin.id = 1;
+  plugin.audioHostActive = false;
+  plugin.setParameters({ ly: '5.1', rm: 0, lg: 10 });
+  const pipeline = [plugin];
+  plugin._getRuntime = async () => runtime();
+  const bytes = Uint8Array.from(await readFile(new URL('../../plugins/dsp/effetune-dsp.simd.wasm', import.meta.url))).buffer;
+  const moduleInfo = { bytes, simd: true, paramPackers: DSP_PARAM_PACKERS,
+    meta: JSON.parse(await readFile(new URL('../../plugins/dsp/effetune-dsp.meta.json', import.meta.url), 'utf8')) };
+  const audioManager = {
+    _buildBlindPluginData: () => [plugin.getWorkletPluginData()],
+    getOfflineDspModuleInfo: () => moduleInfo,
+    getEnabledDspTypes: () => [type],
+    waitForEffectiveActiveWasmAssets: () => assert.fail('Export must design its own filter at the file rate')
+  };
+  const workletSync = { preparePluginData: p => p.getWorkletPluginData() };
+  const processor = new OfflineProcessor({}, {}, { getModuleInfo: () => moduleInfo, warning() {} });
+  const nativeJob = format => collectEngineJob(pipeline, pipeline, audioManager, { format });
+  const iosJob = async format => (await buildPipelineProcessingSnapshot({
+    audioManager, workletSync, pipeline, format, prepareOriginalAssets: true
+  })).snapshot;
+  const sampleRate = 96000;
+  const outputChannelCount = 8;
+  const format = { sampleRate, channelCount: outputChannelCount };
+  const impulses = process => {
+    const input = new Float32Array(outputChannelCount * 128);
+    input[2 * 128] = 0.5; // Center
+    input[3 * 128] = 0.25; // LFE
+    input[7 * 128] = 0.75; // Channel outside the layout
+    const output = Array.from({ length: outputChannelCount }, () => new Float32Array(4096));
+    for (let offset = 0; offset < output[0].length; offset += 128) {
+      const block = process(input, offset);
+      assert.ok(block);
+      output.forEach((channel, i) => channel.set(block.subarray(i * 128, (i + 1) * 128), offset));
+      input.fill(0);
+    }
+    return output;
+  };
+  const renderJob = async job => {
+    const engine = await instantiateDsp(bytes);
+    try {
+      assert.ok(engine.createEngine());
+      assert.equal(engine.prepare(sampleRate, outputChannelCount, 128, 0), 0);
+      const id = engine.createInstance(type);
+      const { wasmParams, wasmParamsHash } = job.plugins[0];
+      assert.equal(job.plugins[0].parameters.fd, fdFor(sampleRate));
+      assert.ok(job.plugins[0].parameters.lf > 0);
+      assert.equal(engine.instanceSetParams(id, wasmParams, wasmParamsHash), 0);
+      const asset = job.assets[0];
+      assert.equal(engine.instanceSetAsset(id, 0, asset.payload, asset, asset.formatTag), 0);
+      const block = engine.getArenaViews().scratch.allChannels.subarray(0, outputChannelCount * 128);
+      const pointer = engine.pointerForArenaView(block);
+      const process = offset => assert.equal(engine.instanceProcess(id, pointer, outputChannelCount, 128, offset / sampleRate), 0);
+      for (let i = 0; i < 128 && (engine.instanceAssetState(id, 0) & 255) === 2; i++) {
+        block.fill(0);
+        process(i * 128);
+      }
+      assert.equal(engine.instanceAssetState(id, 0) & 255, 3);
+      assert.equal(engine.resetInstance(id), 0);
+      return impulses((input, offset) => { block.set(input); process(offset); return block; });
+    } finally { engine.close(); }
+  };
+  await withGlobals({ window }, async () => {
+    const session = await processor.createOfflineDspSession(pipeline, sampleRate, outputChannelCount);
+    assert.ok(session);
+    let ordinary;
+    try {
+      ordinary = impulses((inputBlock, offset) => processor.tryProcessOfflineDspPipeline({
+        session, pipeline, inputBlock, sampleRate, outputChannelCount, blockSize: 128, offset
+      }));
+    } finally { processor.destroyOfflineDspSession(session); }
+    const ios = await iosJob(format);
+    assert.equal(ios.assetSupportSamples, assets.speakerVirtualizerAssetFrames(ios.assets[0].payload));
+    for (const job of [await nativeJob(format), ios]) {
+      const output = await renderJob(job);
+      for (const [channel, samples] of output.entries()) {
+        assert.ok(samples.every((value, i) => Math.abs(value - ordinary[channel][i]) < 0.0002));
+      }
+    }
+    assert.ok(ordinary[0].some(value => Math.abs(value) > 0.01));
+    assert.ok(ordinary[1].some(value => Math.abs(value) > 0.01));
+    assert.ok(ordinary.slice(2, 6).every(channel => channel.every(value => value === 0)));
+    assert.equal(ordinary[7][0], 0.75);
+    assert.equal(plugin.getParameters().fd, fdFor(48000));
+    assert.equal(plugin.getWasmAssets().size, 0);
+
+    const narrow = { sampleRate, channelCount: 2 };
+    assert.equal(await processor.createOfflineDspSession(pipeline, sampleRate, 2), null);
+    const dry = Float32Array.from({ length: 256 }, (_, i) => i / 256);
+    assert.deepEqual(processor.processOfflineHybridBlock({ session: null, pipeline, inputBlock: dry,
+      sampleRate, outputChannelCount: 2, blockSize: 128, offset: 0, pluginContexts: new Map(),
+      createContext: () => assert.fail('Insufficient-width effect must remain bypassed') }), dry);
+    assert.deepEqual((await nativeJob(narrow)).assets, []);
+    const bypassed = await iosJob(narrow);
+    assert.deepEqual(bypassed.assets, []);
+    assert.deepEqual(bypassed.expectedWasmBypassPluginIds, [plugin.id]);
+  });
+});
+
+test('the stereo extension rejects multichannel preset imports', async () => {
+  const Plugin = await loadPlugin();
+  const manager = { isPluginAvailable: () => true, pluginClasses: { 'Speaker Virtualizer': Plugin } };
+  const window = { dspParamPackers: DSP_PARAM_PACKERS };
+  await withGlobals({ window }, () => {
+    assert.throws(() => validatePreset([{ nm: 'Speaker Virtualizer', ly: '5.1', ch: 'A' }], manager), /extension supports stereo/);
+    assert.doesNotThrow(() => validatePreset([{ nm: 'Speaker Virtualizer', ly: '2.0' }], manager));
+  });
 });
 
 test('design keys redesign, latency restages, and runtime controls keep the active IR', async t => {
@@ -287,6 +610,12 @@ test('the controls describe all settings and English bypass reasons override rea
   assert.equal(effect.params.find(param => param.key === 'fd').format, 'internal');
   assert.deepEqual(effect.params.find(param => param.key === 'sa').options.map(option => option.value), [...HRIR_DATA.angles]);
   assert.equal(effect.params.find(param => param.key === 'hd').options.length, HRIR_DATA.heads.length);
+  assert.deepEqual(Array.from(effect.params.find(param => param.key === 'ly').options, option => option.value), Object.keys(SPEAKER_VIRTUALIZER_LAYOUTS));
+  for (const [key, values] of [['su', [90, 100, 110, 120]], ['ra', [120, 135, 150]], ['ha', [30, 45, 60]]]) {
+    assert.deepEqual(Array.from(effect.params.find(param => param.key === key).options, option => option.value), values);
+  }
+  const lfe = effect.params.find(param => param.key === 'lg');
+  assert.deepEqual([lfe.min, lfe.max, lfe.step, lfe.unit], [-24, 24, 0.1, 'dB']);
 
   const plugin = new Plugin();
   t.after(() => plugin.cleanup());

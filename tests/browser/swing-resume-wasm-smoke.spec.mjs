@@ -14,7 +14,7 @@ export async function runSwingResumeWasmBrowserSmoke({ browser, baseURL }) {
         await import('/js/audio/dsp-params.generated.js');
       const { resumedSamples, ...report } = await runCodecResumeWasmSmoke({
         pluginType: 'SwingPlugin', label: 'Swing', parameters: { am4: 10, am8: 0, am16: 0 },
-        pack: packSwingPluginParams, paramsHash: SwingPlugin_PARAMS_HASH, floatCount: 3,
+        pack: packSwingPluginParams, paramsHash: SwingPlugin_PARAMS_HASH, floatCount: 4,
         rhythm: generateStimulus({ id: 'swingBeat', frames: 144000, channels: 1 })
       });
       // Relative timing cancels both the fixed delay and the capture start offset.

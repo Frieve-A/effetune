@@ -67,12 +67,16 @@ export async function collectEngineJob(pipeline, active, audioManager, {
 } = {}) {
     await globalThis.window?.HostedPlugin?.refreshStateBodies(pipeline);
     const assets = [];
+    const offlinePluginData = new Map();
     const context = format ? { sampleRate: format.sampleRate, outputChannelCount: format.channelCount } : {};
     for (const plugin of active) {
         if (format && getPluginFormatUnsupportedReason(plugin, format)) continue;
         if (format && plugin.offlineDspAssetFromOriginal) {
-            const { assets: prepared } = await plugin.createOfflineDspState({ ...context, isCurrent });
+            const { assets: prepared, parameters } = await plugin.createOfflineDspState({ ...context, isCurrent });
             for (const [slot, descriptor] of prepared) assets.push({ pluginId: plugin.id, slot, ...descriptor });
+            if (parameters && typeof plugin.getWorkletPluginData === 'function') {
+                offlinePluginData.set(plugin.id, plugin.getWorkletPluginData(parameters));
+            }
             continue;
         }
         const slots = [...(plugin.getWasmAssets?.().keys?.() ?? [])];
@@ -94,7 +98,8 @@ export async function collectEngineJob(pipeline, active, audioManager, {
         }
     }
     return {
-        plugins: audioManager._buildBlindPluginData(pipeline),
+        plugins: audioManager._buildBlindPluginData(pipeline).map(data =>
+            offlinePluginData.has(data.id) ? { ...data, ...offlinePluginData.get(data.id) } : data),
         masterBypass: false,
         assets,
         pluginHostStates: collectPluginHostStates(pipeline)

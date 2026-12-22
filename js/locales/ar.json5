@@ -1421,6 +1421,8 @@
   "visualizer.param.arrowAspect": "نسبة أبعاد رأس السهم",
   "visualizer.param.hubSize": "حجم علامة المحور",
   "visualizer.param.showReadout": "القراءة الرقمية",
+  "visualizer.param.rf": "مرجع A4",
+  "visualizer.param.av": "زمن المتوسط",
   "visualizer.param.showChannel": "عنوان القناة",
   "visualizer.param.showMode": "عنوان الوضع",
   "visualizer.param.showSigns": "علامتا − / +",
@@ -1774,6 +1776,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "الجزء",
   "visualizer.param.lyricsVerse": "المقطع",

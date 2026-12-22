@@ -3,6 +3,7 @@
 
 #include "effetune/dsp/pffft_incremental.h"
 #include "effetune/dsp/stage_scheduler.h"
+#include "harmnet_weights.h"
 #include "pffft.h"
 #include <algorithm>
 #include <array>
@@ -84,6 +85,16 @@ public:
     for (auto i = 0u; i < window_length_; ++i) {
       raw[i] = i < rise ? .5 * (1.0 - std::cos(kPi * (i + .5) / rise))
                         : .5 * (1.0 + std::cos(kPi * (i - rise + .5) / fall));
+    }
+    // Shape each analysis window once during preparation using 13 learned control points.
+    const auto top = *std::max_element(raw.begin(), raw.end());
+    const float *table = harmnet_weights::kWeights.data() + harmnet_weights::kWindowCoefficients +
+                         (long_window ? 13u : 0u);
+    for (auto i = 0u; i < window_length_; ++i) {
+      const double index = 12.0 * i / (window_length_ - 1u);
+      const auto low = std::min(11u, static_cast<unsigned>(index));
+      const double value = table[low] + (index - low) * (table[low + 1u] - table[low]);
+      raw[i] = std::pow(raw[i] / top, std::exp(value));
       sum += raw[i];
     }
     window_.resize(window_length_);
@@ -179,6 +190,11 @@ public:
     ring_.get()[write_position_] = mono;
     write_position_ = (write_position_ + 1u) & (ring_size_ - 1u);
   }
+  double currentRms() const noexcept {
+    const double mean = sum_ / window_length_;
+    return std::sqrt(std::max(0.0, squares_ / window_length_ - mean * mean));
+  }
+  void setAnalysisGain(float gain) noexcept { input_scale_ = gain; }
   bool begin() noexcept {
     origin_ = (write_position_ + ring_size_ - window_length_) & (ring_size_ - 1u);
     const double mean = sum_ / window_length_;
@@ -240,7 +256,7 @@ public:
         float value = 0.0F;
         for (auto j = 0u; j < row.length; ++j)
           value += weights_[row.offset + j] * magnitude_[row.first + j];
-        features[i] = std::log1p(1.0e4F * value);
+        features[i] = std::log1p((1.0e4F * input_scale_) * value);
       }
       break;
     case Stage::Prefix:
@@ -254,9 +270,10 @@ public:
     return true;
   }
   // Return the estimated cents and shape; the network supplies its probability.
-  float fineShape(std::uint32_t pitch, float *shape) const noexcept {
+  float fineShape(std::uint32_t pitch, float *shape, float peak_scale = 1.0F,
+                  int *detection = nullptr) const noexcept {
     const auto fundamental = midiHz(21.0 + pitch), df = binHz();
-    double weighted = 0.0, weight = 0.0;
+    double weighted = 0.0, weight = 0.0, chord_weighted = 0.0, chord_weight = 0.0;
     for (auto h = 1u; h <= 4u; ++h) {
       const auto center = fundamental * h;
       if (center >= rate_ * .45)
@@ -283,11 +300,21 @@ public:
       const auto curvature = a - 2.0 * b + c;
       auto delta = curvature < 0.0 ? .5 * (a - c) / curvature : 0.0;
       const auto peak_magnitude = std::exp(.5 * (b - .25 * (a - c) * delta));
-      if (peak_magnitude < 1.12e-5)
+      if (peak_magnitude < 1.12e-5 && (!detection || peak_magnitude * peak_scale < 1.12e-5))
         continue;
       const auto cents = 1200.0 * std::log2((best + delta) * df / center);
+      if (detection && peak_magnitude * peak_scale >= 1.12e-5) {
+        chord_weighted += cents * peak_magnitude;
+        chord_weight += peak_magnitude;
+      }
+      if (peak_magnitude < 1.12e-5)
+        continue;
       weighted += cents * peak_magnitude;
       weight += peak_magnitude;
+    }
+    if (detection) {
+      const auto cents = chord_weight > 0.0 ? chord_weighted / chord_weight : 0.0;
+      *detection = std::clamp(static_cast<int>(std::floor((cents + 50.0) / 20.0)), 0, 4);
     }
     if (!(weight > 0.0)) {
       for (auto i = 0u; i < 5u; ++i)
@@ -305,12 +332,84 @@ public:
     }
     return static_cast<float>(cents);
   }
+  struct Range {
+    double center;
+    std::uint32_t first, last;
+  };
+  void prepareShort() {
+    bounds_ = std::make_unique<Range[]>(88u * 4u);
+    for (unsigned pitch = 0; pitch < 88u; ++pitch) {
+      const auto fundamental = midiHz(21.0 + pitch), df = binHz();
+
+      for (auto h = 1u; h <= 4u; ++h) {
+        const auto center = fundamental * h;
+        if (center >= rate_ * .45)
+          break;
+        const auto cents_width = center * (std::exp2(60.0 / 1200.0) - 1.0);
+        const auto width = cents_width > df ? cents_width : df;
+        const auto lower = std::floor((center - width) / df + .5);
+        const auto upper = std::floor((center + width) / df + .5);
+        const auto first = static_cast<std::uint32_t>(lower > 1.0 ? lower : 1.0);
+        const auto last = static_cast<std::uint32_t>(
+            upper < magnitude_.size() - 2.0 ? upper : magnitude_.size() - 2u);
+        bounds_[pitch * 4u + h - 1u] = {center, first, last};
+      }
+    }
+  }
+  float shortCents(unsigned pitch) const noexcept {
+    double weighted = 0, weight = 0;
+    const double df = binHz();
+    for (unsigned k = 0; k < 4; ++k) {
+      const auto [center, first, last] = bounds_[4 * pitch + k];
+      if (center == 0.)
+        break;
+      if (first > last)
+        continue;
+      auto best = first;
+      for (auto bin = first + 1u; bin <= last; ++bin)
+        if (magnitude_[bin] > magnitude_[best])
+          best = bin;
+      const auto magnitude = magnitude_[best];
+      if (magnitude < magnitude_[best - 1u] || magnitude < magnitude_[best + 1u])
+        continue;
+      const auto log_power = [](float m) { return std::log(static_cast<double>(m) * m + 1.0e-30); };
+      const auto a = log_power(magnitude_[best - 1u]), b = log_power(magnitude),
+                 c = log_power(magnitude_[best + 1u]);
+      const auto curvature = a - 2.0 * b + c;
+      auto delta = curvature < 0.0 ? .5 * (a - c) / curvature : 0.0;
+      const auto peak_magnitude = std::exp(.5 * (b - .25 * (a - c) * delta));
+      if (peak_magnitude < 1.12e-5)
+        continue;
+      const auto cents = 1200.0 * std::log2((best + delta) * df / center);
+      weighted += cents * peak_magnitude;
+      weight += peak_magnitude;
+    }
+    return weight > 0. ? static_cast<float>(weighted / weight) : 0.F;
+  }
+  void readWindow(float *dest, const float *w, unsigned n, unsigned extra) const noexcept {
+
+    if (rate_ == 48000.F) {
+      const auto start = origin_ + window_length_ + ring_size_;
+      for (unsigned i = 0; i < n; ++i) {
+        const auto rel = (float(i + extra) - float(n)) * (160.F / 147.F);
+        const auto lo = static_cast<int>(std::floor(rel));
+        const auto a = ring_.get()[(start + lo) & (ring_size_ - 1u)];
+        const auto b = ring_.get()[(start + lo + 1u) & (ring_size_ - 1u)];
+        dest[i] = (a + (rel - static_cast<float>(lo)) * (b - a)) * w[i];
+      }
+      return;
+    }
+    const auto base = origin_ + window_length_ + ring_size_ + extra - n;
+    for (unsigned i = 0; i < n; ++i)
+      dest[i] = ring_.get()[(base + i) & (ring_size_ - 1u)] * w[i];
+  }
   bool belowFloor() const noexcept { return below_floor_; }
   double binHz() const noexcept { return rate_ / fft_size_; }
   double amplitudePowerScale() const noexcept { return 4.0 / (fft_size_ * window_energy_); }
   const auto &powerPrefix() const noexcept { return prefix_; }
 
 private:
+  std::unique_ptr<Range[]> bounds_;
   static double midiHz(double midi) { return 440.0 * std::exp2((midi - 69.0) / 12.0); }
   static Buffer allocate(std::uint32_t n) {
     return Buffer(static_cast<float *>(pffft_aligned_malloc(sizeof(float) * n)));
@@ -332,6 +431,7 @@ private:
                 origin_ = 0u;
   double window_energy_ = 0.0, sum_ = 0.0, squares_ = 0.0, sum_correction_ = 0.0,
          square_correction_ = 0.0;
+  float input_scale_ = 1.0F;
   bool below_floor_ = true;
 };
 using HarmNetFrontend = BasicHarmNetFrontend<false>;

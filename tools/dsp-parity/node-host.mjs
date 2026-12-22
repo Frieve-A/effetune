@@ -115,7 +115,9 @@ async function readReferenceSources(definition, repoRoot) {
   const helperPath = ['ChromaSpiralPlugin', 'SpectrumAnalyzerPlugin', 'SpectrogramPlugin'].includes(definition.type)
     ? path.join(repoRoot, 'plugins', 'multires-spectrum.js')
     : ['MultibandCompressorPlugin', 'MultibandExpanderPlugin'].includes(definition.type)
-      ? path.join(repoRoot, 'plugins', 'multiband-dynamics-controls.js') : null;
+      ? path.join(repoRoot, 'plugins', 'multiband-dynamics-controls.js')
+      : ['JustIntonationPlugin', 'ModeSwapPlugin', 'PitchCorrectionPlugin'].includes(definition.type)
+        ? path.join(repoRoot, 'plugins', 'key-mode-plugin.js') : null;
   try {
     const [baseSource, pluginSource, helperSource] = await Promise.all([
       fs.readFile(basePath, 'utf8'),

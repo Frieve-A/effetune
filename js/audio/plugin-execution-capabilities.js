@@ -28,8 +28,8 @@ const EXECUTION_CAPABILITIES_BY_PLUGIN_TYPE = new Map([
 ]);
 
 export function getPluginExecutionCapabilities(plugin) {
-    const declared = plugin?.constructor?.executionCapabilities ??
-        plugin?.executionCapabilities;
+    const declared = plugin?.executionCapabilities ??
+        plugin?.constructor?.executionCapabilities;
     if (declared && typeof declared === 'object') return declared;
     return EXECUTION_CAPABILITIES_BY_PLUGIN_TYPE.get(plugin?.constructor?.name) ?? null;
 }
@@ -95,7 +95,8 @@ export function getPluginExecutionChannelSelection(channel, outputChannelCount) 
 
 export function getPluginExecutionUnsupportedReason(pluginOrCapabilities, {
     sampleRate,
-    channelMode
+    channelMode,
+    channelCount
 } = {}) {
     const capabilities = pluginOrCapabilities?.requiresWasm !== undefined ||
         pluginOrCapabilities?.supportedSampleRates !== undefined ||
@@ -111,13 +112,17 @@ export function getPluginExecutionUnsupportedReason(pluginOrCapabilities, {
         !capabilities.supportedChannelModes.includes(channelMode)) {
         return 'unsupportedChannelMode';
     }
+    if (Number.isInteger(channelCount) && Number.isInteger(capabilities.minimumChannelCount) &&
+        channelCount < capabilities.minimumChannelCount) {
+        return 'unsupportedChannelMode';
+    }
     return null;
 }
 
 export function getPluginFormatUnsupportedReason(plugin, { sampleRate, channelCount }, channel = plugin.channel) {
     const channelMode = getPluginExecutionChannelMode(channel, channelCount);
     if (!channelMode) return 'unsupportedChannelMode';
-    return getPluginExecutionUnsupportedReason(plugin, { sampleRate, channelMode });
+    return getPluginExecutionUnsupportedReason(plugin, { sampleRate, channelMode, channelCount });
 }
 
 export function attachPluginExecutionCapabilities(plugin, payload) {

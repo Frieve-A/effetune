@@ -45,7 +45,9 @@ Signal render(const Signal &in, double amount, int cycles = 1, unsigned channels
   CHECK(renderer.latencySamples() == delay);
   Injected grid(period, lose);
   Amounts amounts{};
-  amounts[cycles == 1 ? 0 : cycles == 2 ? 1 : 2] = static_cast<float>(amount);
+  (cycles == 1   ? amounts.quarter
+   : cycles == 2 ? amounts.eighth
+                 : amounts.sixteenth) = static_cast<float>(amount);
   const auto n = static_cast<unsigned>(in.size() / channels);
   Signal out(in.size());
   Signal block(128 * channels);
@@ -295,14 +297,14 @@ void gridContract() {
         CHECK(y == 81600);
       if (x == 108000)
         CHECK(y == 105600);
+      // The confirmed faster pulse already puts this sample on a beat.
       if (period == 12000 && x == 132000)
-        CHECK(y == 130680);
+        CHECK(y == x);
       if (period == 12000 && x == 150000)
         CHECK(y == 148800);
-      if (period == 48000 && x == 264000)
-        CHECK(y == 264000);
-      if (period == 48000 && x == 312000)
-        CHECK(y == 307440);
+      // After slowing to 60 BPM both offbeats get the full requested -10%.
+      if (period == 48000 && (x == 264000 || x == 312000))
+        CHECK(y == x - period / 10);
       if (x == 12 * rate)
         CHECK(!grid.warped(x));
     }
@@ -327,6 +329,27 @@ void unitChanges() {
   }
 }
 
+void shiftedGrid() {
+  constexpr int period = 24000;
+  for (float phase : {-50.f, -12.5f, 12.5f, 50.f}) {
+    for (unsigned cycles : {1u, 2u, 4u}) {
+      Grid grid;
+      grid.reset(rate);
+      Amounts amounts{cycles == 1 ? 10.f : 0.f, cycles == 2 ? 10.f : 0.f, cycles == 4 ? 10.f : 0.f,
+                      phase};
+      for (unsigned j = 0; j < 6; ++j) {
+        grid.feed(beat(j * .5, .5));
+        grid.advance(j * period + 2880, amounts);
+      }
+      const int start = 3 * period + static_cast<int>(phase * 240);
+      const int middle = start + period / (2 * cycles);
+      CHECK(grid.forward(start) == start);
+      CHECK(grid.forward(middle) == middle + period / (10 * cycles));
+      CHECK(grid.inverse(grid.forward(middle)) == middle);
+    }
+  }
+}
+
 void compoundGrid() {
   // Exercise every extreme sign combination, including displacement limiting
   // at 40 BPM. Only the quarter layer can move a quarter's midpoint.
@@ -342,6 +365,9 @@ void compoundGrid() {
       }
       const int start = 3 * static_cast<int>(period), length = static_cast<int>(period);
       CHECK(grid.forward(start) == start);
+      CHECK(grid.correctionPercent(start) == 0.f);
+      CHECK(grid.correctionPercent(grid.forward(start + length / 2)) ==
+            (signs & 1 ? 12.5f : -12.5f));
       CHECK(grid.forward(start + length / 2) ==
             start + length / 2 + (signs & 1 ? length : -length) / 8);
       auto previous = grid.forward(start);
@@ -357,28 +383,31 @@ void compoundGrid() {
 
 void fractionalMidi() {
   // Re-anchoring the map each block can round 5512.5 down, skipping a cycle.
-  for (int cycles : {1, 4}) {
-    const double bpm = cycles == 1 ? 96. : 120.;
-    const et_midi_transport_point point{0, 0, 0, bpm, 4, 4};
-    const Amounts amounts = cycles == 1 ? Amounts{10, 0, 0} : Amounts{0, 0, 10};
-    const double length = 44100. * 60. / bpm / cycles;
-    Tracker tracker;
-    CHECK(tracker.prepare(44100));
-    CHECK(tracker.setMidiTransportMap(&point, 1) == ET_OK);
-    unsigned inputs = 0;
-    for (int i = 0; i < 6; ++i) {
-      const auto start = std::llround(i * length);
-      while (inputs <= start) {
-        CHECK(tracker.setMidiTransport({0, inputs / 44100., 1., 10., 3}) == ET_OK);
-        for (int j = 0; j < 128; ++j)
-          tracker.push(0.f, amounts);
-        inputs += 128;
+  for (double phase : {0., -.125, .125})
+    for (int cycles : {1, 4}) {
+      const double bpm = cycles == 1 ? 96. : 120.;
+      const et_midi_transport_point point{0, 0, 0, bpm, 4, 4};
+      Amounts amounts = cycles == 1 ? Amounts{10, 0, 0} : Amounts{0, 0, 10};
+      amounts.phase = static_cast<float>(phase * 100);
+      const double shift = phase * cycles - std::floor(phase * cycles);
+      const double length = 44100. * 60. / bpm / cycles;
+      Tracker tracker;
+      CHECK(tracker.prepare(44100));
+      CHECK(tracker.setMidiTransportMap(&point, 1) == ET_OK);
+      unsigned inputs = 0;
+      for (int i = 0; i < 6; ++i) {
+        const auto start = std::llround((i + shift) * length);
+        while (inputs <= start) {
+          CHECK(tracker.setMidiTransport({0, inputs / 44100., 1., 10., 3}) == ET_OK);
+          for (int j = 0; j < 128; ++j)
+            tracker.push(0.f, amounts);
+          inputs += 128;
+        }
+        const auto mid = std::llround((i + shift + .5) * length);
+        CHECK(tracker.forward(start) == start);
+        CHECK(std::abs(tracker.forward(mid) - mid - std::llround(.1 * length)) <= 1);
       }
-      const auto mid = std::llround((i + .5) * length);
-      CHECK(tracker.forward(start) == start);
-      CHECK(std::abs(tracker.forward(mid) - mid - std::llround(.1 * length)) <= 1);
     }
-  }
 }
 
 void slowMidiSeek() {
@@ -422,7 +451,8 @@ struct Harness {
   }
   ~Harness() { descriptor->destroy(kernel); }
   void setSwing(const Amounts &amounts) {
-    CHECK(kernel->stageParameters(amounts.data(), 3, descriptor->paramsHash) == ET_OK);
+    const float values[]{amounts.quarter, amounts.eighth, amounts.sixteenth, amounts.phase};
+    CHECK(kernel->stageParameters(values, 4, descriptor->paramsHash) == ET_OK);
     kernel->applyPendingParameters();
   }
   void process(float *data, unsigned channels, unsigned frames,
@@ -721,6 +751,7 @@ void tracking() {
 int main() {
   gridContract();
   unitChanges();
+  shiftedGrid();
   compoundGrid();
   fractionalMidi();
   slowMidiSeek();

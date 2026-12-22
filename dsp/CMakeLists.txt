@@ -104,6 +104,8 @@ if(NOT EMSCRIPTEN)
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/just_intonation/just_intonation_core.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/mode_swap/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/mode_swap/native_test.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/pitch_correction/kernel.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/pitch_correction/native_test.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/swing/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/modulation/swing/native_test.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/others/sfz_note_player/kernel.cpp"
@@ -112,6 +114,9 @@ if(NOT EMSCRIPTEN)
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/others/speaker_distortion_correction/native_test.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/dynamics/attack_tonal_balance/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/dynamics/auto_leveler/kernel.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/eq/harmonic_eq/kernel.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/eq/harmonic_eq/native_test.cpp"
+           "${CMAKE_CURRENT_SOURCE_DIR}/plugins/saturation/f0_saturation/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/eq/tonal_balance_eq/calibrate_tables.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/eq/tonal_balance_eq/kernel.cpp"
            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/lofi/bluetooth_sbc_simulator/kernel.cpp"
@@ -336,6 +341,11 @@ if((BUILD_TESTING AND NOT EMSCRIPTEN) OR ET_NATIVE_TEST_WARNING_CHECK)
   et_add_dsp_test(
     effetune_dsp_pitch_meter_tests
     SOURCES plugins/analyzer/pitch_meter/native_test.cpp
+    INCLUDE_DIRS core
+    WRAP_MALLOC)
+  et_add_dsp_test(
+    effetune_dsp_tuning_meter_tests
+    SOURCES plugins/analyzer/tuning_meter/native_test.cpp
     INCLUDE_DIRS core
     WRAP_MALLOC)
   et_add_dsp_test(
@@ -597,6 +607,11 @@ if((BUILD_TESTING AND NOT EMSCRIPTEN) OR ET_NATIVE_TEST_WARNING_CHECK)
     INCLUDE_DIRS core generated/cpp
     WRAP_MALLOC)
   et_add_dsp_test(
+    effetune_dsp_pitch_correction_tests
+    SOURCES plugins/modulation/pitch_correction/native_test.cpp
+    INCLUDE_DIRS core generated/cpp
+    WRAP_MALLOC)
+  et_add_dsp_test(
     effetune_dsp_pitch_shifter_tests
     SOURCES plugins/modulation/pitch_shifter/native_test.cpp
     INCLUDE_DIRS core generated/cpp
@@ -728,6 +743,16 @@ if((BUILD_TESTING AND NOT EMSCRIPTEN) OR ET_NATIVE_TEST_WARNING_CHECK)
   et_add_dsp_test(
     effetune_dsp_group_delay_peq_tests
     SOURCES plugins/eq/group_delay_peq/native_test.cpp
+    INCLUDE_DIRS core generated/cpp
+    WRAP_MALLOC)
+  et_add_dsp_test(
+    effetune_dsp_harmonic_eq_tests
+    SOURCES plugins/eq/harmonic_eq/native_test.cpp
+    INCLUDE_DIRS core generated/cpp
+    WRAP_MALLOC)
+  et_add_dsp_test(
+    effetune_dsp_f0_saturation_tests
+    SOURCES plugins/saturation/f0_saturation/native_test.cpp
     INCLUDE_DIRS core generated/cpp
     WRAP_MALLOC)
   et_add_dsp_test(

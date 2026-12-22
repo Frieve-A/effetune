@@ -26,9 +26,14 @@ endif()
 
 get_filename_component(ET_ANALYZER_SOURCE_DIR "${ET_TREE_MODEL_SOURCE_DIR}/.." ABSOLUTE)
 set(ET_TREE_MODEL_OUTPUTS)
-# Each entry is <plugin folder>/<model>: the Rhythm Analyzer's onset-lane models.
+# Each entry is <plugin folder>/<model>: immutable analyzer model data.
 # The model name sets the embedded symbol namespace, so names stay unique across folders.
-foreach(entry IN ITEMS rhythm_analyzer/rhythm_d_low rhythm_analyzer/rhythm_d_mid rhythm_analyzer/rhythm_d_high)
+foreach(entry IN ITEMS
+    rhythm_analyzer/rhythm_d_low rhythm_analyzer/rhythm_d_mid rhythm_analyzer/rhythm_d_high
+    rhythm_analyzer/tc_tcn_weights rhythm_analyzer/beat_calibration rhythm_analyzer/drum_weights
+    note_spectrogram/harmnet_weights note_spectrogram/timbre_weights
+    note_spectrogram/chord_key_weights note_spectrogram/pedal_trajectory_weights
+    note_spectrogram/pitch_display_weights)
   get_filename_component(name "${entry}" NAME)
   set(manifest "${ET_ANALYZER_SOURCE_DIR}/${entry}.json")
   set(data "${ET_ANALYZER_SOURCE_DIR}/${entry}.bin")

@@ -39,7 +39,7 @@ test('a requested file waits for App Audio to release, and stopping while waitin
     const stopping = new Promise(resolve => { release = resolve; });
     manager.appAudio = {busy:true,syncMix() {},shouldMix:() => false,stop: () => stopping};
     const item = track();
-    const entry = file.start(item,12,{gain:.75});
+    const entry = file.start(item,12,{gain:.75,harmonySeek:true});
     assert.equal(file.sendPcm(entry,{frameCount:10},0),0);
     file.setGain(entry,.5);
     if (cancelled) file.flush(entry);
@@ -47,7 +47,42 @@ test('a requested file waits for App Audio to release, and stopping while waitin
     manager.appAudio.busy = false;
     release(true);
     await stopping;
-    assert.deepEqual(messages.map(m => [m.type,m.startFrame,m.gain]),cancelled ? [] : [['fileStart',12,.5]]);
+    assert.deepEqual(messages.map(m => [m.type,m.startFrame,m.gain,m.harmonySeek]),
+      cancelled ? [] : [['fileStart',12,.5,true]]);
+  }
+});
+
+test('a seek replaced while waiting for input cannot restart harmony on the next file', async () => {
+  const { file, manager, messages } = harness();
+  let release;
+  const stopping = new Promise(resolve => { release = resolve; });
+  manager.appAudio = { busy: true, syncMix() {}, shouldMix: () => false, stop: () => stopping };
+  file.start(track(), 1200, { gain: 1, harmonySeek: true });
+  file.start(track(), 0, { gain: 1 });
+  manager.appAudio.busy = false;
+  release(true);
+  await stopping;
+  assert.deepEqual(messages.map(m => [m.type, m.generation, m.harmonySeek]), [['fileStart', 2, undefined]]);
+});
+
+test('only paused native seeks publish a harmony boundary before PCM mixing', async () => {
+  for (const playing of [false, true]) {
+    const events = [];
+    const manager = Object.assign(Object.create(AudioContextManager.prototype), {
+      rollingTransport: {
+        metadata: { durationSec: 2, sampleRate: 48000 }, nativeFile: {}, playing,
+        seek: async adoptedFrame => ({ adoptedFrame })
+      },
+      rollingSeekRequestToken: 0,
+      clearNextTrackBuffer() {},
+      hasPendingRollingCleanup: () => false,
+      getCurrentState: () => ({ playbackMode: 'rollingPcm', isPlaying: playing }),
+      updateState() {},
+      rearmPreparedAutomaticMove() {},
+      notifyHarmonySeek: (...args) => events.push(args)
+    });
+    await manager.seekRollingPcm(1);
+    assert.deepEqual(events, playing ? [] : [[undefined, true]]);
   }
 });
 

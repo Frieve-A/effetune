@@ -1,11 +1,11 @@
 {
   "abiVersion": 1,
-  "sourceDigest": "sha256:510486d1187e4ba71a1b49f2f43ba4327c75ac8199f6bd4d09384644fc03a4cd",
+  "sourceDigest": "sha256:d1e0ecba86ae6f2131f87bcdc600c7b10cee1bf1b46947edcd424d79efc80b69",
   "emsdkVersion": "6.0.13",
   "g726PerformanceInput": {
     "contract": "g726-production-performance-input-sha256-v2",
     "hashAlgorithm": "SHA-256 over the contract and ordered UTF-8 components as id\\0content\\0; CRLF and CR normalize to LF",
-    "digest": "sha256:8a46fdd94bfda8c04f707a34e117a5086fea8b55cf41d918008db0fdd07495d4",
+    "digest": "sha256:f065afb21b913deaf0b2f71115708e87fd03fd979eb59dbb1e9e8932f6cd9d8f",
     "inputs": [
       {
         "id": "dsp/core/abi.cpp",
@@ -160,7 +160,7 @@
       {
         "id": "tools/dsp-parity/runners.mjs",
         "kind": "file",
-        "sha256": "sha256:45feb223267549c2519b72fecafe7d2c23d10ad27bab062b0bcd3781dcf81fe0"
+        "sha256": "sha256:20713c15483b8b0e6bb3586e63f0ae31d9c00165550105d95125d93fb471a226"
       },
       {
         "id": "tools/dsp-parity/stimuli.mjs",
@@ -411,7 +411,7 @@
     },
     {
       "name": "NoteSpectrogramPlugin",
-      "hash": 3092351299,
+      "hash": 1039385261,
       "byteCapacity": 0,
       "assets": []
     },
@@ -448,6 +448,12 @@
     {
       "name": "StereoMeterPlugin",
       "hash": 2967351826,
+      "byteCapacity": 0,
+      "assets": []
+    },
+    {
+      "name": "TuningMeterPlugin",
+      "hash": 416916784,
       "byteCapacity": 0,
       "assets": []
     },
@@ -697,6 +703,12 @@
       ]
     },
     {
+      "name": "HarmonicEQPlugin",
+      "hash": 3866406523,
+      "byteCapacity": 0,
+      "assets": []
+    },
+    {
       "name": "HeadphoneEQPlugin",
       "hash": 2941825417,
       "byteCapacity": 0,
@@ -916,13 +928,19 @@
     },
     {
       "name": "ModeSwapPlugin",
-      "hash": 852143359,
+      "hash": 3313637519,
       "byteCapacity": 0,
       "assets": []
     },
     {
       "name": "PhaserPlugin",
       "hash": 2823426285,
+      "byteCapacity": 0,
+      "assets": []
+    },
+    {
+      "name": "PitchCorrectionPlugin",
+      "hash": 3427320491,
       "byteCapacity": 0,
       "assets": []
     },
@@ -946,7 +964,7 @@
     },
     {
       "name": "SwingPlugin",
-      "hash": 932146906,
+      "hash": 290485433,
       "byteCapacity": 0,
       "assets": []
     },
@@ -1124,6 +1142,12 @@
       "assets": []
     },
     {
+      "name": "F0SaturationPlugin",
+      "hash": 1689026560,
+      "byteCapacity": 0,
+      "assets": []
+    },
+    {
       "name": "HardClippingPlugin",
       "hash": 969627901,
       "byteCapacity": 0,
@@ -1204,7 +1228,7 @@
     },
     {
       "name": "SpeakerVirtualizerPlugin",
-      "hash": 1033639474,
+      "hash": 2186436792,
       "byteCapacity": 0,
       "assets": [
         {
@@ -1223,7 +1247,7 @@
     }
   ],
   "sizes": {
-    "baseline": 5330014,
-    "simd": 5595618
+    "baseline": 5668716,
+    "simd": 5950209
   }
 }

@@ -931,6 +931,7 @@ test('SFZ UI uses independent Dry/Wet controls and standard-width readable note 
   const detection = controls.children.find(row => row.controlKey === 'dt').control;
   assert.equal(detection.value, 'Classic');
   assert.equal(detection.options[0].label, 'Classic (Low Latency)');
+  assert.equal(detection.options[1].label, 'Event');
   const retriggerInputs = [document.createElement('input'), document.createElement('input')];
   const thresholdInputs = [document.createElement('input'), document.createElement('input')];
   plugin._retriggerControl.querySelectorAll = () => retriggerInputs;

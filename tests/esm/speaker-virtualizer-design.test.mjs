@@ -1,14 +1,138 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { HRIR_DATA } from '../../js/speaker-virtualizer/hrir-data.generated.js';
+import { MULTICHANNEL_HRIR_DATA } from '../../js/speaker-virtualizer/hrir-multichannel-data.generated.js';
+import { SPEAKER_VIRTUALIZER_LAYOUTS, layoutSpeakerDirection } from '../../js/speaker-virtualizer/layouts.js';
 import { fdFor, SPEAKER_VIRTUALIZER_SAMPLE_RATES } from '../../js/speaker-virtualizer/config.js';
 import {
   decodeSpeakerVirtualizerHead, designSpeakerVirtualizer, findHrirOnset
 } from '../../js/speaker-virtualizer/design-core.js';
-import { IR_ASSET_TOPOLOGY } from '../../js/ir-library/ir-asset-payload.js';
+import { IR_ASSET_TOPOLOGY, packSpeakerVirtualizerAsset, speakerVirtualizerAssetFrames } from '../../js/ir-library/ir-asset-payload.js';
 import FFT from '../../js/utils/measurement-dsp/fft.js';
 import { smoothFrequencyResponse } from '../../js/utils/measurement-dsp/smoothing.js';
 import { trueStereoAssetChannels } from '../helpers/fir-plugin-test-utils.mjs';
+
+test('the original stereo designs remain byte-identical', () => {
+  const baselines = [
+    [{}, '72a313a1bf2e4c05ee9c7d0083aba1b4d054607dde94ab36d7d60c04a82be708'],
+    [{ hd: 's18', sa: 60, hs: 112, tc: 39, rm: 75, rd: 340 }, '8caf76b80e2d9ac765a137664cd5104eb66139f6b6a9127980aacebb5f85055c'],
+    [{ sampleRate: 44100, rm: 100 }, 'e2361af45eaf8250a9af72851501c4f6be231ff66d1cd655e9ec11ca4063e620'],
+    [{ sampleRate: 96000, sa: 40, rm: 0 }, '027fe4ccdb852917dc1cea3d7fe522dd450437da87b14d937f2ff3f0464b9271'],
+    [{ sampleRate: 192000, rm: 100, tc: 100, rd: 500 }, '5093624f5264f2442de6fb30e2096328c546c0b5b69cfd99c5ad805711428c03']
+  ];
+  for (const [options, expected] of baselines) {
+    const { payload } = designSpeakerVirtualizer({ ...options, ly: '2.0' }, HRIR_DATA);
+    assert.equal(createHash('sha256').update(new Uint8Array(payload)).digest('hex'), expected);
+  }
+});
+
+function matrixChannels(payload) {
+  const header = new DataView(payload);
+  const count = header.getUint32(4, true);
+  const taps = header.getUint32(8, true);
+  const pathCount = header.getUint32(20, true);
+  return {
+    paths: Array.from({ length: pathCount }, (_, i) => Array.from({ length: 3 }, (_, field) =>
+      header.getUint32(32 + i * 12 + field * 4, true))),
+    channels: Array.from({ length: count }, (_, i) => new Float32Array(payload, 32 + pathCount * 12 + i * taps * 4, taps))
+  };
+}
+
+const designMulti = options => designSpeakerVirtualizer(options, HRIR_DATA, MULTICHANNEL_HRIR_DATA);
+
+test('every layout routes its speakers to both ears and preserves the original front pair at Room 0', () => {
+  assert.equal(MULTICHANNEL_HRIR_DATA.directions.length, 31);
+  assert.equal(MULTICHANNEL_HRIR_DATA.heads.length, HRIR_DATA.heads.length);
+  for (const sampleRate of SPEAKER_VIRTUALIZER_SAMPLE_RATES) {
+    const stereo = trueStereoAssetChannels(designSpeakerVirtualizer({ sampleRate }, HRIR_DATA).payload);
+    for (const [ly, layout] of Object.entries(SPEAKER_VIRTUALIZER_LAYOUTS).slice(1)) {
+      const design = designMulti({ ly, sampleRate });
+      const { channels, paths } = matrixChannels(design.payload);
+      const inputs = layout.map((speaker, index) => speaker === 'LFE' ? -1 : index).filter(index => index !== -1);
+      const speakers = inputs.length;
+      assert.deepEqual(paths, inputs.flatMap((input, index) => [[input, 0, index], [input, 1, index + speakers]]), ly);
+      assert.equal(channels.length, speakers * 2);
+      assert.equal(design.tailPayload, null);
+      assert.deepEqual([channels[0], channels[speakers], channels[1], channels[speakers + 1]], stereo, `${ly} ${sampleRate}`);
+      assert.ok(channels.every(channel => channel.every(Number.isFinite)));
+      const centerGain = [channels[2], channels[speakers + 2]].reduce((sum, channel) =>
+        sum + Math.abs(channel.reduce((dc, value) => dc + value, 0)), 0) / 2;
+      assert.ok(Math.abs(design.lfeGain - centerGain) < 1e-6);
+    }
+  }
+});
+
+test('surround, rear and height angles independently change their corresponding measured directions', () => {
+  const options = { ly: '7.1.6', rm: 0 };
+  const { channels: baseline } = matrixChannels(designMulti(options).payload);
+  for (const [key, value, prefix] of [['su', 120, 's'], ['ra', 150, 'b'], ['ha', 60, 't']]) {
+    const { channels } = matrixChannels(designMulti({ ...options, [key]: value }).payload);
+    const speakers = SPEAKER_VIRTUALIZER_LAYOUTS[options.ly].filter(speaker => speaker !== 'LFE');
+    for (const [index, speaker] of speakers.entries()) {
+      const affected = speaker.slice(1).startsWith(prefix);
+      for (const channelIndex of [index, index + speakers.length]) {
+        if (affected) assert.notDeepEqual(channels[channelIndex], baseline[channelIndex], speaker);
+        else assert.deepEqual(channels[channelIndex], baseline[channelIndex], speaker);
+      }
+    }
+  }
+});
+
+test('multichannel horizontal and elevated responses retain their measured interaural cues', () => {
+  const ly = '9.1.6';
+  const speakers = SPEAKER_VIRTUALIZER_LAYOUTS[ly].filter(speaker => speaker !== 'LFE');
+  for (const hd of ['ku100', 's18']) {
+    const front = decodeSpeakerVirtualizerHead(HRIR_DATA, hd);
+    const head = MULTICHANNEL_HRIR_DATA.heads.find(entry => entry.id === hd);
+    const raw = Buffer.from(head.samples, 'base64');
+    const measured = (angle, height) => {
+      if (height === 0 && front.has(Math.abs(angle))) {
+        return front.get(Math.abs(angle)).slice(angle >= 0 ? 0 : 2, angle >= 0 ? 2 : 4);
+      }
+      const direction = MULTICHANNEL_HRIR_DATA.directions.findIndex(([azimuth, elevation]) => azimuth === angle && elevation === height);
+      assert.ok(direction >= 0);
+      return [0, 1].map(ear => Float64Array.from({ length: 256 }, (_, tap) =>
+        raw.readInt16LE(((direction * 2 + ear) * 256 + tap) * 2) * head.scale));
+    };
+    for (const [su, ra, ha] of [[90, 120, 30], [100, 135, 45], [110, 150, 60], [120, 135, 45]]) {
+      const config = { ly, hd, sa: 30, su, ra, ha, hs: 100, tc: 0, rm: 0 };
+      const { channels } = matrixChannels(designMulti(config).payload);
+      for (const [index, speaker] of speakers.entries()) {
+        const rawResponse = measured(...layoutSpeakerDirection(speaker, config));
+        const designed = [channels[index], channels[index + speakers.length]];
+        const delay = pair => findHrirOnset(pair[1]) - findHrirOnset(pair[0]);
+        assert.ok(Math.abs(delay(designed) - (speaker === 'C' ? 0 : delay(rawResponse))) < 0.8, `${hd} ${speaker}`);
+        const rawSpectra = rawResponse.map(response => fft.realTransform(response));
+        const designedSpectra = designed.map(response => fft.realTransform(response));
+        for (let frequency = 315; frequency <= 20000; frequency *= octave ** 2) {
+          const ratio = spectra => powerInBand(spectra[0], frequency) / powerInBand(spectra[1], frequency);
+          assert.ok(Math.abs(10 * Math.log10(ratio(rawSpectra) / ratio(designedSpectra))) < 0.02, `${hd} ${speaker} ${frequency.toFixed(0)} Hz`);
+        }
+      }
+    }
+  }
+});
+
+test('the shared late reverberation preserves stereo decay and interaural correlation', () => {
+  const options = { rm: 100, rd: 500, sampleRate: 96000 };
+  const stereo = trueStereoAssetChannels(designSpeakerVirtualizer(options, HRIR_DATA).payload);
+  const multi = designMulti({ ...options, ly: '9.1.6' });
+  assert.equal(multi.taps, 4096);
+  const tail = trueStereoAssetChannels(multi.tailPayload);
+  assert.equal(multi.tailTaps, stereo[0].length);
+  assert.equal(speakerVirtualizerAssetFrames(packSpeakerVirtualizerAsset(multi.payload, multi.tailPayload)), multi.tailTaps);
+  assert.equal(speakerVirtualizerAssetFrames(packSpeakerVirtualizerAsset(multi.payload)), multi.taps);
+  assert.equal(speakerVirtualizerAssetFrames(designSpeakerVirtualizer(options, HRIR_DATA).payload), multi.tailTaps);
+  // At late times the same diffuse-tail envelopes and ear relationships are used.
+  for (const [index, channel] of tail.entries()) {
+    const middle = 12000;
+    const scale = channel[middle] / stereo[index][middle];
+    for (let i = middle; i < 40000; i += 53) {
+      assert.ok(Math.abs(channel[i] - stereo[index][i] * scale) < 2e-7);
+    }
+  }
+});
 
 const fft = new FFT(4096);
 const direct = { hs: 100, tc: 0, rm: 0 };

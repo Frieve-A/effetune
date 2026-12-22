@@ -231,6 +231,16 @@ def _pitch_packet(midi: float) -> bytes:
     return bytes(packet)
 
 
+def _tuning_packet(flags: int = 1, a4_hz: float = 442.0, cents: float = 7.85) -> bytes:
+    packet = bytearray(16 + 436)
+    struct.pack_into("<HHIIH", packet, 0, 39, 1, 9, 0, 436)
+    struct.pack_into(
+        "<fffIIfffHH", packet, 16, 48_000.0, 1.0, 0.085, 11, 3, a4_hz, cents, 0.9, flags, 100
+    )
+    struct.pack_into("<f", packet, 52 + 4 * 8, 1.0)
+    return bytes(packet)
+
+
 def _note_packet(revision_age: int = 8) -> bytearray:
     packet = bytearray(16 + 9192)
     struct.pack_into("<HHIIH", packet, 0, 24, 6, 2, 17, 9192)
@@ -628,6 +638,19 @@ class TelemetryDecoderTests(unittest.TestCase):
             with self.subTest(midi=midi):
                 frames, _ = _decode_telemetry_packet(_pitch_packet(midi), nodes, 0)
                 self.assertEqual(frames, [])
+
+    def test_tuning_decodes_the_reading_and_rejects_inconsistent_frames(self) -> None:
+        nodes = {9: ("TuningMeter", "tuning", 0)}
+        frames, _ = _decode_telemetry_packet(_tuning_packet(), nodes, 0)
+        self.assertEqual(len(frames), 1)
+        frame = frames[0]
+        self.assertIsInstance(frame, effetune.TuningMeterTelemetryFrame)
+        self.assertEqual(frame.kind, "tuning")
+        self.assertEqual(frame.a4_hz, 442.0)
+        self.assertTrue(frame.valid)
+        self.assertEqual(len(frame.distribution), 100)
+        for packet in (_tuning_packet(flags=0), _tuning_packet(flags=2), _tuning_packet(cents=51.0)):
+            self.assertEqual(_decode_telemetry_packet(packet, nodes, 0)[0], [])
 
     def test_hq_spectrum_accepts_canonical_v2_contract(self) -> None:
         packet = _hq_packet(frame_type=4, tap_id=7)

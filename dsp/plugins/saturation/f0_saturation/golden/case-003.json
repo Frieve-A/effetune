@@ -1,0 +1,30 @@
+{
+  "formatVersion": 1,
+  "type": "F0SaturationPlugin",
+  "id": "oversampled-tone-96k",
+  "stimulus": "sin1k",
+  "sampleRate": 96000,
+  "channels": 2,
+  "frameCount": 48000,
+  "blockSize": 128,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 2,
+  "seed": "0xeffe7a5c",
+  "params": {
+    "dr": 4,
+    "bs": 0.3,
+    "mx": 100
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:42aa8b2f01aa94191debdb66091d3e2583365484a6fc50563c4f64022320523d",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type F0SaturationPlugin --promote-production-native",
+  "outputFloats": 96000,
+  "byteLength": 384000,
+  "binary": "case-003.f32"
+}

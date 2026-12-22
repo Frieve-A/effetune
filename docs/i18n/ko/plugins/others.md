@@ -164,7 +164,7 @@ SoundFont Note Player는 입력 오디오에서 음을 감지해 가져온 SF2/S
 ### 음질 향상 가이드
 
 - **악기 가져오기와 불러오기**: **SoundFont Library…**를 열고 **파일 가져오기…**로 `.sf2` / `.sf3` 파일을 가져온 뒤 **불러오기**를 누르고 **Preset**에서 음색을 선택하세요. SFZ는 **폴더 가져오기…**로 정의 파일과 샘플을 함께 추가합니다(ARIA 뱅크는 `.bank.xml`, `Programs`, `Samples`가 갖춰진 폴더 전체). 데스크톱 앱은 원본 파일을 그 자리에서 읽고, 웹 앱은 가져온 악기를 기기에 저장합니다. SFZ를 **파일 가져오기…**로 추가할 때는 필요한 샘플과 기타 파일을 모두 포함하세요. 사용 중인 악기는 삭제할 수 없습니다.
-- **미리 듣고 섞기**: 먼저 **Dry: 0%**, **Wet: 100%**로 SFZ 악기만 들은 뒤 **Dry**를 올려 원곡을 다시 섞습니다. SFZ 음의 어택이 원래 녹음과 맞도록 **Timing**(−100 ~ +100 ms)을 조절합니다(0 ms에서는 원음이 음 감지에 맞춰 Classic에서 약 90 ms, Event에서 약 230 ms 지연됩니다).
+- **미리 듣고 섞기**: 먼저 **Dry: 0%**, **Wet: 100%**로 SFZ 악기만 들은 뒤 **Dry**를 올려 원곡을 다시 섞습니다. SFZ 음의 어택이 원래 녹음과 맞도록 **Timing**(−100 ~ +100 ms)을 조절합니다(0 ms에서는 원음이 음 감지에 맞춰 Classic에서 약 90 ms, Event에서 약 200–230 ms 지연됩니다).
 - **음역과 성부 좁히기**: 확신도가 높은 음만 연주하려면 **Threshold**를 올리고 **Lowest Note**와 **Highest Note**로 범위를 좁힙니다. 하나의 선율만 따라가려면 **Lowest**(베이스 라인)나 **Highest**(최상단 선율)만 켭니다. **Threshold**와 음역 설정이 그대로 적용되므로, Note Spectrogram에 색이 있는 선이 보여도 반드시 연주되는 것은 아닙니다.
 - **음색과 옥타브 다듬기**: **Octave**(−2 ~ +2)로 선율을 한 옥타브 아래나 위에 겹칠 수 있습니다. **Sample Shift**(−6 ~ +6반음)를 사용하면 이웃 음에 할당된 샘플을 감지한 음높이로 되돌려 연주해, 음색을 더 어둡거나 밝게 바꿀 수 있습니다.
 
@@ -174,7 +174,7 @@ SoundFont Note Player는 입력 오디오에서 음을 감지해 가져온 SF2/S
 - **Preset**: SF2/SF3 모음에서 감지한 음표를 재생할 음색을 선택합니다. **Default**는 첫 번째 재생 가능한 프리셋을 사용합니다. SFZ 악기에서는 표시되지 않습니다.
 - **Detection**:
   - **Classic (Low Latency)**(기본값): 지연이 짧은 감지 방식입니다(원음 정렬 지연 약 90 ms). **Threshold**와 **Retrigger Drop**을 사용합니다.
-  - **Event (+140 ms)**: Note Spectrogram과 같은 온셋/이벤트 감지기를 사용합니다(원음 정렬 지연 약 230 ms, CPU 사용량 증가. **Threshold**와 **Retrigger Drop**은 비활성화). 체인 앞쪽에서 활성화된 Note Spectrogram이 같은 입력을 같은 음역으로 분석하고 그 사이에서 오디오가 바뀌지 않으면, Note Spectrogram의 **Onsets**, **Instrument** 색상, **Highlight** 중 하나가 켜져 있을 때 분석을 공유해 부하를 줄입니다. 그렇지 않으면 SoundFont Note Player가 자체적으로 분석합니다.
+  - **Event**: Note Spectrogram과 같은 온셋/이벤트 감지기를 사용합니다(CPU 사용량 증가. **Threshold**와 **Retrigger Drop**은 비활성화). 원음 지연은 44.1 kHz와 48 kHz에서 약 200 ms로 Classic보다 110 ms 길고, 다른 샘플 레이트에서는 약 230 ms로 140 ms 더 깁니다. 체인 앞쪽에서 활성화된 Note Spectrogram이 같은 입력을 같은 음역으로 분석하고 그 사이에서 오디오가 바뀌지 않으면, Note Spectrogram의 **Onsets**, **Instrument** 색상, **Highlight** 중 하나가 켜져 있을 때 분석을 공유해 부하를 줄입니다. 그렇지 않으면 SoundFont Note Player가 자체적으로 분석합니다.
 - **Color** - **Normal**(테마 그래프 색) 또는 **Note Colors**(Note Spectrogram과 같은 음이름별 색).
 - **Threshold**(0.01 ~ 1, 기본값 0.75) - Classic 모드에서 쓰는 감지 확신도의 임계값입니다.
 - **Retrigger Drop (dB)**(1 ~ 96 dB, 기본값 40 dB) - Classic 모드에서 B5보다 높은 지속음을 다시 발음하기 전에 필요한 레벨 감소량입니다. 레벨이 내려간 뒤 다시 6 dB 이상 올라가야 합니다. 값을 높이면 지속음 중의 불필요한 재발음이 줄고, 낮추면 같은 음의 연타를 더 쉽게 따라갑니다. B5 이하에서는 감지한 어택이 바로 새 음을 냅니다.

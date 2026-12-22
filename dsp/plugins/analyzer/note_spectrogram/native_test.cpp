@@ -68,12 +68,13 @@ struct Harness {
   explicit Harness(float rate, float minimum_midi = 21.0F, float maximum_midi = 108.0F,
                    bool timbre_enabled = false, bool chord_key_enabled = false) {
     CHECK(descriptor->objectSize <= storage.size());
-    CHECK(descriptor->paramsFloatCount == 4u);
+    CHECK(descriptor->paramsFloatCount == 6u);
     kernel = descriptor->construct(storage.data());
     kernel->prepare({rate, 4u, 1024u});
     CHECK(kernel->preparedSuccessfully());
-    const std::array params = {minimum_midi, maximum_midi, timbre_enabled ? 1.0F : 0.0F,
-                               chord_key_enabled ? 1.0F : 0.0F};
+    const std::array params = {
+        minimum_midi, maximum_midi, timbre_enabled ? 1.0F : 0.0F, chord_key_enabled ? 1.0F : 0.0F,
+        0.0F,         0.0F};
     CHECK(kernel->stageParameters(params.data(), static_cast<std::uint32_t>(params.size()),
                                   descriptor->paramsHash) == ET_OK);
     kernel->applyPendingParameters();
@@ -537,7 +538,7 @@ int testMissingFundamentalReference(const std::string &directory) {
     CHECK(measured == 20u);
     ++condition;
   }
-  std::printf("missing-fundamental independent PyTorch reference max %.9g\n", maximum);
+  std::printf("missing-fundamental frozen reference max %.9g\n", maximum);
   CHECK(maximum <= .0001F);
   return failures == 0 ? 0 : 1;
 }
@@ -779,65 +780,63 @@ void testTimbreHead() {
   using effetune::plugins::analyzer::TimbreAnalysis;
   using namespace timbre_reference;
   auto observer = std::make_unique<TimbreAnalysis>();
-  observer->reset(kContextStartFrame);
-  float maximum_logits = 0.0F, maximum_probability = 0.0F;
-  float maximum_projection = 0.0F;
-  float maximum_ctx = 0.0F, maximum_link = 0.0F, maximum_inv = 0.0F;
-  const auto compare = [](const auto &actual, const auto &expected, float &maximum) {
-    for (auto i = 0u; i < actual.size(); ++i)
-      maximum = std::max(maximum, std::abs(actual[i] - expected[i]));
+  observer->reset();
+  unsigned decisions = 0;
+  float maximum = 0.F;
+  const auto emit = [&](const auto &result) {
+    if (result.event != 2u)
+      return;
+    CHECK(decisions < kNotes.size());
+    if (decisions >= kNotes.size())
+      return;
+    const auto &note = kNotes[decisions++];
+    CHECK(result.start == note.start && result.midi == note.midi);
+    for (unsigned j = 0; j < result.probabilities.size(); ++j) {
+      CHECK(std::isfinite(result.probabilities[j]));
+      maximum = std::max(maximum, std::abs(result.probabilities[j] - note.probabilities[j]));
+    }
   };
-  for (auto begin = 0u; begin < kNotes.size();) {
-    auto end = begin + 1u;
-    while (end < kNotes.size() && kNotes[end].confirmFrame == kNotes[begin].confirmFrame)
-      ++end;
-    std::array<TimbreAnalysis::Record, kNotes.size()> batch{};
-    std::array<TimbreAnalysis::Features, kNotes.size()> features{};
-    for (auto i = begin; i < end; ++i) {
-      const auto &reference = kNotes[i];
-      const TimbreAnalysis::Result boundary{
-          i + 1u, reference.midi, reference.confirmFrame - 4u, reference.endFrame, 0u, {}};
-      batch[i - begin] = TimbreAnalysis::makeRecord(boundary, reference.input.data());
-      batch[i - begin].cx = reference.cx;
-      compare(batch[i - begin].logits, reference.baseLogits, maximum_logits);
-      compare(batch[i - begin].p, reference.baseProbabilities, maximum_probability);
-      compare(batch[i - begin].z, reference.z, maximum_projection);
+  // A nine-hop lookback gives the same completed observations as the live scheduler.
+  for (unsigned t = 0; t <= kNotes.back().start + 13; ++t) {
+    auto &frame = observer->beginFrame(t);
+    for (unsigned j = 0; j < frame.amplitudes.size(); ++j)
+      frame.amplitudes[j] = static_cast<float>(1 + (j + t) % 19) / 2048.F;
+    for (unsigned j = 0; j < frame.envelope.size(); ++j)
+      frame.envelope[j] = -static_cast<float>(30 + (j + t) % 25);
+    for (const auto &note : kNotes) {
+      const auto pitch = note.midi - 21u;
+      if (t >= note.start && t <= note.start + 12u) {
+        for (unsigned j = 0; j < 216u; ++j)
+          frame.a[216u * pitch + j] = static_cast<float>((j + pitch + t) % 11) / 16.F;
+        for (unsigned j = 0; j < 64u; ++j)
+          frame.c[64u * pitch + j] = static_cast<float>((j + pitch + t) % 13) / 8.F - .75F;
+      }
+      if (t == note.start + 9u)
+        observer->start(pitch, note.start, emit);
+      if (t >= 9u && t - 9u == note.end)
+        observer->stop(pitch, note.end, emit);
     }
-    observer->evaluateBatch(batch.data(), end - begin, features.data());
-    for (auto i = begin; i < end; ++i) {
-      const auto &reference = kNotes[i];
-      const auto &actual = features[i - begin];
-      compare(actual.ctx, reference.ctx, maximum_ctx);
-      compare(actual.link, reference.link, maximum_link);
-      compare(actual.inv, reference.inv, maximum_inv);
-      compare(actual.logits, reference.logits, maximum_logits);
-      compare(actual.probabilities, reference.probabilities, maximum_probability);
-    }
-    begin = end;
+    if (t >= 9u)
+      observer->advance(t - 9u, emit);
   }
-  std::printf(
-      "timbre sequence reference max ctx %.9g link %.9g inv %.9g logits %.9g z %.9g p %.9g\n",
-      maximum_ctx, maximum_link, maximum_inv, maximum_logits, maximum_projection,
-      maximum_probability);
-  CHECK(maximum_ctx < 2.0e-5F);
-  CHECK(maximum_link < 2.0e-5F);
-  CHECK(maximum_inv < 2.0e-5F);
-  CHECK(maximum_logits < 2.0e-4F);
-  CHECK(maximum_projection <= .001F);
-  CHECK(maximum_probability < 2.0e-5F);
+  std::printf("timbre sequence reference max probability %.9g\n", maximum);
+  CHECK(decisions == kNotes.size());
+  CHECK(maximum < 2.0e-5F);
 }
 void testTimbreObservations() {
   using effetune::plugins::analyzer::TimbreAnalysis;
-  auto immediate = std::make_unique<TimbreAnalysis>();
-  auto delayed = std::make_unique<TimbreAnalysis>();
-  immediate->reset();
-  delayed->reset();
+  auto observer = std::make_unique<TimbreAnalysis>();
+  auto chunked = std::make_unique<TimbreAnalysis>();
+  observer->reset();
+  chunked->reset();
   std::vector<TimbreAnalysis::Result> first, second;
   const auto emit_first = [&](const auto &result) { first.push_back(result); };
   const auto emit_second = [&](const auto &result) { second.push_back(result); };
-  for (auto index = 0u; index < 14u; ++index) {
-    for (auto *observer : {immediate.get(), delayed.get()}) {
-      auto &frame = observer->beginFrame(index);
+  // The short note ends before its decision. Its successor must retain its own
+  // identity while both notes collect observations on the same pitch.
+  for (auto index = 0u; index <= 16u; ++index) {
+    for (auto *analysis : {observer.get(), chunked.get()}) {
+      auto &frame = analysis->beginFrame(index);
       frame.a.fill(.01F * static_cast<float>(index));
       frame.c.fill(.02F * static_cast<float>(index));
       std::array<float, 300> inputs{};
@@ -845,139 +844,96 @@ void testTimbreObservations() {
         inputs[bin] = std::log1p((index + 1.0F) * (bin + 1.0F));
       TimbreAnalysis::setInput(frame, inputs.data(), inputs.data());
     }
-    if (index == 1u)
-      immediate->start(48u, 1u, emit_first);
-    if (index == 9u)
-      delayed->start(48u, 1u, emit_second);
-    immediate->advance(index, emit_first);
-    if (index >= 8u)
-      delayed->advance(index - 8u, emit_second);
-  }
-  CHECK(first.size() == 2u && second.size() == 2u);
-  CHECK(first.back().probabilities == second.back().probabilities);
-  CHECK(immediate->observations() == 3u && delayed->observations() == 3u);
-  CHECK(immediate->decisions() == 1u && delayed->decisions() == 1u);
-  // A short note reuses its last live observation, even when another note starts meanwhile.
-  delayed->reset();
-  second.clear();
-  std::array<float, 1337> expected{};
-  for (auto index = 0u; index < 7u; ++index) {
-    auto &frame = delayed->beginFrame(index);
-    frame.a.fill(.1F * index);
-    frame.c.fill(.2F * index);
-    frame.amplitudes.fill(.02F);
-    frame.envelope.fill(-33.9794F);
-    if (index == 1u) {
-      delayed->start(48u, 1u, emit_second);
-      std::fill_n(expected.data(), 216u, .1F);
-      TimbreAnalysis::descriptor(frame, 48u, frame.envelope.data(), expected.data() + 216u);
-      std::copy_n(expected.data(), 424u, expected.data() + 424u);
-      std::copy_n(expected.data(), 424u, expected.data() + 848u);
-      std::fill_n(expected.data() + 1272u, 64u, .2F);
-      expected[1336] = 48.0F / 87.0F;
+    if (index < 9u)
+      continue;
+    const auto confirmed = index - 9u;
+    if (confirmed == 1u || confirmed == 3u) {
+      observer->start(48u, confirmed, emit_first);
+      chunked->start(48u, confirmed, emit_second);
     }
-    if (index == 2u)
-      delayed->stop(48u, 2u, emit_second);
-    if (index == 3u)
-      delayed->start(48u, 3u, emit_second);
-    delayed->advance(index, emit_second);
-  }
-  auto reference = std::make_unique<TimbreAnalysis>();
-  reference->reset();
-  auto record = TimbreAnalysis::makeRecord({1u, 69u, 1u, 2u, 0u, {}}, expected.data());
-  record.cx = {0.0F, 1.0F, std::log1p(1.0F)};
-  reference->evaluateBatch(&record, 1u);
-  auto results = 0u;
-  for (const auto &event : second)
-    if (event.event == 2u) {
-      ++results;
-      CHECK(event.start == 1u && event.end == 2u);
-      CHECK(event.probabilities == record.boundary.probabilities);
+    if (confirmed == 2u) {
+      observer->stop(48u, confirmed, emit_first);
+      chunked->stop(48u, confirmed, emit_second);
     }
-  CHECK(results == 1u);
-  delayed->reset();
-  CHECK(delayed->find(1u) == nullptr && delayed->decisions() == 0u);
+    observer->advance(confirmed, emit_first);
+    chunked->beginAdvance(confirmed);
+    double cost = 0.0;
+    while (chunked->advancePending()) {
+      cost += chunked->nextAdvanceCost();
+      chunked->advanceChunk(emit_second);
+    }
+    CHECK(cost == chunked->advanceCost());
+    CHECK(first.size() == second.size());
+    CHECK(observer->decisions() == (confirmed < 5u ? 0u : confirmed < 7u ? 1u : 2u));
+  }
+  CHECK(first.size() == 5u);
+  for (unsigned i = 0; i < first.size(); ++i) {
+    CHECK(first[i].noteId == second[i].noteId && first[i].event == second[i].event);
+    CHECK(first[i].probabilities == second[i].probabilities);
+  }
+  if (first.size() == 5u) {
+    CHECK(first[3].noteId == first[0].noteId && first[3].event == 2u);
+    CHECK(first[3].start == 1u && first[3].end == 2u);
+    CHECK(first[4].noteId == first[2].noteId && first[4].event == 2u);
+    CHECK(first[4].start == 3u && first[4].end == TimbreAnalysis::kOpenEnd);
+    CHECK(first[3].probabilities != first[4].probabilities);
+  }
+  CHECK(observer->observations() == 6u && chunked->observations() == 6u);
+  chunked->reset();
+  CHECK(chunked->find(16u) == nullptr && chunked->decisions() == 0u);
 }
 void testTimbreHistory() {
   using effetune::plugins::analyzer::TimbreAnalysis;
   auto observer = std::make_unique<TimbreAnalysis>();
-  observer->reset();
-  auto seed = TimbreAnalysis::makeRecord({1u, 21u, 0u, 5u, 0u, {}},
-                                         timbre_reference::kNotes[0].input.data());
-  std::vector<TimbreAnalysis::Record> history;
-  float maximum_inv = 0.0F;
-  // Ten minutes of logical time exercise the infinite-window decay without rendering audio.
-  for (auto i = 0u; i <= 1000u; ++i) {
-    auto record = seed;
-    record.time = 4u + i * 30u;
-    record.boundary = {i + 1u, 21u + i % 88u, record.time - 4u, record.time + 1u, 0u, {}};
-    for (auto k = 0u; k < 9u; ++k)
-      record.p[k] = static_cast<float>((i + k) % 9u + 1u) / 45.0F;
-    TimbreAnalysis::Features features;
-    observer->evaluateBatch(&record, 1u, &features);
-    std::array<std::array<double, 10>, 2> exact{};
-    for (const auto &past : history) {
-      const auto decay = std::exp(-static_cast<double>(record.time - past.time) / 1000.0);
-      const auto distance = (static_cast<double>(record.boundary.midi) - past.boundary.midi) / 4.0;
-      const auto pitch_weight = std::exp(-.5 * distance * distance);
-      for (auto group = 0u; group < 2u; ++group) {
-        const auto weight = decay * (group ? pitch_weight : 1.0);
-        for (auto k = 0u; k < 9u; ++k)
-          exact[group][k] += weight * past.p[k];
-        exact[group][9] += weight;
-      }
-    }
-    for (auto group = 0u; group < 2u; ++group) {
-      for (auto k = 0u; k < 9u; ++k) {
-        const auto expected =
-            static_cast<float>((exact[group][k] + .5 / 9.0) / (exact[group][9] + .5));
-        maximum_inv = std::max(maximum_inv, std::abs(expected - features.inv[group * 10u + k]));
-      }
-      CHECK(std::abs(features.inv[group * 10u + 9u] -
-                     static_cast<float>(std::log1p(exact[group][9]))) < 1.0e-6F);
-    }
-    history.push_back(record);
-  }
-  std::printf("timbre 10-minute inventory max %.9g\n", maximum_inv);
-  CHECK(maximum_inv < 1.0e-6F);
-  observer->reset();
   auto recent = std::make_unique<TimbreAnalysis>();
+  observer->reset();
   recent->reset();
-  std::array<TimbreAnalysis::Record, 88> batch{};
-  std::array<TimbreAnalysis::Features, 88> features{};
-  // Maximum simultaneous pitch count; overflow the ring while keeping the last 192 candidates.
-  for (auto frame = 4u; frame <= 54u; ++frame) {
-    for (auto pitch = 0u; pitch < 88u; ++pitch) {
-      batch[pitch] = seed;
-      batch[pitch].time = frame;
-      batch[pitch].boundary = {
-          (frame - 4u) * 88u + pitch + 1u, pitch + 21u, frame - 4u, frame + 1u, 0u, {}};
+  // Flush even the timestamp ring at maximum simultaneous polyphony. Once both
+  // attention layers see only the same recent notes, older history cannot leak.
+  using Batch = std::array<std::array<float, 9>, 88>;
+  const auto run = [](TimbreAnalysis &analysis, unsigned start) {
+    Batch result{};
+    unsigned decisions = 0u;
+    const auto emit = [&](const auto &row) {
+      if (row.event != 2u)
+        return;
+      result[row.midi - 21u] = row.probabilities;
+      ++decisions;
+      float sum = 0.F;
+      for (auto p : row.probabilities) {
+        CHECK(std::isfinite(p) && p >= 0.F && p <= 1.F);
+        sum += p;
+      }
+      CHECK(std::abs(sum - 1.F) < 1.e-6F);
+    };
+    for (unsigned f = start; f <= start + 13u; ++f) {
+      auto &frame = analysis.beginFrame(f);
+      frame.a.fill(static_cast<float>(f % 37u) / 32.F);
+      frame.envelope.fill(-45.F);
+      if (f == start + 9u)
+        for (unsigned pitch = 0; pitch < 88; ++pitch)
+          analysis.start(pitch, start, emit);
+      if (f >= start + 9u)
+        analysis.advance(f - 9u, emit);
     }
-    auto comparison = batch;
-    observer->evaluateBatch(batch.data(), 88u, features.data());
-    if (frame >= 51u)
-      recent->evaluateBatch(comparison.data(), 88u);
-    for (const auto &feature : features) {
-      CHECK(std::abs(feature.ctx[8] - std::log1p(88.0F)) < 1.0e-6F);
-      for (const auto probability : feature.probabilities)
-        CHECK(std::isfinite(probability));
-    }
+    CHECK(decisions == result.size());
+    return result;
+  };
+  Batch all{}, suffix{};
+  for (unsigned i = 0; i < 52u; ++i) {
+    all = run(*observer, i * 14u);
+    if (i >= 44u)
+      suffix = run(*recent, i * 14u);
   }
-  CHECK(observer->latestFeatures(0u).link == recent->latestFeatures(0u).link);
-  observer->reset(54u);
-  recent->reset(54u);
-  auto first = seed, second = seed;
-  first.time = second.time = 58u;
-  first.boundary.start = second.boundary.start = 54u;
-  observer->evaluateBatch(&first, 1u);
-  recent->evaluateBatch(&second, 1u);
-  CHECK(first.boundary.probabilities == second.boundary.probabilities);
-  CHECK(observer->latestFeatures(0u).ctx[30] == 4.0F / 750.0F);
+  CHECK(all == suffix);
+  // After a long rest and a complete retrigger, cached notes have expired.
+  recent->reset();
+  CHECK(run(*observer, 30000u) == run(*recent, 30000u));
 }
 int testEventModel(const std::string &directory) {
   using effetune::plugins::analyzer::HarmNetInference;
   using Input = std::array<float, 600>;
-  using Output = std::array<float, 528>;
+  using Output = std::array<float, 880>;
   std::array<Input, 40> inputs{};
   std::array<Output, 40> expected{}, reference{};
   std::array<std::array<float, 4u * 64u>, 40> expected_hidden{};
@@ -1014,6 +970,10 @@ int testEventModel(const std::string &directory) {
         output[pitch * 4u + head] = model.probability(pitch, head);
       output[352u + pitch] = model.onset(pitch);
       output[440u + pitch] = model.eventOnset(pitch);
+      output[528u + pitch] = model.sustain(pitch);
+      output[616u + pitch] = model.ending(pitch);
+      output[704u + pitch] = model.classicOnset(pitch);
+      output[792u + pitch] = model.continuation(pitch);
     }
     return output;
   };
@@ -1028,7 +988,7 @@ int testEventModel(const std::string &directory) {
       if (pass == 0u) {
         reference[frame] = output;
         for (auto column = 0u; column < output.size(); ++column) {
-          const auto group = column < 352u ? 0u : column < 440u ? 1u : 2u;
+          const auto group = column < 352u ? 0u : column < 440u || column >= 704u ? 1u : 2u;
           maximum[group] =
               std::max(maximum[group], std::abs(output[column] - expected[frame][column]));
         }
@@ -1066,8 +1026,9 @@ int testEventModel(const std::string &directory) {
         CHECK(model->eventOnset(pitch) == 0.0F);
     const auto actual = step(*model, inputs[frame], false);
     const auto fresh = step(*shadow, inputs[frame], true);
-    for (auto column = 0u; column < (frame >= 32u ? 528u : 440u); ++column)
-      CHECK(actual[column] == fresh[column]);
+    for (auto column = 0u; column < actual.size(); ++column)
+      if (frame >= 32u || column < 440u || column >= 704u)
+        CHECK(actual[column] == fresh[column]);
   }
   effetune::plugins::analyzer::harmnet_detail::EventKernel event;
   event.updateFlux(inputs[0].data());
@@ -1078,15 +1039,16 @@ int testEventModel(const std::string &directory) {
   event.updateFlux(inputs[2].data());
   CHECK(std::all_of(event.flux().begin(), event.flux().end(),
                     [](float value) { return value == 0.0F; }));
-  std::printf("event model presence %.9g age1 %.9g event7 %.9g z %.9g; chunk/reset/toggle exact\n",
-              maximum[0], maximum[1], maximum[2], maximum_hidden);
+  std::printf(
+      "event model presence %.9g articulation %.9g event %.9g z %.9g; chunk/reset/toggle exact\n",
+      maximum[0], maximum[1], maximum[2], maximum_hidden);
   return failures == 0 ? 0 : 1;
 }
 int testTimbreAudioFixture(const std::string &directory) {
   using namespace effetune::plugins::analyzer;
   std::array<float, 30720> audio{};
   std::array<std::array<float, 600>, 40> expected_features{};
-  std::array<std::array<float, 1337>, 3> expected_h{};
+  std::array<std::array<float, TimbreAnalysis::kInput>, 3> expected_h{};
   std::array<std::array<float, 9>, 3> expected_probabilities{};
   const auto read = [&](const char *name, auto &value) {
     std::ifstream input(directory + "/" + name, std::ios::binary);
@@ -1112,7 +1074,21 @@ int testTimbreAudioFixture(const std::string &directory) {
   timbre->reset();
   constexpr std::array<unsigned, 3> origins = {8u, 11u, 14u}, pitches = {15u, 39u, 48u};
   float maximum_features = 0.0F, maximum_h = 0.0F, maximum_p = 0.0F;
-  const auto emit = [](const auto &) {};
+  unsigned decisions = 0u;
+  const auto emit = [&](const auto &result) {
+    if (result.event != 2u)
+      return;
+    CHECK(decisions < origins.size());
+    if (decisions >= origins.size())
+      return;
+    CHECK(result.start == origins[decisions] && result.midi == pitches[decisions] + 21u);
+    for (unsigned j = 0; j < result.probabilities.size(); ++j) {
+      const auto delta = std::abs(result.probabilities[j] - expected_probabilities[decisions][j]);
+      CHECK(std::isfinite(delta));
+      maximum_p = std::max(maximum_p, delta);
+    }
+    ++decisions;
+  };
   for (auto frame_index = 0u; frame_index < expected_features.size(); ++frame_index) {
     for (auto sample = 0u; sample < 1920u; ++sample) {
       const auto at = frame_index * 1920u + sample;
@@ -1144,26 +1120,32 @@ int testTimbreAudioFixture(const std::string &directory) {
     TimbreAnalysis::setInput(frame, features[0].data(), features[1].data());
     for (const auto pitch : pitches)
       model->copyTimbreFeatures(pitch, frame.a.data() + pitch * 216u, frame.c.data() + pitch * 64u);
+    if (frame_index < 9u)
+      continue;
+    const auto confirmed = frame_index - 9u;
     for (auto i = 0u; i < origins.size(); ++i)
-      if (frame_index == origins[i])
+      if (confirmed == origins[i])
         timbre->start(pitches[i], origins[i], emit);
-    timbre->advance(frame_index, emit);
+    timbre->advance(confirmed, emit);
     for (auto i = 0u; i < origins.size(); ++i) {
-      if (frame_index != origins[i] + 4u)
+      if (confirmed != origins[i] + 4u)
         continue;
-      const auto *input = timbre->latestInput(pitches[i]);
-      CHECK(input != nullptr);
-      if (!input)
-        continue;
-      for (auto column = 0u; column < 1337u; ++column)
-        maximum_h = std::max(maximum_h, std::abs(input[column] - expected_h[i][column]));
-      std::array<float, 9> logits{}, probabilities{};
-      TimbreAnalysis::infer(input, logits.data(), probabilities.data());
-      for (auto column = 0u; column < 9u; ++column)
-        maximum_p = std::max(maximum_p,
-                             std::abs(probabilities[column] - expected_probabilities[i][column]));
+      constexpr std::array<unsigned, 3> offsets = {1u, 6u, 11u};
+      for (unsigned j = 0u; j < offsets.size(); ++j) {
+        const auto *source = timbre->find(origins[i] + offsets[j]);
+        CHECK(source != nullptr);
+        if (!source)
+          continue;
+        std::array<float, TimbreAnalysis::kFeatureSize> input;
+        TimbreAnalysis::observation(*source, pitches[i], input.data());
+        for (unsigned col = 0u; col < input.size(); ++col) {
+          const auto delta = std::abs(input[col] - expected_h[i][j * input.size() + col]);
+          maximum_h = std::max(maximum_h, delta);
+        }
+      }
     }
   }
+  CHECK(decisions == origins.size());
   std::printf("synthetic audio reference features %.9g H %.9g timbre p %.9g\n", maximum_features,
               maximum_h, maximum_p);
   CHECK(maximum_features <= .0001F);
@@ -1178,12 +1160,25 @@ void testTimbreTracking() {
     const auto offset = row * 3u;
     if (kInput[offset + 2u] != 0.0F)
       rule.reset();
-    const auto decision =
-        rule.step(kInput[offset], kInput[offset + 1u], kInput[offset + 2u] != 0.0F);
+    const auto decision = rule.step(kInput[offset], kInput[offset + 1u],
+                                    kInput[offset + 2u] != 0.0F, true, kInput[offset], 0.F, 0.F);
     CHECK(decision.start == (kExpected[offset] != 0.0F));
     CHECK(decision.end == (kExpected[offset + 1u] != 0.0F));
     CHECK(rule.active() == (kExpected[offset + 2u] != 0.0F));
   }
+  rule.reset();
+  CHECK(!rule.step(0.F, 0.F, true, true, 0.F, 0.F, 0.F).start);
+  const auto rising = rule.step(.8F, .9F, false, true, .8F, 0.F, 0.F);
+  CHECK(rising.colorStart && !rising.start);
+  const auto peak = rule.step(.9F, .2F, false, true, .9F, 0.F, 0.F);
+  CHECK(peak.start && peak.startOffset > 0.F && peak.startOffset < .5F);
+  CHECK(!rule.step(.6F, .1F, false, true, .6F, .8F, 0.F).end);
+  CHECK(!rule.step(.6F, 0.F, false, true, .6F, .5F, 0.F).end);
+  const auto release = rule.step(.1F, 0.F, false, true, .1F, 0.F, -1.F);
+  CHECK(release.end && release.colorEnd && release.releaseLead == 2u);
+  rule.reset();
+  CHECK(rule.step(.8F, 0.F, false, false, 0.F, 0.F, 0.F).start);
+  CHECK(rule.step(.2F, 0.F, false, false, 1.F, 0.F, 0.F).end);
 }
 void testTimbreToggle() {
   auto actual = std::make_unique<effetune::plugins::analyzer::SpectralAnalysis>();
@@ -1222,6 +1217,9 @@ void testTimbreToggle() {
     baseline->process(other.data(), 2, 128, {at / 48000.0});
     CHECK(audio == other);
     const auto &a = actual->view(), &b = baseline->view();
+    CHECK(!b.eventFrames && b.eventCount == 0u);
+    if (at >= 24064 && at < 48000)
+      CHECK(!a.eventFrames && a.eventCount == 0u);
     CHECK(a.count == b.count);
     for (unsigned frame = 0; frame < a.count; ++frame) {
       CHECK(a.frames[frame].probabilities == b.frames[frame].probabilities);
@@ -1465,6 +1463,9 @@ int testChordKeyFixture(const char *directory) {
   using Head = effetune::plugins::analyzer::ChordKeyHead;
   const auto path = std::string(directory) + "/";
   const auto planes = readBinary(path + "chord-key-planes.bin");
+  const auto rms = readBinary(path + "chord-key-rms.f64");
+  const auto base = readBinary(path + "chord-key-base.bin");
+  const auto probabilities = readBinary(path + "chord-key-probabilities.f32");
   const auto scores = readBinary(path + "chord-key-scores.f32");
   const auto labels = readBinary(path + "chord-key-reference.bin");
   const auto restart = readBinary(path + "chord-key-restart-reference.bin");
@@ -1483,24 +1484,40 @@ int testChordKeyFixture(const char *directory) {
   CHECK(rows > 100u && scores.size() == rows * 482u * sizeof(float) && labels.size() == rows * 8u);
   if (scores.size() != rows * 482u * sizeof(float) || labels.size() != rows * 8u ||
       restart.size() != labels.size() || restart52.size() != labels.size() ||
-      margins.size() != rows * 8u)
+      rms.size() != rows * sizeof(double) || base.size() != rows ||
+      probabilities.size() != rows * sizeof(float) || margins.size() != rows * 8u)
     return 1;
-  Head head, decoder, boundary_decoder, boundary52_decoder, restarted, fresh;
+  Head head, restarted, restarted52;
   head.reset();
-  decoder.reset();
-  boundary_decoder.reset();
-  boundary52_decoder.reset();
   restarted.reset();
-  fresh.reset();
+  restarted52.reset();
+  bool delayed = false;
   auto max_error = 0.0F;
   std::vector<std::array<std::uint8_t, 8>> actual;
   std::vector<unsigned> actual_raw_keys, reference_raw_keys;
   for (std::size_t row = 0u; row < rows; ++row) {
     Head::Planes plane;
     std::copy_n(planes.data() + row * plane.size(), plane.size(), plane.data());
-    head.foldPlanes(plane);
-    head.recurrent(0u, 12u);
-    head.decode();
+    double level;
+    std::memcpy(&level, rms.data() + row * sizeof(double), sizeof(level));
+    const auto replay = [&](Head &model, const auto &reference) {
+      model.foldPlanes(plane);
+      model.recurrent(0u, 12u);
+      model.decode(level);
+      CHECK(std::equal(model.result().begin(), model.result().end(), reference.data() + row * 8u));
+    };
+    replay(head, labels);
+    if (row == 45u)
+      restarted.reset();
+    if (row == 52u)
+      restarted52.reset();
+    replay(restarted, restart);
+    replay(restarted52, restart52);
+    delayed |=
+        !std::equal(head.result().begin(), head.result().begin() + 3, head.result().begin() + 3);
+    CHECK(head.baseKey() == base[row]);
+    CHECK(std::abs(head.confirmedProbability() - readF32(probabilities.data() + 4u * row)) <
+          1.e-6F);
     CHECK(head.planes() == plane);
     Head::ChordScores joint;
     Head::KeyScores key;
@@ -1516,32 +1533,8 @@ int testChordKeyFixture(const char *directory) {
                               head.keyScores().begin()));
     reference_raw_keys.push_back(
         static_cast<unsigned>(std::max_element(key.begin(), key.end()) - key.begin()));
-    decoder.decodeScores(joint, key);
-    CHECK(std::equal(decoder.result().begin(), decoder.result().end(), labels.data() + row * 8u));
-    if (row == 45u) {
-      boundary_decoder.reset();
-      restarted.reset();
-    }
-    boundary_decoder.decodeScores(joint, key);
-    CHECK(std::equal(boundary_decoder.result().begin(), boundary_decoder.result().end(),
-                     restart.data() + row * 8u));
-    if (row == 52u)
-      boundary52_decoder.reset();
-    boundary52_decoder.decodeScores(joint, key);
-    CHECK(std::equal(boundary52_decoder.result().begin(), boundary52_decoder.result().end(),
-                     restart52.data() + row * 8u));
-    restarted.foldPlanes(plane);
-    restarted.recurrent(0u, 12u);
-    restarted.decode();
-    if (row >= 45u) {
-      fresh.foldPlanes(plane);
-      fresh.recurrent(0u, 12u);
-      fresh.decode();
-      CHECK(restarted.jointScores() == fresh.jointScores());
-      CHECK(restarted.keyScores() == fresh.keyScores());
-      CHECK(restarted.result() == fresh.result());
-    }
   }
+  CHECK(delayed);
   CHECK(max_error < 1e-3F);
   const auto audio_bytes = readBinary(path + "chord-key-input.f32");
   auto analysis = std::make_unique<effetune::plugins::analyzer::SpectralAnalysis>();
@@ -1560,6 +1553,11 @@ int testChordKeyFixture(const char *directory) {
     if (plane_row >= rows)
       return 1;
     const auto &actual_planes = analysis->chordKeyHead().planes();
+    double reference_rms;
+    std::memcpy(&reference_rms, rms.data() + plane_row * sizeof(double), sizeof(reference_rms));
+    CHECK(std::abs(analysis->currentCommitRms() - reference_rms) < 1.e-12);
+    const auto &result = analysis->chordKeyHead().result();
+    CHECK(std::equal(result.begin(), result.end(), labels.data() + 8u * plane_row));
     Head copied;
     copied.foldPlanes(actual_planes);
     CHECK(copied.planes() == analysis->chordKeyHead().planes());
@@ -1596,112 +1594,72 @@ int testChordKeyFixture(const char *directory) {
 }
 void testChordKeyHysteresis() {
   using Head = effetune::plugins::analyzer::ChordKeyHead;
-  Head head;
-  Head::ChordScores chords;
-  chords.fill(-20.0F);
-  chords[0] = 0.0F;
+  effetune::plugins::analyzer::harmony::KeyTracker keys;
+  unsigned rowIndex = 0;
   Head::KeyScores key;
   key.fill(-20.0F);
   key[17] = 0.0F;
   for (auto pass = 0u; pass < 2u; ++pass) {
-    head.reset();
+    keys = {};
+    rowIndex = 0;
     for (auto row = 0u; row < 15u; ++row) {
-      head.decodeScores(chords, key);
-      CHECK(head.result()[6] == 255u && head.result()[7] == 255u);
+      keys.push(key, rowIndex++);
+      CHECK(keys.current == 255u);
     }
-    head.decodeScores(chords, key);
-    CHECK(head.result()[6] == 17u && head.result()[7] == 17u);
+    keys.push(key, rowIndex++);
+    CHECK(keys.current == 17u);
   }
   key[0] = .25F;
   for (auto row = 0u; row < 10u; ++row) {
-    head.decodeScores(chords, key);
-    CHECK(head.result()[6] == 17u);
+    keys.push(key, rowIndex++);
+    CHECK(keys.current == 17u);
   }
-  CHECK(head.result()[7] == 0u); // Overall counts raw keys, including sub-margin observations.
   key[0] = .3F;
   for (auto row = 0u; row < 4u; ++row) {
-    head.decodeScores(chords, key);
-    CHECK(head.result()[6] == 17u);
+    keys.push(key, rowIndex++);
+    CHECK(keys.current == 17u);
   }
   auto invalid = key;
   invalid[8] = std::numeric_limits<float>::quiet_NaN();
-  head.decodeScores(chords, invalid);
-  CHECK(head.result()[6] == 17u && head.result()[7] == 0u);
-  head.decodeScores(chords, key);
-  CHECK(head.result()[6] == 0u); // A NaN row preserves the pending streak.
+  keys.push(invalid, rowIndex++);
+  CHECK(keys.current == 17u);
+  keys.push(key, rowIndex++);
+  CHECK(keys.current == 0u); // A NaN row preserves the pending streak.
   key[24] = 1.0F;
   for (auto row = 0u; row < 5u; ++row)
-    head.decodeScores(chords, key);
-  CHECK(head.result()[6] == 24u && head.result()[7] == 0u);
-  head.reset();
+    keys.push(key, rowIndex++);
+  CHECK(keys.current == 24u);
+  keys = {};
+  rowIndex = 0;
   for (auto row = 0u; row < 20u; ++row)
-    head.decodeScores(chords, key);
-  CHECK(head.result()[6] == 24u && head.result()[7] == 255u);
+    keys.push(key, rowIndex++);
+  CHECK(keys.current == 24u);
   key.fill(0.0F);
-  head.reset();
+  keys = {};
+  rowIndex = 0;
   for (auto row = 0u; row < 16u; ++row)
-    head.decodeScores(chords, key);
-  CHECK(head.result()[6] == 0u && head.result()[7] == 0u);
-}
+    keys.push(key, rowIndex++);
+  CHECK(keys.current == 0u);
 
-void testChordHysteresis() {
-  using Head = effetune::plugins::analyzer::ChordKeyHead;
-  Head head;
-  Head::ChordScores scores;
-  scores.fill(-20.0F);
-  scores[0] = 0.0F;
-  Head::KeyScores key{};
-  head.reset();
-  head.decodeScores(scores, key);
-  scores[38] = 1.0F;
-  for (auto row = 0u; row < 10u; ++row) {
-    head.decodeScores(scores, key);
-    CHECK(head.result()[3] == 0u);
-  }
-  scores[38] = 1.5F;
-  for (auto row = 0u; row < 9u; ++row) {
-    head.decodeScores(scores, key);
-    CHECK(head.result()[0] == 1u && head.result()[3] == 0u);
-  }
-  head.decodeScores(scores, key);
-  CHECK(head.result()[3] == 1u);
-  head.reset();
-  head.decodeScores(scores, key);
-  CHECK(head.result()[3] == 1u);
-  scores[0] = scores[38];
-  head.reset();
-  head.decodeScores(scores, key);
-  CHECK(head.result()[0] == 0u && head.result()[3] == 0u);
-}
-void testConfirmedChordProbability() {
-  using Head = effetune::plugins::analyzer::ChordKeyHead;
-  constexpr auto delay = effetune::plugins::analyzer::chord_key_weights::kChordStreak - 1u;
-  Head head;
-  Head::KeyScores key;
-  key.fill(std::log(1.0F / 25.0F));
-  std::array<Head::ChordScores, 60> observations;
-  for (auto pass = 0u; pass < 2u; ++pass) {
-    head.reset();
-    CHECK(head.confirmedProbability() == 0.0F);
-    auto delayed_selection = false;
-    for (auto row = 0u; row < observations.size(); ++row) {
-      auto &scores = observations[row];
-      scores.fill(std::log(.00001F));
-      const auto best = row < 20u ? 0u : row < 40u ? 38u : 456u;
-      scores[best] = std::log(.6F + static_cast<float>(row % 7u) * .05F);
-      head.decodeScores(scores, key);
-      const auto &result = head.result();
-      const auto selected = result[3] == 255u ? 456u : result[3] * 38u;
-      CHECK(selected == 0u || selected == 38u || selected == 456u);
-      const auto historical_row = row > delay ? row - delay : 0u;
-      const auto expected = std::exp(observations[historical_row][selected]);
-      CHECK(std::abs(head.confirmedProbability() - expected) < 1e-6F);
-      CHECK(head.confirmedProbability() >= 0.0F && head.confirmedProbability() <= 1.0F);
-      delayed_selection = delayed_selection || selected != best;
-    }
-    CHECK(delayed_selection);
-    CHECK(head.result()[3] == 255u && head.confirmedProbability() > .5F);
-  }
+  // The global key ignores the warm-up and needs a tonal observation.
+  effetune::plugins::analyzer::harmony::GlobalKey global;
+  Head::Planes notes{};
+  std::array<float, 13> bass{};
+  bass.fill(-20.F);
+  bass[5] = 0.F;
+  key.fill(-20.F);
+  key[17] = 0.F;
+  for (auto row = 0u; row < 15u; ++row)
+    CHECK(global.push(key, bass.data(), notes.data(), row) == 255u);
+  key[24] = 1.F;
+  CHECK(global.push(key, bass.data(), notes.data(), 15) == 255u);
+  key[24] = -20.F;
+  for (auto row = 16u; row < 50u; ++row)
+    global.push(key, bass.data(), notes.data(), row);
+  CHECK(global.push(key, bass.data(), notes.data(), 50) == 17u);
+  global = {};
+  key[24] = 1.F;
+  CHECK(global.push(key, bass.data(), notes.data(), 50) == 255u);
 }
 
 void testChordKeyLifecycle() {
@@ -1919,7 +1877,218 @@ void testRetuneProfileRecords() {
   }
 }
 
+void testDisplayOptions() {
+  using effetune::plugins::analyzer::SpectralAnalysis;
+  constexpr auto blockSize = 128u;
+  constexpr auto oneHopType = 38u, oneHopBytes = 188u;
+  struct Row {
+    std::array<std::uint8_t, kPayloadBytes> payload{};
+    std::uint32_t arrival = 0u;
+  };
+  struct Correction {
+    std::array<std::uint8_t, oneHopBytes> payload{};
+    std::uint32_t arrival = 0u;
+  };
+  struct TimbreMarker {
+    std::array<std::uint8_t, 80u> payload{};
+    std::uint32_t arrival = 0u;
+  };
+  for (const auto rate : {32000u, 44100u, 48000u, 96000u}) {
+    const auto earlySupported = rate == 44100u || rate == 48000u;
+    auto base = std::make_unique<SpectralAnalysis>();
+    auto display = std::make_unique<SpectralAnalysis>();
+    const effetune::PrepareInfo info{static_cast<float>(rate), 1u, blockSize};
+    base->prepare(info);
+    display->prepare(info, true);
+    for (auto *analysis : {base.get(), display.get()}) {
+      analysis->setEventEnabled(true);
+      analysis->setTimbreEnabled(true);
+      analysis->configure(28u, 91u, true);
+      analysis->reset(11u);
+      CHECK(analysis->ready());
+    }
+    std::array<float, blockSize> pcm{};
+    std::array<std::uint8_t, 65536u> baseBuffer{}, displayBuffer{}, baseRead{}, displayRead{};
+    effetune::TelemetryRing baseRing, displayRing;
+    baseRing.adopt(baseBuffer.data(), static_cast<std::uint32_t>(baseBuffer.size()));
+    displayRing.adopt(displayBuffer.data(), static_cast<std::uint32_t>(displayBuffer.size()));
+    std::uint32_t baseSequence = 0u, displaySequence = 0u;
+    std::vector<Row> baseRows, displayRows;
+    std::vector<Correction> corrections;
+    std::vector<TimbreMarker> baseMarkers, displayMarkers;
+    const auto hop = rate / 50u;
+    const auto eventOffset = earlySupported ? hop / 2u : (hop / 16u) * 16u;
+    auto nextEvent = hop + eventOffset;
+    auto collect = [&](const auto &buffer, unsigned size, unsigned arrival, auto &rows,
+                       bool withDisplay) {
+      std::vector<std::uint8_t> other;
+      for (auto at = 0u; at < size;) {
+        const auto type = readU16(buffer.data() + at), len = readU16(buffer.data() + at + 12u);
+        const auto *payload = buffer.data() + at + 16u;
+        if (type == 24u) {
+          CHECK(len == kPayloadBytes && readU32(payload + 16u) == rows.size());
+          Row row;
+          std::copy_n(payload, kPayloadBytes, row.payload.data());
+          row.arrival = arrival;
+          rows.push_back(row);
+        } else if (type == oneHopType) {
+          CHECK(withDisplay && earlySupported && len == oneHopBytes);
+          CHECK(readU16(buffer.data() + at + 2u) == 1u);
+          Correction correction;
+          std::copy_n(payload, oneHopBytes, correction.payload.data());
+          correction.arrival = arrival;
+          corrections.push_back(correction);
+        } else if (type == 31u) {
+          CHECK(len == 80u);
+          TimbreMarker marker;
+          std::copy_n(payload, marker.payload.size(), marker.payload.data());
+          marker.arrival = arrival;
+          (withDisplay ? displayMarkers : baseMarkers).push_back(marker);
+        } else {
+          CHECK(type == 32u);
+          other.insert(other.end(), payload, payload + len);
+        }
+        at += 16u + ((len + 3u) & ~3u);
+      }
+      return other;
+    };
+    for (auto offset = 0u; offset + blockSize <= rate * 4u; offset += blockSize) {
+      const auto seconds = static_cast<double>(offset) / rate;
+      const auto enabled = (seconds >= .35 && seconds < 1.2) || (seconds >= 1.7 && seconds < 3.0);
+      const auto high = (seconds >= .65 && seconds < 1.2) || (seconds >= 2.2 && seconds < 3.0);
+      display->setDisplayOptions(enabled, high);
+      for (auto i = 0u; i < blockSize; ++i) {
+        const auto t = static_cast<double>(offset + i) / rate;
+        const auto pulse = std::fmod(t, .45);
+        const auto envelope = std::exp(-2.0 * pulse) * std::min(1.0, pulse / .008);
+        const auto angle = 2.0 * kPi * 261.625565 * t + .8 * std::sin(2.0 * kPi * 5.0 * t);
+        // Drain both classification queues after the audible segment.
+        pcm[i] = t < 3.0 ? static_cast<float>(envelope *
+                                              (.14 * std::sin(angle) + .07 * std::sin(2.0 * angle) +
+                                               .1 * std::sin(2.0 * kPi * 329.62756 * t)))
+                         : 0.0F;
+      }
+      effetune::TelemetryWriter bw(baseRing, 1u, baseSequence),
+          dw(displayRing, 1u, displaySequence);
+      {
+        const effetune::allocation_guard::Scope guard;
+        base->process(pcm.data(), 1u, blockSize, {seconds});
+        display->process(pcm.data(), 1u, blockSize, {seconds});
+        base->writeTelemetry(bw);
+        display->writeTelemetry(dw);
+      }
+      CHECK(base->ready() && display->ready());
+      const auto &a = base->view(), &b = display->view();
+      CHECK(a.count == b.count && a.eventCount == b.eventCount &&
+            a.latencySamples == b.latencySamples && a.eventLatencySamples == b.eventLatencySamples);
+      CHECK(a.eventLatencySamples ==
+            (earlySupported ? rate / 5u - hop / 2u : a.latencySamples + 7u * hop));
+      for (auto j = 0u; j < std::min(a.count, b.count); ++j)
+        CHECK(std::memcmp(&a.frames[j], &b.frames[j], sizeof(effetune::NoteAnalysisFrame)) == 0);
+      for (auto j = 0u; j < std::min(a.eventCount, b.eventCount); ++j) {
+        CHECK(offset + a.eventFrames[j].sampleOffset == nextEvent);
+        nextEvent += hop;
+        CHECK(std::memcmp(&a.eventFrames[j], &b.eventFrames[j],
+                          sizeof(effetune::NoteAnalysisFrame)) == 0);
+      }
+      CHECK(nextEvent > offset + blockSize);
+      unsigned dropped = 0u;
+      const auto baseSize =
+          baseRing.read(baseRead.data(), static_cast<std::uint32_t>(baseRead.size()), &dropped);
+      CHECK(dropped == 0u);
+      const auto displaySize = displayRing.read(
+          displayRead.data(), static_cast<std::uint32_t>(displayRead.size()), &dropped);
+      CHECK(dropped == 0u);
+      const auto baseEvents = collect(baseRead, baseSize, offset + blockSize, baseRows, false);
+      const auto displayEvents =
+          collect(displayRead, displaySize, offset + blockSize, displayRows, true);
+      CHECK(baseEvents == displayEvents);
+    }
+    // A timbre classification can finish one block earlier while analysis work
+    // is advanced. Its complete event payload and synthesis commit are unchanged.
+    CHECK(baseMarkers.size() == displayMarkers.size());
+    bool reportedEarlierMarker = false;
+    for (std::size_t i = 0u; i < std::min(baseMarkers.size(), displayMarkers.size()); ++i) {
+      const auto &a = baseMarkers[i], &b = displayMarkers[i];
+      CHECK(a.payload == b.payload);
+      CHECK(b.arrival <= a.arrival && a.arrival - b.arrival <= blockSize);
+      if (!earlySupported)
+        CHECK(a.arrival == b.arrival);
+      if (!reportedEarlierMarker && a.arrival != b.arrival) {
+        std::printf("display %u Hz: type31 generation %u frame %u event %u arrival %u -> %u, "
+                    "payload equal %u\n",
+                    rate, readU32(a.payload.data() + 12u), readU32(a.payload.data() + 16u),
+                    readU32(a.payload.data() + 28u), a.arrival, b.arrival,
+                    a.payload == b.payload ? 1u : 0u);
+        reportedEarlierMarker = true;
+      }
+    }
+    unsigned earlier = 0u, changed = 0u, moved = 0u, offRows = 0u;
+    for (auto i = 0u; i < std::min(baseRows.size(), displayRows.size()); ++i) {
+      const auto &a = baseRows[i], &b = displayRows[i];
+      CHECK(std::memcmp(a.payload.data(), b.payload.data(), kConfidenceOffset) == 0);
+      CHECK(std::memcmp(a.payload.data() + kVolumeOffset, b.payload.data() + kVolumeOffset,
+                        kPitchCentsOffset - kVolumeOffset) == 0);
+      const auto sameP0 =
+          std::memcmp(a.payload.data() + kConfidenceOffset, b.payload.data() + kConfidenceOffset,
+                      kVolumeOffset - kConfidenceOffset) == 0;
+      const auto sameCents =
+          std::memcmp(a.payload.data() + kPitchCentsOffset, b.payload.data() + kPitchCentsOffset,
+                      kPayloadBytes - kPitchCentsOffset) == 0;
+      earlier += b.arrival < a.arrival ? 1u : 0u;
+      changed += !sameP0 ? 1u : 0u;
+      moved += !sameCents ? 1u : 0u;
+      const auto time = readF32(a.payload.data() + 4u);
+      if (time < .3F || (time > 1.3F && time < 1.65F) || time > 3.1F) {
+        CHECK(a.arrival == b.arrival && sameP0 && sameCents);
+        ++offRows;
+      }
+      if (!earlySupported)
+        CHECK(a.arrival == b.arrival && sameP0 && sameCents);
+    }
+    CHECK(offRows > 10u);
+    if (earlySupported) {
+      CHECK(earlier > 0u && changed > 0u && moved > 0u && corrections.size() > 20u);
+    } else {
+      CHECK(earlier == 0u && changed == 0u && moved == 0u && corrections.empty());
+    }
+    for (const auto &correction : corrections) {
+      const auto *payload = correction.payload.data();
+      CHECK(readU32(payload) == 11u);
+      const auto source = readU32(payload + 4u), target = readU32(payload + 8u);
+      CHECK(target + 1u == source && source < displayRows.size());
+      if (source >= baseRows.size() || source >= displayRows.size())
+        continue;
+      CHECK(correction.arrival == displayRows[source].arrival);
+      const auto *basePayload = baseRows[source].payload.data();
+      for (auto pitch = 0u; pitch < kNoteCount; ++pitch) {
+        float best = 0.0F;
+        auto index = 0u;
+        for (auto division = 0u; division < kFineDivisions; ++division) {
+          const auto value =
+              readF32(basePayload + kConfidenceOffset + 4u * (pitch * kFineDivisions + division));
+          if (value > best) {
+            best = value;
+            index = division;
+          }
+        }
+        const auto *aux = payload + 12u + 2u * pitch;
+        CHECK(aux[0] < kFineDivisions);
+        CHECK(aux[1] == std::min(255u, static_cast<unsigned>(best * 256.0F)));
+        if (best > 0.0F)
+          CHECK(aux[0] == index);
+      }
+    }
+    std::printf("display %u Hz: early %u, P0 changes %u, High changes %u, P1 %zu\n", rate, earlier,
+                changed, moved, corrections.size());
+  }
+}
+
 int main(int argc, char **argv) {
+  if (argc == 2 && std::strcmp(argv[1], "--display-only") == 0) {
+    testDisplayOptions();
+    return failures == 0 ? 0 : 1;
+  }
   if (argc == 2 && std::strcmp(argv[1], "--retune-profile") == 0) {
     testRetuneProfileRecords();
     return failures == 0 ? 0 : 1;
@@ -1939,8 +2108,6 @@ int main(int argc, char **argv) {
     return testChordKeyFixture(argv[2]);
   if (argc == 2 && std::strcmp(argv[1], "--chord-key-only") == 0) {
     testChordKeyHysteresis();
-    testChordHysteresis();
-    testConfirmedChordProbability();
     testChordKeyLifecycle();
     return failures == 0 ? 0 : 1;
   }
@@ -1975,8 +2142,6 @@ int main(int argc, char **argv) {
     return 2;
   }
   testChordKeyHysteresis();
-  testChordHysteresis();
-  testConfirmedChordProbability();
   testChordKeyLifecycle();
   testTimbreHead();
   testTimbreObservations();
@@ -1986,6 +2151,7 @@ int main(int argc, char **argv) {
   testTimbreToggle();
   testTimbreBlockSizes();
   testRetuneProfileRecords();
+  testDisplayOptions();
   auto *setup = pffft_new_setup(16384, PFFFT_REAL);
   {
     effetune::dsp::PffftOrderedRealForward transform(setup, 64);

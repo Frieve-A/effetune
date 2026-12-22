@@ -1,0 +1,43 @@
+{
+  "formatVersion": 1,
+  "type": "HarmonicEQPlugin",
+  "id": "noise-spectrum-96k",
+  "stimulus": "noise",
+  "sampleRate": 96000,
+  "channels": 2,
+  "frameCount": 19457,
+  "blockSize": 128,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 2,
+  "seed": "0xeffe7a5c",
+  "params": {
+    "g0": 0,
+    "g1": 6,
+    "g2": 0,
+    "g3": 0,
+    "g4": 0,
+    "g5": 0,
+    "g6": 0,
+    "g7": 0,
+    "g8": -4,
+    "g9": 0,
+    "g10": 0,
+    "g11": 0,
+    "g12": 0,
+    "g13": 0,
+    "g14": 0,
+    "g15": -6
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:7ebcf288f64d362159ea0b2068669596e797db940672923a72dc9571bf30f66a",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type HarmonicEQPlugin --promote-production-native",
+  "outputFloats": 38914,
+  "byteLength": 155656,
+  "binary": "case-003.f32"
+}

@@ -1,0 +1,8 @@
+{
+  "type": "HarmonicEQPlugin",
+  "tolerance": { "abs": 0.00002, "policy": "per-sample" },
+  "parityReference": "production-native-promoted-v1",
+  "fields": [
+    { "name": "harmonicGain", "key": "g", "kind": "float", "count": 16, "min": -18, "max": 18, "step": 0.1, "default": 0, "unit": "dB", "automation": true }
+  ]
+}

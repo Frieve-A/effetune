@@ -1,30 +1,26 @@
 {
-  "artifact": "timbre_weights.h",
+  "artifact": "timbre_weights.bin",
+  "model": "Causal note attention with direct and contextual instrument scores",
   "architecture": {
-    "base": [
-      1337,
-      32,
-      64,
-      64,
-      9
+    "frame_projection": [
+      536,
+      48
     ],
-    "link": [
-      58,
-      24,
-      1
+    "note_projection": [
+      158,
+      48
     ],
-    "refinement": [
-      103,
-      64,
-      64,
-      9
-    ],
-    "zstd": 32
+    "attention_layers": 2,
+    "heads_per_layer": 4,
+    "key_width_per_head": 4,
+    "value_width_per_head": 8,
+    "feedforward_width": 80,
+    "max_context_notes": 224,
+    "max_context_frames": 720
   },
-  "normalization": "Input mean/std folded into the first layer of each head",
-  "activation": "ReLU after the base 64-unit layers, LinkNet hidden layer and refinement hidden layers",
-  "refinement": "Residual added to base logits; Vocal calibration folded into refinement output bias",
-  "vocal_delta": 0.2,
+  "normalization": "Per-feature mean and standard deviation shared across observations. Layer normalization uses epsilon 0.00001.",
+  "activation": "GELU after the frame and note projections and in each attention block's feedforward layer",
+  "refinement": "Each class has a sigmoid gate that blends the direct and contextual logits before softmax. Frame projection width and context length adapt to the available compute budget.",
   "classes": [
     "Bass",
     "Guitar",
@@ -41,53 +37,42 @@
     2,
     4
   ],
-  "features": [
-    "a216 at frames 0, 2 and 4",
-    "d208 at frames 0, 2 and 4",
-    "z64 at frame 4",
-    "normalized MIDI pitch"
+  "source_frames_from_onset": [
+    1,
+    6,
+    11
   ],
-  "refinement_features": {
-    "base_logp": 9,
-    "base_z": 32,
-    "context": 31,
-    "link_pool": 11,
-    "inventory": 20
+  "frame_features": {
+    "harmnet_stem": 216,
+    "recurrent_state": 64,
+    "spectral_envelopes": 64,
+    "harmonic_neighborhoods": 192
+  },
+  "note_features": {
+    "projected_frames": 144,
+    "pitch_and_sounding_context": 11,
+    "normalized_pitch": 1,
+    "observed_duration": 1,
+    "level": 1
   },
   "confirm_delay_frames": 4,
-  "link_window_frames": 200,
-  "link_candidates": 192,
-  "inventory": {
-    "decay_seconds": 20,
-    "pitch_sigma": 4,
-    "prior_weight": 0.5
-  },
-  "seed": 20261010,
-  "trunk": "stem-As1-c",
-  "trunk_weights_sha256": "e68045df25465629f8ab5960417a349bc12505b7d3beffb054a2656987248289",
-  "weights_sha256": "47810eaa0de1a457e6ebe9039d395d279a43323ea6c058a7ad26246f526b1e8c",
-  "weights_bytes": 250188,
-  "checkpoint_sha256": {
-    "base": "fbc947b206c6be1e001d0cfb348b94a4b02b0e63f32dd583410aea3829463ceb",
-    "link": "1ac5808bce8242e187397598bc551d8c060e5d905ce3badd7904ae9e9f080d65",
-    "refinement": "3530049f13bfd1550be7c8279d6ba6609b21c3b67a7785ec83023dec6044c8bc"
-  },
+  "timing": "Observations are scheduled relative to the confirmed note start. The source frames are already available in the analysis history at each observation.",
+  "weights_sha256": "798b73e0947dbd103bcd6bca9c15ca9ee5271d984cb613d4a4c35794accc2424",
+  "weights_bytes": 249356,
   "training_sources": [
     "Slakh2100-redux",
     "ccMixter",
     "Karoryfer bass recordings",
-    "Proprietary dataset"
+    "Proprietary dataset",
+    "MusicNet",
+    "GuitarSet",
+    "MAESTRO",
+    "TinySOL",
+    "NSynth",
+    "Artificial Audio Multitracks",
+    "OpenMIC-2018"
   ],
-  "training": "Selected same-seed base, LinkNet and context/inventory refinement; popmix weight 0.3, proprietary separation labels (Demucs, MIT), Vocal label threshold 0.6; no runtime adaptation; base batches augmented with vocal-only soft stem labels",
-  "precision": "H inputs and the base projection used by LinkNet and refinement are rounded through float16, matching classifier training and inference",
-  "feature_columns": {
-    "envelope": [
-      256,
-      320
-    ],
-    "level": [
-      848,
-      1064
-    ]
-  }
+  "training": "Note labels, teacher predictions, recording-level instrument tags and synthetic mixtures with alternate timbres. The second attention block was refined to reduce confusion between strings, winds and synthesizers. All parameters are fixed during inference.",
+  "precision": "Float32 weights. Frame features are rounded through float16 before and after standardization. Sounding context and stem values for level estimation also use float16 rounding.",
+  "inference_trunk": "HarmNet with peak-normalized spectra"
 }

@@ -1,5 +1,6 @@
 """Focused checks for numerical and timing behavior of the rhythm reference."""
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -31,22 +32,14 @@ class ReferenceTests(unittest.TestCase):
 
     def test_compiled_order_matches_python_and_ring_wrap_is_chunk_invariant(self):
         rng = np.random.default_rng(13)
-        tensors = {}
-        for name, shape, dtype in N.tensor_layout():
-            if name == "mu":
-                tensors[name] = np.zeros(shape, np.float32)
-            elif name == "sd":
-                tensors[name] = np.ones(shape, np.float32)
-            else:
-                values = rng.uniform(-.01, .01, shape).astype(np.float32)
-                tensors[name] = N.encode_half(values).reshape(shape)
+        model = Path(__file__).resolve().parents[2] / "dsp/plugins/analyzer/rhythm_analyzer/tc_tcn_weights.bin"
         source = rng.uniform(0, 2, (2054, N.INPUTS)).astype(np.float32)
-        network = N.Tcn(tensors)
+        network = N.Tcn(N.read_model(model))
         compiled = network.run(source[:2])
         network.reset()
         python = N.tcn_run.py_func(source[:2], network.mu, network.sd, network.inw, network.inb,
                                    network.convw, network.convb, network.outw, network.outb,
-                                   network.ring, network.head)
+                                   network.ring, network.head, network.slow, network.phase)
         for actual, expected in zip(compiled, python):
             np.testing.assert_array_equal(actual.view(np.uint32), expected.view(np.uint32))
         network.reset()

@@ -10,10 +10,14 @@ import { MidiInputState } from '../../js/midi/smf-timeline.js';
 test('Note sources request chord/key analysis only when their current display needs it', () => {
     const oldWindow = globalThis.window, oldDocument = globalThis.document;
     let published = [];
+    const subscriptions = new Set();
     globalThis.window = {};
     globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
     const sources = new VisualizerSources({
-        telemetryHub: { subscribe: () => () => {} },
+        telemetryHub: { subscribe(id, type) {
+            subscriptions.add(type);
+            return () => subscriptions.delete(type);
+        } },
         setVisualizerSources(value) { published = value; }
     });
     try {
@@ -27,14 +31,31 @@ test('Note sources request chord/key analysis only when their current display ne
             return published[0].tapId;
         };
         sources.setVisible(true);
-        for (const type of ['key', 'chord']) check(createItem(type, type), true);
+        for (const type of ['key', 'chord']) {
+            check(createItem(type, type), true);
+            assert.equal(subscriptions.has(38), false);
+        }
         const notes = createItem('notes', 'notes');
         const initial = check(notes, false);
         notes.params.ck = true;
         const enabled = check(notes, true);
+        assert.ok(subscriptions.has(38));
+        const chord = createItem('chord', 'chord');
+        notes.params.pr = 'High';
+        for (const items of [[notes, chord], [chord, notes]]) {
+            sources.setLayout({ items });
+            assert.equal(published.length, 1);
+            assert.equal(published[0].tapId, enabled);
+            assert.deepEqual(Array.from(packer.pack(published[0].params).slice(4)), [1, 1]);
+        }
+        assert.equal(check(chord, true), enabled);
+        assert.deepEqual(Array.from(packer.pack(published[0].params).slice(4)), [0, 0]);
+        assert.equal(subscriptions.has(38), false);
         const staff = createItem('live-staff', 'staff');
         assert.equal(staff.params.spelling, 'auto');
         assert.equal(check(staff, true), enabled);
+        assert.deepEqual(Array.from(packer.pack(published[0].params).slice(4)), [1, 0]);
+        assert.ok(subscriptions.has(38));
         staff.params.spelling = 'signature';
         assert.equal(check(staff, true), enabled);
         staff.params.spelling = 'flat';
@@ -48,6 +69,7 @@ test('Note sources request chord/key analysis only when their current display ne
         check(guitar, false);
         guitar.params.pm = 'chord';
         check(guitar, true);
+        assert.equal(subscriptions.has(38), false);
         guitar.params.pm = 'shape';
         guitar.params.lb = 'detected';
         check(guitar, true);
@@ -334,12 +356,12 @@ test('Guitar sources detect only the playable notes and keep the stream across d
         sources.subscribeItem('g', () => {});
         sources.setVisible(true);
         const source = published.at(-1)[0];
-        assert.deepEqual([source.type, source.params], ['NoteSpectrogramPlugin', { mn: 40, mx: 76, ck: false }]);
+        assert.deepEqual([source.type, source.params], ['NoteSpectrogramPlugin', { mn: 40, mx: 76, ck: false, pd: true }]);
         assert.equal(subscriptions.get(source.tapId).frameType, 24);
         sources.setLayout({ items: [{ id: 'g', type: 'guitar', channel: null, params: { ...params, pm: 'shape', lb: 'interval' } }] });
         assert.equal(published.at(-1)[0].tapId, source.tapId);
         sources.setLayout({ items: [{ id: 'g', type: 'guitar', channel: null, params: { ...params, cp: 2 } }] });
-        assert.deepEqual(published.at(-1)[0].params, { mn: 42, mx: 76, ck: false });
+        assert.deepEqual(published.at(-1)[0].params, { mn: 42, mx: 76, ck: false, pd: true });
         sources.dispose();
     } finally {
         globalThis.window = oldWindow; globalThis.document = oldDocument;
@@ -372,7 +394,7 @@ test('Guitar and Notes share their DSP source only when analysis settings and ch
         assert.equal(subscriptions.size, 1);
         const shared = published.at(-1)[0];
         assert.deepEqual([shared.type, shared.params, shared.channel, shared.gainDb],
-            ['NoteSpectrogramPlugin', { mn: 40, mx: 76, ck: false }, null, 0]);
+            ['NoteSpectrogramPlugin', { mn: 40, mx: 76, ck: false, pd: true }, null, 0]);
         assert.equal(subscriptions.get(shared.tapId).frameType, 24);
         sources.subscribeItem(guitar.id, frame => received.push(frame));
         sources.subscribeItem(notes.id, frame => received.push(frame));
@@ -709,9 +731,22 @@ test('Beat and Width share analyzer sources and Beat interpolates real DSP telem
         near(sources.getModulators().beat, 0.25);
         // The current preview takes precedence over the older committed interval.
         receiveBeat(frame(0.5, { frame: 75, period: 1 }));
-        near(sources.getModulators().beat, 0.5625);
-        milliseconds = 1750;
-        near(sources.getModulators().beat, 0.25);
+        near(sources.getModulators().beat, 0.25, 'A revised phase starts from the shown one');
+        milliseconds = 1600;
+        near(sources.getModulators().beat, (1 - 0.35 - 0.25 * Math.exp(-1)) ** 2);
+        milliseconds = 4000;
+        near(sources.getModulators().beat, 0.0625, 'and settles on the new grid');
+        // Pending timeline beats keep the grid while the summary fields have no estimate.
+        const timeline = frame(0).payload;
+        for (const [offset, value] of [[1992, 0x31334c54], [2012, 1]]) timeline.setUint32(offset, value, true);
+        timeline.setFloat64(1976, 0.75, true);
+        timeline.setFloat32(1984, 0.5, true);
+        timeline.setUint32(1988, 1, true);
+        receiveBeat({ frameType: 28, formatVersion: 5, payload: timeline });
+        milliseconds = 6125;
+        near(sources.getModulators().beat, 0.0625);
+        receiveBeat(frame(0));
+        assert.equal(sources.getModulators().beat, 0);
         // MIDI playback replaces the detected grid with the file's quarter notes.
         midi = { hasMidi: true, timeline: score, position: 0.5 };
         near(sources.getModulators().beat, 1, 'Quarter 1 is a beat head');

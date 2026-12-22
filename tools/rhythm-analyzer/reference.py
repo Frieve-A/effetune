@@ -1,4 +1,4 @@
-"""Write numerical checkpoints for production/native comparisons.
+"""Write dual-rate network checkpoints and legacy decoder comparisons.
 
 Audio is mono float32 at 24 kHz on the delay-compensated beat grid. Host rate
 conversion and its actual availability belong to the native production driver.

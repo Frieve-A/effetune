@@ -1109,6 +1109,108 @@ function createHarness(options = {}) {
   return { audioContext, audioManager, audioPlayer, calls, manager, playlist, state };
 }
 
+test('successful Buffer and media seeks notify harmony without a track boundary', async () => {
+  await withAudioContextGlobals({}, async () => {
+    const harness = createHarness();
+    const { manager, audioManager, audioContext, audioPlayer } = harness;
+    const messages = [];
+    audioManager.workletNode.port = { postMessage: message => messages.push(message) };
+    try {
+      await manager.seekBufferSource(2);
+      assert.equal(messages.length, 0, 'A missing buffer does not notify');
+      manager.currentBuffer = { duration: 20 };
+      manager.stopCurrentPlayback = async () => {};
+      await manager.seekBufferSource(2);
+      const expected = { type: 'streamBoundary', harmonyFrame: Math.round(audioContext.currentTime * audioContext.sampleRate) };
+      assert.deepEqual(messages.splice(0), [expected]);
+
+      const element = audioPlayer.audioElement = Object.assign(new EventTarget(), {
+        duration: 20, currentTime: 0, seeking: true, pause() {}
+      });
+      await manager.seekAudioElement(4);
+      await manager.seekAudioElement(6);
+      element.dispatchEvent(new Event('seeked'));
+      assert.equal(messages.length, 0, 'An older seeked event while seeking does not notify');
+      element.seeking = false;
+      element.dispatchEvent(new Event('seeked'));
+      assert.deepEqual(messages.splice(0), [expected]);
+      element.dispatchEvent(new Event('seeked'));
+      assert.equal(messages.length, 0, 'The completed seek cannot fire a second time');
+
+      element.seeking = true;
+      await manager.seekAudioElement(7);
+      Object.defineProperty(element, 'currentTime', {
+        configurable: true, set() { throw new Error('seek failed'); }
+      });
+      await assert.rejects(manager.seekAudioElement(8), /seek failed/);
+      element.seeking = false;
+      element.dispatchEvent(new Event('seeked'));
+      assert.equal(messages.length, 0, 'Failed replacement and discarded seek do not notify');
+    } finally {
+      manager.disconnect();
+    }
+  });
+});
+
+test('media harmony seek survives pause and is cancelled by stop, source replacement or disconnect', async () => {
+  await withAudioContextGlobals({}, async () => {
+    const element = Object.assign(new EventTarget(), {
+      duration: 20, currentTime: 0, seeking: true, paused: false,
+      pause() { this.paused = true; }
+    });
+    const harness = createHarness({ playbackMode: 'audioElement', audioElement: element, isPlaying: true });
+    const { manager, audioManager, audioPlayer, audioContext } = harness;
+    const messages = [];
+    audioManager.workletNode.port = { postMessage: message => messages.push(message) };
+    const expected = { type: 'streamBoundary', harmonyFrame: Math.round(audioContext.currentTime * audioContext.sampleRate) };
+    const finishSeek = () => {
+      element.seeking = false;
+      element.dispatchEvent(new Event('seeked'));
+    };
+    try {
+      await manager.seekAudioElement(3);
+      const tokenBeforePause = manager.stopRequestToken;
+      await manager.pause();
+      assert.notEqual(manager.stopRequestToken, tokenBeforePause);
+      finishSeek();
+      assert.deepEqual(messages.splice(0), [expected]);
+
+      element.seeking = true;
+      await manager.seekAudioElement(5);
+      await manager.stop();
+      finishSeek();
+      assert.equal(messages.length, 0, 'Stop cancels the pending seek');
+
+      element.seeking = true;
+      await manager.seekAudioElement(7);
+      manager.setAudioElementSource(element, 'replacement.wav');
+      finishSeek();
+      assert.equal(messages.length, 0, 'Replacing the same element source cancels the pending seek');
+
+      element.seeking = true;
+      await manager.seekAudioElement(8);
+      manager.activeSourceGeneration++;
+      finishSeek();
+      assert.equal(messages.length, 0, 'A changed source generation rejects its queued completion');
+
+      element.seeking = true;
+      await manager.seekAudioElement(9);
+      audioPlayer.audioElement = Object.assign(new EventTarget(), { pause() {} });
+      finishSeek();
+      assert.equal(messages.length, 0, 'Replacing the element rejects its queued completion');
+
+      audioPlayer.audioElement = element;
+      element.seeking = true;
+      await manager.seekAudioElement(11);
+      manager.disconnect();
+      finishSeek();
+      assert.equal(messages.length, 0, 'Disconnect cancels the pending seek');
+    } finally {
+      manager.disconnect();
+    }
+  });
+});
+
 function captureStreamBoundaries(harness) {
   const frames = [];
   harness.audioManager.workletNode.port = {
@@ -10585,6 +10687,12 @@ test('MIDI seek freezes until every worklet prepares its history and Stop or a n
       await first;
       assert.equal(state.isPlaying, true);
       assert.equal(messages.filter(value => value.message.type === 'midiStart').length, 2);
+      assert.ok(messages.filter(value => value.message.type === 'midiStart').every(({ message }) =>
+        message.harmonySeek === true && message.delayFrames === Math.round(.02 * audioContext.sampleRate)));
+      assert.equal(messages.some(({ message }) => message.type === 'streamBoundary' && Object.hasOwn(message, 'harmonyFrame')), false,
+        'a playing seek submits its harmony reset only with the accepted MIDI start');
+      assert.equal(messages.some(({ message }) => message.type === 'midiTransport' && message.preparing && message.harmonySeek), false,
+        'history preparation must not reserve the harmony reset');
       assert.equal(manager.midiGeneration, generation);
       assert.equal(manager.getCurrentMidiTime(), 80);
       const oldSeek = manager.seekMidi(70);
@@ -10615,6 +10723,19 @@ test('MIDI seek freezes until every worklet prepares its history and Stop or a n
       assert.equal(manager.getCurrentMidiTime(), 0);
       assert.equal(messages.filter(value => value.message.type === 'midiStart').length, 4);
       assert.equal(messages.at(-1).message.type, 'midiTransport');
+      assert.equal(messages.some(({ message }) => message.generation === oldGeneration && message.harmonySeek), false);
+      assert.equal(messages.some(({ message }) => message.generation === canceledGeneration && message.harmonySeek), false);
+
+      const stopped = messages.length;
+      await manager.seekMidi(40);
+      const stoppedSeek = messages.slice(stopped).filter(({ message }) => message.type === 'midiTransport');
+      assert.equal(stoppedSeek.length, 2);
+      assert.ok(stoppedSeek.every(({ message }) => message.harmonySeek === true && !message.playing));
+      const resumed = messages.length;
+      manager.startPreparedMidiTransport();
+      const resumedStart = messages.slice(resumed).filter(({ message }) => message.type === 'midiStart');
+      assert.equal(resumedStart.length, 2);
+      assert.ok(resumedStart.every(({ message }) => !message.harmonySeek), 'ordinary resume after a stopped seek does not reserve harmony again');
     } finally { manager.disconnect(); }
   });
 });

@@ -704,7 +704,7 @@ export function importLegacyPreset(value) {
     }
     const { parameters, processingEnabled } = prepareLegacyParametersV1(definition.type, source);
     const channel = legacyChannel(hasLong ? entry.channel : entry.ch);
-    const requiresMonoOrPair = definition.type === 'JustIntonation' || definition.type === 'ModeSwap';
+    const requiresMonoOrPair = ['JustIntonation', 'ModeSwap', 'PitchCorrection', 'HarmonicEQ', 'F0Saturation'].includes(definition.type);
     // The app bypasses these effects on explicit All and individual channels.
     const channelEnabled = !requiresMonoOrPair ||
       channel === 'stereo' || LEGACY_STEREO_PAIRS.includes(channel);

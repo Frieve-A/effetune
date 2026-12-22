@@ -1,0 +1,32 @@
+{
+  "formatVersion": 1,
+  "type": "PitchCorrectionPlugin",
+  "id": "zero-amount-tone-stereo-48k",
+  "stimulus": "sin1k",
+  "sampleRate": 48000,
+  "channels": 2,
+  "frameCount": 25601,
+  "blockSize": 127,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 0,
+  "seed": "0xeffe7a5e",
+  "params": {
+    "am": 0,
+    "sp": 0,
+    "sc": "Chromatic",
+    "ky": "C",
+    "rf": 440
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:8d5d902547de80394df966286570f08e9af0361174b200f2b4e3b157cd4d7701",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type PitchCorrectionPlugin --promote-production-native",
+  "outputFloats": 51202,
+  "byteLength": 204808,
+  "binary": "case-001.f32"
+}

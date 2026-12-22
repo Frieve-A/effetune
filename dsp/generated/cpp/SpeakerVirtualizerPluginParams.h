@@ -11,10 +11,16 @@ struct SpeakerVirtualizerPluginParams {
   float filterDelaySamples;
   float strength;
   float outputGain;
-  static constexpr std::uint32_t kHash = 0x3d9c1632u;
-  static constexpr std::uint32_t kFloatCount = 4u;
+  float layoutChannels;
+  float lfeIndex;
+  float leftMask;
+  float centerMask;
+  float lfeScale;
+  float lfeGain;
+  static constexpr std::uint32_t kHash = 0x825260b8u;
+  static constexpr std::uint32_t kFloatCount = 10u;
 };
-static_assert(4u == 0u || sizeof(SpeakerVirtualizerPluginParams) == sizeof(float) * 4u);
+static_assert(10u == 0u || sizeof(SpeakerVirtualizerPluginParams) == sizeof(float) * 10u);
 
 } // namespace effetune::generated
 

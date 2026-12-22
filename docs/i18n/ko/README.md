@@ -486,6 +486,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer | Spectrogram | 시간에 따른 주파수 스펙트럼 변화를 표시 | [세부 정보](plugins/analyzer.md#spectrogram) |
 | Analyzer | Spectrum Analyzer | 저역, 중역, 고역의 강도를 실시간으로 표시 | [세부 정보](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer | Stereo Meter | 스테레오 밸런스와 채널 상관을 시각화 | [세부 정보](plugins/analyzer.md#stereo-meter) |
+| Analyzer | Tuning Meter | A4 = 440 Hz, 442 Hz 등 믹스된 음악의 튜닝을 추정해 표시 | [세부 정보](plugins/analyzer.md#tuning-meter) |
 | Audio Unit / Audio Unit Instruments | (설치된 플러그인) | Mac에 설치한 Audio Unit 이펙트와 악기를 Core Audio로 사용합니다. | [자세히](au.md) |
 | Basics | Bass Management | 저역을 1대 이상의 서브우퍼로 보내고 LFE를 메인 채널의 저역과 합산 | [세부 정보](plugins/basics.md#bass-management) |
 | Basics | Channel Divider | 스테레오 신호를 주파수 대역으로 나누어 각 대역을 별도 스테레오 출력 쌍으로 라우팅 | [세부 정보](plugins/basics.md#channel-divider) |
@@ -520,6 +521,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | EQ | Earphone Cable Sim | 일반적인 이어폰 케이블 차이로 생기는 주파수 응답 변화가 대개 얼마나 작은지 확인 | [세부 정보](plugins/eq.md#earphone-cable-sim) |
 | EQ | Group Delay EQ | 음색을 바꾸지 않고 대역별 지연을 조정 | [세부 정보](plugins/eq.md#group-delay-eq) |
 | EQ | Group Delay PEQ | 음색을 바꾸지 않고 주파수별 지연을 5개 파라메트릭 대역으로 조정 | [세부 정보](plugins/eq.md#group-delay-peq) |
+| EQ | Harmonic EQ | 소리에 포함된 기본음과 배음을 차수별로 조정 | [세부 정보](plugins/eq.md#harmonic-eq) |
 | EQ | Headphone EQ | 헤드폰의 측정 곡선을 바탕으로 목표 곡선에 가깝게 맞추는 FIR 보정 | [세부 정보](plugins/eq.md#headphone-eq) |
 | EQ | Hi Pass Filter | 불필요한 저주파를 정밀하게 제거 | [세부 정보](plugins/eq.md#hi-pass-filter) |
 | EQ | Lo Pass Filter | 불필요한 고주파를 정밀하게 제거 | [세부 정보](plugins/eq.md#lo-pass-filter) |
@@ -556,10 +558,11 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Just Intonation | 연습용 녹음이나 MIDI 반주의 음정을 순정률에 가깝게 조정 | [세부 정보](plugins/modulation.md#just-intonation) |
 | Modulation | Mode Swap | 같은 녹음을 장조와 단조로 바꾸어 들어 보기 | [세부 정보](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | 클래식 또는 바버폴 스윕으로 움직이는 피크와 노치를 생성 | [세부 정보](plugins/modulation.md#phaser) |
+| Modulation | Pitch Correction | 화음에 포함된 음까지 개별적으로 음높이를 보정 | [세부 정보](plugins/modulation.md#pitch-correction) |
 | Modulation | Pitch Shifter | 템포를 바꾸지 않고 음악의 피치를 올리거나 내림 | [세부 정보](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | 위상 아티팩트를 줄이면서 피치를 올리거나 내림 | [세부 정보](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | 혼과 드럼의 독립적인 회전을 결합 | [세부 정보](plugins/modulation.md#rotary-speaker) |
-| Modulation | Swing | 음높이를 유지하면서 뒷박을 앞당기거나 늦춤 | [세부 정보](plugins/modulation.md#swing) |
+| Modulation | Swing | 음높이를 유지하면서 스윙의 강도와 기준 위치를 조절함 | [세부 정보](plugins/modulation.md#swing) |
 | Modulation | Tremolo | 볼륨 기반 모듈레이션 이펙트 | [세부 정보](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | 테이프나 레코드 같은 은은한 피치 흔들림으로 빈티지한 느낌 추가 | [세부 정보](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | 오디오 예측을 학습하여 잔차를 추출하거나 변화하는 공명음을 만듭니다 | [세부 정보](plugins/resonator.md#adaptive-prediction) |
@@ -579,6 +582,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Saturation | Bass Extender | 적합한 저역 성분에서 한 옥타브 낮은 베이스를 생성 | [세부 정보](plugins/saturation.md#bass-extender) |
 | Saturation | Dynamic Saturation | 스피커 콘의 비선형 변위를 시뮬레이션 | [세부 정보](plugins/saturation.md#dynamic-saturation) |
 | Saturation | Exciter | 명료도와 존재감을 높이는 하모닉 성분 추가 | [세부 정보](plugins/saturation.md#exciter) |
+| Saturation | F0 Saturation | 추정한 음을 개별적으로 포화시켜 화음의 상호 변조 왜곡을 줄임 | [세부 정보](plugins/saturation.md#f0-saturation) |
 | Saturation | Hard Clipping | 디지털 하드 클리핑 이펙트 | [세부 정보](plugins/saturation.md#hard-clipping) |
 | Saturation | Harmonic Distortion | 2차부터 5차까지의 하모닉 왜곡을 조정해 캐릭터 추가 | [세부 정보](plugins/saturation.md#harmonic-distortion) |
 | Saturation | Multiband Saturation | 저역, 중역, 고역에 따뜻함이나 엣지를 따로 추가 | [세부 정보](plugins/saturation.md#multiband-saturation) |
@@ -591,7 +595,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial | Multiband Balance | 5밴드 주파수 의존 스테레오 밸런스 제어 | [세부 정보](plugins/spatial.md#multiband-balance) |
 | Spatial | Phase Select EQ | L/R 위상차와 Balance로 선택한 주파수 성분을 부스트 또는 컷 | [세부 정보](plugins/spatial.md#phase-select-eq) |
 | Spatial | Spatial Mapper | Direct, Diffuse, Residual 소리를 분리해 유연하게 멀티채널로 라우팅 | [세부 정보](plugins/spatial.md#spatial-mapper) |
-| Spatial | Speaker Virtualizer | 헤드폰으로 정면에 놓인 스테레오 스피커 한 쌍의 소리를 재현 | [세부 정보](plugins/spatial.md#speaker-virtualizer) |
+| Spatial | Speaker Virtualizer | 헤드폰으로 스테레오 및 서라운드 스피커의 소리를 재현 | [세부 정보](plugins/spatial.md#speaker-virtualizer) |
 | Spatial | Stereo Blend | 극성이 바뀐 스테레오에서 모노를 거쳐 확장 스테레오까지 스테레오 폭 제어 | [세부 정보](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (설치된 플러그인) | 데스크톱 앱에서 네이티브 오디오 드라이버로 설치된 VST 3 이펙트와 VST 3 악기를 실행합니다. VST is a registered trademark of Steinberg Media Technologies GmbH. | [세부 정보](vst3.md) |
 | Others | Distortion Correction | EffeTune에서 측정한 내 스피커의 결과로 스피커 왜곡을 줄임 | [세부 정보](plugins/others.md#distortion-correction) |

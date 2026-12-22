@@ -159,6 +159,47 @@ test('pitch telemetry preserves fractional estimates within the endpoint half-ro
   }
 });
 
+function tuningPacket({ flags = 1, a4Hz = 442, cents = 7.85, confidence = 0.9, level = 1 } = {}) {
+  const packet = new Uint8Array(16 + 436);
+  const view = new DataView(packet.buffer);
+  view.setUint16(0, 39, true);
+  view.setUint16(2, 1, true);
+  view.setUint32(4, 9, true);
+  view.setUint16(12, 436, true);
+  view.setFloat32(16, 48_000, true);
+  view.setFloat32(20, 1, true);
+  view.setFloat32(24, 0.085, true);
+  view.setUint32(28, 11, true);
+  view.setUint32(32, 3, true);
+  view.setFloat32(36, a4Hz, true);
+  view.setFloat32(40, cents, true);
+  view.setFloat32(44, confidence, true);
+  view.setUint16(48, flags, true);
+  view.setUint16(50, 100, true);
+  view.setFloat32(52 + 4 * 8, level, true);
+  return packet;
+}
+
+test('tuning telemetry decodes the reading and rejects inconsistent frames', () => {
+  const nodes = new Map([[9, {
+    effectType: 'TuningMeter', effectId: 'tuning', effectIndex: 0
+  }]]);
+  const decode = options => {
+    const packet = tuningPacket(options);
+    return decodeTelemetryPacket(packet, packet.byteLength, nodes, 0).frames;
+  };
+  const [frame] = decode();
+  assert.equal(frame.kind, 'tuning');
+  assert.equal(frame.a4Hz, 442);
+  assert.equal(frame.valid, true);
+  assert.equal(frame.distribution.length, 100);
+  assert.equal(frame.distribution[8], 1);
+  assert.equal(decode({ flags: 0, a4Hz: 0, cents: 0, confidence: 0, level: 0 })[0].valid, false);
+  for (const invalid of [{ flags: 0 }, { flags: 2 }, { cents: 51 }, { confidence: 1.1 }, { level: 1.5 }]) {
+    assert.deepEqual(decode(invalid), [], JSON.stringify(invalid));
+  }
+});
+
 function rhythmPacket({ locked = true, events = 1, patch = null, version = 1 } = {}) {
   const payloadBytes = version === 5 ? 2024 : version === 4 ? 1496 : 1344;
   const packet = new Uint8Array(16 + payloadBytes);

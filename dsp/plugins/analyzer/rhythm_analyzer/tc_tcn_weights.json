@@ -1,0 +1,71 @@
+{
+  "formatVersion": 1,
+  "layout": "dense",
+  "arrays": [
+    {
+      "name": "kTcnMu",
+      "type": "float",
+      "shape": [
+        500
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kTcnSd",
+      "type": "float",
+      "shape": [
+        500
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kTcnInpW",
+      "type": "binary16",
+      "shape": [
+        24000
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kTcnInpB",
+      "type": "binary16",
+      "shape": [
+        48
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kTcnConvW",
+      "type": "binary16",
+      "shape": [
+        103680
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kTcnConvB",
+      "type": "binary16",
+      "shape": [
+        432
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kTcnOutW",
+      "type": "binary16",
+      "shape": [
+        3024
+      ],
+      "container": "array"
+    },
+    {
+      "name": "kTcnOutB",
+      "type": "binary16",
+      "shape": [
+        63
+      ],
+      "container": "array"
+    }
+  ],
+  "sha256": "4fdb78126c015ebc4177deb66d35360cdf14b8fd00f0f8def373d667f69d6de5"
+}

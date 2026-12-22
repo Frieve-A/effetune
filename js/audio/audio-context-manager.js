@@ -15,7 +15,6 @@ export class AudioContextManager {
         this.offlineContext = null;
         this.workletNode = null;
         this.outputChannelCount = null;
-        this.useMediaStreamOutput = false;
         this.realtimeOutputKeepaliveNode = null;
         this._realtimeOutputKeepaliveContext = null;
         this._skipAudioInitDuringSampleRateChange = false;
@@ -300,63 +299,23 @@ export class AudioContextManager {
                 };
                 if (nativeFeed) { recordCreation(); return ''; }
                 
-                // Set audio context destination channel count based on preferences
+                // The pipeline can be wider than the physical output.
                 {
                     const activePreferences = window.audioPreferences || preferences;
-                    if (activePreferences && activePreferences.outputChannels) {
-                        // Check if requested channel count doesn't exceed the maximum supported
-                        const maxChannels = this.audioContext.destination.maxChannelCount || 2;
-                        const requestedChannels = activePreferences.outputChannels;
-                        const actualChannels = requestedChannels > maxChannels ? maxChannels : requestedChannels;
-
-                        // Linux Pulse can report only its server default width. Preserve
-                        // the requested DSP width when MediaStream output is available.
-                        this.useMediaStreamOutput = this._isElectronEnvironment() &&
-                            window.electronAPI?.platform === 'linux' &&
-                            requestedChannels > maxChannels && Number.isInteger(requestedChannels) &&
-                            requestedChannels >= 3 && requestedChannels <= 8 &&
-                            typeof this.audioContext.createMediaStreamDestination === 'function';
-                        const outputChannels = this.useMediaStreamOutput ? requestedChannels : actualChannels;
-                        
-                        // Log channel count information
-                        console.log(`Audio output: requested=${requestedChannels}, maximum=${maxChannels}, actual=${actualChannels}`);
-                        
-                        // Set the channel count to the appropriate value
-                        this.audioContext.destination.channelCount = actualChannels;
-                        this.audioContext.destination.channelInterpretation = 'discrete';
-                        this.audioContext.destination.channelCountMode = 'explicit';
-                        
-                        // Update global audio preferences for AudioWorklet context
-                        activePreferences.outputChannels = outputChannels;
-                        activePreferences.sampleRate = this.audioContext.sampleRate;
-                        this._setEffectiveAudioPreferences(activePreferences);
-                        
-                        // Notify the worklet about audio config update
-                        // (Will be applied after the worklet is created)
-                        this._pendingAudioConfig = {
-                            outputChannels,
-                            ...(this.audioContext.sampleRate !== undefined && {
-                                sampleRate: this.audioContext.sampleRate
-                            })
-                        };
-                    } else {
-                        // Default to stereo (2ch)
-                        this.audioContext.destination.channelCount = 2;
-                        this.audioContext.destination.channelInterpretation = 'discrete';
-                        this.audioContext.destination.channelCountMode = 'explicit';
-                        this._setEffectiveAudioPreferences({
-                            ...(activePreferences || {}),
-                            sampleRate: this.audioContext.sampleRate,
-                            outputChannels: 2
-                        });
-                        this._pendingAudioConfig = {
-                            outputChannels: 2,
-                            ...(this.audioContext.sampleRate !== undefined && {
-                                sampleRate: this.audioContext.sampleRate
-                            })
-                        };
-                    }
-                    this.outputChannelCount = this._pendingAudioConfig.outputChannels;
+                    const requestedChannels = activePreferences?.outputChannels;
+                    const outputChannels = Number.isInteger(requestedChannels) && requestedChannels >= 1 &&
+                        requestedChannels <= 16 ? requestedChannels : 2;
+                    this.outputChannelCount = outputChannels;
+                    this.configureOutputDestination();
+                    this._setEffectiveAudioPreferences({
+                        ...activePreferences,
+                        sampleRate: this.audioContext.sampleRate,
+                        outputChannels
+                    });
+                    this._pendingAudioConfig = {
+                        outputChannels,
+                        ...(this.audioContext.sampleRate !== undefined && { sampleRate: this.audioContext.sampleRate })
+                    };
                 }
                 recordCreation();
                 
@@ -370,6 +329,13 @@ export class AudioContextManager {
             console.error('Audio context initialization error:', error);
             return `Audio Error: ${error.message}`;
         }
+    }
+
+    configureOutputDestination() {
+        const destination = this.audioContext.destination;
+        destination.channelCount = Math.min(this.outputChannelCount || 2, destination.maxChannelCount || 2);
+        destination.channelInterpretation = 'discrete';
+        destination.channelCountMode = 'explicit';
     }
 
     async _addAudioWorkletModuleFromBlob(moduleUrl) {
@@ -607,7 +573,6 @@ export class AudioContextManager {
             }
             this.audioContext = null;
             this.outputChannelCount = null;
-            this.useMediaStreamOutput = false;
             this._intentionalPowerSuspend = false;
             window.audioContext = null;
         }

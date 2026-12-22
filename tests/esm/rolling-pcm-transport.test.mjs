@@ -944,6 +944,32 @@ test('READY channel count must fit the count the reservation was sized for', asy
     { code: 'decoded-format-ineligible' });
 });
 
+test('only an adopted playing native seek tags its new file generation', async () => {
+  const starts = [];
+  const transport = new RollingPcmTransport(new FakeAudioContext(), {
+    workerFactory: () => new FakeWorker(),
+    nativeFile: {
+      start(item, frame, { harmonySeek }) {
+        starts.push([frame, harmonySeek]);
+        return { frame };
+      },
+      position: entry => entry.frame,
+      sendPcm: () => 0,
+      flush() {}
+    }
+  });
+  try {
+    await transport.prepare(canonical(new Uint8Array([1])));
+    assert.ok(transport.promoteReservation());
+    assert.ok(transport.activate());
+    assert.deepEqual(await transport.seek(48000, { resume: true }), { adoptedFrame: 48000 });
+    assert.deepEqual(await transport.seek(96000, { resume: false }), { adoptedFrame: 96000 });
+    assert.deepEqual(starts, [[0, false], [48000, true]]);
+  } finally {
+    await transport.dispose();
+  }
+});
+
 test('native file READY resizes the admission to the decoded channel count', async () => {
   const transport = new RollingPcmTransport(new FakeAudioContext(), {
     nativeFile: {},

@@ -123,7 +123,7 @@ class RoomPage {
         this.calibrationReadout=null;
         this.preview=null;this.previewPrediction=null;this.previewedCandidate=null;this.pinnedCandidate=null;this.hoveredCandidate=null;
         this.map=null;this.mapperKey=null;this.reported='';
-        this.graph.mode=null;this.setPressureOverlay(false);
+        this.graph.mode=null;this.graph.comparison='byLayout';this.setPressureOverlay(false);
         const clipboard=this.session?.clipboard||[];
         this.unsubscribe?.();
         document.querySelector('main').hidden=byId('projects').hidden=byId('project-actions').hidden=!p;
@@ -551,7 +551,7 @@ class RoomPage {
                     this.report('currentEditing');
                 }
             }
-            this.graph.overlay=null;this.graph.seat=seat;this.graph.source=source;
+            this.graph.overlay=null;this.graph.comparison='byLayout';this.graph.seat=seat;this.graph.source=source;
             if(mobile())session.setTab('graphs');this.graph.display('response');
         },(key,error)=>this.report(key,error),{selection,review,onCalibration:(selection,review)=>{
             this.calibrationReadout={selection,review};

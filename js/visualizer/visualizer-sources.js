@@ -17,13 +17,14 @@ const SOURCE_TYPES = Object.freeze({
     'level-meter': { type: 'LevelMeterPlugin', frameType: TelemetryFrameType.TAP_LEVEL,
         parse: 'parseDspLevelTelemetryFrame' },
     ...Object.fromEntries(['notes', 'live-staff', 'guitar', ...NOTE_TEXT_TYPES].map(type => [type, {
-        type: 'NoteSpectrogramPlugin', frameType: 24, parse: 'parseTelemetryFrame'
+        type: 'NoteSpectrogramPlugin', frameType: TelemetryFrameType.TAP_NOTE_SPECTROGRAM, parse: 'parseTelemetryFrame'
     }])),
     drums: { type: 'RhythmAnalyzerPlugin', frameType: 28, parse: 'parseTelemetryFrame' },
     chroma: { type: 'ChromaSpiralPlugin', frameType: TelemetryFrameType.TAP_SPECTRUM },
     phase: { type: 'PhaseSelectEqPlugin', frameType: 20 },
     'analog-meter': { type: 'AnalogMeterPlugin', frameType: TelemetryFrameType.TAP_ANALOG_METER },
-    'rhythm-analyzer': { type: 'RhythmAnalyzerPlugin', frameType: 28, parse: 'parseTelemetryFrame' }
+    'rhythm-analyzer': { type: 'RhythmAnalyzerPlugin', frameType: 28, parse: 'parseTelemetryFrame' },
+    'tuning-meter': { type: 'TuningMeterPlugin', frameType: TelemetryFrameType.TAP_TUNING_METER }
 });
 
 const usesAudioModulation = (effects, modulator) => Array.isArray(effects) &&
@@ -40,6 +41,29 @@ const MODULATION_ANALYZERS = { level: 'level-meter', bass: 'spectrum', mid: 'spe
     treble: 'spectrum', beat: 'rhythm-analyzer', width: 'stereo' };
 const MODULATION_BANDS = { bass: [20, 150], mid: [150, 2000], treble: [2000, 20000] };
 const createModulator = () => ({ value: 0, reference: null, hold: 0, lastTime: null });
+
+const BEAT_CORRECTION_SECONDS = 0.1;
+
+// Beat count at a performance.now() time in seconds, or null without a detected beat.
+const beatPositionAt = (state, now) => {
+    if (!(state.period > 0)) return null;
+    const elapsed = Math.max(0, now - state.lastTime);
+    return state.phase + elapsed / state.period + state.correction * Math.exp(-elapsed / BEAT_CORRECTION_SECONDS);
+};
+
+// Beat period and phase at a frame's newest analysed audio.
+function detectedBeat(snapshot) {
+    // The timeline's pending beats are the displayed grid. They continue while the summary
+    // fields have no estimate and are dropped in silence.
+    const newest = snapshot.timeline?.beats.at(-1);
+    const pending = newest && !newest.committed ? newest : null;
+    // Forward detections track the current beat grid ahead of committed history.
+    const beat = pending || snapshot.previewBeats?.at(-1) || snapshot.forwardBeats?.at(-1);
+    const period = !pending && snapshot.confidence === 0 && snapshot.strongestBpm === 0 ? 0
+        : beat?.periodSeconds || snapshot.periodSeconds;
+    const anchor = beat?.time ?? (snapshot.anchorFrame + snapshot.anchorFraction) * snapshot.hopSeconds;
+    return { period, phase: period > 0 ? (snapshot.frameCount * snapshot.hopSeconds - anchor) / period : 0 };
+}
 
 function updateModulator(state, rms, type, now) {
     const elapsed = state.lastTime === null ? 0 : Math.max(0, now - state.lastTime);
@@ -73,6 +97,7 @@ function analysisSettings(type, input = {}) {
     }, gainDb: 0 };
     // Only the BPM range affects analysis; the display settings never restart the source.
     if (type === 'rhythm-analyzer') return { params: { mn: input.mn ?? 40, mx: input.mx ?? 240, dm: input.dm === 'drums' ? 'drums' : 'band' }, gainDb: 0 };
+    if (type === 'tuning-meter') return { params: { rf: input.rf ?? 440, av: input.av ?? 10 }, gainDb: 0 };
     // The fretboard's tuning, fret range, and capo decide the detected notes.
     if (type === 'guitar') return { params: {
         ...guitarAnalysis(input), ck: input.pm === 'chord' || input.lb === 'detected'
@@ -165,6 +190,13 @@ export class VisualizerSources {
             const key = sourceKey(item.type, channel, params, gainDb);
             // Automatic spelling can follow a matching detector without starting one for MIDI alone.
             if (!midiStaff || item.params.chordLane || item.params.spelling === 'signature') {
+                // Display-only options follow the union of consumers, not the detector identity.
+                if (definition.type === 'NoteSpectrogramPlugin') {
+                    const shared = wanted.get(key)?.params;
+                    if (shared?.pd || (!midiStaff && !NOTE_TEXT_TYPES.includes(item.type) &&
+                        !(item.type === 'guitar' && item.params?.pm === 'chord'))) params.pd = true;
+                    if (shared?.hp || (item.type === 'notes' && item.params?.pr === 'High')) params.hp = true;
+                }
                 wanted.set(key, { definition, channel, params, gainDb });
             }
             itemKeys.set(item.id, key);
@@ -179,7 +211,7 @@ export class VisualizerSources {
             this.modulatorKeys[modulator] = key;
         }
         // Display edits can remap item IDs without changing the audio taps.
-        const analysisChanged = wanted.size !== this.sources.size || [...wanted.keys()].some(key => !this.sources.has(key));
+        let analysisChanged = wanted.size !== this.sources.size || [...wanted.keys()].some(key => !this.sources.has(key));
         // Reuse the beat tracker for a mode-only edit. Simultaneous band and drum
         // views still have distinct sources so each receives its selected mode.
         for (const [key, settings] of wanted) {
@@ -200,7 +232,19 @@ export class VisualizerSources {
             this.sources.delete(key);
         }
         for (const [key, { definition, channel, params, gainDb }] of wanted) {
-            if (this.sources.has(key)) continue;
+            const existing = this.sources.get(key);
+            if (existing) {
+                const subscriptionChanged = existing.params.pd !== params.pd;
+                if (subscriptionChanged || existing.params.hp !== params.hp) {
+                    existing.params = params;
+                    if (subscriptionChanged) {
+                        existing.unsubscribe();
+                        this._subscribe(existing);
+                    }
+                    analysisChanged = true;
+                }
+                continue;
+            }
             const tapId = this.nextTapId++;
             const source = { tapId, key, definition, channel, params, gainDb,
                 identity: {}, wasActive: false,
@@ -234,10 +278,11 @@ export class VisualizerSources {
 
     _subscribe(source) {
         const tapId = source.tapId;
-        // Pitch displays can share the same detector; keep both telemetry streams
+        // Pitch displays can share the same detector; keep all telemetry streams
         // on that source's identity so delayed chords match its pitch history.
         const frameTypes = source.definition.type === 'NoteSpectrogramPlugin'
             ? [32, source.definition.frameType] : [source.definition.frameType];
+        if (source.params.pd) frameTypes.unshift(TelemetryFrameType.TAP_NOTE_REVISION);
         const unsubscribe = frameTypes.map(frameType => this.audioManager.telemetryHub.subscribe(tapId,
             frameType, (frame, producer) => {
                 if (source.tapId === tapId) this._receive(source, frame, producer);
@@ -303,12 +348,11 @@ export class VisualizerSources {
         if (modulates('width')) this.modulators.width.value = 1 - Math.abs(snapshot.correlation);
         if (modulates('beat')) {
             const state = this.modulators.beat;
-            // Forward detections track the current beat grid ahead of committed history.
-            const beat = snapshot.previewBeats?.at(-1) || snapshot.forwardBeats?.at(-1);
-            state.period = beat?.periodSeconds || snapshot.periodSeconds;
-            if (snapshot.confidence === 0 && snapshot.strongestBpm === 0) state.period = 0;
-            const anchor = beat?.time ?? (snapshot.anchorFrame + snapshot.anchorFraction) * snapshot.hopSeconds;
-            state.phase = state.period > 0 ? (snapshot.frameCount * snapshot.hopSeconds - anchor) / state.period : 0;
+            const previous = beatPositionAt(state, now);
+            Object.assign(state, detectedBeat(snapshot));
+            // Ease a revised phase into place from the nearest equivalent beat.
+            const shift = previous === null ? 0 : previous - state.phase;
+            state.correction = shift - Math.round(shift);
             state.lastTime = now;
         }
         for (const itemId of source.itemIds) {
@@ -322,6 +366,10 @@ export class VisualizerSources {
             hasMidiPerformance(presentation) !== this.midiPerformance) this.setLayout(this.layout);
         if (this.midiItems.has(itemId) && (presentation?.timeline || presentation?.live)) return this.midiAdapter.snapshot(presentation);
         return this.sources.get(this.itemKeys.get(itemId))?.frame ?? null;
+    }
+
+    isCurrentSource(itemId, identity) {
+        return !!identity && this.sources.get(this.itemKeys.get(itemId))?.identity === identity;
     }
 
     // Seconds by which the item's newest analysed audio is ahead of the heard audio.
@@ -374,7 +422,7 @@ export class VisualizerSources {
         // MIDI playback supplies the file's quarter-note grid; otherwise extrapolate the
         // detected beat between telemetry frames so every rendered frame moves smoothly.
         const position = midi?.hasMidi && midi.timeline ? midiBeatAt(midi.timeline, midi.position).quarter
-            : beat.period > 0 ? beat.phase + Math.max(0, performance.now() / 1000 - beat.lastTime) / beat.period : null;
+            : beatPositionAt(beat, performance.now() / 1000);
         // Peak on each beat head and fade through the beat, as a percussive hit does; a
         // symmetric wave makes its mid-beat trough look like the beat.
         beat.value = position === null ? 0 : (1 - (position - Math.floor(position))) ** 2;

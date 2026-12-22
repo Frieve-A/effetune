@@ -70,6 +70,42 @@ epochs 12 and 18. Selection minimized weighted squared error on 64 held-out
 performances. This improved separation on synthetic harmonic and melodic
 minor examples but degraded natural minor, which retains the original mask.
 
+## Fixed scales
+
+`scale_weights.h` estimates which fundamental produced a peak, independently
+of the destination scale. For each candidate, replace columns 3–5 (zero-based)
+with membership of the nearest note in the source scale, membership of its
+neighbor in the direction of detuning, and zero. The shared layers have
+dimensions 62 × 24 and 24 × 8. Concatenate ten embeddings, then apply
+80 × 24 and 24 × 21. Use ReLU after the first three layers. The final
+matrix and bias have three extra zero columns for SIMD alignment.
+
+Apply softmax over the 21 real logits. The first ten correspond to the
+nearest notes, the next ten to their neighbors, and the last to an unknown
+source. Halve the unknown probability and renormalize. Group candidates by
+pitch class and sum the probabilities for each direction of travel. Pair
+the seven notes in degree order, including when a raised fourth and lowered
+fifth share the same pitch class across scales. Leave out-of-scale notes,
+unchanged degrees and the unknown share at the original frequency.
+
+With the numerical input above, the first embedding starts with 1.680762,
+0.752806, 0. The first two logits are 0.747041 and 1.237092. As a routing
+check, send even indices among the first ten down and odd indices up, with
+all neighbors held. The gains are 0.157291 down and 0.463849 up. The
+SHA-256 in the format above for 4,181 coefficients without padding is
+`13cef519f7e8b768e3f50be03bd1ad4e08f2475eb8c3055999d6b2d158dcc214`.
+Including the 75 padding values it is
+`1b535ea53be2b83882974a55a1f30ccf1f40bd8fabb5c5e998041fcc529db1f8`.
+
+Training used 1,616 synthetic scenes and 48 held-out scenes, each with
+1,024 sampled peaks. The targets were normalized stem powers for twelve
+pitch classes and an unknown class. Sampling used power to the exponent
+0.71 with inverse-probability correction. AdamW training used seed 9917,
+batches of 2,048, weight decay 0.01 and 22 epochs. The learning rate of
+0.003 was multiplied by 0.35 after epochs 12 and 18. The weighted loss
+combined squared error and 0.45 times cross entropy. Selection minimized
+held-out weighted squared error before the unknown probability adjustment.
+
 ## Direction for melodic minor
 
 For MIDI notes 24 through 107, `direction.h` measures the fundamental and

@@ -105,12 +105,12 @@ test('frozen catalog selects every approved source-backed effect in canonical or
   const catalog = buildCatalog();
   assert.equal(catalog.version, 1);
   assert.deepEqual(catalog.effects.map(effect => effect.type), [...PUBLIC_EFFECT_TYPES]);
-  assert.equal(catalog.effects.length, 116);
+  assert.equal(catalog.effects.length, 120);
 
   const specs = new Map(Object.values(FROZEN_PARAM_DIRECTORIES).flatMap(directory =>
     loadParamSpecs(path.join(repoRoot, directory))
   ).map(spec => [spec.type, spec]));
-  assert.equal(specs.size, 116);
+  assert.equal(specs.size, 120);
   const registry = fs.readFileSync(path.join(repoRoot, 'dsp/registry.inc'), 'utf8');
   const registeredTypes = [...registry.matchAll(/^EFFETUNE_PLUGIN\((\w+),/gm)]
     .map(match => match[1]).sort();
@@ -132,12 +132,17 @@ test('frozen catalog selects every approved source-backed effect in canonical or
     assert.equal(effect.implementation.source, spec.source);
     assert.equal(effect.implementation.layoutHash, spec.hash);
     assert.equal(effect.implementation.floatCount, spec.floatCount);
-    assert.equal(
-      effect.implementation.packedParameters.reduce(
-        (count, parameter) => count + parameter.count,
-        0
-      ),
-      spec.floatCount
+    const hidden = effect.type === 'NoteSpectrogram' ? ['pitchDisplay', 'highPrecision'] : [];
+    let offset = 0;
+    const mapped = [];
+    for (const field of spec.fields) {
+      if (!hidden.includes(field.name)) mapped.push([field.name, offset, field.count]);
+      offset += field.count;
+    }
+    assert.equal(offset, spec.floatCount);
+    assert.deepEqual(
+      effect.implementation.packedParameters.map(entry => [entry.field, entry.offset, entry.count]),
+      mapped
     );
   }
 });
@@ -238,6 +243,36 @@ test('semantic transforms, discrete values, seed tags, and IR slot mapping are f
   assert.equal(minorScale.default, 'Natural');
   assert.deepEqual(minorScale.values, ['Natural', 'Harmonic', 'Melodic']);
 
+  const pitchCorrection = effectByType(catalog, 'PitchCorrection');
+  assert.deepEqual(pitchCorrection.sampleRates, modeSwap.sampleRates);
+  assert.deepEqual(pitchCorrection.latency, { kind: 'sampleRateDependent', dependsOn: ['sampleRate'] });
+  assert.deepEqual(parameterByName(pitchCorrection, 'scale').values, [
+    'Chromatic', 'Auto', 'Ionian', 'Dorian', 'Phrygian', 'Lydian', 'Mixolydian', 'Aeolian',
+    'Locrian', 'Harmonic Minor', 'Melodic Minor (Ascending)'
+  ]);
+  assert.deepEqual(parameterByName(pitchCorrection, 'key').values, key.values);
+
+  const harmonicEQ = effectByType(catalog, 'HarmonicEQ');
+  assert.deepEqual(harmonicEQ.sampleRates, modeSwap.sampleRates);
+  assert.deepEqual(harmonicEQ.latency, { kind: 'sampleRateDependent', dependsOn: ['sampleRate'] });
+  assert.deepEqual(parameterByName(harmonicEQ, 'harmonicGain'), {
+    name: 'harmonicGain', type: 'number', count: 16, default: Array(16).fill(0),
+    unit: 'dB', minimum: -18, maximum: 18
+  });
+
+  const f0Saturation = effectByType(catalog, 'F0Saturation');
+  assert.deepEqual(f0Saturation.sampleRates, modeSwap.sampleRates);
+  assert.deepEqual(f0Saturation.latency, { kind: 'sampleRateDependent', dependsOn: ['sampleRate'] });
+  assert.deepEqual(parameterByName(f0Saturation, 'drive'), {
+    name: 'drive', type: 'number', count: 1, default: 2, unit: 'x', minimum: 1, maximum: 64
+  });
+  assert.deepEqual(parameterByName(f0Saturation, 'bias'), {
+    name: 'bias', type: 'number', count: 1, default: 0, minimum: -0.3, maximum: 0.3
+  });
+  assert.deepEqual(parameterByName(f0Saturation, 'mix'), {
+    name: 'mix', type: 'number', count: 1, default: 50, unit: '%', minimum: 0, maximum: 100
+  });
+
   const fm = effectByType(catalog, 'FMRadioSimulator');
   assert.deepEqual(
     fm.sampleRates,
@@ -284,8 +319,8 @@ test('v0.1 named convenience exports exactly match the canonical catalog', () =>
   const expectedTypes = catalog.effects.map(effect => effect.type);
 
   assert.deepEqual(manifest.exports.map(entry => entry.type), expectedTypes);
-  assert.equal(catalog.effects.length, 116);
-  assert.equal(manifest.exports.length, 116);
+  assert.equal(catalog.effects.length, 120);
+  assert.equal(manifest.exports.length, 120);
   for (const entry of manifest.exports) {
     assert.equal(entry.class, entry.type);
     assert.equal(entry.factory, `create${entry.type}`);
@@ -299,6 +334,20 @@ test('v0.1 named convenience exports exactly match the canonical catalog', () =>
     () => validateConvenienceExports(catalog, { manifest: missingExport }),
     /complete catalog/
   );
+});
+
+test('app-only parameters must be unmapped single booleans that default to off', () => {
+  const spec = loadParamSpecs(path.join(repoRoot, FROZEN_PARAM_DIRECTORIES.NoteSpectrogramPlugin))[0];
+  const validate = (field, options) => validateEffectOverlay({
+    type: 'NoteSpectrogram', internalType: spec.type, parameters: { [field]: options }
+  }, spec, 'test overlay');
+  const hidden = { internalOnly: true };
+  assert.doesNotThrow(() => validate('pitchDisplay', hidden));
+  assert.throws(() => validate('minimumMidi', hidden), /internalOnly/);
+  assert.throws(() => validate('pitchDisplay', { ...hidden, name: 'visible' }), /internalOnly/);
+  const field = spec.fields.find(entry => entry.name === 'pitchDisplay');
+  field.defaults = [true];
+  assert.throws(() => validate('pitchDisplay', hidden), /internalOnly/);
 });
 
 test('DSD effective-path metadata rejects invalid overlay values', () => {
@@ -343,7 +392,7 @@ test('public metadata is separated from the frozen private implementation mappin
   assert.equal(privateCatalog.contractDigest, publicCatalog.contractDigests.privateLayoutSha256);
   assert.equal(privateCatalog.channelMapping.stereo, null);
   assert.equal(privateCatalog.channelMapping.all, 'A');
-  assert.equal(Object.keys(privateCatalog.frozenGoldenIndexes).length, 116);
+  assert.equal(Object.keys(privateCatalog.frozenGoldenIndexes).length, 120);
   for (const effect of buildCatalog().effects) {
     const source = effect.implementation.source;
     assert.equal(
@@ -391,7 +440,7 @@ test('public chain and bundle schemas exclude legacy representations', () => {
   assert.deepEqual(chain.required, ['version', 'chain']);
   assert.equal(chain.properties.version.const, 1);
   assert.deepEqual(chain.$defs.channel.enum, [...EFFECT_CHANNELS]);
-  assert.equal(chain.$defs.effect.oneOf.length, 116);
+  assert.equal(chain.$defs.effect.oneOf.length, 120);
   for (const type of [
     'CrosstalkCancellation',
     'FIRCrossover',

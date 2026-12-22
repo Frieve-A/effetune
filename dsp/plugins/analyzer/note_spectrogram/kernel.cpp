@@ -7,7 +7,8 @@ class NoteSpectrogramKernel final : public PluginKernel {
 public:
   void prepare(const PrepareInfo &info) override {
     analysis_ = std::make_unique<SpectralAnalysis>();
-    analysis_->prepare(info);
+    // Reserve display-only state once, before any real-time display option changes.
+    analysis_->prepare(info, true);
     parameter_sync_required_ = true;
     reset();
   }
@@ -55,6 +56,7 @@ private:
     const auto minimum = bounded(params_.minimumMidi, 28);
     const auto maximum = std::max(minimum, bounded(params_.maximumMidi, 91));
     analysis_->setTimbreEnabled(params_.timbreEnabled != 0.0F);
+    analysis_->setDisplayOptions(params_.pitchDisplay != 0.0F, params_.highPrecision != 0.0F);
     if (!analysis_->configure(static_cast<std::uint32_t>(minimum),
                               static_cast<std::uint32_t>(maximum),
                               params_.chordKeyEnabled != 0.0F)) {

@@ -1415,6 +1415,8 @@
   "visualizer.param.arrowAspect": "Relación de aspecto de la punta",
   "visualizer.param.hubSize": "Tamaño de la marca del pivote",
   "visualizer.param.showReadout": "Lectura numérica",
+  "visualizer.param.rf": "A4 de referencia",
+  "visualizer.param.av": "Tiempo de promediado",
   "visualizer.param.showChannel": "Encabezado de canal",
   "visualizer.param.showMode": "Encabezado de modo",
   "visualizer.param.showSigns": "Marcas − / +",
@@ -1768,6 +1770,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "Parte",
   "visualizer.param.lyricsVerse": "Estrofa",

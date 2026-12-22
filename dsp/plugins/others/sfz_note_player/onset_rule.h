@@ -7,6 +7,7 @@ namespace effetune::plugins::others::sfz {
 struct OnsetRuleSettings {
   float threshold, off, onset, prominence, gate;
   std::uint32_t refractory;
+  float pending = 0.0F;
 };
 enum class OnsetFire : std::uint8_t { None, Onset, Fallback };
 struct OnsetDecision {
@@ -20,6 +21,7 @@ class OnsetRule {
 public:
   void reset() noexcept { *this = OnsetRule{}; }
   bool latched() const noexcept { return latched_; }
+  bool recentAttack() const noexcept { return since_attack_ < kRepeatWindow; }
   // The latch started with a fire.
   bool active() const noexcept { return active_; }
   std::uint32_t cooldown() const noexcept { return cool_; }
@@ -38,6 +40,8 @@ public:
   }
   OnsetDecision step(float probability, float onset, const OnsetRuleSettings &s) noexcept {
     OnsetDecision result;
+    if (recentAttack())
+      ++since_attack_;
     if (cool_)
       --cool_;
     if (latched_ && probability < s.off) {
@@ -55,14 +59,17 @@ public:
       const auto den = 2.0 * static_cast<double>(rising ? b - a : b - c);
       const auto delta = den > 1e-9 ? num / den : 0.0;
       result.delta = delta < -.5 ? -.5 : delta > .5 ? .5 : delta;
-    } else if (!latched_ && probability >= s.threshold && c < s.onset && !cool_) {
+    } else if (!latched_ && probability >= s.threshold &&
+               c < (s.pending > 0.0F ? s.pending : s.onset) && !cool_) {
       // A new latch yields while an onset peak is pending.
       result.fire = OnsetFire::Fallback;
     }
     if (peak || c < valley_)
       valley_ = c;
     if (result.fire != OnsetFire::None) {
-      cool_ = s.refractory;
+      since_attack_ = 0u;
+      // A confidence-only start can precede the next distinct onset peak.
+      cool_ = result.fire == OnsetFire::Fallback && s.refractory ? 2u : s.refractory;
       latched_ = active_ = true;
     } else if (probability >= s.threshold)
       latched_ = true;
@@ -76,6 +83,8 @@ private:
   // frames and leave the valley at their minimum, as a scan that starts at the first frame.
   float o1_ = 0.0F, o2_ = 0.0F, valley_ = 1.0F;
   std::uint32_t cool_ = 0u;
+  static constexpr std::uint8_t kRepeatWindow = 13u;
+  std::uint8_t since_attack_ = kRepeatWindow;
   bool latched_ = false, active_ = false;
 };
 } // namespace effetune::plugins::others::sfz

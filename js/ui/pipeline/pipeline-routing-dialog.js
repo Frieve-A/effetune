@@ -142,6 +142,7 @@ export class PipelineRoutingDialog {
             optionEl.selected = currentChannelValue === option.value;
             channelSelect.appendChild(optionEl);
         });
+        this.updateChannelOptions(channelSelect, plugin);
 
         channelSelect.onchange = () => {
             if (plugin._uiLocked) return;
@@ -154,6 +155,16 @@ export class PipelineRoutingDialog {
 
         channelContainer.appendChild(channelSelect);
         return channelContainer;
+    }
+
+    updateChannelOptions(select, plugin) {
+        const modes = plugin.executionCapabilities?.supportedChannelModes;
+        if (!modes) return;
+        const width = this.pipelineCore.audioManager?.outputChannelCount ?? 16;
+        for (const option of select.options) {
+            option.disabled = !modes.includes(getPluginExecutionChannelMode(option.value || null, width));
+        }
+        select.disabled = modes.length === 1 && modes[0] === 'all';
     }
 
     /**
@@ -311,6 +322,7 @@ export class PipelineRoutingDialog {
         if (dialog?.dataset.pluginId === String(plugin.id)) {
             for (const select of dialog.querySelectorAll('select[data-routing-key]')) {
                 const key = select.dataset.routingKey;
+                if (key === 'channel') this.updateChannelOptions(select, plugin);
                 select.value = String(plugin[key] ?? (key === 'channel' ? '' : 0));
             }
         }

@@ -29,7 +29,8 @@ true-peak readings are available through `AnalogMeter` telemetry.
 ## Analyzers and telemetry
 
 `AnalogMeter`, `ChromaSpiral`, `LevelMeter`, `NoteSpectrogram`, `Oscilloscope`, `PitchMeter`,
-`RhythmAnalyzer`, `SpectrumAnalyzer`, `Spectrogram`, `StereoMeter`, and `TonalBalanceEQ` expose decoded semantic observations in Python, JavaScript offline and
+`RhythmAnalyzer`, `SpectrumAnalyzer`, `Spectrogram`, `StereoMeter`, `TonalBalanceEQ`, and
+`TuningMeter` expose decoded semantic observations in Python, JavaScript offline and
 streaming processing, and AudioWorklet. Telemetry is opt-in: the first callback or
 subscriber enables it and the last unsubscribe disables it. Long renders drain after
 every processing block. Public frames identify the semantic effect and contain owned

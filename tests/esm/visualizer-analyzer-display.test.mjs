@@ -52,7 +52,7 @@ function runtime() {
     const document = { createElement: () => canvas(), addEventListener() {}, removeEventListener() {} };
     for (const file of ['frequency-axis', 'analyzer/spectrum_analyzer', 'analyzer/spectrogram', 'analyzer/oscilloscope', 'analyzer/stereo_meter',
         'analyzer/note_spectrogram', 'analyzer/chroma_spiral', 'analyzer/level_meter', 'analyzer/analog_meter',
-        'analyzer/rhythm_analyzer', 'spatial/phase_select_eq']) {
+        'analyzer/rhythm_analyzer', 'analyzer/tuning_meter', 'spatial/phase_select_eq']) {
         vm.runInNewContext(readFileSync(new URL(`../../plugins/${file}.js`, import.meta.url), 'utf8'),
             { window, document, PluginBase, performance: { now: () => clock.now }, Float32Array, DataView, ArrayBuffer,
                 MultiresSpectrum: globalThis.MultiresSpectrum, console });
@@ -349,6 +349,52 @@ test('Key and Chord reject stale telemetry and clear when their channel or analy
     });
 });
 
+test('Visualizer chord displays drop the old channel but keep a new reading received before the next draw', async () => {
+    const env = runtime();
+    await withGlobals(env, () => {
+        const sources = new VisualizerSources({
+            telemetryHub: { subscribe: () => () => {} },
+            setVisualizerSources() {}
+        });
+        const items = ['notes', 'guitar', 'live-staff', 'key', 'chord'].map(type => createItem(type, type));
+        Object.assign(items[0].params, { ck: true, mn: 40, mx: 76 });
+        Object.assign(items[1].params, { pm: 'chord', fn: false, sn: false });
+        Object.assign(items[2].params, { chordLane: true, mn: 40, mx: 76 });
+        const displays = items.map(item => createAnalyzerDisplay(item, canvas(), sources));
+        const select = channel => {
+            for (const item of items) item.channel = channel;
+            sources.setLayout({ items });
+        };
+        const send = () => {
+            for (const source of sources.sources.values()) {
+                sources._receive(source, noteFrame(1));
+                sources._receive(source, chordKeyFrame(1));
+            }
+        };
+        const draw = () => displays.map((display, index) => {
+            const { calls } = display.plugin.ctx;
+            calls.length = 0;
+            display.draw(items[index], 1, 800);
+            return calls.filter(([method, label]) => method === 'fillText' &&
+                !/^C\d+$/.test(label) && label !== 'Time (s)').map(([, label]) => label);
+        });
+        select(null);
+        sources.setVisible(true);
+        send();
+        const expected = draw();
+        assert.ok(expected.every(labels => labels.length));
+        select('L');
+        assert.ok(draw().every(labels => !labels.length), 'no old chord, Key, history or fingering while waiting');
+        send();
+        assert.deepEqual(draw(), expected);
+        select('R');
+        send();
+        assert.deepEqual(draw(), expected, 'first matching pair survives the channel edit');
+        for (const display of displays) display.dispose();
+        sources.dispose();
+    });
+});
+
 test('Visualizer Notes receives aligned chord/key telemetry on a shared Guitar source', async () => {
     const env = runtime(), subscriptions = new Map();
     let published = [];
@@ -371,7 +417,8 @@ test('Visualizer Notes receives aligned chord/key telemetry on a shared Guitar s
         sources.setVisible(true);
         assert.equal(published.length, 1, 'Guitar and Notes retain their shared detector');
         const tap = published[0].tapId;
-        assert.equal(subscriptions.size, 2);
+        assert.equal(subscriptions.size, 3);
+        assert.ok(subscriptions.has(`${tap}:38`));
         const display = createAnalyzerDisplay(notes, target, sources);
         const guitarDisplay = createAnalyzerDisplay(guitar, canvas(), sources);
         const send = frame => subscriptions.get(`${published[0].tapId}:${frame.frameType}`)(frame, {});
@@ -390,7 +437,7 @@ test('Visualizer Notes receives aligned chord/key telemetry on a shared Guitar s
         display.draw(notes, 1, 800);
         const labels = target.context.calls.filter(([method]) => method === 'fillText').map(([, label]) => label);
         assert.ok(labels.includes('Key: G major'));
-        assert.ok(labels.includes('A#/D'));
+        assert.equal(labels.filter(label => label === 'A#/D').length, 2, 'the short interval appears behind the fixed readout');
         assert.ok(!labels.some(label => label.includes('Overall')));
         let textColor;
         const colors = new Map();
@@ -402,8 +449,16 @@ test('Visualizer Notes receives aligned chord/key telemetry on a shared Guitar s
             assert.equal(colors.get(label).replaceAll(' ', ''),
                 `rgb(${env.window.NoteSpectrogramPlugin.noteColor(root).join(',')})`);
         }
-        send(noteFrame(21));
-        send(chordKeyFrame(21, 24));
+        for (let index = 21; index <= 80; index++) {
+            send(noteFrame(index));
+            send(chordKeyFrame(index));
+        }
+        target.context.calls.length = 0;
+        display.draw(notes, 1, 800);
+        const expanded = target.context.calls.filter(([method]) => method === 'fillText').map(([, label]) => label);
+        assert.equal(expanded.filter(label => label === 'A#/D').length, 2, 'history and fixed readout remain visible');
+        send(noteFrame(81));
+        send(chordKeyFrame(81, 24));
         target.context.calls.length = 0;
         display.draw(notes, 1, 800);
         assert.ok(!target.context.calls.some(([method, label]) => method === 'fillText' && label.startsWith('Key:')),
@@ -412,6 +467,7 @@ test('Visualizer Notes receives aligned chord/key telemetry on a shared Guitar s
         sources.setLayout({ items: [guitar, notes] });
         assert.equal(published.length, 2, 'Notes no longer requests the chord analysis used by Guitar');
         assert.equal(published.find(source => source.params.ck).tapId, tap, 'Guitar retains its requested analysis');
+        assert.equal(subscriptions.has(`${tap}:38`), false, 'Chord-only Guitar needs no pitch corrections');
         target.context.calls.length = 0;
         display.draw(notes, 1, 800);
         assert.equal(plugin.localKey, 24);
@@ -430,7 +486,7 @@ test('Visualizer Notes receives aligned chord/key telemetry on a shared Guitar s
         sources.setVisible(false);
         sources.setVisible(true);
         assert.notEqual(published[0].tapId, tap);
-        assert.equal(subscriptions.size, 2, 'Both streams replace their previous subscriptions');
+        assert.equal(subscriptions.size, 3, 'All streams replace their previous subscriptions');
         send(noteFrame(1));
         oldChord(chordKeyFrame(22), {});
         assert.equal(plugin.localKey, 24, 'The retired source cannot update the current key');
@@ -657,7 +713,8 @@ test('Visualizer uses the original analyzer drawing methods without constructing
             ['level-meter', 'LevelMeterPlugin', 'updateMeter'],
             ['phase', 'PhaseSelectEqPlugin', 'drawVisualizerPhaseMap'],
             ['analog-meter', 'AnalogMeterPlugin', 'drawVisualizerMeter'],
-            ['rhythm-analyzer', 'RhythmAnalyzerPlugin', 'drawVisualizerRhythm']
+            ['rhythm-analyzer', 'RhythmAnalyzerPlugin', 'drawVisualizerRhythm'],
+            ['tuning-meter', 'TuningMeterPlugin', 'drawGraph']
         ]) {
             const baseline = env.counts();
             const item = createItem(type, type), target = canvas();
@@ -1219,72 +1276,63 @@ test('A one-second stereo window batches all 48000 samples by age instead of cha
             currentPosition: 0, peakBuffer: new Float32Array(360)
         };
         display.plugin.dspStereoFieldSnapshot = { correlation: 0, balance: 0 };
-        target.context.calls.length = 0;
         display.draw(item, 1, 800);
-        const count = name => target.context.calls.filter(call => call[0] === name).length;
-        assert.ok(count('fillStyle') <= 270, `${count('fillStyle')} fillStyle changes`);
-        assert.equal(count('rect'), 48000);
-        assert.equal(count('fill'), 256);
-        assert.ok(count('fillRect') < 10);
-        assert.equal(count('createConicGradient'), 256);
-        const gradients = target.context.calls.filter(call => call[0] === 'createConicGradient').map(call => call[1]);
-        assert.deepEqual(gradients[255].coordinates, [-Math.PI / 2, 400, 200]);
-        assert.deepEqual(gradients[0].stops[0], [0, 'rgba(255,0,0,0)']);
-        assert.deepEqual(gradients[128].stops[0], [0, `rgba(255,0,0,${128 / 255})`]);
-        assert.deepEqual(gradients[255].stops[0], [0, 'rgba(255,0,0,1)']);
-        assert.deepEqual(gradients[255].stops.at(-1), [1, 'rgba(0,0,255,1)']);
-        target.context.calls.length = 0;
-        display.draw(item, 2, 800);
-        assert.equal(count('createConicGradient'), 0);
-        assert.equal(count('fill'), 256);
-        target.width = 1000;
-        display.draw(item, 3, 1000);
-        assert.equal(count('createConicGradient'), 256);
+        const signal = display.paletteLayer.context, gradients = [];
+        signal.createLinearGradient = (...coordinates) => {
+            const gradient = { coordinates, stops: [], addColorStop(position, color) { this.stops.push([position, color]); } };
+            gradients.push(gradient);
+            return gradient;
+        };
+        const count = name => signal.calls.filter(call => call[0] === name).length;
+        const checkBatch = () => {
+            assert.ok(count('fillStyle') <= 270, `${count('fillStyle')} fillStyle changes`);
+            assert.equal(count('rect'), 48000);
+            assert.equal(count('fill'), 256);
+            assert.ok(count('fillRect') < 10);
+        };
+        // A palette saved without a direction is Linear, exactly as the editor shows it.
+        const linear = [];
+        for (const direction of [undefined, 'linear']) {
+            if (direction) item.palette.direction = direction;
+            signal.calls.length = gradients.length = 0;
+            display.draw(item, 2, 800);
+            checkBatch();
+            assert.equal(count('createConicGradient'), 0);
+            assert.equal(gradients.length, 1);
+            linear.push(gradients[0]);
+        }
+        assert.deepEqual(linear[0].coordinates, [0, 0, 800, 0]);
+        assert.deepEqual(linear[0].stops[0], [0, 'rgb(255,0,0)']);
+        assert.deepEqual(linear[0].stops.at(-1), [1, 'rgb(0,0,255)']);
+        assert.deepEqual(linear[0].coordinates, linear[1].coordinates);
+        assert.deepEqual(linear[0].stops, linear[1].stops);
         item.palette.motion = { mode: 'hue', speed: .5 };
-        target.context.calls.length = 0;
-        display.draw(item, 4, 1000);
-        assert.equal(count('createConicGradient'), 256);
-        assert.equal(count('fill'), 256);
-        assert.equal(count('rect'), 48000);
-        assert.ok(count('fillStyle') <= 270);
-        assert.ok(count('fillRect') < 10);
-        item.palette.stops = [{ pos: 0, color: '#ff0000' }];
-        target.context.calls.length = 0;
-        display.draw(item, 5, 1000);
-        assert.equal(count('createConicGradient'), 0);
-        assert.equal(count('fill'), 256);
-        assert.equal(count('rect'), 48000);
-        assert.ok(count('fillStyle') <= 270);
-        assert.ok(count('fillRect') < 10);
+        signal.calls.length = 0;
+        display.draw(item, 4, 800);
+        checkBatch();
     });
 });
 
-test('Scroll moves Chroma and Stereo circular patterns continuously while preserving sample opacity', async () => {
+test('Scroll moves the Chroma circular pattern continuously', async () => {
     const env = runtime();
     await withGlobals(env, () => {
-        for (const type of ['chroma', 'stereo']) {
-            const item = createItem(type, type), target = canvas();
-            item.palette.mode = 'gradient'; item.palette.mapping = 'octave';
-            item.palette.motion = { mode: 'scroll', speed: 1 };
-            item.palette.stops = [{ pos: 0, color: '#000000' }, { pos: .5, color: '#ffffff' },
-                { pos: 1, color: '#000000' }];
-            const display = createAnalyzerDisplay(item, target, env.sources);
-            for (const time of [.1, .1 + 1 / 60, 9.99, 10.01]) {
-                display.draw(item, time, 800);
-                const options = display.plugin.displayOptions;
-                const gradient = type === 'chroma' ? options.spiralFillStyle(target.context)
-                    : options.sampleStyle(target.context, 400, 200, 128);
-                const peakColor = type === 'chroma' ? 'rgb(255,255,255)' : `rgba(255,255,255,${128 / 255})`;
-                const peak = gradient.stops.find(([, color]) => color === peakColor);
-                const expected = ((.5 - time * .1) % 1 + 1) % 1;
-                assert.ok(Math.abs(peak[0] - expected) < 1e-9, `${type} at ${time}`);
-                assert.equal(gradient.stops[0][0], 0);
-                assert.equal(gradient.stops.at(-1)[0], 1);
-                assert.equal(gradient.stops[0][1], gradient.stops.at(-1)[1], 'The moving pattern stays continuous at the repeat boundary');
-                if (type === 'stereo') assert.ok(gradient.stops.every(([, color]) => color.endsWith(`,${128 / 255})`)));
-            }
-            display.dispose();
+        const item = createItem('chroma', 'chroma'), target = canvas();
+        item.palette.mode = 'gradient'; item.palette.mapping = 'octave';
+        item.palette.motion = { mode: 'scroll', speed: 1 };
+        item.palette.stops = [{ pos: 0, color: '#000000' }, { pos: .5, color: '#ffffff' },
+            { pos: 1, color: '#000000' }];
+        const display = createAnalyzerDisplay(item, target, env.sources);
+        for (const time of [.1, .1 + 1 / 60, 9.99, 10.01]) {
+            display.draw(item, time, 800);
+            const gradient = display.plugin.displayOptions.spiralFillStyle(target.context);
+            const peak = gradient.stops.find(([, color]) => color === 'rgb(255,255,255)');
+            const expected = ((.5 - time * .1) % 1 + 1) % 1;
+            assert.ok(Math.abs(peak[0] - expected) < 1e-9, `Chroma at ${time}`);
+            assert.equal(gradient.stops[0][0], 0);
+            assert.equal(gradient.stops.at(-1)[0], 1);
+            assert.equal(gradient.stops[0][1], gradient.stops.at(-1)[1], 'The moving pattern stays continuous at the repeat boundary');
         }
+        display.dispose();
     });
 });
 
@@ -1405,6 +1453,33 @@ test('Guitar marks every fret of a detected note in range, or one playable shape
     });
 });
 
+test('Guitar fades released MIDI positions in every pitch mode', async () => {
+    const env = runtime();
+    await withGlobals(env, () => {
+        for (const pm of ['all', 'shape', 'shape-dim']) {
+            const item = createItem('guitar', 'guitar'), target = canvas();
+            Object.assign(item.params, { pm, sn: false, fn: false });
+            const source = {};
+            const draw = (time, notes) => {
+                env.sources.getFrame = () => ({ sourceKind: 'midi', source, position: time, speed: 1, notes, chord: null });
+                target.context.calls.length = 0;
+                display.draw(item, time, 800);
+                return target.context.calls.filter(([method]) => method === 'globalAlpha').map(([, alpha]) => alpha);
+            };
+            const display = createAnalyzerDisplay(item, target, env.sources);
+            const notes = [{ pitch: 60, velocity: 100, channel: 0, start: 0 }];
+            draw(1, notes);
+            draw(1.01, []);
+            const fading = draw(1.07, []);
+            assert.ok(fading.includes(.5), pm);
+            if (pm === 'shape-dim') assert.ok(fading.includes(.15));
+            draw(1.14, []);
+            assert.ok(!target.context.calls.some(([method]) => method === 'fillText'));
+            display.dispose();
+        }
+    });
+});
+
 test('Guitar Chord draws a detected voicing and shares Note Spectrogram key spelling', async () => {
     const env = runtime();
     await withGlobals(env, () => {
@@ -1429,16 +1504,22 @@ test('Guitar Chord draws a detected voicing and shares Note Spectrogram key spel
         item.params.lb = 'detected';
         send(chordKeyFrame(18, 24, 255));
         assert.deepEqual([...new Set(labels())].sort(), ['A#', 'D', 'F'], 'Unknown key uses Note Spectrogram sharp fallback');
-        assert.deepEqual(labels(1.501), [], 'Stale chord telemetry stops showing a fingering');
+        assert.ok(labels(1.56).length > 0);
+        assert.ok(target.context.calls.some(([method, value]) => method === 'globalAlpha' && value === .5));
+        assert.deepEqual(labels(1.63), [], 'Stale chord telemetry fades out');
         send(chordKeyFrame(19));
-        assert.ok(labels(1.6).length > 0);
+        const fingering = labels(1.7);
+        assert.ok(fingering.length > 0);
         const noChord = chordKeyFrame(20);
         for (let offset = 23; offset < 26; offset++) noChord.payload.setUint8(offset, 255);
         send(noChord);
-        assert.deepEqual(labels(1.6), [], 'No-chord output clears marks even while detected pitch voices remain');
+        assert.deepEqual(labels(1.71), fingering);
+        assert.deepEqual(labels(1.77), fingering);
+        assert.ok(target.context.calls.some(([method, value]) => method === 'fillStyle' && /,0\.5\)$/.test(value)));
+        assert.deepEqual(labels(1.84), [], 'No-chord output fades even while detected pitch voices remain');
         item.params.pm = 'all';
         send(noteFrame(6));
-        assert.ok(labels(1.6).includes('C'), 'Pitch position modes continue using detected individual notes');
+        assert.ok(labels(1.84).includes('C'), 'Pitch position modes continue using detected individual notes');
         display.dispose();
     });
 });
@@ -1458,14 +1539,15 @@ test('Guitar follows confirmed chords without adding a duration or probability g
             [7, 0, 7, ...confirmed].forEach((value, offset) => frame.payload.setUint8(20 + offset, value));
             send(frame);
             target.context.calls.length = 0;
-            display.draw(item, 1, 800);
+            display.draw(item, index * .2, 800);
             return [...new Set(target.context.calls.filter(([method]) => method === 'fillText').map(([, text]) => text))].sort();
         };
         const cMajor = [0, 0, 0], dMajor = [2, 0, 2], none = [255, 255, 255];
         assert.deepEqual(labels(cMajor, .1, 255), ['C', 'E', 'G'], 'Key warm-up does not discard a confirmed chord');
-        assert.deepEqual(labels(dMajor, .36), ['A', 'D', 'F#'], 'A confirmed change takes effect on its first frame');
-        assert.deepEqual(labels(cMajor, .9), ['C', 'E', 'G']);
-        assert.deepEqual(labels(none, .1), [], 'Confirmed no-chord clears the fingering immediately');
+        assert.deepEqual(labels(dMajor, .36), ['A', 'C', 'D', 'E', 'F#', 'G'], 'New positions appear while old ones fade');
+        assert.deepEqual(labels(dMajor, .9), ['A', 'D', 'F#']);
+        assert.deepEqual(labels(none, .1), ['A', 'D', 'F#']);
+        assert.deepEqual(labels(none, .1), [], 'Repeated no-chord frames do not restart the fade');
         assert.deepEqual(labels(dMajor, 0), ['A', 'D', 'F#'], 'Consumers do not reinterpret the model probability');
         display.dispose();
     });
@@ -1658,22 +1740,21 @@ test('Guitar shows a note the revision finds and removes one it rules out', asyn
             }
             return result;
         };
-        const marks = (first, revised) => {
+        const marks = (first, revised, time) => {
             const display = createAnalyzerDisplay(item, stage, env.sources);
             display.draw(item, 0, 800);
-            let count = 0;
             for (let index = 1; index <= 9; index++) {
                 env.subscribers.get('guitar')(frame(index, index === 1 && first, revised), {});
-                stage.context.calls.length = 0;
                 display.draw(item, index * .01, 800);
-                count = stage.context.calls.filter(call => call[0] === 'fillText' && call[1] === 'C').length;
             }
+            stage.context.calls.length = 0;
+            display.draw(item, time, 800);
             display.dispose();
-            return count;
+            return stage.context.calls.filter(call => call[0] === 'fillText' && call[1] === 'C').length;
         };
-        assert.ok(marks(false, true) > 0);
-        // With a 2 s fall time, only the revision removes the frame-1 detection by frame 9.
-        assert.equal(marks(true, false), 0);
+        assert.ok(marks(false, true, .15) > 0);
+        assert.ok(marks(true, false, .15) > 0);
+        assert.equal(marks(true, false, .22), 0, 'The short release replaces the remaining 2 s fall');
     });
 });
 

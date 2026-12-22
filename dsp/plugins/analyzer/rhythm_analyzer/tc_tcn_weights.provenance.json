@@ -1,10 +1,8 @@
 {
-  "artifact": "tc_tcn_weights.h",
-  "export_sha256": "98219a84553a0a365dc8a5c6b5325cad3cd2ef2d6cdf80dcaaebc12e97948f5d",
-  "header_sha256": "51da85e07b083ecf111dc9cd04e3d4451da738af12740ecb6544e638672ac2d6",
-  "model": "T48M",
-  "selection": "Frozen seed 0, checkpoint step 17500; no implementation retuning",
-  "ruling": "R6-S-27",
+  "artifact": "tc_tcn_weights.bin",
+  "export_sha256": "4fdb78126c015ebc4177deb66d35360cdf14b8fd00f0f8def373d667f69d6de5",
+  "model": "Dual-rate T48M",
+  "selection": "Frozen EMA at update 4200",
   "network_bytes": 266494,
   "learned_half_count": 131247,
   "learned_half_bytes": 262494,
@@ -14,25 +12,36 @@
     "channels": 48,
     "layers": 9,
     "taps": 5,
-    "dilations": [
+    "dilations_in_layer_ticks": [
       1,
       2,
       4,
       8,
       16,
       32,
-      64,
-      128,
-      256
+      16,
+      32,
+      64
+    ],
+    "hop_strides": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      4,
+      4,
+      4
     ],
     "heads": [
       "beat",
-      "downbeat",
+      "beat forecast (12 hops ahead)",
       "tempo (61)"
     ]
   },
   "numerics": "fp32 ordered multiply then add, FMA disabled; binary16 weights and per-layer input rings; integer RNE half conversion",
-  "training_recipe": "Frame-proportional sampling within each set; set shares proportional to the square root of training duration; causal crops with tempo, pitch, gain and tilt augmentation",
+  "training_recipe": "T48M fine-tuning with every fourth batch sampled from additional Slakh training material",
   "training_datasets": [
     "Ballroom",
     "BRID",
@@ -41,7 +50,7 @@
     "GuitarSet",
     "MusicNet public-domain recordings",
     "Salsa",
-    "Slakh2100-redux validation",
+    "Slakh2100-redux validation and training",
     "Schubert Winterreise public-domain recordings"
   ],
   "runtime_decision": "Fixed weights compiled into the DSP; no runtime training or adaptation",

@@ -14,6 +14,7 @@ Une collection de plugins pour façonner les harmoniques et restaurer la bande p
 - [Bass Extender](#bass-extender) - Génère des graves une octave sous un contenu adapté
 - [Dynamic Saturation](#dynamic-saturation) - Simule le déplacement non linéaire des cônes de haut-parleur
 - [Exciter](#exciter) - Ajoute du contenu harmonique pour améliorer la clarté et la présence
+- [F0 Saturation](#f0-saturation) - Sature séparément les notes estimées pour réduire l’intermodulation dans les accords
 - [Hard Clipping](#hard-clipping) - Ajoute de l'intensité et du mordant au son
 - [Harmonic Distortion](#harmonic-distortion) - Ajoute du caractère avec une distorsion non linéaire réglable du 2e au 5e ordre
 - [Multiband Saturation](#multiband-saturation) - Façonne et améliore différentes plages de fréquences indépendamment
@@ -239,6 +240,31 @@ Un effet qui ajoute du contenu harmonique pour améliorer la clarté et la prés
 4. Réglez Bias près de 0.1 pour un caractère légèrement asymétrique
 5. Réglez Mix à 25% et ajustez selon votre goût
 6. Affinez tous les paramètres en écoutant
+
+## F0 Saturation
+
+F0 Saturation estime les sons de hauteur déterminée présents dans l’enregistrement et applique une saturation douce à chacun d’eux. Lorsque les sons peuvent être séparés, cela réduit les fréquences parasites (distorsion d’intermodulation) produites par une saturation ordinaire entre les notes simultanées. Le reste de l’enregistrement d’origine est conservé. La séparation devient moins fiable dans les arrangements denses, lorsque des notes de même hauteur se superposent ou que des harmoniques sont communes. La distorsion déjà présente dans l’enregistrement subsiste également.
+
+### Guide d'amélioration de l'écoute
+
+- Essayez des accords tenus de guitare, de piano ou de synthétiseur avec **Drive** à 2.0x et **Mix** à 50%. Pour une distorsion plus marquée, augmentez progressivement Drive jusqu’à 64.0x ou Mix jusqu’à 100%.
+- Commencez avec **Bias** à 0.0 pour une saturation symétrique. Essayez 0.1 ou -0.1 pour modifier le caractère harmonique. Avec un Drive élevé, un Bias fortement positif ou négatif peut atténuer sensiblement les notes les plus faibles.
+- La quantité de distorsion dépend du niveau d’entrée. Avec Bias à 0.0, les notes faibles sont moins saturées que les notes fortes. La saturation comprime les crêtes et peut modifier le volume perçu. Comparez à des niveaux de sortie similaires.
+- Les crêtes de sortie peuvent augmenter. Si elles approchent de l’écrêtage, essayez de réduire l’entrée de 6 dB avec un effet Volume placé avant F0 Saturation, puis ajustez de nouveau Drive et Mix.
+
+### Paramètres
+
+- **Drive** (1.0–64.0x, valeur par défaut 2.0x) - Règle la saturation appliquée à chaque son estimé. Les valeurs élevées compriment davantage les passages forts et renforcent les harmoniques. Au-delà de 4.0x, une compensation du niveau limite la baisse de volume provoquée par la saturation plus forte.
+- **Bias** (-0.3 à 0.3, valeur par défaut 0.0) - Règle la symétrie de la courbe de saturation. À zéro, la courbe est symétrique. En s’éloignant de zéro, on fait également apparaître des harmoniques d’ordre pair. Les valeurs positives accentuent la partie négative de l’onde, et les valeurs négatives accentuent sa partie positive.
+- **Mix** (0–100%, valeur par défaut 50%) - Règle la part de la différence due à la saturation qui est ajoutée. À 0%, le signal d'origine est restitué avec le retard; à 100%, chaque son estimé reçoit la saturation intégrale.
+
+### Affichage Visuel
+
+Le graphique montre la relation entre les amplitudes d’entrée et de sortie d’une seule note estimée à un niveau de référence de -20 dBFS RMS. La courbe évolue avec Drive, Bias et Mix et peut varier selon le niveau des notes réelles. Survolez le graphique ou faites glisser votre doigt dessus pour lire les valeurs au point choisi.
+
+Sous les réglages, la ligne d’état indique en millisecondes le retard ajouté par l’effet (**Latency**).
+
+F0 Saturation introduit un retard d’environ 220–228 ms, même lorsque Mix est à 0%. Il fonctionne en mono ou par paires stéréo à 44.1, 48, 88.2, 96, 176.4, 192, 352.8 et 384 kHz. Choisissez Stereo pour l’audio mono ou stéréo, ou une paire stéréo pour l’audio multicanal. L’effet nécessite WebAssembly sur le Web ou avec le pilote Standard et prend aussi en charge le DSP natif. Si la fréquence d’échantillonnage, les canaux ou l’environnement de traitement ne sont pas pris en charge, l’effet est contourné et l’audio reste inchangé. Choisissez un réglage compatible ou désactivez l’effet.
 
 ## Hard Clipping
 

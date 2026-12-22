@@ -9,6 +9,12 @@
     { "name": "latencyMode", "key": "lt", "kind": "enum", "values": ["0", "128", "256", "512", "1024"], "default": "128" },
     { "name": "filterDelaySamples", "key": "fd", "kind": "int", "min": 0, "max": 65536, "default": 160 },
     { "name": "strength", "key": "st", "kind": "float", "min": 0, "max": 100, "step": 1, "default": 100, "unit": "%", "automation": true },
-    { "name": "outputGain", "key": "og", "kind": "float", "min": -24, "max": 24, "step": 0.1, "default": 0, "unit": "dB", "automation": true }
+    { "name": "outputGain", "key": "og", "kind": "float", "min": -24, "max": 24, "step": 0.1, "default": 0, "unit": "dB", "automation": true },
+    { "name": "layoutChannels", "key": "lc", "kind": "int", "min": 2, "max": 16, "default": 2 },
+    { "name": "lfeIndex", "key": "li", "kind": "int", "min": -1, "max": 15, "default": -1 },
+    { "name": "leftMask", "key": "lm", "kind": "int", "min": 0, "max": 65535, "default": 1 },
+    { "name": "centerMask", "key": "cm", "kind": "int", "min": 0, "max": 65535, "default": 0 },
+    { "name": "lfeScale", "key": "lf", "kind": "float", "min": 0, "max": 16, "default": 1 },
+    { "name": "lfeGain", "key": "lg", "kind": "float", "min": -24, "max": 24, "default": 0, "step": 0.1, "unit": "dB", "automation": true }
   ]
 }

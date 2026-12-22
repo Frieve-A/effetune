@@ -1427,6 +1427,8 @@
   "visualizer.param.arrowAspect": "矢じりの縦横比",
   "visualizer.param.hubSize": "支点の丸印のサイズ",
   "visualizer.param.showReadout": "数値の読み",
+  "visualizer.param.rf": "基準 A4",
+  "visualizer.param.av": "平均時間",
   "visualizer.param.showChannel": "チャンネルの見出し",
   "visualizer.param.showMode": "モードの見出し",
   "visualizer.param.showSigns": "− / + の印",
@@ -1783,6 +1785,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "パート",
   "visualizer.param.lyricsVerse": "番",

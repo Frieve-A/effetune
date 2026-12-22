@@ -32,6 +32,8 @@ const peqCopyRuntimeDependencies = [
   'features/measurement/peq-calculator/smoothing.js',
   'features/measurement/ui/peq-clipboard.js'
 ];
+const multichannelHrirUrl = './js/speaker-virtualizer/hrir-multichannel-data.generated.js';
+const stereoHrirUrl = './js/speaker-virtualizer/hrir-data.generated.js';
 
 function createResponse(name, ok = true) {
   return {
@@ -61,14 +63,17 @@ function loadServiceWorker(options = {}) {
   const deletedCaches = [];
   // Earlier release caches: { name: { url: Response } }.
   const previousCaches = options.previousCaches ?? {};
+  const currentEntries = new Map();
+  const cacheKey = request => new URL(typeof request === 'string' ? request : request.url, 'https://example.test/sw.js').href;
 
   const cache = {
     async match(request) {
       matchCalls.push(request);
-      return options.matchResponse ?? null;
+      return options.matchResponse ?? currentEntries.get(cacheKey(request))?.clone() ?? null;
     },
     async put(request, response) {
       putCalls.push([request, response]);
+      currentEntries.set(cacheKey(request), response);
     }
   };
   const caches = {
@@ -119,7 +124,12 @@ function loadServiceWorker(options = {}) {
     fetch: async request => {
       fetchCalls.push(request);
       if (options.fetchReject) throw new Error('network failed');
-      return options.fetchResponse ?? createResponse(request.url);
+      const response = options.fetchResponse ?? createResponse(request.url);
+      if (options.enforceIntegrity && request.integrity &&
+          sriOf(new Uint8Array(await response.clone().arrayBuffer())) !== request.integrity) {
+        throw new TypeError('integrity mismatch');
+      }
+      return response;
     }
   };
   vm.runInNewContext(source, context);
@@ -301,6 +311,14 @@ test('precache contains committed baseline and SIMD DSP modules', () => {
   assert.ok(precacheUrls.has('./plugins/dsp/effetune-dsp.wasm'));
   assert.ok(precacheUrls.has('./plugins/dsp/effetune-dsp.simd.wasm'));
   assert.ok(precacheUrls.has('./plugins/dsp/effetune-dsp.meta.json'));
+});
+
+test('precache manifest retains exact integrity for the on-demand multichannel HRIR', () => {
+  const manifest = {};
+  vm.runInNewContext(fs.readFileSync(new URL('../../sw-precache.js', import.meta.url), 'utf8'), { self: manifest });
+  assert.ok(manifest.EFFECTUNE_PRECACHE_URLS.includes(multichannelHrirUrl));
+  assert.equal(manifest.EFFECTUNE_PRECACHE_INTEGRITY[multichannelHrirUrl],
+    sriOf(fs.readFileSync(new URL(`../../${multichannelHrirUrl.slice(2)}`, import.meta.url))));
 });
 
 test('precache contains the performance benchmark runtime', () => {
@@ -518,6 +536,54 @@ test('service worker reuses unchanged files from the previous release and refetc
   assert.equal(stored.get('./same.js'), unchanged);
   assert.equal(await stored.get('./same.js').text(), 'unchanged');
   assert.equal(stored.get('./changed.js').name, './changed.js');
+});
+
+test('service worker omits the multichannel HRIR network load during installation', async () => {
+  const worker = loadServiceWorker({ precacheUrls: [stereoHrirUrl, multichannelHrirUrl] });
+  await install(worker);
+  assert.deepEqual(worker.fetchCalls.map(request => request.url), [stereoHrirUrl]);
+  assert.deepEqual(worker.putCalls.map(([url]) => url), [stereoHrirUrl]);
+});
+
+test('service worker carries forward only an unchanged cached multichannel HRIR without loading it', async () => {
+  const bytes = 'previously loaded multichannel data';
+  for (const [cachedBytes, shouldReuse] of [[bytes, true], ['changed data', false]]) {
+    const worker = loadServiceWorker({ precacheUrls: [multichannelHrirUrl],
+      integrity: { [multichannelHrirUrl]: sriOf(bytes) },
+      previousCaches: { 'effetune-v1-old': { [multichannelHrirUrl]: new Response(cachedBytes) } } });
+    await install(worker);
+    assert.deepEqual(worker.fetchCalls, []);
+    assert.deepEqual(worker.putCalls.map(([url]) => url), shouldReuse ? [multichannelHrirUrl] : []);
+    if (shouldReuse) {
+      let activating;
+      worker.listeners.get('activate')({ waitUntil(promise) { activating = promise; } });
+      await activating;
+      assert.deepEqual(worker.deletedCaches, ['effetune-v1-old']);
+      const request = { url: new URL(multichannelHrirUrl, 'https://example.test/sw.js').href, method: 'GET', mode: 'cors' };
+      assert.equal(await (await dispatchFetch(worker.listeners.get('fetch'), request)).text(), bytes);
+      assert.deepEqual(worker.fetchCalls, []);
+    }
+  }
+});
+
+test('service worker verifies and caches the multichannel HRIR on first demand for offline reuse', async () => {
+  const bytes = 'multichannel data';
+  const options = { precacheUrls: [multichannelHrirUrl], integrity: { [multichannelHrirUrl]: sriOf(bytes) },
+    enforceIntegrity: true, fetchResponse: new Response('wrong data') };
+  const worker = loadServiceWorker(options);
+  await install(worker);
+  const request = { url: new URL(multichannelHrirUrl, 'https://example.test/sw.js').href, method: 'GET', mode: 'cors' };
+  await assert.rejects(dispatchFetch(worker.listeners.get('fetch'), request), /integrity mismatch/);
+  assert.equal(worker.putCalls.length, 0);
+
+  options.fetchResponse = new Response(bytes);
+  assert.equal(await (await dispatchFetch(worker.listeners.get('fetch'), request)).text(), bytes);
+  assert.equal(worker.fetchCalls.length, 2);
+  assert.ok(worker.fetchCalls.every(fetchRequest => fetchRequest.integrity === sriOf(bytes) && fetchRequest.cache === 'no-cache'));
+  assert.equal(worker.putCalls.length, 1);
+  options.fetchReject = true;
+  assert.equal(await (await dispatchFetch(worker.listeners.get('fetch'), request)).text(), bytes);
+  assert.equal(worker.fetchCalls.length, 2);
 });
 
 test('service worker precaches only the DSP build this browser loads', async () => {

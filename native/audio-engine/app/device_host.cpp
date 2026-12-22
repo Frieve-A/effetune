@@ -133,6 +133,7 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
   if (measuring() || (session.isOpen() && !reopening_))
     return DeviceError::Busy;
   if (!reopening_) {
+    format.pipelineChannels = format.outputChannels;
     requested_ = format;
     outputId_ = output;
     inputId_ = input;
@@ -184,7 +185,10 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
   if (output_.sampleRate)
     outputTimeoutNs_.store(std::max<std::uint64_t>(
         2000000000, 10000000000ULL * output_.periodFrames / output_.sampleRate));
-  rebuilt_ = !session.isOpen() || session.format().width() != format.width();
+  const auto &previousFormat = session.format();
+  rebuilt_ = !session.isOpen() || previousFormat.width() != format.width() ||
+             std::max(previousFormat.inputChannels, previousFormat.outputChannels) !=
+                 std::max(format.inputChannels, format.outputChannels);
   if (rebuilt_) {
     mixedHistory_.store(format.inputChannels != 0);
     outputWaits_.clear();

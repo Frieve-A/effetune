@@ -1,6 +1,6 @@
 ---
 title: "Analyzer Plugins - Spectrum Analyzer, Spectrogram, VU & LUFS Meters - EffeTune"
-description: "Audio analysis plugins including Analog Meter, Chroma Spiral, Level Meter, Note Spectrogram, Oscilloscope, Pitch Meter, Rhythm Analyzer, Spectrogram, Spectrum Analyzer, and Stereo Meter."
+description: "Audio analysis plugins including Analog Meter, Chroma Spiral, Level Meter, Note Spectrogram, Oscilloscope, Pitch Meter, Rhythm Analyzer, Spectrogram, Spectrum Analyzer, Stereo Meter, and Tuning Meter."
 lang: en
 ---
 
@@ -20,6 +20,7 @@ A collection of plugins that let you see your music in fascinating ways. These v
 - [Spectrogram](#spectrogram) - Creates beautiful visual patterns from your music
 - [Spectrum Analyzer](#spectrum-analyzer) - Shows the different frequencies in your music
 - [Stereo Meter](#stereo-meter) - Visualizes stereo balance and phase relationships
+- [Tuning Meter](#tuning-meter) - Estimates the tuning of mixed music, such as A4 = 440 Hz or 442 Hz
 
 ## Analog Meter
 
@@ -189,17 +190,17 @@ Shows estimated fundamental pitches (F0s) from A0 to C8 in a scrolling piano rol
 
 ### Visualization Guide
 
-- **Pitch Updates**: New sound appears immediately and is refined about 40, 80, and 160 ms later using subsequent audio context, without adding display latency or affecting **Sync Visuals to Audio**.
+- **Pitch Updates**: New sound appears immediately, and the displayed pitch estimates are refined about 40, 80, and 160 ms later using the sound that follows. At sample rates of 44.1 or 48 kHz, the display also corrects missed or incorrectly detected notes after about 20 ms when there is clear evidence from the subsequent audio. These updates do not add display latency or affect **Sync Visuals to Audio**.
 - **Grid & Keyboard**: Lines at each C mark octave boundaries, E–F guides remain visible in all modes, and black-key rows use a darker background. Piano keys light up with current pitch confidence.
 - **Color Strength**: Color strength always shows pitch confidence. When the input is too quiet for analysis, the piano roll stays dark.
 - **Instrument Colors & Highlight**: Instrument colors blend the group colors by their estimated probabilities. Colors appear at the corresponding positions in the history once the instrument estimate is ready; notes awaiting classification appear in neutral gray. The legend lists the shown groups, followed by **Highlight:** and the selected group while highlighting is active. Hover over any group in the legend to highlight it temporarily.
 - **Volume Bars**: With **Volume** on, bar thickness spans a 24 dB relative range, and a soft semicircle at the keyboard edge rises immediately with the current volume and falls at 20 dB/s.
-- **Chord Lane**: The narrow lane on the right in **Horizontal**, or at the top in **Vertical**, follows the same timeline as the notes. Chord names appear about 0.22 s after the sound, once the estimate is confirmed. Labels such as **C**, **Cm7**, and **C/E** show the chord; a slash names the bass note of an inversion. Intervals with no chord remain blank; short intervals may be too narrow to show a name. Chord names use large text; with **Note Colors**, names and duration bars use the chord root's color, including for inversions.
-- **Key**: Shows the estimated key of the current passage in large text at the lower left, with a transparent background. The reading disappears when no key is identified. With **Note Colors**, it uses the displayed key's tonic color.
+- **Chord Lane**: The narrow lane on the right in **Horizontal**, or at the top in **Vertical**, follows the same timeline as the notes. During audio analysis in **Horizontal**, the current chord appears at the lower right as soon as an estimate is available, at the same height as **Key**. Chord names also scroll with the notes from the points where the chords change. In **Vertical**, the current chord appears in the lane. The current chord and recent history may be revised as more audio arrives, with replaced names briefly fading out. Labels such as **C**, **Cm7**, and **C/E** show the chord. A slash names the bass note of an inversion. Duration bars show chord intervals, with small gaps between adjacent chords of the same color. Intervals with no chord remain blank. Brief chord changes that are too narrow for a label may be grouped with neighboring chords in the history to keep names readable. Chord names use large text. With **Note Colors**, names and duration bars use the chord root's color, including for inversions.
+- **Key**: Shows the estimated key of the current passage in large text at the lower left, with a transparent background. The reading follows key changes within the music and disappears when no key is identified. With **Note Colors**, it uses the displayed key's tonic color.
 
 ### Visual Display
 - Hover over the history, or touch and drag on it, to read the note, time, **Salience** (pitch confidence), **Level** (dB), and—when instrument analysis is active—the estimated group probabilities: **Vocal**, **Bass**, and **Other** in **Instrument (3)**, the nine groups otherwise, plus the **Highlight** group when it is not among them (**Not classified** for notes without an estimate).
-- With **Chords & Key** on, the readout also shows the chord at that point, or **No chord** when the confirmed estimate identifies no chord; no chord reading is shown until an estimate is available.
+- With **Chords & Key** on, the readout also shows the chord at the selected time in the lane, even where only its duration bar is visible. **No chord** indicates an interval estimated to contain no chord. The chord readout is omitted where no result is available for display.
 
 ### Limitations
 
@@ -268,14 +269,14 @@ Finds the tempo of your music and shows, beat by beat, where drum and instrument
 
 Choose **Drums** in **Display** to follow the kick and snare pattern or see where hi-hats and cymbals enter. **Timing lanes**, **Echo rows** and **Beat lens** use the same four drum classes. In **Frequency bands**, they group all instrument hits into High/Mid/Low instead. Toms are not displayed because they are often confused with other sounds.
 
-Drum hits appear even before a steady beat is found. A larger dot means stronger evidence for that drum class; a drum dot stays visible when beat confidence falls. Beat analysis may refine its position relative to the grid, but does not change the recognized class or audio time. Early/late marks and the beat lens need a beat estimate. Quiet or overlapping hits can be missed, and other instruments can be mistaken for drums; use the display as a listening aid rather than an exact transcription.
+Drum hits appear even before a steady beat is found. A larger dot means stronger evidence for that drum class; a drum dot stays visible when beat confidence falls. Hits keep their recognized class and are plotted at their detected audio times as the surrounding beat grid is refined. Early/late marks appear once the surrounding beats are estimated, and the beat lens uses confirmed measurements. Quiet or overlapping hits can be missed, and other instruments can be mistaken for drums. Use the display as a listening aid.
 
 ### Listening Guide
 
 - **Check the tempo**: Play a track with a steady beat. Confirmed BPM and the **adopted** line appear about 1–2 seconds after the sound, while **LOCKED** indicates active beat ticks for the lamp and click. Compare **×½**, **×2**, and **strongest** if the analyzer locks to double or half the tempo you feel.
-- **Hear where the beat falls**: Enable **Metronome Click** to hear a click on each detected beat. Place Rhythm Analyzer at the end of the effect chain while listening with the click, and turn **Metronome Click** off before exporting processed audio files.
+- **Hear where the beat falls**: Enable **Metronome Click** to hear a click on each detected beat. The timing of the clicks and lamp flashes may differ from the beat lines after recent estimates are refined. Place Rhythm Analyzer at the end of the effect chain while listening with the click, and turn **Metronome Click** off before exporting processed audio files.
 - **Fix double- or half-tempo locks**: If a slow ballad locks at double tempo, lower **Max BPM** below that value; if a fast track locks at half tempo, raise **Min BPM** above it.
-- **MIDI songs**: When EffeTune's player plays a MIDI file, the tempo, beat lamp and beat grid follow the file's timing, with playback speed applied. Hits, **Beat lens** and **Metronome Click** still come from audio analysis.
+- **MIDI songs**: When EffeTune's player plays a MIDI file, the tempo, beat lamp and horizontal beat grid follow the file's timing, with playback speed applied. Hits, their early/late offsets, timing statistics and **Metronome Click** come from audio analysis.
 - **Frequency bands**: **Read groove and micro-timing**: Programmed beats sit near the lane center with **jitter** near 0 ms. A snare consistently 15 ms behind the kick shows as **Mid** dots above the lane center on beats 2 and 4, and as a **+15** mark in the beat lens.
 - **Read swing**: **swing** reports the off-beat delay ratio (1.00:1 is straight, 2.00:1 is a triplet shuffle). In swung grooves, off-beat hits cluster in the **⅔** column of the beat lens rather than **&**.
 - **Spot fills and changes**: Rings (**◎**) highlight hits that were not played at the same beat position one or two cycles ago, making drum fills and section transitions stand out across the **Echo rows**.
@@ -292,16 +293,16 @@ Drum hits appear even before a steady beat is found. A larger dot means stronger
 ### Visualization Guide
 
 On a wide display the **Beat lens** sits to the right of the lanes; on a tall display all panels are stacked. **Frequency bands** separates hits into **High** (hi-hats, cymbals), **Mid** (snare, vocals, instruments), and **Low** (kick, bass) rows; **Drums** uses **Kick**, **Snare**, **Hi-hat**, and **Cymbals** rows.
-- **Header**: Shows the beat flash lamp (weaker at lower confidence, hollow during **searching**), confirmed BPM (**LOCKED** or **searching**), **×½**, **×2**, **strongest** tempogram candidate, **swing** ratio (from the last 32 beats), **jitter** (typical scatter of hits around their average position, in ms), and symbol legend. Values not yet available show —.
+- **Header**: Shows the beat flash lamp (weaker at lower confidence, hollow during **searching**), confirmed BPM (**LOCKED** or **searching**), **×½**, **×2**, **strongest** tempogram candidate, **swing** ratio, **jitter** (typical scatter of hits around their average position, in ms), and symbol legend. Swing and jitter are measured over the last 32 confirmed beats. Values not yet available show —.
 - **Tempogram**: 20-second history of tempo support, with **Time** running left to right and **Tempo (BPM)** from 30 to 480 on a logarithmic scale, overlaid with the solid **adopted** tempo line and dashed **×2** / **×½** lines. Brightness shows relative support for each tempo, not the probability that it is correct.
-- **Timing lanes**: Shows hits over the last *N* beats (**Span (beats)**; caption **Last N beats**); a larger dot means a more certain hit, and the newest positions are estimates that settle about 1–2 seconds later. Vertical stem height shows micro-timing relative to the nearest 16th-note or triplet grid, compared with the typical timing of the preceding 16 beats (**+20** / **−20** ms dotted guides; above center = late, below = early; hits beyond ±30 ms stay at the lane edge). Hollow circles (**○**) are hits whose timing is unavailable (drawn at the lane center), shaded areas mark periods without timing analysis, rings (**◎**) mark new hits compared with 1–2 cycles ago, and dashed vertical lines mark beat-grid re-alignments.
-- **Echo rows**: Stacks previous *N*-beat cycles vertically, newest on top, so repeating bar patterns align in columns and fills or variations stand out. **Cycles ago** numbers the rows from 1; with **Timing lanes** hidden, the top row is the current cycle (0). Each hit shows its frequency band or drum class, but not its early/late offset.
+- **Timing lanes**: Shows hits over the last *N* beats (**Span (beats)**, caption **Last N beats**). In audio analysis, horizontal distances correspond to elapsed time, so longer beats take up more space. The vertical line at the start of the faint band on the right marks the present time. The band shows upcoming beat lines when a prediction is available. Fainter beat lines mark recent estimates that may move, appear or disappear during the next roughly two seconds. Confirmed beat lines are stronger and stay at their measured positions. A larger dot means a more certain hit. Vertical stem height shows micro-timing relative to the nearest 16th-note or triplet grid, adjusted for the common timing offset of the preceding 16 beats (**+20** / **−20** ms dotted guides; above center = late, below = early; hits beyond ±30 ms stay at the lane edge). Hollow circles (**○**) mark hits whose surrounding beats are not yet available (drawn at the lane center), shaded areas mark periods without timing analysis, rings (**◎**) mark confirmed new hits compared with 1–2 cycles ago, and dashed vertical lines mark beat-grid re-alignments.
+- **Echo rows**: Stacks previous *N*-beat cycles vertically, newest on top, so you can compare repeating patterns and spot fills or variations even when beat spacing changes. In audio analysis, horizontal distances in each row also correspond to elapsed time. **Cycles ago** numbers the rows from 1; with **Timing lanes** hidden, the top row is the current cycle (0). Each hit shows its frequency band or drum class only.
 - **Beat lens**: Summarizes, for each frequency band or drum class, how early (mark to the left) or late (mark to the right) it plays on average (±30 ms scale) and its scatter (shaded bar, ± one standard deviation) across beat subdivisions (**1**, **e**, **&**, **a**, **⅓**, **⅔**) over the last 32 confirmed beats. Offsets are relative to the whole ensemble, a more opaque mark means the position is played more often, positions need at least four hits to appear, and offsets of 3 ms or more are labelled. Until beat analysis is available, the lens shows **waiting for a steady beat**.
 - **Confidence**: Dimmer readings mean less confidence in the analysis, not looser playing.
 - **Reset**: The **Reset** button below the display clears it and restarts the analysis, for example when another app switches tracks. When EffeTune's player starts a new track, the analysis restarts automatically.
 
 ### Visual Display
-- Hover over the display, or touch and drag, to read values: beats ago, frequency band or drum class, and timing of the nearest hit in the lanes and echo rows (— when unavailable); tempo, **Tempo support**, and **Adopted** tempo in the tempogram; and each frequency band or drum class's offset and scatter in the beat lens.
+- Hover over the display, or touch and drag, to read values. The lanes and echo rows show the cursor position in **beats ago** or **beats ahead**, and the nearest hit's frequency band or drum class and timing (— until both surrounding beats are confirmed). The tempogram shows tempo, **Tempo support**, and **Adopted** tempo. The beat lens shows each frequency band or drum class's offset and scatter.
 
 ### Limitations
 
@@ -445,6 +446,32 @@ A fascinating visualization tool that lets you see how your music creates a sens
    - Try different headphones to see how they show stereo
    - Compare old and new recordings of your favorite songs
    - Watch how different listening positions change the display
+
+## Tuning Meter
+
+Estimates the overall tuning of finished recordings, including chords, vocals, and drums, and shows it as the frequency of A4. The audio is not changed. Use it to find out whether an album is tuned to 440 Hz, 442 Hz, or another pitch, or to match your own instrument to a recording.
+
+### Listening Guide
+
+- Start with the default settings and play a passage with sustained chords or a clear melody. A reading appears as soon as the pitches agree, and settles as **Averaging Time** passes.
+- Compare recordings: many pop recordings read close to 440 Hz, and orchestral recordings often read a little higher.
+- For music tuned far from 440 Hz, set **Reference A4** near the expected tuning. For example, set it to 415 Hz for Baroque performances at that pitch. With the default 440 Hz, a recording at 415 Hz reads close to 440 Hz because the two are almost exactly a semitone apart.
+- To check a solo voice or instrument note by note, use [Pitch Meter](#pitch-meter).
+- Drum solos, noise, speech, and constantly gliding sounds have no steady tuning, so the reading may disappear or wander.
+- The first two channels are averaged for analysis, so sound with opposite polarity in the two channels can cancel out.
+
+### Parameters
+
+- **Reference A4** (400 to 480 Hz; default 440 Hz) - Sets the center of the graph and the zero point of the cents value. The reading always falls within half a semitone (50 cents) of this frequency.
+- **Averaging Time** (2 to 60 s; default 10 s) - Sets how much recent music the estimate reflects. Raise it for a steadier reading of a whole piece; lower it to follow tuning changes or react sooner after a track change.
+
+### Visualization Guide
+
+- The number at the top left is the estimated A4 frequency. The value in cents is its distance from **Reference A4**: `+` is higher, `-` is lower. With a 440 Hz reference, 442 Hz reads about `+7.8 cents`.
+- **Confidence** shows how strongly the pitches agree on one tuning. When no common tuning is found, the numbers change to `---`.
+- The horizontal axis is the A4 frequency, and the curve shows how strongly the recent sound supports each tuning, with the strongest point at 100%. A single narrow peak means the instruments agree; a wide or double peak means vibrato, detuned sounds, or mixed tunings. The vertical line marks the estimate.
+- The last reading stays on screen during silence.
+- Hover over the graph, or touch and drag on it, to read the values at that point.
 
 ## Fun Ways to Use These Tools
 

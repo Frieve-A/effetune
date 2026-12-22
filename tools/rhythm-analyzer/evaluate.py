@@ -1,4 +1,4 @@
-"""Bounded, resumable dev evaluation of the production scalar reference.
+"""Bounded, resumable dev evaluation using the legacy DBN comparison.
 
 The manifest and per-excerpt results are private evidence. Public provenance
 contains dataset names and aggregate results, never training-file identifiers.

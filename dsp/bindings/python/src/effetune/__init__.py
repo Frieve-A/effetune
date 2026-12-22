@@ -49,6 +49,7 @@ from .telemetry import (
     StereoTelemetryFrame,
     TelemetryFrame,
     TonalBalanceEQTelemetryFrame,
+    TuningMeterTelemetryFrame,
 )
 
 # Keep mutable public catalog data isolated from runtime validation metadata.
@@ -99,6 +100,7 @@ __all__ = [
     "Stream",
     "TelemetryFrame",
     "TonalBalanceEQTelemetryFrame",
+    "TuningMeterTelemetryFrame",
     "ValidationError",
     "__version__",
     "import_legacy_preset",

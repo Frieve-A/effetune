@@ -6,6 +6,7 @@
 #include "effetune/dsp/stage_scheduler.h"
 #include "effetune/kernel.h"
 #include "onsets.h"
+#include "tracker.h"
 
 #include <algorithm>
 #include <array>
@@ -117,6 +118,7 @@ public:
   }
 
   [[nodiscard]] std::uint32_t latencySamples() const noexcept { return timing_.latency; }
+  [[nodiscard]] Sample outputPosition() const noexcept { return count_ - timing_.latency - 1; }
   void setInstanceSalt(std::uint32_t salt) noexcept { salt_ = salt; }
 
   void reset() noexcept {
@@ -131,8 +133,8 @@ public:
   }
 
   template <typename Tracker>
-  void process(float *audio, std::uint32_t channels, std::uint32_t frames,
-               const std::array<float, 3> &amounts, Tracker &tracker) noexcept {
+  void process(float *audio, std::uint32_t channels, std::uint32_t frames, const Amounts &amounts,
+               Tracker &tracker) noexcept {
     if (count_ == 0) {
       if (channels != channels_ && !schedule(channels))
         return;

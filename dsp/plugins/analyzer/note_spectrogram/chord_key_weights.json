@@ -1,0 +1,320 @@
+{
+  "formatVersion": 1,
+  "layout": "dense",
+  "arrays": [
+    {
+      "name": "kConvWeight",
+      "type": "float",
+      "shape": [
+        9216
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kConvBias",
+      "type": "float",
+      "shape": [
+        64
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kGruWeightIhL0",
+      "type": "float",
+      "shape": [
+        12288
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kGruWeightHhL0",
+      "type": "float",
+      "shape": [
+        12288
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kGruBiasIhL0",
+      "type": "float",
+      "shape": [
+        192
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kGruBiasHhL0",
+      "type": "float",
+      "shape": [
+        192
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kHeadWeight",
+      "type": "float",
+      "shape": [
+        768
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kHeadBias",
+      "type": "float",
+      "shape": [
+        12
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kJazzWeight",
+      "type": "float",
+      "shape": [
+        768
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kJazzBias",
+      "type": "float",
+      "shape": [
+        12
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kKheadWeight",
+      "type": "float",
+      "shape": [
+        128
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kKheadBias",
+      "type": "float",
+      "shape": [
+        2
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kNheadWeight",
+      "type": "float",
+      "shape": [
+        192
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kNheadBias",
+      "type": "float",
+      "shape": [
+        3
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kContextW1",
+      "type": "float",
+      "shape": [
+        1152
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kContextB1",
+      "type": "float",
+      "shape": [
+        8
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kContextW2",
+      "type": "float",
+      "shape": [
+        96
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "kContextB2",
+      "type": "float",
+      "shape": [
+        12
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "projection",
+      "type": "float",
+      "shape": [
+        608
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "encoder",
+      "type": "float",
+      "shape": [
+        216
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "latent",
+      "type": "float",
+      "shape": [
+        512
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "readout",
+      "type": "float",
+      "shape": [
+        1536
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "adjust",
+      "type": "float",
+      "shape": [
+        48
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "rule",
+      "type": "float",
+      "shape": [
+        319
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "local_key::kk",
+      "type": "float",
+      "shape": [
+        288
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::scale",
+      "type": "float",
+      "shape": [
+        288
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::rate",
+      "type": "float",
+      "shape": [
+        6
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::abdWeight",
+      "type": "float",
+      "shape": [
+        9
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::w",
+      "type": "float",
+      "shape": [
+        18
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::layer1",
+      "type": "float",
+      "shape": [
+        90
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::bias",
+      "type": "float",
+      "shape": [
+        5
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::layer2",
+      "type": "float",
+      "shape": [
+        5
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::move",
+      "type": "float",
+      "shape": [
+        24
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::cents",
+      "type": "float",
+      "shape": [
+        24
+      ],
+      "container": "array"
+    },
+    {
+      "name": "local_key::fastPitchRate",
+      "type": "float",
+      "shape": [
+        1
+      ],
+      "container": "array"
+    },
+    {
+      "name": "globalCoefficients",
+      "type": "double",
+      "shape": [
+        10
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "tonalProfile",
+      "type": "double",
+      "shape": [
+        2,
+        12
+      ],
+      "container": "array"
+    },
+    {
+      "name": "inversionLive",
+      "type": "float",
+      "shape": [
+        19
+      ],
+      "container": "stdArray"
+    },
+    {
+      "name": "inversionStable",
+      "type": "float",
+      "shape": [
+        19
+      ],
+      "container": "stdArray"
+    }
+  ],
+  "sha256": "60c5cf36f60e48629142e1708eb790ed0d9789f98761636430fb6353c18e14e9"
+}

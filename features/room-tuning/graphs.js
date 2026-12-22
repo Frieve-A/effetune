@@ -49,10 +49,10 @@ export function graphData(kind, datasets, { seat, source, full, measured, return
         xTitle = 'numberSteps'; yTitle = 'points';
         if (returns?.length) lines.push({ name:label('returns'), xs:returns.map((_,i) => i), ys:returns, step:true });
     }
-    for (const { name, prediction } of datasets) {
+    for (const { name, prediction, source: datasetSource = source } of datasets) {
         if (!prediction || prediction.invalidReason) continue;
         if (kind === 'response' || kind === 'seatGraph') {
-            const responses=prediction.responses.filter(r=>r.source===source && (kind==='seatGraph'||r.seatId===seat));
+            const responses=prediction.responses.filter(r=>r.source===datasetSource && (kind==='seatGraph'||r.seatId===seat));
             if(kind==='seatGraph' && responses.length>1){
                 const extents=prediction.frequencies.map((_,i)=>{
                     const levels=responses.map(r=>r.levels[i]).filter(Number.isFinite);

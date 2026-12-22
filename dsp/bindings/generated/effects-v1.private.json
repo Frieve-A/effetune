@@ -138,8 +138,8 @@
     },
     "NoteSpectrogram": {
       "internalType": "NoteSpectrogramPlugin",
-      "layoutHash": 3092351299,
-      "floatCount": 4,
+      "layoutHash": 1039385261,
+      "floatCount": 6,
       "packedParameters": [
         {
           "publicName": "minimumMidi",
@@ -484,6 +484,38 @@
             "wt"
           ],
           "offset": 0,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        }
+      ],
+      "assets": []
+    },
+    "TuningMeter": {
+      "internalType": "TuningMeterPlugin",
+      "layoutHash": 416916784,
+      "floatCount": 2,
+      "packedParameters": [
+        {
+          "publicName": "referenceA4",
+          "field": "referenceA4",
+          "keys": [
+            "rf"
+          ],
+          "offset": 0,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "averagingSeconds",
+          "field": "averagingSeconds",
+          "keys": [
+            "av"
+          ],
+          "offset": 1,
           "count": 1,
           "transform": {
             "kind": "identity"
@@ -3224,6 +3256,41 @@
           "capacity": "32 MiB convolution cap"
         }
       ]
+    },
+    "HarmonicEQ": {
+      "internalType": "HarmonicEQPlugin",
+      "layoutHash": 3866406523,
+      "floatCount": 16,
+      "packedParameters": [
+        {
+          "publicName": "harmonicGain",
+          "field": "harmonicGain",
+          "keys": [
+            "g0",
+            "g1",
+            "g2",
+            "g3",
+            "g4",
+            "g5",
+            "g6",
+            "g7",
+            "g8",
+            "g9",
+            "g10",
+            "g11",
+            "g12",
+            "g13",
+            "g14",
+            "g15"
+          ],
+          "offset": 0,
+          "count": 16,
+          "transform": {
+            "kind": "identity"
+          }
+        }
+      ],
+      "assets": []
     },
     "HeadphoneEQ": {
       "internalType": "HeadphoneEQPlugin",
@@ -6700,8 +6767,8 @@
     },
     "ModeSwap": {
       "internalType": "ModeSwapPlugin",
-      "layoutHash": 852143359,
-      "floatCount": 3,
+      "layoutHash": 3313637519,
+      "floatCount": 6,
       "packedParameters": [
         {
           "publicName": "inputMode",
@@ -6734,6 +6801,42 @@
             "ms"
           ],
           "offset": 2,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "conversion",
+          "field": "conversion",
+          "keys": [
+            "cv"
+          ],
+          "offset": 3,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "fromScale",
+          "field": "fromScale",
+          "keys": [
+            "fs"
+          ],
+          "offset": 4,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "toScale",
+          "field": "toScale",
+          "keys": [
+            "ts"
+          ],
+          "offset": 5,
           "count": 1,
           "transform": {
             "kind": "identity"
@@ -6850,6 +6953,74 @@
             "mx"
           ],
           "offset": 8,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        }
+      ],
+      "assets": []
+    },
+    "PitchCorrection": {
+      "internalType": "PitchCorrectionPlugin",
+      "layoutHash": 3427320491,
+      "floatCount": 5,
+      "packedParameters": [
+        {
+          "publicName": "amount",
+          "field": "amount",
+          "keys": [
+            "am"
+          ],
+          "offset": 0,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "speed",
+          "field": "speed",
+          "keys": [
+            "sp"
+          ],
+          "offset": 1,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "scale",
+          "field": "scale",
+          "keys": [
+            "sc"
+          ],
+          "offset": 2,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "key",
+          "field": "key",
+          "keys": [
+            "ky"
+          ],
+          "offset": 3,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "reference",
+          "field": "reference",
+          "keys": [
+            "rf"
+          ],
+          "offset": 4,
           "count": 1,
           "transform": {
             "kind": "identity"
@@ -7064,8 +7235,8 @@
     },
     "Swing": {
       "internalType": "SwingPlugin",
-      "layoutHash": 932146906,
-      "floatCount": 3,
+      "layoutHash": 290485433,
+      "floatCount": 4,
       "packedParameters": [
         {
           "publicName": "quarterNote",
@@ -7098,6 +7269,18 @@
             "am16"
           ],
           "offset": 2,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "phase",
+          "field": "phase",
+          "keys": [
+            "ph"
+          ],
+          "offset": 3,
           "count": 1,
           "transform": {
             "kind": "identity"
@@ -9070,6 +9253,50 @@
             "os"
           ],
           "offset": 5,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        }
+      ],
+      "assets": []
+    },
+    "F0Saturation": {
+      "internalType": "F0SaturationPlugin",
+      "layoutHash": 1689026560,
+      "floatCount": 3,
+      "packedParameters": [
+        {
+          "publicName": "drive",
+          "field": "drive",
+          "keys": [
+            "dr"
+          ],
+          "offset": 0,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "bias",
+          "field": "bias",
+          "keys": [
+            "bs"
+          ],
+          "offset": 1,
+          "count": 1,
+          "transform": {
+            "kind": "identity"
+          }
+        },
+        {
+          "publicName": "mix",
+          "field": "mix",
+          "keys": [
+            "mx"
+          ],
+          "offset": 2,
           "count": 1,
           "transform": {
             "kind": "identity"
@@ -11190,6 +11417,7 @@
     "dsp/plugins/analyzer/spectrogram/params.json": "dsp/plugins/analyzer/spectrogram/golden/index.json",
     "dsp/plugins/analyzer/spectrum_analyzer/params.json": "dsp/plugins/analyzer/spectrum_analyzer/golden/index.json",
     "dsp/plugins/analyzer/stereo_meter/params.json": "dsp/plugins/analyzer/stereo_meter/golden/index.json",
+    "dsp/plugins/analyzer/tuning_meter/params.json": "dsp/plugins/analyzer/tuning_meter/golden/index.json",
     "dsp/plugins/basics/bass_management/params.json": "dsp/plugins/basics/bass_management/golden/index.json",
     "dsp/plugins/basics/channel_divider/params.json": "dsp/plugins/basics/channel_divider/golden/index.json",
     "dsp/plugins/basics/dc_offset/params.json": "dsp/plugins/basics/dc_offset/golden/index.json",
@@ -11223,6 +11451,7 @@
     "dsp/plugins/eq/five_band_peq/params.json": "dsp/plugins/eq/five_band_peq/golden/index.json",
     "dsp/plugins/eq/group_delay_eq/params.json": "dsp/plugins/eq/group_delay_eq/golden/index.json",
     "dsp/plugins/eq/group_delay_peq/params.json": "dsp/plugins/eq/group_delay_peq/golden/index.json",
+    "dsp/plugins/eq/harmonic_eq/params.json": "dsp/plugins/eq/harmonic_eq/golden/index.json",
     "dsp/plugins/eq/headphone_eq/params.json": "dsp/plugins/eq/headphone_eq/golden/index.json",
     "dsp/plugins/eq/hi_pass_filter/params.json": "dsp/plugins/eq/hi_pass_filter/golden/index.json",
     "dsp/plugins/eq/lo_pass_filter/params.json": "dsp/plugins/eq/lo_pass_filter/golden/index.json",
@@ -11259,6 +11488,7 @@
     "dsp/plugins/modulation/just_intonation/params.json": "dsp/plugins/modulation/just_intonation/golden/index.json",
     "dsp/plugins/modulation/mode_swap/params.json": "dsp/plugins/modulation/mode_swap/golden/index.json",
     "dsp/plugins/modulation/phaser/params.json": "dsp/plugins/modulation/phaser/golden/index.json",
+    "dsp/plugins/modulation/pitch_correction/params.json": "dsp/plugins/modulation/pitch_correction/golden/index.json",
     "dsp/plugins/modulation/pitch_shifter/params.json": "dsp/plugins/modulation/pitch_shifter/golden/index.json",
     "dsp/plugins/modulation/pitch_shifter_hq/params.json": "dsp/plugins/modulation/pitch_shifter_hq/golden/index.json",
     "dsp/plugins/modulation/rotary_speaker/params.json": "dsp/plugins/modulation/rotary_speaker/golden/index.json",
@@ -11283,6 +11513,7 @@
     "dsp/plugins/saturation/bass_extender/params.json": "dsp/plugins/saturation/bass_extender/golden/index.json",
     "dsp/plugins/saturation/dynamic_saturation/params.json": "dsp/plugins/saturation/dynamic_saturation/golden/index.json",
     "dsp/plugins/saturation/exciter/params.json": "dsp/plugins/saturation/exciter/golden/index.json",
+    "dsp/plugins/saturation/f0_saturation/params.json": "dsp/plugins/saturation/f0_saturation/golden/index.json",
     "dsp/plugins/saturation/hard_clipping/params.json": "dsp/plugins/saturation/hard_clipping/golden/index.json",
     "dsp/plugins/saturation/harmonic_distortion/params.json": "dsp/plugins/saturation/harmonic_distortion/golden/index.json",
     "dsp/plugins/saturation/multiband_saturation/params.json": "dsp/plugins/saturation/multiband_saturation/golden/index.json",
@@ -11297,5 +11528,5 @@
     "dsp/plugins/spatial/spatial_mapper/params.json": "dsp/plugins/spatial/spatial_mapper/golden/index.json",
     "dsp/plugins/spatial/stereo_blend/params.json": "dsp/plugins/spatial/stereo_blend/golden/index.json"
   },
-  "contractDigest": "84f051eb8e618e3ecd8eb2a371d14955206f69828dfa0162aa51a4dd743db18e"
+  "contractDigest": "4c13485c01cb7ad29936e8a42008e72adbaefeaa77829e83a0b0b3d647157cd8"
 }

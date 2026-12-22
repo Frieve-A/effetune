@@ -33,6 +33,10 @@ class FakeElement {
     return child;
   }
 
+  get options() {
+    return this.children;
+  }
+
   insertBefore(child, reference) {
     child.parentNode = this;
     const index = this.children.indexOf(reference);
@@ -264,6 +268,22 @@ test('fixed stereo hosts offer supported channels and every audio bus', async ()
       const buses = handler[createSelector](plugin).children[1];
       assert.deepEqual(buses.children.map(option => String(option.value)), ['0', '1', '2', '3', '4']);
     }
+  });
+});
+
+test('layout-specific channel modes restrict routing choices and update an open selector', async () => {
+  const calls = [];
+  const handler = new PipelineRoutingDialog(createPipelineCore(calls, { audioManager: { outputChannelCount: 8 } }));
+  await withRoutingGlobals(calls, {}, async () => {
+    const plugin = createPlugin({ channel: 'A' });
+    plugin.executionCapabilities = { supportedChannelModes: ['all'] };
+    const channels = handler.createChannelSelector(plugin).children[1];
+    assert.equal(channels.disabled, true);
+    assert.deepEqual(channels.children.filter(option => !option.disabled).map(option => option.value), ['A']);
+    plugin.executionCapabilities = { supportedChannelModes: ['stereo-pair'] };
+    handler.updateChannelOptions(channels, plugin);
+    assert.equal(channels.disabled, false);
+    assert.deepEqual(channels.children.filter(option => !option.disabled).map(option => option.value), ['', '34', '56', '78']);
   });
 });
 

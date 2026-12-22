@@ -365,9 +365,9 @@ JNIEXPORT jint JNICALL JNI_METHOD(outputDevice)(JNIEnv *env, jclass,
                  [&] { return engine(handle).setOutputDevice(id); });
 }
 JNIEXPORT jint JNICALL JNI_METHOD(output)(JNIEnv *env, jclass, jlong handle,
-                                          jint id, jint bursts) {
+                                          jint id, jint bursts, jint channels) {
   return checked(env, jint{-1},
-                 [&] { return engine(handle).setOutput(id, bursts); });
+                 [&] { return engine(handle).setOutput(id, bursts, channels); });
 }
 JNIEXPORT jintArray JNICALL JNI_METHOD(observeOutput)(JNIEnv *env, jclass,
                                                       jlong handle) {

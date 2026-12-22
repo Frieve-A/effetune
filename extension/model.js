@@ -76,6 +76,9 @@ export function validatePreset(preset, pluginManager, sampleRate = 48000) {
         }
         const channel = state.ch ?? state.channel;
         const mode = getPluginExecutionChannelMode(channel, 2);
+        if (type === 'SpeakerVirtualizerPlugin' && ((state.ly !== undefined && state.ly !== '2.0') || mode !== 'stereo-pair')) {
+            throw new Error('This preset needs a different channel layout. The extension supports stereo.');
+        }
         if (!mode || getPluginExecutionUnsupportedReason({ constructor: pluginManager.pluginClasses[state.nm] }, { sampleRate, channelMode: mode })) {
             throw new Error('This preset needs a different channel layout or sample rate. Your current pipeline has been kept.');
         }

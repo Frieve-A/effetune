@@ -359,7 +359,7 @@ void FileFifo::advanceTrack(std::uint64_t frame, void *context, Boundary boundar
 }
 
 void FileFifo::mix(float *planar, unsigned channels, unsigned frames, std::uint64_t position,
-                   void *context, Boundary boundary) noexcept {
+                   void *context, Boundary boundary, Boundary onSeek) noexcept {
   const auto format = formatRevision_.load(std::memory_order_acquire);
   if (format != format_) {
     resetStream();
@@ -392,6 +392,10 @@ void FileFifo::mix(float *planar, unsigned channels, unsigned frames, std::uint6
     while (running_ && atEnd())
       advanceTrack(position + i, context, boundary);
     if (running_ && sample(value)) {
+      // Only the first output of the adopted generation commits a seek. A
+      // replacement or flush during prefill never reaches this point.
+      if (current_.outputs == 0 && current_.info.harmonySeek && onSeek)
+        onSeek(context, position + i);
       ++current_.outputs;
       float gain = current_.info.gain;
       if (fadeIn_)

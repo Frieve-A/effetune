@@ -53,22 +53,22 @@ features:
   network-output: Enviar el audio procesado a altavoces DLNA o Chromecast
   share-folders: Compartir carpetas de música en la red
   subsonic: Reproducir música de un servidor Subsonic
-effect_intro: Cada columna muestra los efectos disponibles con el motor elegido. Si seleccionas WASM en la web, en la PWA o con el controlador Standard de escritorio, algunos efectos pueden pasar a JavaScript cuando WASM no puede ejecutarlos. Los efectos que requieren WASM se omiten. La extensión necesita WASM para procesar el audio de las pestañas. La columna de iOS muestra los efectos disponibles con el controlador Core Audio predeterminado y el DSP nativo. Para usar Web Audio en iOS, elige Estándar en Configuración de audio.
+effect_intro: Cada columna muestra los efectos disponibles con el motor elegido. Si seleccionas WASM en la web, en la PWA o con el controlador Estándar de escritorio, algunos efectos pueden pasar a JavaScript cuando WASM no puede ejecutarlos. Los efectos que requieren WASM se omiten. La extensión necesita WASM para procesar el audio de las pestañas. La columna de iOS muestra los efectos disponibles con el controlador Core Audio predeterminado y el DSP nativo. Para usar Web Audio en iOS, elige Estándar en Configuración de audio.
 effect_notes:
   js-capacity: Estos efectos comparten la capacidad de procesamiento de JavaScript según su orden en la cadena. A 48 kHz en estéreo, un solo Chorus puede agotarla y hacer que se omita un Phaser colocado después.
   divider: Channel Divider y FIR Crossover requieren un número par de canales, entre 4 y 16. En la aplicación, selecciona All en la asignación de canales.
   measurement: Importa la medición en la extensión. Si usas la biblioteca DSP, proporciona los datos de corrección ya preparados.
   distortion: Para usar Distortion Correction en la extensión, importa una medición compatible de la distorsión del altavoz.
   just-intonation: Usa una frecuencia de procesamiento de 48 o 96 kHz. En la aplicación, elige la opción predeterminada Stereo (también funciona con salida mono) o un par estéreo. Si eliges All o un canal individual, se omite el efecto. En la biblioteca DSP, usa audio mono o estéreo, o selecciona un par estéreo si el audio tiene más de dos canales.
-  mode-swap: Usa audio mono o un par estéreo a 44,1, 48, 88,2, 96, 176,4, 192, 352,8 o 384 kHz.
+  mono-stereo-8-rates: Usa audio mono o un par estéreo a 44,1, 48, 88,2, 96, 176,4, 192, 352,8 o 384 kHz.
   swing: Selecciona una frecuencia de procesamiento de 44,1, 48, 88,2, 96, 176,4 o 192 kHz.
   room-tuning-reverb: Selecciona un par estéreo. La extensión puede reproducir la reverberación guardada, pero no generarla. Restaura una copia de seguridad que incluya el preset y su respuesta al impulso (IR).
-  speaker-virtualizer: Usa un par estéreo a 44,1, 48, 88,2, 96, 176,4 o 192 kHz.
+  speaker-virtualizer: Usa un par estéreo o una disposición envolvente con suficientes canales de procesamiento a 44,1, 48, 88,2, 96, 176,4 o 192 kHz. La extensión solo admite Layout 2.0.
   bass-extender: Usa una frecuencia de muestreo de 44,1, 48, 88,2, 96, 176,4 o 192 kHz para el procesamiento. En la aplicación, elige la opción predeterminada Stereo (también funciona con salida mono) o un par estéreo. En la biblioteca DSP, usa uno o dos canales de entrada.
   soundfont-note: La extensión no puede aplicar un preset que tenga seleccionado un banco de instrumentos ni cargar por streaming las muestras necesarias para la reproducción habitual de SF2/SF3.
   hosted-au: La aplicación de iOS admite efectos e instrumentos AUv3 en mono o estéreo.
 notes:
-  multichannel: El número de canales de salida depende del dispositivo elegido, también en Android y iOS. En la aplicación web y con el controlador Standard de escritorio o el controlador Estándar para iOS, también influye qué canales reconoce el navegador. En Linux, si Standard detecta menos canales de los disponibles, puede usar otra vía de salida para configuraciones de 3 a 8 canales. La extensión trabaja en estéreo. La biblioteca DSP procesa los búferes multicanal que recibe de la aplicación anfitriona, que se encarga de la salida de audio.
+  multichannel: Puedes configurar hasta 16 canales de procesamiento en Canales de salida, incluso con un dispositivo estéreo. El dispositivo recibe los canales que admite, en orden a partir del canal 1. En la web y con el controlador Estándar de escritorio o iOS, la salida física normalmente se ajusta a los canales que reconoce el navegador. En Linux, el controlador Estándar puede usar una vía de salida alternativa de hasta ocho canales si se confirma un dispositivo PulseAudio con más canales. Los navegadores que solo permiten elegir la salida mediante un elemento de audio envían una señal estéreo al dispositivo seleccionado. La extensión funciona en estéreo. La biblioteca DSP procesa los búferes multicanal de la aplicación anfitriona, que se encarga de la salida.
   local-files: En la aplicación web, el acceso a las carpetas depende del navegador. Puede que tengas que volver a seleccionar tu carpeta cuando abras la aplicación de nuevo. En iOS, selecciona la carpeta de música en Archivos para permitir que EffeTune acceda a ella.
   system-audio: En EffeTune, selecciona un dispositivo de salida distinto del predeterminado de Windows.
   app-audio: En macOS 15 o posterior, usa Core Audio y selecciona el mismo dispositivo de salida estéreo que utilice la aplicación de origen.
@@ -88,6 +88,6 @@ Selecciona las ediciones y los motores de audio que quieres comparar. Las primer
 
 En el iPhone o el iPad, elige **Web / PWA** para usar la aplicación en Safari. La columna **iOS (en desarrollo)** describe la [aplicación nativa que puedes compilar a partir del código fuente](../../../BUILD.md#ios-builds) para dispositivos con iOS 17, iPadOS 17 o versiones posteriores.
 
-En la versión web y en la de escritorio con el controlador **Standard** puedes elegir entre JavaScript y WebAssembly (WASM). El procesamiento nativo de escritorio usa **WASAPI** en Windows, **Core Audio** en macOS y **PulseAudio o ALSA** en Linux. La extensión procesa con WASM el audio estéreo de las pestañas. Android usa el motor nativo para la reproducción en tiempo real y WASM para el procesamiento sin conexión.
+En la versión web y en la de escritorio con el controlador **Estándar** puedes elegir entre JavaScript y WebAssembly (WASM). El procesamiento nativo de escritorio usa **WASAPI** en Windows, **Core Audio** en macOS y **PulseAudio o ALSA** en Linux. La extensión procesa con WASM el audio estéreo de las pestañas. Android usa el motor nativo para la reproducción en tiempo real y WASM para el procesamiento sin conexión.
 
 La **biblioteca DSP** está pensada para quienes quieren incorporar efectos a sus propias aplicaciones. Python utiliza el motor nativo y JavaScript utiliza WASM. La aplicación que integra la biblioteca se encarga de la entrada y salida de audio y de la interfaz de usuario.

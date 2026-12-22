@@ -164,7 +164,7 @@ SoundFont Note Player 检测输入音频中的音符，并用导入的 SF2/SF3/S
 ### 音质增强指南
 
 - **导入并加载乐器**：打开 **SoundFont Library…**，用 **导入文件…** 导入 `.sf2` / `.sf3` 文件，点击 **加载**，再通过 **Preset** 选择音色。对于 SFZ，用 **导入文件夹…** 将定义文件及其采样一起添加（ARIA 音色库则选择包含 `.bank.xml`、`Programs` 和 `Samples` 的完整文件夹）。桌面版直接读取原始文件，网页版将导入的乐器保存在您的设备上。用 **导入文件…** 添加 SFZ 时，请包含所有必需的采样及其他文件。正在使用的乐器无法删除。
-- **试听与混合**：先设为 **Dry: 0%**、**Wet: 100%**，单独聆听 SFZ 乐器，再提高 **Dry** 把原曲混回来。调整 **Timing**（−100 到 +100 ms），让 SFZ 音符的起音与原始录音对齐（0 ms 时，原声会延迟以配合音符检测：Classic 约 90 ms，Event 约 230 ms）。
+- **试听与混合**：先设为 **Dry: 0%**、**Wet: 100%**，单独聆听 SFZ 乐器，再提高 **Dry** 把原曲混回来。调整 **Timing**（−100 到 +100 ms），让 SFZ 音符的起音与原始录音对齐（0 ms 时，原声会延迟以配合音符检测：Classic 约 90 ms，Event 约 200–230 ms）。
 - **限定音域和声部**：提高 **Threshold** 只触发置信度高的音符，收窄 **Lowest Note** 和 **Highest Note**，或只启用 **Lowest**（低音线）或 **Highest**（最上方的旋律），以跟随单一的音乐线条。Note Spectrogram 中显示了彩色线条，并不保证会发声，因为 **Threshold** 和音域设置仍然适用。
 - **调整音色和八度**：用 **Octave**（−2 到 +2）在低或高一个八度处叠加线条；用 **Sample Shift**（−6 到 +6 个半音）选用相邻音符的采样，并把音高修正回检测到的音符，得到更暗或更亮的音色。
 
@@ -174,7 +174,7 @@ SoundFont Note Player 检测输入音频中的音符，并用导入的 SF2/SF3/S
 - **Preset**：选择 SF2/SF3 音色库中用于演奏检测音符的音色。**Default** 使用第一个可播放的预设。SFZ 乐器不显示此控件。
 - **Detection**：
   - **Classic (Low Latency)**（默认）：延迟较低的检测方式（对齐延迟约 90 ms），使用 **Threshold** 和 **Retrigger Drop**。
-  - **Event (+140 ms)**：使用与 Note Spectrogram 相同的起音/事件检测器（对齐延迟约 230 ms，CPU 占用较高；**Threshold** 和 **Retrigger Drop** 不可用）。如果效果链中更靠前、已启用的 Note Spectrogram 以相同音域分析相同的输入，且两者之间的音频未被改变，并且 Note Spectrogram 已启用 **Onsets**、**Instrument** 颜色或 **Highlight** 中的任一项，就会共享其分析以降低负载。否则，SoundFont Note Player 会自行分析。
+  - **Event**：使用与 Note Spectrogram 相同的起音/事件检测器（CPU 占用较高；**Threshold** 和 **Retrigger Drop** 不可用）。采样率为 44.1 或 48 kHz 时，原声延迟约 200 ms，比 Classic 多 110 ms。其他采样率下约为 230 ms，比 Classic 多 140 ms。如果效果链中更靠前、已启用的 Note Spectrogram 以相同音域分析相同的输入，且两者之间的音频未被改变，并且 Note Spectrogram 已启用 **Onsets**、**Instrument** 颜色或 **Highlight** 中的任一项，就会共享其分析以降低负载。否则，SoundFont Note Player 会自行分析。
 - **Color** - **Normal**（主题的图形颜色）或 **Note Colors**（与 Note Spectrogram 相同的音名配色）。
 - **Threshold**（0.01 到 1；默认 0.75）- Classic 模式下检测置信度的阈值。
 - **Retrigger Drop (dB)**（1 到 96 dB；默认 40 dB）- Classic 模式下，B5 以上的持续音再次发声前所需的电平下降幅度。电平下降后，还需要再次上升至少 6 dB。调高可减少持续音中多余的重复发声，调低则更容易跟上同一音符的连续敲击。B5 及以下的音符在检测到起音时直接触发新音符。

@@ -139,7 +139,7 @@ struct Harness {
   const KernelDescriptor *descriptor = et_kernel_descriptor_SFZNotePlayerPlugin();
   PluginKernel *kernel = nullptr;
   float rate;
-  std::uint32_t analysis_latency = 0u;
+  std::uint32_t analysis_latency = 0u, event_latency = 0u;
   generated::SFZNotePlayerPluginParams params{.5F,    -30.0F, 3.0F, 28.0F, 91.0F,  32.0F, 0.0F,
                                               100.0F, 0.0F,   0.0F, 1.0F,  1.0F,   1.0F,  0.0F,
                                               18.0F,  0.0F,   0.0F, -1.0F, 100.0F, 0.0F,  -1.0F};
@@ -152,6 +152,7 @@ struct Harness {
     plugins::analyzer::SpectralAnalysis analysis;
     analysis.prepare({rate, 4, 1024});
     analysis_latency = analysis.latencySamples();
+    event_latency = analysis.eventLatencySamples();
   }
   ~Harness() { descriptor->destroy(kernel); }
   void sync() {
@@ -220,8 +221,11 @@ struct Harness {
     if (!frames)
       frames = static_cast<unsigned>(std::round(rate * .01F)) + 128u;
     NoteAnalysisFrame frame{};
+    frame.continuation.fill(-1.F);
+    frame.continuation[midi - 21] = probability > 0.F ? 1.F : -1.F;
     frame.probabilities[midi - 21] = probability;
     frame.levels[midi - 21] = level;
+    frame.attackLevels[midi - 21] = level;
     NoteAnalysisView view{&frame,
                           1,
                           static_cast<unsigned>(params.minimumMidi),
@@ -419,7 +423,7 @@ void scriptTerminalFailure() {
 void onsetRule() {
   const OnsetRuleSettings settings{.75F, .65F, .5F, .3F, .3F, 6u};
   OnsetRule rule;
-  CHECK(!rule.latched() && !rule.active() && rule.cooldown() == 0u);
+  CHECK(!rule.latched() && !rule.active() && rule.cooldown() == 0u && !rule.recentAttack());
   rule.step(0, 0, settings);
   CHECK(rule.step(.8F, .8F, settings).fire == OnsetFire::None);
   CHECK(rule.latched() && !rule.active());
@@ -442,18 +446,25 @@ void onsetRule() {
   CHECK(earlier.fire == OnsetFire::Onset && earlier.delta < 0 && earlier.delta >= -.5);
   rule.reset();
   CHECK(rule.step(.8F, 0, settings).fire == OnsetFire::Fallback);
+  CHECK(rule.recentAttack() && rule.cooldown() == 2u);
   CHECK(rule.step(.8F, .8F, settings).fire == OnsetFire::None);
-  CHECK(rule.step(.8F, 0, settings).fire == OnsetFire::None);
+  CHECK(rule.step(.8F, 0, settings).fire == OnsetFire::Onset);
+  for (unsigned i = 0; i < 12u; ++i)
+    rule.step(.8F, 0, settings);
+  CHECK(rule.recentAttack());
+  rule.step(.8F, 0, settings);
+  CHECK(!rule.recentAttack());
   rule.reset();
   rule.step(0, 0, settings);
   rule.step(.8F, 1, settings);
   CHECK(rule.step(.8F, 0, settings).delta == 0.0);
 }
 
-// These synthetic boundary frames are fixed references from the Python onset rule.
+// Synthetic boundaries exercise local-peak interpolation and the pitch-only fallback.
 std::vector<float> onsetFrame(Harness &h, unsigned midi, float probability, float onset,
                               unsigned frames = 960u) {
   NoteAnalysisFrame frame{};
+  frame.continuation[midi - 21u] = probability >= h.params.threshold ? 1.F : -1.F;
   frame.probabilities[midi - 21u] = probability;
   frame.onsets[midi - 21u] = onset;
   NoteAnalysisView view{&frame,
@@ -467,6 +478,50 @@ std::vector<float> onsetFrame(Harness &h, unsigned midi, float probability, floa
   std::vector<float> audio(2u * frames);
   h.process(audio, 2u, &view);
   return audio;
+}
+void onsetVelocity() {
+  // A velocity-split bank sounds only when the detector uses the strong level.
+  auto r = region();
+  r[LowVelocity] = 100;
+  Bank bank({r});
+  for (const bool eventMode : {false, true}) {
+    Harness h;
+    h.params.detection = eventMode ? 1.0F : 0.0F;
+    h.sync();
+    CHECK(h.load(bank) == ET_OK);
+    const auto render = [&](float probability, float onset, float level, float attackLevel,
+                            bool start) {
+      constexpr auto pitch = 60u - 21u;
+      constexpr auto hop = 960u;
+      NoteAnalysisFrame frame{};
+      frame.probabilities[pitch] = probability;
+      frame.onsets[pitch] = onset;
+      frame.levels[pitch] = level;
+      frame.attackLevels[pitch] = attackLevel;
+      frame.starts[pitch] = start;
+      NoteAnalysisView view{&frame,          1, 28, 91, hop, h.time, 2, h.analysis_latency, &frame,
+                            h.event_latency, 1u};
+      std::vector<float> audio(2u * hop);
+      h.process(audio, 2u, &view);
+      return peak(audio);
+    };
+    if (eventMode) {
+      // Event starts use the aligned attack measurement.
+      CHECK(render(1, 0, -30, 3, true) > 0);
+      h.kernel->reset();
+      CHECK(render(1, 0, 3, -30, true) == 0);
+    } else {
+      CHECK(render(0, 0, -30, -30, false) == 0);
+      CHECK(render(.4F, 1, -30, -30, false) == 0);
+      // Classic peak starts use the saved level of the attack.
+      CHECK(render(1, 0, -30, 3, false) > 0);
+      h.kernel->reset();
+      // The same aligned measurement is available for presence-only starts.
+      CHECK(render(1, 0, -30, 3, false) > 0);
+      h.kernel->reset();
+      CHECK(render(1, 0, 3, -30, false) == 0);
+    }
+  }
 }
 void onsetBoundary() {
   constexpr unsigned hop = 960u;
@@ -499,49 +554,49 @@ void onsetBoundary() {
     }
     CHECK(observed == std::vector<unsigned>(expected));
   };
-  // refractory-release.
-  run(60u, {0.0F,  0.0F,  0.0F,  0.0F,  0.0F,  0.6F,  0.4F,  0.4F,  0.85F, 0.85F, 0.85F, 0.85F,
-            0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.2F,  0.2F,  0.2F,  0.2F},
+  // A recovered pitch can re-enter on the third hop. Later fallbacks require full confidence.
+  run(60u, {0.0F,  0.0F,  0.0F,  0.0F,  0.0F,  0.6F,  0.4F,  0.4F,  .91F, 0.85F, 0.85F, 0.85F,
+            0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.2F, 0.2F,  0.2F,  0.2F},
       {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {5487u});
-  run(62u, {0.0F,  0.0F,  0.0F,  0.0F,  0.0F,  0.6F,  0.4F,  0.4F,  0.4F, 0.4F, 0.4F, 0.85F,
+      {5191u, 8161u});
+  run(62u, {0.0F,  0.0F,  0.0F,  0.0F,  0.0F,  0.6F,  0.4F,  0.4F,  0.4F, 0.4F, 0.4F, 1.0F,
             0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.2F, 0.2F, 0.2F, 0.2F},
       {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {5487u, 11041u});
+      {5191u, 11041u});
   run(64u, {0.0F,  0.0F,  0.0F,  0.0F,  0.0F,  0.6F,  0.4F,  0.4F,  0.4F, 0.4F, 0.85F, 0.85F,
             0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.85F, 0.2F, 0.2F, 0.2F,  0.2F},
       {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {5487u});
+      {5191u});
   run(65u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.6F, 0.4F, 0.4F, 0.4F, 0.4F, 0.4F, 0.4F,
             0.4F, 0.4F, 0.4F, 0.4F, 0.4F, 0.4F, 0.4F, 0.4F, 0.4F, 0.4F, 0.4F, 0.4F},
       {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {5487u});
+      {5191u});
   // same-frame-release-fire.
-  run(60u, {0.0F, 0.0F, 0.0F, 0.0F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F,
-            0.9F, 0.5F, 0.7F, 0.8F, 0.8F, 0.8F, 0.8F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
+  run(60u, {0.0F, 0.0F,  0.0F, 0.0F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F,
+            0.9F, .553F, 0.7F, 0.8F, 0.8F, 0.8F, 0.8F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F,  0.0F, 0.1F, 0.8F, 0.3F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.05F,
        0.85F, 0.2F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {4458u, 13051u});
+      {4162u, 12755u});
   run(64u, {0.0F, 0.0F, 0.0F, 0.0F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F,
             0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F,  0.0F, 0.1F, 0.8F, 0.3F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.05F,
        0.85F, 0.2F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {4458u, 13051u});
-  run(67u, {0.0F, 0.0F, 0.0F, 0.0F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F,
-            0.9F, 0.2F, 0.2F, 0.8F, 0.8F, 0.8F, 0.8F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
+      {4162u, 12755u});
+  run(67u, {0.0F, 0.0F, 0.0F, 0.0F,   0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F,
+            0.9F, 0.2F, 0.2F, .9995F, 0.8F, 0.8F, 0.8F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F,  0.0F, 0.1F, 0.8F, 0.3F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.05F,
        0.85F, 0.2F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {4458u, 14881u});
+      {4162u, 14881u});
   // peak-wait-latch.
   run(60u, {0.0F, 0.0F, 0.0F, 0.0F, 0.5F, 0.8F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F,
             0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F, 0.0F, 0.0F, 0.0F, 0.2F, 0.6F, 0.9F, 0.4F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {7009u});
+      {6721u});
   run(62u, {0.1F, 0.1F, 0.1F, 0.1F, 0.1F, 0.1F, 0.8F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F,
             0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F, 0.0F, 0.7F, 0.55F, 0.55F, 0.6F, 0.7F, 0.5F, 0.3F, 0.3F, 0.0F, 0.0F,
@@ -551,33 +606,33 @@ void onsetBoundary() {
             0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F, 0.0F, 0.0F, 0.0F, 0.1F, 0.45F, 0.9F, 0.3F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,  0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {5281u});
+      {6785u});
   // gate-fire.
   run(60u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.5F, 0.5F, 0.5F, 0.5F, 0.5F, 0.0F, 0.0F,
             0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {5487u});
+      {});
   run(62u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.7F, 0.7F, 0.7F, 0.7F, 0.7F, 0.7F, 0.7F,
             0.7F, 0.7F, 0.7F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F},
       {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {5487u});
-  run(64u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.3F, 0.1F, 0.1F, 0.1F, 0.0F, 0.0F, 0.0F,
-            0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
+      {5191u});
+  run(64u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, .553F, 0.1F, 0.1F, 0.1F, 0.0F, 0.0F, 0.0F,
+            0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,  0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {5487u});
-  run(65u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.29F, 0.1F, 0.1F, 0.1F, 0.8F, 0.8F, 0.8F,
-            0.8F, 0.8F, 0.8F, 0.8F, 0.8F, 0.8F,  0.8F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
-       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {9121u});
-  run(83u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.5F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F,
+      {5191u});
+  run(65u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, .50F, 0.1F, 0.1F, 0.1F, 1.0F, 0.8F, 0.8F,
             0.8F, 0.8F, 0.8F, 0.8F, 0.8F, 0.8F, 0.8F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
-      {5487u, 12001u});
+      {9121u});
+  run(83u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, .553F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F,
+            1.0F, 0.8F, 0.8F, 0.8F, 0.8F, 0.8F,  0.8F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
+      {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
+       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
+      {5191u, 12001u});
   run(84u, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.5F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F, 0.2F,
             0.8F, 0.8F, 0.8F, 0.8F, 0.8F, 0.8F, 0.8F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
       {0.0F, 0.0F, 0.0F, 0.2F, 0.9F, 0.5F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
@@ -598,9 +653,9 @@ void onsetHoldAndReservations() {
     h.params.noteHoldMs = 100;
     h.sync();
     CHECK(h.load(short_bank) == ET_OK);
-    CHECK(peak(onsetFrame(h, 60u, .8F, 0)) > 0);
+    CHECK(peak(onsetFrame(h, 60u, 1.0F, 0)) > 0);
     for (unsigned i = 0; i < 6u; ++i)
-      CHECK(peak(onsetFrame(h, 60u, .8F, 0)) == 0);
+      CHECK(peak(onsetFrame(h, 60u, 1.0F, 0)) == 0);
     onsetFrame(h, 60u, 0, 0);
     CHECK(peak(onsetFrame(h, 60u, .6F, .8F)) == 0);
     CHECK(peak(onsetFrame(h, 60u, .6F, 0)) > 0);
@@ -612,11 +667,11 @@ void onsetHoldAndReservations() {
       h.params.noteHoldMs = hold;
       h.sync();
       CHECK(h.load(short_bank) == ET_OK);
-      CHECK(peak(onsetFrame(h, midi, .8F, 0)) > 0);
+      CHECK(peak(onsetFrame(h, midi, 1.0F, 0)) > 0);
       for (unsigned i = 0; i < 6u; ++i)
-        CHECK(peak(onsetFrame(h, midi, .8F, 0)) == 0);
+        CHECK(peak(onsetFrame(h, midi, 1.0F, 0)) == 0);
       onsetFrame(h, midi, 0, 0);
-      CHECK((peak(onsetFrame(h, midi, .8F, 0)) > 0) == (hold < 20.0F));
+      CHECK((peak(onsetFrame(h, midi, 1.0F, 0)) > 0) == (hold < 20.0F));
     }
   {
     Harness h;
@@ -624,11 +679,13 @@ void onsetHoldAndReservations() {
     h.sync();
     Bank bank;
     CHECK(h.load(bank) == ET_OK);
-    CHECK(onsetFrame(h, 60u, .8F, 0).back() == .25F);
-    CHECK(onsetFrame(h, 60u, 0, 0).back() == .25F);   // Refractory extension, even with Hold 0.
-    CHECK(onsetFrame(h, 60u, .8F, 0).back() == .25F); // A no-fire relatch cancels that deadline.
+    CHECK(peak(onsetFrame(h, 60u, 0, 0)) == 0);
+    CHECK(peak(onsetFrame(h, 60u, .5F, .9F)) == 0);
+    CHECK(onsetFrame(h, 60u, 1.0F, 0).back() == .25F);
+    CHECK(onsetFrame(h, 60u, 0, 0).back() == .25F);    // Refractory extension, even with Hold 0.
+    CHECK(onsetFrame(h, 60u, 1.0F, 0).back() == .25F); // A no-fire relatch cancels that deadline.
     for (unsigned i = 0; i < 8u; ++i)
-      CHECK(onsetFrame(h, 60u, .8F, 0).back() == .25F);
+      CHECK(onsetFrame(h, 60u, 1.0F, 0).back() == .25F);
   }
   // Disabling a role cancels a note-on still waiting in the output reservation.
   {
@@ -636,14 +693,14 @@ void onsetHoldAndReservations() {
     h.params.threshold = .75F;
     h.sync();
     CHECK(h.load(short_bank) == ET_OK);
-    CHECK(peak(onsetFrame(h, 60u, .8F, 0, 128u)) == 0);
+    CHECK(peak(onsetFrame(h, 60u, 1.0F, 0, 128u)) == 0);
     h.params.playLowest = h.params.playMiddle = h.params.playHighest = 0;
     h.sync();
-    CHECK(peak(onsetFrame(h, 60u, .8F, 0)) == 0);
+    CHECK(peak(onsetFrame(h, 60u, 1.0F, 0)) == 0);
     h.kernel->reset();
     h.params.playLowest = h.params.playMiddle = h.params.playHighest = 1;
     h.sync();
-    CHECK(peak(onsetFrame(h, 60u, .8F, 0)) > 0);
+    CHECK(peak(onsetFrame(h, 60u, 1.0F, 0)) > 0);
     h.kernel->reset();
     CHECK(peak(onsetFrame(h, 60u, 0, 0)) == 0);
   }
@@ -1068,10 +1125,13 @@ void independentDryWet() {
 std::vector<float> chord(Harness &h, std::initializer_list<std::array<float, 3>> notes,
                          unsigned frames = 960u) {
   NoteAnalysisFrame frame{};
+  frame.continuation.fill(-1.F);
   for (const auto &note : notes) {
     const auto pitch = static_cast<unsigned>(note[0]) - 21u;
+    frame.continuation[pitch] = note[1] > 0.F ? 1.F : -1.F;
     frame.probabilities[pitch] = note[1];
     frame.levels[pitch] = note[2];
+    frame.attackLevels[pitch] = note[2];
   }
   NoteAnalysisView view{&frame,
                         1,
@@ -1178,6 +1238,21 @@ void retriggerDrop() {
     }
   }
 }
+void releaseRetriggeredLayers() {
+  Harness h;
+  Bank bank({region(), region()});
+  CHECK(h.load(bank) == ET_OK);
+  constexpr unsigned hop = 960u;
+  for (unsigned i = 0; i < 5u; ++i)
+    CHECK(std::abs(h.event(84, 1, 0, hop).back() - .5F) < 1e-6F);
+  h.event(84, 1, -24, hop);
+  // Both new layers start while both old release tails are still sounding.
+  CHECK(h.event(84, 1, 0, hop).back() > .5F);
+  for (unsigned i = 0; i < 20u; ++i)
+    h.event(84, 0, 0, hop);
+  CHECK(peak(h.event(84, 0, 0, hop)) == 0);
+  CHECK(h.snapshot()[16] == 0u);
+}
 void noteHold() {
   Bank bank;
   for (const auto rate : {44100.0F, 48000.0F, 96000.0F})
@@ -1271,16 +1346,17 @@ void noteSelection() {
     const auto farther = high ? 76.0F : 44.0F;
     const auto inside = high ? 74.0F : 46.0F;
     const auto outsideBand = high ? 69.0F : 51.0F;
-    CHECK(std::abs(chord(h, {{outer, .8F, -3}, {60, .6F, -10}}).back() - .25F) < .000001F);
-    CHECK(std::abs(chord(h, {{outer, .8F, -3}, {farther, .7F, -3}, {60, .6F, -10}}).back() - .25F) <
-          .000001F);
-    CHECK(std::abs(chord(h, {{outer, .8F, -3}, {farther, .8F, -3}, {60, .6F, -10}}).back() - .5F) <
-          .000001F);
-    CHECK(std::abs(chord(h, {{outer, .8F, -3}, {farther, .8F, -3}, {inside, .8F, -3}}).back() -
+    CHECK(std::abs(chord(h, {{outer, .96F, -3}, {60, .6F, -10}}).back() - .25F) < .000001F);
+    CHECK(std::abs(chord(h, {{outer, .96F, -3}, {farther, .7F, -3}, {60, .6F, -10}}).back() -
+                   .25F) < .000001F);
+    CHECK(std::abs(chord(h, {{outer, .96F, -3}, {farther, .96F, -3}, {60, .6F, -10}}).back() -
+                   .5F) < .000001F);
+    CHECK(std::abs(chord(h, {{outer, .96F, -3}, {farther, .96F, -3}, {inside, .96F, -3}}).back() -
                    .5F) < .000001F);
     CHECK(
         std::abs(
-            chord(h, {{outer, .8F, -3}, {farther, .8F, -3}, {inside, .9F, -2}, {outsideBand, 1, 0}})
+            chord(h,
+                  {{outer, .96F, -3}, {farther, .96F, -3}, {inside, .98F, -2}, {outsideBand, 1, 0}})
                 .back() -
             .75F) < .000001F);
   }
@@ -1475,7 +1551,7 @@ void realAnalysisAndLinks(bool event_detection = false, bool timbre = false) {
   producer.prepare({48000, 2, 1024});
   producer.configure(28, 91, false);
   bool heard = false;
-  unsigned first = 0;
+  unsigned first = 0, last = 0;
   for (unsigned at = 0; at < 48000; at += 128) {
     std::vector<float> a(256);
     for (unsigned i = 0; i < 128; ++i) {
@@ -1497,10 +1573,13 @@ void realAnalysisAndLinks(bool event_detection = false, bool timbre = false) {
       heard = true;
       first = at;
     }
-    if (at > 40000)
-      CHECK(peak(a) == 0);
+    for (unsigned i = 0; i < 128u; ++i)
+      if (a[i] != 0.0F)
+        last = at + i;
   }
   CHECK(heard);
+  // Classic releases one hop sooner on this signal, in addition to the latency gap.
+  CHECK(last == (event_detection ? 39358u : 33118u));
   const auto delayMs = 1000.0 * (first / 48000.0 - .1);
   CHECK(std::abs(delayMs - 1000.0 * own.kernel->latencySamples() / 48000.0) < 20);
   // A stale producer falls back to self-analysis; leaving a link resets dormant history.
@@ -1532,7 +1611,7 @@ void detectionSwitch() {
   const auto hop = static_cast<unsigned>(std::round(h.rate * .02F));
   h.params.detection = 1;
   h.sync();
-  CHECK(h.kernel->latencySamples() == classic_latency + 7u * hop);
+  CHECK(h.kernel->latencySamples() == 9600u);
   NoteAnalysisFrame classic{}, event{};
   classic.probabilities[60 - 21] = 1;
   event.probabilities[64 - 21] = 1.0F;
@@ -1540,11 +1619,9 @@ void detectionSwitch() {
   const auto render = [&](bool start) {
     event.starts[64 - 21] = start;
     event.starts[84 - 21] = start;
-    NoteAnalysisView view{&classic, 1,
-                          28,       91,
-                          hop,      h.time,
-                          2,        h.analysis_latency,
-                          &event,   h.analysis_latency + 7u * hop};
+    // The Event frame can arrive in a block with no Classic frame.
+    NoteAnalysisView view{&classic,        0, 28, 91, hop, h.time, 2, h.analysis_latency, &event,
+                          h.event_latency, 1u};
     std::vector<float> audio(2u * hop);
     h.process(audio, 2, &view);
     return audio;
@@ -1592,11 +1669,8 @@ void eventNoteHold() {
       event.probabilities[39] = probability;
       event.starts[39] = start;
       event.ends[39] = end;
-      NoteAnalysisView view{&classic, 1u,
-                            28u,      91u,
-                            hop,      h.time,
-                            2u,       h.analysis_latency,
-                            &event,   h.analysis_latency + 7u * hop};
+      NoteAnalysisView view{
+          &classic, 1u, 28u, 91u, hop, h.time, 2u, h.analysis_latency, &event, h.event_latency, 1u};
       std::vector<float> audio(2u * hop);
       h.process(audio, 2u, &view);
       return audio.back();
@@ -1621,6 +1695,12 @@ void eventNoteHold() {
     for (unsigned i = 0; i < 20u; ++i)
       CHECK(render(1, false) == 0);
     CHECK(render(1, true) == .25F);
+    // End the replacement note before the retriggered voice finishes fading.
+    CHECK(render(1, true) > .25F);
+    render(.2F, false, true);
+    for (unsigned i = 0; i < 20u; ++i)
+      render(0, false);
+    CHECK(render(0, false) == 0);
   }
 }
 void realHighRegisterRetrigger() {
@@ -1678,7 +1758,7 @@ void realHighRegisterRetrigger() {
 }
 void revisedAnalysisTiming() {
   for (const bool event_detection : {false, true})
-    for (float rate : {48000.F, 96000.F})
+    for (float rate : {44100.F, 48000.F, 96000.F})
       for (const unsigned onset_ms : {100u, 107u})
         for (const unsigned midi : {48u, 60u, 69u}) {
           Harness linked(rate), own(rate), dry(rate);
@@ -1696,6 +1776,12 @@ void revisedAnalysisTiming() {
           producer.setEventEnabled(event_detection);
           producer.prepare({rate, 2, 128});
           producer.configure(28, 91, false);
+          const auto hop = producer.hopSamples();
+          const auto classicLatency = linked.analysis_latency + hop / 2u;
+          const auto eventLatency =
+              rate == 96000.F ? classicLatency + 7u * hop : static_cast<unsigned>(rate) / 5u;
+          CHECK(linked.kernel->latencySamples() ==
+                (event_detection ? eventLatency : classicLatency));
           const auto onset = static_cast<unsigned>(std::round(rate * onset_ms / 1000.0));
           unsigned wet_onset = 0, dry_onset = 0, detection = 0;
           for (unsigned at = 0; at < static_cast<unsigned>(rate * .45F); at += 128) {
@@ -1716,7 +1802,8 @@ void revisedAnalysisTiming() {
             const auto &view = producer.view();
             CHECK(view.latencySamples == linked.analysis_latency);
             const auto *detected = event_detection ? view.eventFrames : view.frames;
-            for (unsigned i = 0; i < view.count; ++i)
+            const auto count = event_detection ? view.eventCount : view.count;
+            for (unsigned i = 0; i < count; ++i)
               if (!detection && detected[i].probabilities[midi - 21] >= .5F)
                 detection = at + detected[i].sampleOffset;
             linked.process(audio, 2, &view);
@@ -1966,14 +2053,14 @@ struct AssetEngineHarness {
   et_instance player = 0u, source = 0u, volume = 0u;
   std::uint64_t frames = 0u;
   std::uint32_t latency = 0u;
-  AssetEngineHarness() {
+  explicit AssetEngineHarness(float threshold = .01F) {
     CHECK(engine->prepare(48000, 2u, 128u, 0u) == ET_OK);
     source = engine->createInstance("NoteSpectrogramPlugin");
     player = engine->createInstance("SFZNotePlayerPlugin");
     volume = engine->createInstance("VolumePlugin");
-    const generated::NoteSpectrogramPluginParams analysis{83, 83, 0, 0};
-    const generated::SFZNotePlayerPluginParams params{.01F, -30, 3, 83, 83, 32, 0,  100, 0, 0, 1,
-                                                      1,    1,   0, 18, 0,  0,  -1, 100, 0, -1};
+    const generated::NoteSpectrogramPluginParams analysis{83, 83, 0, 0, 0, 0};
+    const generated::SFZNotePlayerPluginParams params{
+        threshold, -30, 3, 83, 83, 32, 0, 100, 0, 0, 1, 1, 1, 0, 18, 0, 0, -1, 100, 0, -1};
     const generated::VolumePluginParams gain{-6.020599913F};
     CHECK(engine->setInstanceParams(source, reinterpret_cast<const float *>(&analysis),
                                     analysis.kFloatCount, analysis.kHash, 0u) == ET_OK);
@@ -2048,6 +2135,14 @@ void preparedAssetContinuity() {
   r[KeyCenter] = 83;
   Bank original({r}), large({r}, 4u * 1024u * 1024u);
   std::fill(large.words.begin() + 8u + kHeader + kStride, large.words.end(), .5F);
+  {
+    // At the default threshold the steady 1 kHz tone must survive an early
+    // dip in the continuation score without waiting for a second attack.
+    AssetEngineHarness sustained(.75F);
+    sustained.install(original);
+    sustained.settle();
+    sustained.expect(.125F, 32u);
+  }
   AssetEngineHarness h;
   h.install(original);
   h.settle();
@@ -2303,6 +2398,7 @@ int main() {
   sharedSfzFeatures();
   scriptTerminalFailure();
   onsetRule();
+  onsetVelocity();
   onsetBoundary();
   onsetHoldAndReservations();
   preparedAssetContinuity();
@@ -2318,6 +2414,7 @@ int main() {
   independentDryWet();
   sustainedOnset();
   retriggerDrop();
+  releaseRetriggeredLayers();
   noteHold();
   noteSelection();
   timingOffset();

@@ -1,0 +1,42 @@
+{
+  "formatVersion": 1,
+  "type": "ModeSwapPlugin",
+  "id": "fixed-single-to-both-directions-48k",
+  "stimulus": "sin1k",
+  "sampleRate": 48000,
+  "channels": 1,
+  "frameCount": 32000,
+  "blockSize": 128,
+  "channelMode": "mono",
+  "channel": "L",
+  "caseIndex": 7,
+  "seed": "0xeffe7a59",
+  "params": {
+    "im": "Auto",
+    "ky": "D",
+    "ms": "Natural",
+    "cv": "Scales",
+    "fs": 0,
+    "ts": 14
+  },
+  "events": [
+    {
+      "frame": 16000,
+      "params": {
+        "ky": "C#",
+        "fs": 10,
+        "ts": 6
+      }
+    }
+  ],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:645bc646f201c0e735597da89b3428401214ebf70f5efc264b05fab44e741737",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type ModeSwapPlugin --promote-production-native",
+  "outputFloats": 32000,
+  "byteLength": 128000,
+  "binary": "case-008.f32"
+}

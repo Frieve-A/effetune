@@ -919,6 +919,17 @@ is 1; `TAP_SCOPE_SNAPSHOT` (type 3), `TAP_STEREO_FIELD` (type 6), and
   and Python decoders expose this as `TonalBalanceEQTelemetryFrame` with `kind`
   `tonalBalance`.
 
+- **Type 39 — `TAP_TUNING_METER`.** Format version 1 is exactly 436 bytes and
+  is emitted once per analysis hop (about 85 ms). A 36-byte header holds float32
+  sample rate, stream time and hop interval in seconds, `u32` frame index and
+  nonzero reset generation, float32 estimated A4 in Hz, its offset in cents
+  from the Reference A4 parameter folded to within 50 cents, and confidence from 0-1, then `u16` flags (bit 0 marks a valid estimate) and `u16`
+  bin count (100). The estimate fields are zero while bit 0 is clear. 100 float32
+  values follow: the time-averaged distribution of peak deviations, where bin `i`
+  lies `i` cents above the 440 Hz semitone grid, normalized to a maximum of 1.
+  Public JavaScript and Python decoders expose this as
+  `TuningMeterTelemetryFrame` with `kind` `tuning`.
+
 ### Latency and Pipeline Descriptors
 
 `et_instance_latency` reflects staged parameters immediately.

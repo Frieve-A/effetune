@@ -398,7 +398,7 @@ test('remote effect UIs hide local audio outputs and retain parameter curves and
     const pureViews = [
         'AnalogMeterPlugin', 'ChromaSpiralPlugin', 'LevelMeterPlugin', 'NoteSpectrogramPlugin',
         'OscilloscopePlugin', 'PitchMeterPlugin', 'RhythmAnalyzerPlugin', 'SpectrogramPlugin',
-        'SpectrumAnalyzerPlugin', 'StereoMeterPlugin', 'AutoLevelerPlugin', 'TransientShaperPlugin',
+        'SpectrumAnalyzerPlugin', 'StereoMeterPlugin', 'TuningMeterPlugin', 'AutoLevelerPlugin', 'TransientShaperPlugin',
         'MultibandTransientPlugin', 'PowerAmpSagPlugin', 'AMRadioSimulatorPlugin', 'FMRadioSimulatorPlugin',
         'SWRadioSimulatorPlugin', 'TVAudioSimulatorPlugin', 'VinylSimulatorPlugin', 'ClickRemoverPlugin'
     ];
@@ -451,8 +451,9 @@ test('remote effect UIs hide local audio outputs and retain parameter curves and
     assert.equal(await page.locator('#CrosstalkCancellationPlugin .crosstalk-cancellation-measurements').isVisible(), false);
     assert.equal(await page.locator('#SpeakerVirtualizerPlugin .speaker-virtualizer-status-line').isVisible(), false);
     assert.equal(await page.locator('#SpeakerVirtualizerPlugin select').first().isVisible(), true);
-    assert.equal(await page.locator('#SpeakerVirtualizerPlugin input[type="radio"]').count(), 5);
-    assert.equal(await page.locator('#SpeakerVirtualizerPlugin .speaker-virtualizer-room-decay input').first().isDisabled(), true);
+    assert.equal(await page.locator('#SpeakerVirtualizerPlugin input[type="radio"]').count(), 15);
+    assert.equal(await page.locator('#SpeakerVirtualizerPlugin fieldset')
+        .filter({ hasText: 'Room Decay' }).locator('input').first().isDisabled(), true);
     assert.equal(await page.locator('#RoomEqPlugin .room-eq-measurement-row').isVisible(), false);
     assert.equal(await page.locator('#RoomEqPlugin .room-eq-response-view-controls').isVisible(), false);
     assert.equal(await page.locator('#RoomEqPlugin .room-eq-additional-eq-ui').isVisible(), true);

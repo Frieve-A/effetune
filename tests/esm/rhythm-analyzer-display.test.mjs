@@ -212,7 +212,8 @@ test('Visualizer Beat keeps the audio circle and flash envelope in MIDI mode and
     plugin.ctx = fakeContext();
     plugin.ctx.arc = (...args) => arcs.push(args);
     plugin.drawGroove = () => {};
-    plugin.displayU = .25;
+    plugin.displayTimelineOffset = 1.5;
+    plugin.displayU = plugin.displayTimelineOffset + .25;
     plugin.snapshot = { tickGateOpen: true, periodSeconds: .5, frameCount: 100, hopSeconds: .01, confidence: 1 };
     plugin.columnFrameTime = clock.now;
     plugin.ledBeat = .875;
@@ -227,6 +228,10 @@ test('Visualizer Beat keeps the audio circle and flash envelope in MIDI mode and
     const audioCircle = circles.pop(), audioDot = arcs.pop();
     assert.equal(audioDot[0], 400 + Math.cos(0) * 179);
     assert.equal(audioDot[1], 200 + Math.sin(0) * 179);
+    plugin.idleScroll = true;
+    plugin.drawVisualizerRhythm();
+    assert.equal(arcs.length, 0, 'idle scrolling has no beat phase');
+    assert.deepEqual(circles.pop(), audioCircle, 'hiding the dot preserves the flash envelope');
     plugin.midiSnapshot = { source: {}, position: .125, playing: true, paused: false, speed: 1,
         beat: { quarter: .25, bpm: 120 } };
     plugin.drawVisualizerRhythm();
@@ -427,7 +432,7 @@ function fakeContext() {
             path.push({ x0: point[0], y0: point[1], x1: x, y1: y });
             point = [x, y];
         },
-        stroke: () => segments.push(...path.map(segment => ({ ...segment, lineWidth: target.lineWidth })))
+        stroke: () => segments.push(...path.map(segment => ({ ...segment, lineWidth: target.lineWidth, color: target.strokeStyle })))
     };
     return new Proxy(target, {
         get: (object, key) => (key in object ? object[key] : () => {}),
@@ -459,6 +464,224 @@ function drawOnce(plugin, width, height, context = fakeContext(), showText = tru
     });
     return plugin._readoutFrame;
 }
+
+// Append the optional timeline to the unused v5 slots. Each row is [time, id, epoch].
+function timelineFrame({ epoch = 7, pending = [], history = [], total = history.length, end = false, ...options }) {
+    const frame = buildFrame({ frameCount: 150, ...options });
+    const p = frame.payload;
+    const header = p.getUint32(28, true) < p.getUint32(1500, true) ? 1312 : 1992;
+    p.setUint32(header, 0x31334c54, true);
+    p.setUint32(header + 4, epoch, true);
+    p.setFloat64(header + 8, p.getFloat32(16, true), true);
+    p.setUint32(header + 16, total, true);
+    p.setUint32(header + 20, pending.length, true);
+    p.setUint32(header + 24, history.length, true);
+    p.setUint32(header + 28, Number(end), true);
+    let offset = header - history.length * 32 - pending.length * 16;
+    for (const [i, [time, id, e = epoch]] of [...history, ...pending].entries()) {
+        p.setFloat64(offset, time, true);
+        p.setFloat32(offset + 8, PERIOD, true);
+        p.setUint32(offset + 12, id, true);
+        if (i < history.length) {
+            p.setUint32(offset + 16, e, true);
+            p.setFloat64(offset + 24, p.getFloat32(16, true), true);
+        }
+        offset += i < history.length ? 32 : 16;
+    }
+    return frame;
+}
+
+function settleCorrections(plugin) {
+    plugin.timelineChangeTime = -Infinity;
+    plugin.eventCorrectionTime.fill(-Infinity);
+}
+
+function paintedBeats(plugin) {
+    settleCorrections(plugin);
+    const ctx = fakeContext();
+    const { views } = drawOnce(plugin, 900, 600, ctx);
+    return ctx.segments.filter(line => line.color === '#111' && line.x0 === line.x1 && line.x0 <= views[0].width).map(line => {
+        const view = views.find(v => v.top === line.y0);
+        return Number((view.startTime + (line.x0 - view.left) * (view.endTime - view.startTime) / view.width).toFixed(6));
+    }).sort((a, b) => a - b);
+}
+
+test('timeline lanes paint only received beats, revise timing and preserve the hit at its original time', async () => {
+    const { plugin } = await loadPlugin();
+    const onset = { band: 1, frame: 101, x: 0.8 };
+    const pending = [[0.5, 1], [1.54, 2]];
+    plugin.handleTelemetry(timelineFrame({ pending, events: [onset] }));
+    same(paintedBeats(plugin), [0.5, 1.54]);
+    assert.equal(plugin.ledBeat, null);
+    assert.equal(plugin.eventTimed[0], 0, 'the older clock cannot finalize a timeline hit');
+    const move = time => plugin.handleTelemetry(timelineFrame({ pending: [pending[0], [time, 3], pending[1]] }));
+    move(1);
+    same(paintedBeats(plugin), [0.5, 1, 1.54]);
+    same(plugin.timelineBeats.map(b => b.id), [1, 3, 2]);
+    assert.ok(Math.abs(plugin.eventDeviation[0] - 10) < 1e-6);
+    move(1.02);
+    same(paintedBeats(plugin), [0.5, 1.02, 1.54]);
+    assert.ok(Math.abs(plugin.eventDeviation[0] + 10) < 1e-6);
+    const view = plugin._readoutFrame.views[0];
+    const point = plugin._eventPoint(0, view);
+    assert.ok(Math.abs(view.startTime + point.x / view.width * (view.endTime - view.startTime) - 1.01) < 1e-8);
+    assert.match(plugin._readRhythm(view.width, point.y).cursor, /ahead/);
+    plugin.handleTelemetry(timelineFrame({ pending }));
+    same(paintedBeats(plugin), [0.5, 1.54], 'a withdrawn insertion leaves no line behind');
+    const history = [pending[0], [1.02, 4], pending[1]];
+    plugin.handleTelemetry(timelineFrame({ history, frameCount: 400, events: [onset] }));
+    same(paintedBeats(plugin), [0.5, 1.02, 1.54]);
+    assert.equal(plugin.eventTimed[0], 1);
+    assert.equal(plugin.eventSerial, 1);
+    assert.equal(plugin.pendingOnsets.size, 0);
+    plugin.handleTelemetry(timelineFrame({ history, frameCount: 401, end: true }));
+    assert.equal(plugin.timelineSerial, 3);
+    assert.ok(Math.abs(plugin.eventDeviation[0] + 10) < 1e-6);
+    const { x, y } = plugin._eventPoint(0, drawOnce(plugin, 900, 600).views[0]);
+    assert.equal(plugin._readRhythm(x, y).rows[0].value, '−10.0 ms');
+});
+
+test('timeline corrections move the lanes, beats and hits smoothly to the corrected position', async () => {
+    const { plugin, clock } = await loadPlugin();
+    const beats = second => [[0.5, 1], [second, 2], [1.5, 3]];
+    plugin.handleTelemetry(timelineFrame({ pending: beats(1), events: [{ band: 1, frame: 101, x: 0.8 }] }));
+    const drawn = () => {
+        const ctx = fakeContext();
+        const view = drawOnce(plugin, 900, 600, ctx).views[0];
+        const lines = ctx.segments.filter(line => line.color === '#111' && line.x0 === line.x1 && line.y0 === view.top)
+            .map(line => line.x0).sort((a, b) => a - b);
+        const { x, y } = plugin._eventPoint(0, view);
+        return { line: lines.at(-2), x, y, now: view.now };
+    };
+    const before = drawn();
+    plugin.handleTelemetry(timelineFrame({ pending: beats(0.98), frameCount: 152 }));
+    const start = drawn();
+    const keys = Object.keys(start);
+    for (const key of keys) {
+        assert.ok(Math.abs(start[key] - before[key]) < 1e-6, `${key} does not jump when a correction arrives`);
+    }
+    // Hold the audio clock, so only the correction moves the drawing.
+    const audioNow = plugin.audioNow(clock.now);
+    plugin.audioNow = () => audioNow;
+    const states = [start];
+    for (let i = 0; i < 60; i++) {
+        clock.now += 1000 / 60;
+        states.push(drawn());
+    }
+    settleCorrections(plugin);
+    const target = drawn();
+    for (const key of keys) {
+        const gaps = states.map(state => Math.abs(state[key] - target[key]));
+        assert.ok(gaps[0] > 0 && gaps.every((gap, i) => i === 0 || gap <= gaps[i - 1] + 1e-9),
+            `${key} approaches the corrected position`);
+        assert.ok(gaps.at(-1) < gaps[0] * 1e-3 + 1e-9, `${key} reaches the corrected position`);
+    }
+});
+
+test('timeline preserves immutable history across missing packets, silence, source changes and MIDI override', async () => {
+    const { plugin, clock } = await loadPlugin();
+    plugin.setParameters({ sp: 4, ve: true });
+    const history = [[0.5, 1, 7], [1, 2, 7]];
+    plugin.handleTelemetry(timelineFrame({ pending: [[0.5, 1], [1, 2], [1.5, 3]] }));
+    plugin.handleTelemetry(buildFrame({ frameCount: 151 }));
+    same(paintedBeats(plugin), [0.5, 1, 1.5]);
+    plugin.handleTelemetry(timelineFrame({ frameCount: 201, epoch: 8, history }));
+    same(paintedBeats(plugin), [0.5, 1]);
+    plugin.handleTelemetry(timelineFrame({ frameCount: 302, epoch: 8, history, pending: [[2.5, 1], [3, 2]] }));
+    same(paintedBeats(plugin), [0.5, 1, 2.5, 3]);
+    assert.equal(plugin.timelineBeats[2].breakBefore, true);
+    plugin.handleMidiSnapshot(midiSnapshot({}, 2));
+    assert.equal(drawOnce(plugin, 900, 600).views[0].startTime, undefined);
+    plugin.handleMidiSnapshot(null);
+    same(paintedBeats(plugin), [0.5, 1, 2.5, 3]);
+    plugin.handleTelemetry(timelineFrame({ frameCount: 50, generation: 2, pending: [[0.25, 1]] }));
+    same(paintedBeats(plugin), [0.5, 1, 3.27]);
+    plugin.handleTelemetry(timelineFrame({ frameCount: 304, generation: 1 }));
+    same(paintedBeats(plugin), [0.5, 1, 3.27]);
+    clock.now += 60000;
+    same(paintedBeats(plugin), []);
+    plugin.handleTelemetry(timelineFrame({ frameCount: 51, generation: 2, pending: [[0.25, 1]] }));
+    same(paintedBeats(plugin), []);
+    plugin.handleTelemetry({ ...timelineFrame({ generation: 1, pending: [[0.25, 1]] }), source: {} });
+    same(paintedBeats(plugin), [0.25]);
+    plugin.beginTelemetryEpoch();
+    assert.equal(plugin.timelineBeats, null);
+});
+
+test('the first timeline replaces legacy timing of hits received during an extension backlog', async () => {
+    const { plugin } = await loadPlugin();
+    // The legacy display was offset in beat units before a complete timeline arrived.
+    plugin.displayTimelineOffset = 2;
+    const events = [{ band: 0, frame: 25, x: .25 }, { band: 1, frame: 101, x: 1.25 }];
+    plugin.handleTelemetry(buildFrame({ frameCount: 150, anchorIndex: 3, events }));
+    assert.equal(plugin.timelineBeats, null);
+    same(Array.from(plugin.eventTimed.subarray(0, 2)), [1, 1]);
+    same(Array.from(plugin.eventTimelineOffset.subarray(0, 2)), [2, 2]);
+    plugin.handleTelemetry(timelineFrame({ frameCount: 200, history: [[.5, 1], [1, 2], [1.5, 3]], events }));
+    assert.equal(plugin.eventSerial, 2, 'the repeated onset preserves its identity');
+    same(Array.from(plugin.eventTimelineOffset.subarray(0, 2)), [0, 0]);
+    same(Array.from(plugin.eventLocated.subarray(0, 2)), [0, 1]);
+    same(Array.from(plugin.eventTimed.subarray(0, 2)), [0, 1]);
+    assert.equal(plugin.eventEpoch[1], 7);
+    assert.equal(plugin.eventSlot[1], 0);
+    assert.ok(Math.abs(plugin.eventDeviation[1] - 10) < 1e-6);
+    const point = plugin._eventPoint(1, drawOnce(plugin, 900, 600).views[0]);
+    const view = plugin._readoutFrame.views[0];
+    assert.ok(Math.abs(view.startTime + point.x / view.width * (view.endTime - view.startTime) - 1.01) < 1e-8);
+});
+
+test('an invalid optional timeline cannot suppress the original v5 events', async () => {
+    const { plugin } = await loadPlugin();
+    const events = [{ frame: 140, x: 3, band: 0, shown: true }];
+    const overflow = timelineFrame({ events });
+    overflow.payload.setUint32(1992 + 20, 13, true);
+    for (const frame of [overflow, timelineFrame({ events, pending: [[0.2, 1], [0.1, 2]] }),
+        timelineFrame({ events, pending: [[0.2, 1], [0.5, 1]] })]) {
+        const snapshot = plugin.parseTelemetryFrame(frame);
+        assert.equal(snapshot.timeline, null);
+        assert.equal(snapshot.shownBeats.length, 1);
+    }
+});
+
+test('the lens uses the same committed timeline as the grid, including when it arrives beside drum hits', async () => {
+    const { plugin } = await loadPlugin();
+    const beats = Array.from({ length: 6 }, (_, i) => [0.5 * (i + 1), i + 1]);
+    const events = beats.slice(0, -1).map(([time]) => ({ band: 0, frame: time * 100 + 1, x: 0.25 }));
+    plugin.handleTelemetry(timelineFrame({ frameCount: 310, events, pending: beats }));
+    assert.equal(plugin.lensSummary(), null);
+    plugin.handleTelemetry(timelineFrame({ frameCount: 500, history: beats }));
+    const [row] = plugin.lensSummary().rows;
+    assert.equal(row.slot, 0, 'onsets near the beat use the timeline, not the older 16th-note slot');
+    assert.equal(row.count, 5);
+    plugin.setParameters({ dm: 'drums' });
+    const drum = timelineFrame({ frameCount: 510, automaticAnchor: false, total: 6, pending: [[5, 7]] });
+    const p = drum.payload;
+    // The drum event leaves the band array as the emptier one.
+    new Uint8Array(p.buffer).copyWithin(1296, 1976);
+    new Uint8Array(p.buffer).fill(0, 1976);
+    p.setUint32(1496, 1, true);
+    p.setUint32(1500, 1, true);
+    p.setUint8(1512 + 29, 1);
+    plugin.handleTelemetry(drum);
+    assert.equal(plugin.eventSerial, 1);
+    assert.equal(plugin.timelineBeats.at(-1).time, 5);
+});
+
+test('the first new beat survives an overlapping end forecast, and a range reset excludes old commits', async () => {
+    const { plugin } = await loadPlugin();
+    plugin.handleTelemetry(timelineFrame({ frameCount: 150, history: [[1.54, 1]], end: true }));
+    plugin.handleTelemetry(timelineFrame({ generation: 2, frameCount: 50, history: [[0.01, 1]] }));
+    const beats = plugin.timelineBeats;
+    assert.equal(beats.length, 2);
+    assert.equal(beats[0].time, 1.54);
+    assert.ok(beats[1].time > beats[0].time && beats[1].breakBefore);
+    plugin.setParameters({ mn: 60 });
+    for (const frameCount of [51, 52]) {
+        plugin.handleTelemetry(timelineFrame({ generation: 2, frameCount, epoch: 8,
+            history: [[0.01, 1, 7]], pending: [[0.5, 1]] }));
+        same(paintedBeats(plugin), [0.5]);
+    }
+});
 
 test('parseTelemetryFrame accepts the contract layout and rejects malformed frames once', async () => {
     const { plugin, warnings } = await loadPlugin();
@@ -992,6 +1215,23 @@ test('High is on top in lanes, echo rows, lens and readout', async () => {
     assert.equal(plugin._readRhythm(point.x, point.y).rows[0].label, 'High');
     const lens = plugin._readRhythm(frame.lens.left + 1, frame.lens.top + frame.lens.height / 2);
     same(lens.rows.map(row => row.label), ['High', 'Mid', 'Low']);
+});
+
+test('a received beat lights on the nearest draw without moving its timestamp or exceeding its strength', async () => {
+    const { plugin, clock } = await loadPlugin();
+    const beat = { shown: true, band: 0, x: 1, frame: 54, strength: .75 };
+    plugin.handleTelemetry(buildFrame({ frameCount: 50, events: [beat] }));
+    clock.now += 16;
+    drawOnce(plugin, 900, 600);
+    assert.equal(plugin.ledBeat, null, 'the beat is still more than one draw away');
+    clock.now += 16;
+    drawOnce(plugin, 900, 600);
+    assert.equal(plugin.ledBeat, .54);
+    assert.equal(plugin.ledLevel, .75, 'the early frame starts at full event strength');
+    assert.equal(plugin.pendingBeats.length, 0);
+    clock.now += 16;
+    drawOnce(plugin, 900, 600);
+    assert.ok(Math.abs(plugin.ledLevel - .75 * (1 - 8 / 90)) < 1e-6, 'fade uses elapsed audio time');
 });
 
 test('shown beats flash once at their time, retain pending events when the gate closes, and shade by confidence', async () => {

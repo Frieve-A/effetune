@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -500,6 +501,27 @@ void testPartialCancellation() {
   }
 }
 
+void testShortOpeningNote() {
+  // The tuning estimate must be ready while a short opening note is still sounding.
+  constexpr auto rate = 96000u;
+  for (const auto &[frequency, length] :
+       {std::pair{kTriad[1] * 0.5, rate * 3u / 10u}, std::pair{kTriad[1], rate / 4u}}) {
+    Host host(rate);
+    host.tuning(0, 0);
+    const auto delay = host.latency();
+    Channel input(length + delay);
+    for (auto i = 0u; i < length; ++i) {
+      const auto fade = std::min(1.0, (length - i) / (0.005 * rate));
+      input[i] = static_cast<float>(0.16 * fade * std::sin(2.0 * kPi * frequency * i / rate));
+    }
+    const auto output = host.render({input})[0];
+    float peak = 0.0f;
+    for (auto i = 0u; i < length; ++i)
+      peak = std::max(peak, std::abs(output[delay + i] - input[i]));
+    check(peak > 0.0002f, "short opening thirds receive a correction before note-off");
+  }
+}
+
 void testStreamingAndCorrection() {
   const auto input = triad(48000u);
   Host full(48000u);
@@ -706,6 +728,7 @@ int main() {
   testRepeatReattackCapacity();
   testLatencyAndBypass();
   testPartialCancellation();
+  testShortOpeningNote();
   testStreamingAndCorrection();
   testAutomaticTuning();
   testOverlappingNotesDoNotChirp();

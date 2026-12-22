@@ -5,6 +5,9 @@
   "fields": [
     { "name": "inputMode", "key": "im", "kind": "enum", "values": ["Auto", "Major", "Minor"], "step": 1, "default": "Auto", "automation": true },
     { "name": "key", "key": "ky", "kind": "enum", "values": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], "step": 1, "default": "C", "automation": true },
-    { "name": "minorScale", "key": "ms", "kind": "enum", "values": ["Natural", "Harmonic", "Melodic"], "step": 1, "default": "Natural", "automation": true }
+    { "name": "minorScale", "key": "ms", "kind": "enum", "values": ["Natural", "Harmonic", "Melodic"], "step": 1, "default": "Natural", "automation": true },
+    { "name": "conversion", "key": "cv", "kind": "enum", "values": ["Swap", "Scales"], "step": 1, "default": "Swap", "automation": true },
+    { "name": "fromScale", "key": "fs", "kind": "int", "min": 0, "max": 47, "step": 1, "default": 0, "automation": true },
+    { "name": "toScale", "key": "ts", "kind": "int", "min": 0, "max": 47, "step": 1, "default": 14, "automation": true }
   ]
 }

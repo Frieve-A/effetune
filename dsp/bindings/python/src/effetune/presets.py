@@ -815,7 +815,7 @@ def import_legacy_preset(source: Any) -> tuple[dict[str, Any], LegacyImportRepor
         channel = _legacy_channel(node.get(channel_key))
         # The app bypasses these effects on explicit All and individual channels.
         if (
-            effect_type in {"JustIntonation", "ModeSwap"}
+            effect_type in {"JustIntonation", "ModeSwap", "PitchCorrection", "HarmonicEQ", "F0Saturation"}
             and channel != "stereo"
             and channel not in _LEGACY_STEREO_PAIRS_V1
         ):

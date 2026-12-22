@@ -62,7 +62,7 @@ jobs:
         with:
           node-version: 22
       - name: Set up Microsoft Store CLI
-        uses: microsoft/microsoft-store-apppublisher@c24887784bbe66540af0bc4b8f5a808587df15d2 # main
+        uses: microsoft/microsoft-store-apppublisher@0e8bfddbd02f92e490dcefec6466af3439074ae6 # main
         with:
           version: v0.4.4
       - name: Install private credential service dependencies

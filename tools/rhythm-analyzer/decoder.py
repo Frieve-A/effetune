@@ -1,10 +1,15 @@
-"""Production arithmetic for the frozen forward DBN, gate and block Viterbi."""
+"""Legacy comparison for the frozen forward DBN, gate and block Viterbi."""
 import math
+from pathlib import Path
 
 import numpy as np
 from numba import njit
 
 import numeric as N
+
+# The first two binary64 values are the shared confidence gate parameters.
+CALIBRATION = Path(__file__).resolve().parents[2] / "dsp/plugins/analyzer/rhythm_analyzer/beat_calibration.bin"
+INTERCEPT, SLOPE = np.fromfile(CALIBRATION, dtype="<f8", count=2)
 
 
 class Tables:
@@ -188,7 +193,7 @@ class Decoder:
             self.short = (N.DT / .5) * evidence + (1.0 - N.DT / .5) * self.short
             self.long = (N.DT / 2.0) * evidence + (1.0 - N.DT / 2.0) * self.long
             self.shown = self.short > 0.0 or (self.shown and self.long > .02)
-            confidence = 1.0 / (1.0 + N.portable_exp(-(-1.0543807556114948 + 31.820095025649806 * self.short)))
+            confidence = 1.0 / (1.0 + N.portable_exp(-(INTERCEPT + SLOPE * self.short)))
         distance = (1.0 - phase) * period if phase >= .5 else -phase * period
         prediction = self.tick + distance
         if distance <= .025 / N.DT and prediction >= self.last_beat + self.minimum_period:

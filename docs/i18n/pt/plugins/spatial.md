@@ -16,7 +16,7 @@ Uma coleção de plugins que aprimoram como a música soa em seus fones de ouvid
 - [Multiband Balance](#multiband-balance) - Controle de balanço estéreo dependente de frequência de 5 bandas
 - [Phase Select EQ](#phase-select-eq) - Realça ou atenua componentes de frequência conforme a diferença de fase L/R e Balance
 - [Spatial Mapper](#spatial-mapper) - Separa o som Direct, Diffuse e Residual e roteia cada componente entre os canais
-- [Speaker Virtualizer](#speaker-virtualizer) - Simula nos fones de ouvido um par de caixas de som estéreo à sua frente
+- [Speaker Virtualizer](#speaker-virtualizer) - Simula caixas de som estéreo e surround nos fones de ouvido
 - [Stereo Blend](#stereo-blend) - Controla a largura estéreo de estéreo com polaridade lateral invertida, passando por mono, até estéreo expandido
 
 ## Crossfeed Filter
@@ -371,23 +371,60 @@ Uma linha de saída roteada substitui o canal correspondente do bus pelo resulta
 
 ## Speaker Virtualizer
 
-Se a música parece vir de dentro da sua cabeça quando você usa fones de ouvido, experimente o Speaker Virtualizer. Ele usa medições de funções de transferência relacionadas à cabeça (HRTF) para reproduzir como o som de cada caixa frontal chega aos dois ouvidos. Não é preciso fazer medições nem baixar dados adicionais. Se quiser apenas suavizar uma separação excessiva entre os canais, o [Crossfeed Filter](#crossfeed-filter) mistura a cada canal uma cópia do outro com um pequeno atraso e os agudos atenuados.
+O Speaker Virtualizer reproduz nos fones de ouvido o som de caixas distribuídas em um ambiente virtual. Ele usa medições de funções de transferência relacionadas à cabeça (HRTF) para simular a chegada do som de cada caixa aos dois ouvidos. Você pode ouvir música estéreo como se as caixas estivessem à sua frente ou perceber as caixas ao redor e acima de você em fontes multicanal. Não é preciso fazer medições nem baixar dados manualmente.
 
-Escolha uma música com a voz no centro. Comece com **Head** em **KU100**, **Speaker Angle** em 30° e **Room** em 0%. Compare os perfis e escolha aquele que mantém a voz bem à sua frente. Se o som estiver muito seco, experimente **Room** em 10%.
+Na versão web, inclusive quando instalada como PWA, conecte-se à internet ao usar um Layout multicanal pela primeira vez. Os dados necessários são baixados automaticamente e podem ser utilizados offline enquanto estiverem no cache.
+
+### Guia de audição
+
+- **Música estéreo** — Mantenha **Layout** em 2.0. Escolha uma música com a voz no centro. Comece com **Head** em **KU100**, **Speaker Angle** em 30° e **Room** em 0%. Compare os perfis e escolha aquele que mantém a voz bem à sua frente. Se o som estiver muito seco, experimente **Room** em 10%. Para suavizar uma separação estéreo excessiva, experimente também o [Crossfeed Filter](#crossfeed-filter).
+- **Música multicanal** — Para ouvir com fones um arquivo 5.1 compatível (WAV, FLAC ou DSD), selecione 6 em **Canais de Saída**, na **Configuração de Áudio**. Adicione o Speaker Virtualizer perto do fim da cadeia de efeitos e selecione 5.1 em **Layout**. Se a ordem dos canais da fonte for diferente, coloque o [Matrix](basics.md#matrix) antes para reorganizá-los.
+- **Música estéreo convertida em surround** — Selecione 6 ou 12 em **Canais de Saída**, adicione o [Spatial Mapper](#spatial-mapper) com o preset **5.1 Upmix** ou **7.1.4 Upmix** e, em seguida, o Speaker Virtualizer com o Layout correspondente.
+
+O player aceita arquivos de até seis canais. Use Spatial Mapper ou Matrix para criar e rotear canais em disposições maiores. Você também pode adicionar o Speaker Virtualizer perto do fim de uma cadeia de efeitos para caixas multicanal e ouvi-la com fones.
+
+Você pode processar até 16 canais mesmo com fones estéreo comuns. Nas disposições multicanal, o som das caixas virtuais sai pelos canais 1 e 2, os demais canais da disposição ficam em silêncio e os canais fora dela passam sem alterações. Ao exportar arquivos, o número de canais de processamento é mantido e o sinal para fones fica nos canais 1 e 2.
 
 ### Parâmetros
 
+- **Layout** — Seleciona a disposição das caixas virtuais, de 2.0 a 9.1.6. Escolha de acordo com a disposição dos canais de entrada. 2.0 usa um par estéreo.
+- **Speaker Angle** — Ajusta o ângulo de cada caixa frontal em relação à direção frontal, de 20° a 60° em passos de 10°. Quanto maior o ângulo, mais afastadas ficam as caixas.
+- **Surround Angle** — Define o ângulo das caixas surround laterais em relação à frente (90°, 100°, 110° ou 120°). Aumente-o para deslocá-las para trás. Comece com 110° para disposições 5.1 e 90° para disposições 7.1 e 9.1.
+- **Rear Angle** — Define o ângulo das caixas traseiras em relação à frente (120°, 135° ou 150°). Um ângulo maior aproxima uma caixa da outra atrás de você. Comece com 135°.
+- **Height Angle** — Define a elevação das caixas superiores em relação ao plano horizontal (30°, 45° ou 60°). Um ângulo maior aproxima as caixas do teto. Comece com 45°.
+- **LFE Gain** — Ajusta o nível do canal de efeitos de baixa frequência (LFE) entre -24 e +24 dB. O LFE é somado igualmente aos dois ouvidos, sem influência de Strength, Tone Correction e Room. Comece com 0 dB e aumente o valor se a fonte exigir, por exemplo em uma gravação destinada à reprodução do LFE a +10 dB.
 - **Head** — Seleciona medições de uma cabeça artificial (KU100 ou KEMAR) ou de uma pessoa (Subject 1 a 18). O perfil altera o timbre e a direção percebida do som.
-- **Speaker Angle** — Define o ângulo de cada caixa em relação à direção frontal, de 20° a 60° em passos de 10°. Quanto maior o ângulo, mais afastadas ficam as caixas.
 - **Head Size** — Ajusta a diferença de tempo entre a chegada do som a cada ouvido. Em 100%, mantém a diferença medida. Ao aumentá-la, o som pode parecer vir mais das laterais.
 - **Tone Correction** — Em 0%, não há correção de timbre. À medida que o valor se aproxima de 100%, a correção suaviza os picos e vales largos da resposta em frequência dos sons centralizados.
 - **Room** — Acrescenta reflexões iniciais e reverberação. Em 0%, você ouve apenas o som direto.
 - **Room Decay** — Define em milissegundos o tempo de decaimento da reverberação. Valores maiores prolongam a reverberação. Disponível quando Room está acima de 0%.
-- **Strength** — Controla a mistura entre o sinal estéreo original (0%) e o som das caixas virtuais (100%).
-- **Output Gain** — Comece com 0 dB. O volume é ajustado automaticamente para ficar próximo ao que você ouve com o efeito desligado, mas ainda pode haver diferenças dependendo da música. Se o som saturar, reduza o valor.
+- **Strength** — Controla a mistura entre o sinal normal para fones (0%) e o som das caixas virtuais (100%). Com entrada multicanal, em 0% todos os canais da disposição selecionada são combinados em estéreo.
+- **Output Gain** — Comece com 0 dB. Reduza o valor se o som saturar ou ficar alto demais.
 - **Latency** — Valores menores reduzem o atraso do processamento. Se o som falhar, experimente aumentar o valor. Mesmo em 0 amostras, o filtro acrescenta um atraso fixo.
 
-Depois de mudar as configurações, aguarde até que as caixas virtuais estejam prontas. O atraso exibido em amostras e milissegundos inclui o atraso fixo do filtro. Se o efeito for ignorado, confira se você usa um par estéreo a 44,1, 48, 88,2, 96, 176,4 ou 192 kHz.
+Os controles das caixas ausentes na disposição selecionada ficam desativados.
+
+### Disposições multicanal
+
+Selecione em **Canais de Saída** pelo menos o número de canais indicado na tabela. Para 2.0, você pode escolher qualquer par estéreo pelo roteamento de canais. As outras disposições começam pelo canal 1.
+
+| Layout | Canais necessários | Ordem dos canais |
+| --- | ---: | --- |
+| 2.0 | 2 | L, R |
+| 5.1 | 6 | L, R, C, LFE, Ls, Rs |
+| 5.1.2 | 8 | L, R, C, LFE, Ls, Rs, Ltm, Rtm |
+| 5.1.4 | 10 | L, R, C, LFE, Ls, Rs, Ltf, Rtf, Ltb, Rtb |
+| 7.1 | 8 | L, R, C, LFE, Ls, Rs, Lb, Rb |
+| 7.1.2 | 10 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltm, Rtm |
+| 7.1.4 | 12 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltf, Rtf, Ltb, Rtb |
+| 7.1.6 | 14 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltf, Rtf, Ltm, Rtm, Ltb, Rtb |
+| 9.1.2 | 12 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltm, Rtm |
+| 9.1.4 | 14 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltf, Rtf, Ltb, Rtb |
+| 9.1.6 | 16 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltf, Rtf, Ltm, Rtm, Ltb, Rtb |
+
+L/R = frontal esquerda/direita, C = central, LFE = efeitos de baixa frequência, Ls/Rs = surround esquerda/direita, Lb/Rb = traseira esquerda/direita, Lw/Rw = lateral frontal ampla esquerda/direita, Ltf/Rtf = superior frontal esquerda/direita, Ltm/Rtm = superior central esquerda/direita, Ltb/Rtb = superior traseira esquerda/direita.
+
+Depois de mudar as configurações, aguarde até que as caixas virtuais estejam prontas. O atraso exibido em amostras e milissegundos inclui o atraso fixo do filtro. Se o efeito for ignorado, confira se **Canais de Saída** é suficiente para o Layout e se a taxa de amostragem é 44,1, 48, 88,2, 96, 176,4 ou 192 kHz. A extensão do navegador aceita somente a disposição 2.0.
 
 Medições do banco de dados [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 

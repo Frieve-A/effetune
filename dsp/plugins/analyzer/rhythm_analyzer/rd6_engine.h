@@ -4,6 +4,7 @@
 #include "tc_frontend.h"
 #include <array>
 #include <cstdint>
+#include <memory>
 
 namespace effetune::plugins::analyzer::rhythm_a3 {
 struct BeatEvent {
@@ -25,12 +26,23 @@ public:
     std::uint32_t count = 0u;
     double period = 0.0;
   };
+  struct TimelineBeat {
+    double time = 0., period = 0.;
+    std::uint32_t epoch = 0, id = 0;
+  };
+  struct Timeline {
+    std::array<TimelineBeat, BeatTimeline::kCapacity> beats{};
+    std::uint32_t count = 0, epoch = 0;
+    double received = 0.;
+  };
   struct Sink {
     void *context = nullptr;
     void (*forward)(void *, const BeatEvent &) = nullptr;
     void (*analysis)(void *, const BeatEvent &) = nullptr;
     void (*tick)(void *, std::uint64_t, const float *, const float *, const Rd6Decoder &) = nullptr;
     void (*silence)(void *) = nullptr;
+    // Independent timeline commits, in order. A single hop or flush can deliver many.
+    void (*committed)(void *, const TimelineBeat &, double received) = nullptr;
   } sink;
   void prepare(std::uint32_t analysisRate, double hostRate) noexcept {
     decimator_.prepare(analysisRate);
@@ -50,6 +62,7 @@ public:
     fill_ = quiet_ = 0u;
     silent_ = cold_ = false;
     allZero_ = true;
+    availability_ = received_ = 0.;
     advanceEpoch();
   }
   void setRange(double minimum, double maximum) noexcept {
@@ -112,7 +125,12 @@ public:
   }
   void finishTick(const float *features) noexcept {
     network_.push(features, outputs_.data());
-    decoder_.push(outputs_[0], outputs_.data() + 2u, silent_);
+    const auto flux = TcFrontEnd::bandFlux(features);
+    const auto observation =
+        decoder_.push(outputs_[0], outputs_.data() + 2u, silent_, flux.data(), outputs_[1]);
+    timeline_.update(observation, silent_);
+    publishTimeline(quiet_ == 94u ? BeatTimeline::Boundary::Silence
+                                  : BeatTimeline::Boundary::Running);
     if (sink.tick != nullptr)
       sink.tick(sink.context, ticks_, features, outputs_.data(), decoder_);
     if (quiet_ == 94u) {
@@ -126,13 +144,27 @@ public:
     ++ticks_;
   }
   void flush() noexcept {
-    if (!cold_)
+    if (!cold_) {
       decoder_.flush();
+      publishTimeline(BeatTimeline::Boundary::End);
+    }
+  }
+  // Complete replacement of the mutable tail. Update surviving (epoch, id)
+  // coordinates and withdraw missing entries unless they were committed.
+  // The order is temporal. Insertions can have newer IDs than their successors.
+  Timeline timeline() const noexcept {
+    Timeline result;
+    result.received = received_;
+    result.epoch = eventEpoch_;
+    for (const auto &beat : timeline_.latest())
+      result.beats[result.count++] = timelineBeat(beat);
+    return result;
   }
   bool silent() const noexcept { return silent_ || cold_; }
   bool cold() const noexcept { return cold_; }
+  const float *completedOutput() const noexcept { return silent() ? nullptr : outputs_.data(); }
   bool shown() const noexcept { return !silent() && decoder_.shown(); }
-  double confidence() const noexcept { return silent() ? 0.0 : decoder_.confidence(); }
+  double confidence() const noexcept { return silent() ? 0.0 : decoder_.displayStrength(); }
   double latency() const noexcept { return kBeatLatency + delay_; }
   std::uint64_t ticks() const noexcept { return ticks_; }
   double committedTime() const noexcept {
@@ -181,7 +213,19 @@ public:
 
 private:
   static constexpr std::uint32_t kHistory = 32u;
+  TimelineBeat timelineBeat(const BeatTimeline::Beat &beat) const noexcept {
+    return {kBeatT0 + (double(base_) + beat.at) * kBeatDt, beat.period * kBeatDt, eventEpoch_,
+            beat.id};
+  }
+  void publishTimeline(BeatTimeline::Boundary boundary) noexcept {
+    received_ = availability_;
+    timeline_.retire(boundary, [this](const BeatTimeline::Beat &beat) {
+      if (sink.committed)
+        sink.committed(sink.context, timelineBeat(beat), received_);
+    });
+  }
   void advanceEpoch() noexcept {
+    std::construct_at(&timeline_);
     ++eventEpoch_;
     ++analysisEpoch_;
     eventIndex_ = analysisIndex_ = 0;
@@ -201,7 +245,7 @@ private:
   }
   static void forwardEvent(void *self, const Rd6Event &event) noexcept {
     auto &engine = *static_cast<Rd6Engine *>(self);
-    // Move phase-zero predictions toward the center of the beat region at a fixed offset.
+    // The decoder reports announcements relative to the center of the beat region.
     constexpr double forwardOrigin = kBeatT0 + 1.25 * kBeatDt;
     auto value = engine.convert(event, forwardOrigin);
     value.epoch = engine.eventEpoch_;
@@ -212,6 +256,7 @@ private:
   static void analysisEvent(void *self, const Rd6Event &event) noexcept {
     auto &engine = *static_cast<Rd6Engine *>(self);
     auto value = engine.convert(event);
+    value.confidence = static_cast<float>(engine.decoder_.displayStrength());
     value.period = 0.0;
     if (engine.historyCount_ != 0u) {
       const double interval = value.time - engine.anchor_.time, previous = engine.anchor_.period;
@@ -238,6 +283,8 @@ private:
   TcFrontEnd frontend_;
   TcTcn network_;
   Rd6Decoder decoder_;
+  BeatTimeline timeline_;
+  double received_ = 0.;
   std::array<float, 63> outputs_{};
   std::array<AnalysisAnchor, kHistory> history_{};
   AnalysisAnchor anchor_;

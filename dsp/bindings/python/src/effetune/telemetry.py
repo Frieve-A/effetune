@@ -324,6 +324,22 @@ class TonalBalanceEQTelemetryFrame(TelemetryFrame):
     response_db: tuple[float, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class TuningMeterTelemetryFrame(TelemetryFrame):
+    """Tuning of a mix; ``distribution`` covers 100 cents above the A4 = 440 Hz semitone grid."""
+
+    sample_rate: float
+    time_seconds: float
+    hop_seconds: float
+    frame_index: int
+    generation: int
+    a4_hz: float
+    cents: float
+    confidence: float
+    valid: bool
+    distribution: tuple[float, ...]
+
+
 _ANALYZER_FRAMES = {
     "AnalogMeter": (27, (1,)),
     "ChromaSpiral": (4, (2,)),
@@ -336,6 +352,7 @@ _ANALYZER_FRAMES = {
     "Spectrogram": (5, (1, 2)),
     "StereoMeter": (6, (2,)),
     "TonalBalanceEQ": (29, (1,)),
+    "TuningMeter": (39, (1,)),
 }
 
 _MULTIRES_HQ_MIN_FREQUENCY = 20.0
@@ -343,6 +360,7 @@ _MULTIRES_HQ_MAX_FREQUENCY = 40_000.0
 _MULTIRES_HQ_SPECTRUM_CELLS = 2048
 _MULTIRES_HQ_SPECTROGRAM_CELLS = 256
 _PITCH_METER_MIN_DETECTED_MIDI = 20.5
+_TUNING_METER_BINS = 100
 _PITCH_METER_MAX_DETECTED_MIDI = 108.5
 _ANALOG_METER_LOUDNESS_MODE = 5
 _ANALOG_METER_MODE_COUNT = 7
@@ -851,6 +869,66 @@ def _decode_note_spectrogram(
     )
 
 
+def _decode_tuning_meter(
+    payload: memoryview,
+    node: tuple[str, str | None, int],
+    sequence: int,
+    dropped: int,
+) -> TelemetryFrame | None:
+    if len(payload) != 36 + _TUNING_METER_BINS * 4:
+        return None
+    (
+        sample_rate,
+        time_seconds,
+        hop_seconds,
+        frame_index,
+        generation,
+        a4_hz,
+        cents,
+        confidence,
+        flags,
+        bins,
+    ) = struct.unpack_from("<fffIIfffHH", payload)
+    distribution = struct.unpack_from(f"<{_TUNING_METER_BINS}f", payload, 36)
+    valid = flags == 1
+    if (
+        not math.isfinite(sample_rate)
+        or sample_rate <= 0
+        or not math.isfinite(time_seconds)
+        or time_seconds < 0
+        or not math.isfinite(hop_seconds)
+        or hop_seconds <= 0
+        or generation == 0
+        or flags > 1
+        or bins != _TUNING_METER_BINS
+        or not all(0 <= level <= 1 for level in distribution)
+        or (
+            valid
+            and (
+                not math.isfinite(a4_hz)
+                or a4_hz <= 0
+                or not -50 <= cents <= 50
+                or not 0 <= confidence <= 1
+            )
+        )
+        or (not valid and (a4_hz != 0 or cents != 0 or confidence != 0))
+    ):
+        return None
+    return TuningMeterTelemetryFrame(
+        **_common("tuning", node, sequence, dropped),
+        sample_rate=sample_rate,
+        time_seconds=time_seconds,
+        hop_seconds=hop_seconds,
+        frame_index=frame_index,
+        generation=generation,
+        a4_hz=a4_hz,
+        cents=cents,
+        confidence=confidence,
+        valid=valid,
+        distribution=distribution,
+    )
+
+
 def _decode_pitch_meter(
     payload: memoryview,
     node: tuple[str, str | None, int],
@@ -1305,6 +1383,7 @@ _DECODERS = {
     29: _decode_tonal_balance,
     31: _decode_note_timbre,
     32: _decode_note_chord_key,
+    39: _decode_tuning_meter,
 }
 
 
@@ -1374,4 +1453,5 @@ __all__ = [
     "StereoTelemetryFrame",
     "TelemetryFrame",
     "TonalBalanceEQTelemetryFrame",
+    "TuningMeterTelemetryFrame",
 ]

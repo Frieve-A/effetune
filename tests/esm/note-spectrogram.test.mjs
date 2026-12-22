@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { TelemetryHub, TELEMETRY_HEADER_BYTES } from '../../js/audio/telemetry-hub.js';
 import { audibleFrameTime, audibleContextTime } from '../../js/audio/visual-sync.js';
 import { DSP_PARAM_PACKERS } from '../../js/audio/dsp-params.generated.js';
+import { LiveStaffDisplay } from '../../js/visualizer/visualizer-live-staff.js';
+import { GuitarFretboardDisplay } from '../../js/visualizer/visualizer-guitar.js';
+import { createItem } from '../../js/visualizer/visualizer-model.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const pluginPath = path.join('plugins', 'analyzer', 'note_spectrogram.js');
@@ -442,6 +445,21 @@ test('Note Spectrogram restores display preferences and defaults to a horizontal
     assert.equal(plugin.ts, 2);
     assert.equal(plugin.mn, 28);
     assert.equal(plugin.mx, 91);
+});
+
+test('pitch analysis follows display resolution without replacing history or storing internal flags', async () => {
+    const plugin = await loadPlugin();
+    const packer = DSP_PARAM_PACKERS.get('NoteSpectrogramPlugin');
+    const flags = () => Array.from(packer.pack(plugin.getWorkletPluginData().parameters).slice(4));
+    assert.deepEqual(flags(), [1, 0]);
+    plugin.handleTelemetry(createTelemetryFrame({ levels: [1] }));
+    plugin.setParameters({ pr: 'High' });
+    assert.deepEqual(flags(), [1, 1]);
+    assert.equal(plugin.history[0], 1);
+    assert.equal(plugin.getParameters().pd, undefined);
+    assert.equal(plugin.getParameters().hp, undefined);
+    plugin.setParameters({ enabled: false });
+    assert.deepEqual(flags(), [0, 0]);
 });
 
 test('onset, instrument and highlight settings derive DSP enablement while presets store only display choices', async () => {
@@ -1725,7 +1743,7 @@ test('Note Spectrogram subscribes once and releases its telemetry callback', asy
     plugin._setupMessageHandler();
     plugin.getParameters();
 
-    assert.equal(subscriptions.length, 3);
+    assert.deepEqual(subscriptions.map(entry => entry.frameType), [24, 31, 32, 38]);
     assert.deepEqual(
         { tapId: subscriptions[0].tapId, frameType: subscriptions[0].frameType },
         { tapId: 31, frameType: 24 }
@@ -1736,7 +1754,7 @@ test('Note Spectrogram subscribes once and releases its telemetry callback', asy
 
     plugin.cleanup();
     assert.equal(plugin.volumeLevelHistory, null);
-    assert.equal(unsubscribeCount, 3);
+    assert.equal(unsubscribeCount, 4);
     assert.equal(plugin.cleanedUp, true);
 });
 
@@ -1766,7 +1784,7 @@ test('a replacement AudioWorklet starts a fresh telemetry epoch without resubscr
     audioContext.currentTime = 10;
     plugin._nextMessageHandlerWorkletNode = replacementWorkletNode;
     plugin._setupMessageHandler();
-    assert.equal(subscriptions.length, 3);
+    assert.equal(subscriptions.length, 4);
     assert.equal(plugin.activeGeneration, null);
     assert.equal(plugin.lastFrameIndex, null);
     assert.equal(plugin.writeColumn, 0);
@@ -1822,6 +1840,65 @@ test('F0 Presence distinguishes normal frame width from missing hops', async () 
     assert.equal(dropped.volumeLevelHistory.some(Number.isFinite), false);
 });
 
+test('one-hop evidence selectively revises the same pending roll, staff and guitar row', async t => {
+    const roll = await loadPlugin();
+    const control = await loadPlugin();
+    const previous = globalThis.window;
+    t.after(() => { globalThis.window = previous; });
+    globalThis.window = { NoteSpectrogramPlugin: roll.constructor };
+    const staff = new LiveStaffDisplay();
+    const guitar = new GuitarFretboardDisplay();
+    for (const [display, type] of [[staff, 'live-staff'], [guitar, 'guitar']]) {
+        display.initializeDisplayState();
+        display.setParameters({ ...createItem(type).params, th: 0.5 });
+    }
+    const source = {};
+    const send = frame => {
+        for (const display of [roll, staff, guitar]) display.handleTelemetry({ source, ...frame });
+        if (frame.frameType === 24) control.handleTelemetry({ source, ...frame });
+    };
+    const bin = midi => (midi - 21) * fineDivisions + fineCenter;
+    const levels = { [bin(60)]: 0.5, [bin(64)]: 0.9 };
+    send(createTelemetryFrame({ levels, pitchCents: { 39: 14 }, hopSeconds: 0.02 }));
+    send(createTelemetryFrame({ frameIndex: 1, hopSeconds: 0.02 }));
+    const payload = new DataView(new ArrayBuffer(12 + noteCount * 2));
+    const correction = { frameType: 38, formatVersion: 1, payload };
+    const score = (midi, value) => {
+        payload.setUint8(12 + (midi - 21) * 2, fineCenter);
+        payload.setUint8(13 + (midi - 21) * 2, value);
+    };
+    payload.setUint32(4, 1, true);
+    score(60, 51); score(64, 52); score(67, 179); score(71, 180);
+    send(correction); // Wrong generation
+    payload.setUint32(0, 1, true);
+    send({ ...correction, source: {} });
+    send({ ...correction, formatVersion: 2 });
+    payload.setUint32(8, 1, true);
+    send(correction);
+    payload.setUint32(8, 0, true);
+    assert.equal(roll.history[bin(60)], 0.5);
+    assert.deepEqual([...staff.pending[0].peaks.keys()], [60, 64]);
+    const writeColumn = roll.writeColumn;
+    send(correction);
+    assert.equal(roll.writeColumn, writeColumn);
+    assert.equal(roll.history[bin(60)], 51 / 256);
+    assert.equal(roll.history[bin(64)], Math.fround(0.9));
+    assert.equal(roll.history[bin(67)], 0);
+    assert.equal(roll.history[bin(71)], 180 / 256);
+    assert.equal(roll.pitchCentsHistory[39], 14);
+    assert.deepEqual([...staff.pending[0].peaks.keys()], [64, 71]);
+    assert.deepEqual(guitar.recent[0].peaks.map(peak => peak.pitch), [64, 71]);
+    score(60, 255);
+    send(correction);
+    assert.equal(roll.history[bin(60)], 51 / 256, 'duplicate correction ignored');
+    send(createTelemetryFrame({ frameIndex: 2, hopSeconds: 0.02, revisions: [{ age: 2, levels }] }));
+    send(correction);
+    assert.ok(roll.history.every((value, i) => value === control.history[i]),
+        'regular revisions supersede early corrections');
+    assert.deepEqual([...staff.pending[0].peaks.keys()], [60, 64]);
+    assert.deepEqual(guitar.recent[0].peaks.map(peak => peak.pitch), [64, 60]);
+});
+
 test('40, 80 and 160 ms revisions progressively update the same historical frame', async () => {
     const plugin = await loadPlugin();
     plugin.initializeDisplayCanvas(new FakeElement('canvas'));
@@ -1840,6 +1917,56 @@ test('40, 80 and 160 ms revisions progressively update the same historical frame
             assert.ok(Math.abs(plugin.history[latest * pitchCount] - 0.7) < 1e-6);
         }
     }
+});
+
+test('intermediate roll revisions reduce a flash without moving the pitch or changing volume', async () => {
+    const plugin = await loadPlugin();
+    const note = 67 - 21;
+    const peak = note * fineDivisions + fineCenter;
+    const levels = value => ({ [peak - 1]: value / 2, [peak]: value });
+    const opacity = [];
+    for (let frameIndex = 0; frameIndex <= 8; frameIndex++) {
+        const revisions = frameIndex === 2 ? [{ age: 2, levels: levels(0.7) }]
+            : frameIndex === 4 ? [{ age: 4, levels: levels(0.36) }] : [];
+        const frame = createTelemetryFrame({
+            frameIndex, hopSeconds: 0.02, timeSeconds: 1 + frameIndex * 0.02,
+            levels: levels(frameIndex ? 0.8 : 0.01), pitchCents: { [note]: frameIndex ? 13 : -7 },
+            volumeLevels: { [peak]: frameIndex ? -20 : -37 }, revisions,
+            revisionAge: frameIndex === 8 ? 8 : 0, revisedLevels: levels(0.32)
+        });
+        plugin.handleTelemetry(frame);
+        if (frameIndex === 2) {
+            assert.equal(plugin.parseTelemetryFrame(frame).revisions[0].levels[peak], Math.fround(0.7),
+                'other views still read the original frame');
+        }
+        if (![0, 2, 4, 8].includes(frameIndex)) continue;
+        opacity.push(plugin.history[peak]);
+        assert.equal(plugin.history[peak - 1], plugin.history[peak] / 2);
+        assert.equal(plugin._bestBagPitch(0, 67), peak);
+        assert.equal(plugin.pitchCentsHistory[note], -7);
+        assert.equal(plugin.volumeLevelHistory[peak], -37);
+    }
+    assert.equal(opacity[0], Math.fround(0.01));
+    assert.ok(Math.abs(opacity[1] - 0.5282) < 0.0001);
+    assert.ok(Math.abs(opacity[2] - 0.3769) < 0.0001);
+    assert.equal(opacity[3], Math.fround(0.32));
+});
+
+test('intermediate roll shading respects visibility, detection and missed frames', async () => {
+    const plugin = await loadPlugin();
+    const first = (plugin.mn - 21) * fineDivisions;
+    const last = (plugin.mx - 21) * fineDivisions;
+    const revisions = [{ age: 2, levels: { [first]: 0.51, [first + fineDivisions]: 0.002, [last]: 0.49 } }];
+    plugin.handleTelemetry(createTelemetryFrame({ frameIndex: 0, levels: { [last]: 1 } }));
+    plugin.handleTelemetry(createTelemetryFrame({ frameIndex: 1 }));
+    plugin.handleTelemetry(createTelemetryFrame({ frameIndex: 2, revisions }));
+    assert.equal(plugin.history[first], Math.fround(0.51));
+    assert.equal(plugin.history[first + fineDivisions], Math.fround(0.002));
+    assert.equal(plugin.history[last], Math.fround(0.49));
+
+    const column = plugin.columnFrames.indexOf(2);
+    plugin.handleTelemetry(createTelemetryFrame({ frameIndex: 4, revisions: [{ age: 2, levels: { [first]: 0.7 } }] }));
+    assert.equal(plugin.history[column * pitchCount + first], Math.fround(0.7));
 });
 
 test('one telemetry frame owns and applies all three revision planes', async () => {

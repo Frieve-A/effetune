@@ -11,6 +11,8 @@ const SFZ_SCRIPT_MESSAGE_FRAME = 33;
 const SFZ_KEYSWITCHES_FRAME = 34;
 const NOTE_SPECTROGRAM_REVISION_PLANES = [[2, 5312, 5316], [4, 7076, 7080], [8, 28, 3552]];
 const PITCH_METER_FRAME = 26;
+const TUNING_METER_FRAME = 39;
+const TUNING_METER_BINS = 100;
 const ANALOG_METER_FRAME = 27;
 const RHYTHM_ANALYZER_FRAME = 28;
 const RHYTHM_ANALYZER_PAYLOAD_BYTES = 1344;
@@ -44,7 +46,8 @@ const ANALYZER_FRAMES = Object.freeze({
   StereoMeter: [STEREO_FRAME, [2]],
   SoundFontPlayer: [SFZ_SCRIPT_MESSAGE_FRAME, [1]],
   SFZNotePlayer: [SFZ_SCRIPT_MESSAGE_FRAME, [1]],
-  TonalBalanceEQ: [TONAL_BALANCE_FRAME, [1]]
+  TonalBalanceEQ: [TONAL_BALANCE_FRAME, [1]],
+  TuningMeter: [TUNING_METER_FRAME, [1]]
 });
 
 export const TELEMETRY_RING_BYTES = 512 * 1024;
@@ -539,6 +542,49 @@ function decodePitchMeter(payload, node, sequence, dropped) {
   };
 }
 
+function decodeTuningMeter(payload, node, sequence, dropped) {
+  if (payload.byteLength !== 36 + TUNING_METER_BINS * 4) return null;
+  const sampleRate = payload.getFloat32(0, true);
+  const timeSeconds = payload.getFloat32(4, true);
+  const hopSeconds = payload.getFloat32(8, true);
+  const frameIndex = payload.getUint32(12, true);
+  const generation = payload.getUint32(16, true);
+  const a4Hz = payload.getFloat32(20, true);
+  const cents = payload.getFloat32(24, true);
+  const confidence = payload.getFloat32(28, true);
+  const flags = payload.getUint16(32, true);
+  const valid = flags === 1;
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0 ||
+      !Number.isFinite(timeSeconds) || timeSeconds < 0 ||
+      !Number.isFinite(hopSeconds) || hopSeconds <= 0 || generation === 0 ||
+      flags > 1 || payload.getUint16(34, true) !== TUNING_METER_BINS ||
+      (valid
+        ? !Number.isFinite(a4Hz) || a4Hz <= 0 || !(cents >= -50 && cents <= 50) ||
+          !(confidence >= 0 && confidence <= 1)
+        : a4Hz !== 0 || cents !== 0 || confidence !== 0)) {
+    return null;
+  }
+  const distribution = new Float32Array(TUNING_METER_BINS);
+  for (let bin = 0; bin < TUNING_METER_BINS; bin++) {
+    const level = payload.getFloat32(36 + bin * 4, true);
+    if (!(level >= 0 && level <= 1)) return null;
+    distribution[bin] = level;
+  }
+  return {
+    ...common(node, 'tuning', sequence, dropped),
+    sampleRate,
+    timeSeconds,
+    hopSeconds,
+    frameIndex,
+    generation,
+    a4Hz,
+    cents,
+    confidence,
+    valid,
+    distribution
+  };
+}
+
 function decodeAnalogMeter(payload, node, sequence, dropped) {
   if (payload.byteLength < 12) return null;
   const mode = payload.getUint8(0);
@@ -880,6 +926,8 @@ function decodePayload(frameType, formatVersion, payload, node, sequence, droppe
       return decodeRhythmAnalyzer(payload, node, sequence, dropped, formatVersion);
     case TONAL_BALANCE_FRAME:
       return decodeTonalBalance(payload, node, sequence, dropped);
+    case TUNING_METER_FRAME:
+      return decodeTuningMeter(payload, node, sequence, dropped);
     default:
       return null;
   }

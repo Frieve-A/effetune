@@ -347,7 +347,7 @@ test('synthetic SFZ bank produces detected notes through the offline WASM pipeli
     location: { pathname: '/effetune.html', search: '' }
   } }, async () => {
     const endings = [];
-    for (const hold of [0, 100]) {
+    for (const hold of [0, 40, 100]) {
       const plugin = new SFZNotePlayerPlugin(asset, { ...PARAMETERS, nh: hold });
       const session = await processor.createOfflineDspSession([plugin], SAMPLE_RATE, 2);
       assert.ok(session, warnings.join('; '));
@@ -393,21 +393,22 @@ test('synthetic SFZ bank produces detected notes through the offline WASM pipeli
           }
         }
         assert.ok(outputPower > 1, 'Detected notes must play the imported synthetic sample');
-        // The fixed stem-As1-c production-native reference starts at sample 9576,
-        // including the bank sample's initial zero before its first nonzero output.
-        assert.equal(firstOutputFrame, 9576,
+        // Native Classic playback of this harmonic attack first becomes audible at frame 9186.
+        assert.equal(firstOutputFrame, 9186,
           'The detected attack must use its refined onset time and half-hop playback schedule');
         assert.ok(Math.hypot(sampleSine, sampleCosine) / measuredFrames > 0.005,
           'The output must contain the bank’s 500 Hz sample rather than the input’s 440 Hz pitch');
         endings.push(lastOutputFrame);
       } finally { processor.destroyOfflineDspSession(session); }
     }
-    assert.equal(endings[1] - endings[0], SAMPLE_RATE / 10,
-      'A 100 ms hold must extend the note ending by exactly 100 ms');
+    // The two analysis hops used to confirm this release already bridge 40 ms of the gap.
+    assert.equal(endings[1], endings[0], 'The release confirmation must count toward Note Hold');
+    assert.equal(endings[2] - endings[0], SAMPLE_RATE * 60 / 1000,
+      'A 100 ms hold must add exactly the remaining 60 ms after confirmation');
   });
 });
 
-test('boundary sine notes share Note Spectrogram analysis and select the matching SFZ key', async t => {
+test('boundary notes share Note Spectrogram analysis and select the matching SFZ key', async t => {
   for (const [variant, detection] of [['baseline', 'Classic'], ['simd', 'Classic'],
     ['baseline', 'Event'], ['simd', 'Event']]) {
     await t.test(`${variant} ${detection}`, async () => {
@@ -438,7 +439,7 @@ test('boundary sine notes share Note Spectrogram analysis and select the matchin
         }
         assert.equal(binding.instanceLatency(source), 0,
           'Note Spectrogram must pass audio through without delaying it');
-        const analysisLatency = SAMPLE_RATE * (detection === 'Event' ? .22 : .08);
+        const analysisLatency = SAMPLE_RATE * (detection === 'Event' ? .19 : .08);
         for (const id of [linked, own]) {
           assert.equal(binding.instanceLatency(id), analysisLatency + SAMPLE_RATE * .01,
             'SFZ playback latency must include half a hop beyond the shared analysis latency');
@@ -474,9 +475,13 @@ test('boundary sine notes share Note Spectrogram analysis and select the matchin
           for (let offset = 0; offset < SAMPLE_RATE * .6; offset += BLOCK_SIZE) {
             for (let frame = 0; frame < BLOCK_SIZE; frame++) {
               const elapsed = (offset + frame) / SAMPLE_RATE - .1;
-              // Match the keyboard preview's -12 dB sine and 5 ms attack ramp.
+              // A harmonic note tests the playback key across the full detected range.
               const gain = elapsed <= 0 ? 0 : elapsed < .005 ? elapsed / .005 : 1;
-              const value = .251188643150958 * gain * Math.sin(2 * Math.PI * frequency * elapsed);
+              let value = 0;
+              for (let harmonic = 1; harmonic <= 8; harmonic++) {
+                value += Math.sin(2 * Math.PI * frequency * harmonic * elapsed + .37 * harmonic * harmonic) / harmonic;
+              }
+              value *= .1 * gain;
               combined[frame] = combined[BLOCK_SIZE + frame] = value;
             }
             const input = combined.slice(0, BLOCK_SIZE * 2);
@@ -512,7 +517,7 @@ test('boundary sine notes share Note Spectrogram analysis and select the matchin
               at += (16 + length + 3) & ~3;
             }
           }
-          assert.ok(maxConfidence >= PARAMETERS.th, `MIDI ${midi}: the analysis must detect the sine`);
+          assert.ok(maxConfidence >= PARAMETERS.th, `MIDI ${midi}: the analysis must detect the note`);
           assert.ok(Math.hypot(sampleSine, sampleCosine) / measured > .1,
             `MIDI ${midi}: playback must contain the SFZ's 500 Hz sample`);
         }

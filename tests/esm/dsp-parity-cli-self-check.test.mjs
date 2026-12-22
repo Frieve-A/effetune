@@ -277,7 +277,7 @@ test('release acceptance completion follows the requested backend set', () => {
     },
     stateContracts: contracts
   });
-  const python = backend('python-native', 1071, 2, stateContracts([
+  const python = backend('python-native', 1087, 2, stateContracts([
     'sameSeed', 'differentSeed', 'reset', 'closeIdempotent', 'closedRejects',
     'modulationCrossField', 'frequencyShifterLatency'
   ]));
@@ -286,8 +286,8 @@ test('release acceptance completion follows the requested backend set', () => {
     'statefulStream', 'modulationCrossField', 'frequencyShifterLatency'
   ]);
   const javascript = [
-    backend('javascript-baseline', 1071, 2, javascriptContracts),
-    backend('javascript-simd', 1071, 2, javascriptContracts)
+    backend('javascript-baseline', 1087, 2, javascriptContracts),
+    backend('javascript-simd', 1087, 2, javascriptContracts)
   ];
   const worklets = (prefix, total, expectedValidationRejections) => ({
     status: 'completed',
@@ -297,8 +297,8 @@ test('release acceptance completion follows the requested backend set', () => {
   });
   const full = {
     backends: [python, ...javascript],
-    workletGolden: worklets('chromium-audioworklet', 118, 2),
-    workletNonIdentity: worklets('chromium-audioworklet-nonidentity', 107, 0)
+    workletGolden: worklets('chromium-audioworklet', 122, 2),
+    workletNonIdentity: worklets('chromium-audioworklet-nonidentity', 110, 0)
   };
 
   assert.equal(isAcceptanceComplete(full), true);

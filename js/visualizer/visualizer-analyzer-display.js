@@ -22,7 +22,8 @@ const ANALYZERS = {
     'level-meter': ['LevelMeterPlugin', 'handleDspLevelTelemetry', 'updateMeter'],
     phase: ['PhaseSelectEqPlugin', 'handleDspTelemetry', 'drawVisualizerPhaseMap'],
     'analog-meter': ['AnalogMeterPlugin', 'handleVisualizerTelemetry', 'drawVisualizerMeter'],
-    'rhythm-analyzer': ['RhythmAnalyzerPlugin', 'handleVisualizerTelemetry', 'drawVisualizerRhythm']
+    'rhythm-analyzer': ['RhythmAnalyzerPlugin', 'handleVisualizerTelemetry', 'drawVisualizerRhythm'],
+    'tuning-meter': ['TuningMeterPlugin', 'handleTelemetry', 'drawGraph']
 };
 
 // Input channel numbers behind the two-channel scratch of a source: null, L, R, a pair such as 34, or one channel.
@@ -47,10 +48,20 @@ const DB_POWER = Math.LN10 / 10;
 const SPECTRUM_FLOOR_POWER = 10 ** -14.5;
 const MIDI_CHANNEL_COLORS = Array.from({ length: 16 }, (_, channel) => midiChannelRgb(channel));
 
+// Chord and key captions share a baseline. Reflect their anchors, keeping the
+// glyphs upright without moving them as the ink bounds change between names.
+function orientChordText(context, x, y) {
+    const { a, d } = context.getTransform();
+    context.translate(x, y);
+    context.scale(a < 0 ? -1 : 1, d < 0 ? -1 : 1);
+    context.translate(-x, -y);
+    if (a < 0) context.textAlign = context.textAlign === 'right' ? 'left' : 'right';
+}
+
 // Native traces can use a CanvasGradient directly. Pixel histories and individually
 // colored markers need their signal opacity masked with a spatial palette instead.
 const usesSpatialGradient = item => !NOTE_TEXT_TYPES.includes(item.type) && item.palette.mode === 'gradient' && (item.palette.direction === 'radial' ||
-    (['stereo', 'analog-meter', 'rhythm-analyzer'].includes(item.type) &&
+    item.type === 'stereo' || (['analog-meter', 'rhythm-analyzer'].includes(item.type) &&
         (item.palette.direction === 'linear' || item.palette.angle)) ||
     (item.palette.angle && (['spectrogram', 'notes', 'live-staff', 'guitar', 'phase'].includes(item.type) ||
         (item.type === 'chroma' && item.palette.direction === 'intensity'))));
@@ -208,11 +219,17 @@ class AnalyzerDisplay {
 
     update(item, time, cssWidth) {
         const plugin = this.plugin;
-        if ((this.type === 'level-meter' || this.type === 'analog-meter' || this.type === 'drums' || this.type === 'live-staff' || NOTE_TEXT_TYPES.includes(this.type)) && this.channel !== item.channel) {
-            // The source changes on channel selection; hide the old held peak
-            // until a frame from the newly selected source arrives.
+        if (this.channel !== item.channel) {
+            // The new channel can deliver its first pitch and chord pair before this draw.
+            // Clear only the retired source and leave MIDI performance history intact.
             if (this.type === 'drums') plugin.clearDetections();
-            else plugin.initializeDisplayState();
+            else if (this.type === 'level-meter' || this.type === 'analog-meter') plugin.initializeDisplayState();
+            else if (this.sourceKind !== 'midi' && !this.sources.isCurrentSource?.(item.id, plugin.telemetrySource ?? plugin.source)) {
+                if (this.type === 'notes') plugin.clearHistory();
+                else if (this.type === 'guitar' || this.type === 'live-staff' || NOTE_TEXT_TYPES.includes(this.type)) {
+                    plugin.initializeDisplayState();
+                }
+            }
             this.channel = item.channel;
         }
         plugin.graphCssWidth = cssWidth;
@@ -267,6 +284,7 @@ class AnalyzerDisplay {
             options.showCorrelation = params.showCorrelation;
             options.showBalance = params.showBalance;
         }
+        if (this.type === 'tuning-meter') options.showReadout = params.showReadout;
         if (this.type === 'rhythm-analyzer') {
             options.showBeat = params.showBeat;
             options.showBpm = params.showBpm;
@@ -311,7 +329,7 @@ class AnalyzerDisplay {
         this.colors = mode === 'gradient' ? Array.from({ length: 256 }, (_, index) =>
             paletteColor(item.palette, index / 255, time).match(/[\d.]+/g).map(Number)) : [];
         const scrollingStops = mode === 'gradient' && item.palette.motion.mode === 'scroll' &&
-            (this.type === 'chroma' || this.type === 'stereo') ? scrollingPaletteStops(item.palette, time) : null;
+            this.type === 'chroma' ? scrollingPaletteStops(item.palette, time) : null;
         const paletteRgb = position => mode === 'solid' ? hexRgb(item.palette.color)
             : this.colors[Math.max(0, Math.min(255, Math.round(position * 255)))];
         // The vertical Spectrum layout reflects its native plot axes; reverse the
@@ -322,7 +340,7 @@ class AnalyzerDisplay {
             ? (band, count) => colorCss(notePlugin.noteColor(frequencyMidi(
                 plugin.displayXToFrequency((band + .5) / count))))
             : null;
-        if (this.type === 'oscilloscope') {
+        if (this.type === 'oscilloscope' || this.type === 'tuning-meter') {
             options.traceStyle = context => mode === 'solid'
                 ? item.palette.color : paletteGradient(context, item.palette, plugin.canvas.width, time, false, plugin.canvas.height);
         } else if (this.type === 'level-meter') {
@@ -448,29 +466,9 @@ class AnalyzerDisplay {
         if (this.type === 'drums') options.glowColor = hexRgb(item.palette.color);
         if (this.type === 'stereo') {
             // Keep the original age buckets, fading into the scene beneath the graph.
-            // Gradients depend on palette and graph geometry, never sample count.
-            let centerX, centerY, flipX, flipY;
-            let styles = [];
-            const sampleColor = (color, age) => `rgba(${color.join(',')},${age / 255})`;
-            options.sampleStyle = (context, x, y, age) => {
-                if (x !== centerX || y !== centerY || flipX !== this.flipX || flipY !== this.flipY) {
-                    centerX = x; centerY = y; flipX = this.flipX; flipY = this.flipY; styles = [];
-                }
-                if (!styles[age]) {
-                    if (mode === 'solid' || item.palette.stops.length === 1) {
-                        styles[age] = sampleColor(paletteRgb(0), age);
-                    } else {
-                        const gradient = context.createConicGradient(-Math.PI / 2, x, y);
-                        if (scrollingStops) {
-                            for (const { pos, color } of scrollingStops) gradient.addColorStop(pos, sampleColor(color, age));
-                        } else for (let index = 0; index <= 24; index++) {
-                            gradient.addColorStop(index / 24, sampleColor(paletteRgb(index / 24), age));
-                        }
-                        styles[age] = gradient;
-                    }
-                }
-                return styles[age];
-            };
+            // Gradients recolor the finished signal layer, so samples only carry opacity.
+            const rgb = hexRgb(item.palette.color).join(',');
+            options.sampleStyle = (_context, _x, _y, age) => `rgba(${rgb},${age / 255})`;
         }
         if (this.type === 'spectrogram') {
             options.colorLut = intensityGradient ? Uint8ClampedArray.from(this.colors.flat()) : null;
@@ -508,6 +506,7 @@ class AnalyzerDisplay {
             this.plugin.volumeHistoryDirty = true;
         }
         const options = this.plugin.displayOptions;
+        options.orientChordText = this.flipX || this.flipY ? orientChordText : null;
         const midi = this.sources.getFrame(item.id);
         if (this.type === 'rhythm-analyzer') {
             const clock = midi?.sourceKind === 'midi' && midi.beat ? midi : null;
@@ -557,7 +556,7 @@ class AnalyzerDisplay {
             this.signalLayer.getContext('2d').clearRect(0, 0, this.signalLayer.width, this.signalLayer.height);
             this.signalCanvas = this.signalLayer;
             if (this.type === 'spectrum' || this.type === 'stereo' || this.type === 'chroma' || this.type === 'oscilloscope' || this.type === 'phase' || this.type === 'analog-meter' ||
-                this.type === 'guitar' || this.type === 'live-staff') {
+                this.type === 'guitar' || this.type === 'live-staff' || this.type === 'tuning-meter') {
                 this.underlayLayer ||= document.createElement('canvas');
                 if (this.underlayLayer.width !== this.plugin.canvas.width) this.underlayLayer.width = this.plugin.canvas.width;
                 if (this.underlayLayer.height !== this.plugin.canvas.height) this.underlayLayer.height = this.plugin.canvas.height;

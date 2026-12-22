@@ -33,6 +33,7 @@ analyzer/rhythm_analyzer: Rhythm Analyzer | Analyzer | RhythmAnalyzerPlugin
 analyzer/spectrogram: Spectrogram | Analyzer | SpectrogramPlugin | css
 analyzer/spectrum_analyzer: Spectrum Analyzer | Analyzer | SpectrumAnalyzerPlugin | css
 analyzer/stereo_meter: Stereo Meter | Analyzer | StereoMeterPlugin | css
+analyzer/tuning_meter: Tuning Meter | Analyzer | TuningMeterPlugin
 au/au_plugin: Audio Unit | Audio Unit | AuPlugin
 basics/bass_management: Bass Management | Basics | BassManagementPlugin | css
 basics/channel_divider: Channel Divider | Basics | ChannelDividerPlugin | css
@@ -67,6 +68,7 @@ eq/comb_filter: Comb Filter | EQ | CombFilterPlugin | css
 eq/earphone_cable_sim: Earphone Cable Sim | EQ | EarphoneCableSimPlugin | css
 eq/group_delay_eq: Group Delay EQ | EQ | GroupDelayEqPlugin | css
 eq/group_delay_peq: Group Delay PEQ | EQ | GroupDelayPEQPlugin | css
+eq/harmonic_eq: Harmonic EQ | EQ | HarmonicEQPlugin | css
 eq/headphone_eq: Headphone EQ | EQ | HeadphoneEQPlugin | css
 eq/hi_pass_filter: Hi Pass Filter | EQ | HiPassFilterPlugin | css
 eq/lo_pass_filter: Lo Pass Filter | EQ | LoPassFilterPlugin | css
@@ -103,6 +105,7 @@ modulation/frequency_shifter: Frequency Shifter | Modulation | FrequencyShifterP
 modulation/just_intonation: Just Intonation | Modulation | JustIntonationPlugin
 modulation/mode_swap: Mode Swap | Modulation | ModeSwapPlugin
 modulation/phaser: Phaser | Modulation | PhaserPlugin
+modulation/pitch_correction: Pitch Correction | Modulation | PitchCorrectionPlugin
 modulation/pitch_shifter: Pitch Shifter | Modulation | PitchShifterPlugin
 modulation/pitch_shifter_hq: Pitch Shifter HQ | Modulation | PitchShifterHQPlugin
 modulation/rotary_speaker: Rotary Speaker | Modulation | RotarySpeakerPlugin
@@ -126,6 +129,7 @@ saturation/bandwidth_extender: Bandwidth Extender | Saturation | BandwidthExtend
 saturation/bass_extender: Bass Extender | Saturation | BassExtenderPlugin
 saturation/dynamic_saturation: Dynamic Saturation | Saturation | DynamicSaturationPlugin | css
 saturation/exciter: Exciter | Saturation | ExciterPlugin | css
+saturation/f0_saturation: F0 Saturation | Saturation | F0SaturationPlugin
 saturation/hard_clipping: Hard Clipping | Saturation | HardClippingPlugin | css
 saturation/harmonic_distortion: Harmonic Distortion | Saturation | HarmonicDistortionPlugin | css
 saturation/multiband_saturation: Multiband Saturation | Saturation | MultibandSaturationPlugin | css

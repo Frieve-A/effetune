@@ -230,10 +230,6 @@ export class NativeAudioManager extends AudioManager {
     super._setAudioPreferencesMirror(preferences);
     this.preferences = preferences;
   }
-  _applyEffectiveOutputPreferences(changes) {
-    const current = window.electronIntegration?.audioPreferences || window.audioPreferences || this.preferences;
-    this._setAudioPreferencesMirror({...current,...changes});
-  }
   async openDefaultOutput() {
     if (this.appAudio?.busy && !await this.appAudio.stop('outputChanged')) throw new Error('App Audio release failed');
     const settings = {...this.openSettings,outputDeviceId:'default'};
@@ -400,7 +396,6 @@ export class NativeAudioManager extends AudioManager {
       this.expectRecovery = false;
       this.session = data;
       this.contextManager.outputChannelCount = data.width;
-      this._applyEffectiveOutputPreferences({outputChannels:data.outputChannels});
       if (widthChanged) {
         // Preserve the player's AudioContext, source connections and feed port.
         // The new generation discards any partially collected old-width PCM.

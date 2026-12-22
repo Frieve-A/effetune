@@ -1,3 +1,4 @@
+import { TelemetryFrameType } from '../audio/telemetry-hub.js';
 import { GUITAR_SCALES, guitarAnalysis } from './visualizer-model.js';
 
 // Note Spectrogram telemetry: 88 notes from A0, each in five fine pitch bins.
@@ -15,6 +16,7 @@ const SINGLE_INLAYS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
 const DOUBLE_INLAYS = new Set([12, 24]);
 // Notes fade out when the source stops sending frames, e.g. while processing is suspended.
 const STALE_MS = 500;
+const POSITION_FADE_MS = 120;
 // Shape search: a note left without a string costs more than a wide stretch.
 const DROP_COST = 10;
 // Marks glide toward each detected pitch so 1/60-octave steps read as continuous motion.
@@ -59,10 +61,12 @@ export class GuitarFretboardDisplay {
         this.shapeKey = null;
         this.shape = new Map();
         this.hand = null;
+        this.positionMarks = new Map();
         this.clearChordKey();
     }
 
     setParameters(changed) {
+        if (['pm', 'tn', 'cp', 'fm', 'fx', 'fl'].some(key => key in changed)) this.positionMarks.clear();
         this.params = { ...this.params, ...changed };
         // mn and mx also map the gradient palette over the playable range.
         Object.assign(this, guitarAnalysis(this.params));
@@ -81,10 +85,17 @@ export class GuitarFretboardDisplay {
     }
 
     handleTelemetry(frame) {
+        const Note = window.NoteSpectrogramPlugin;
+        if (frame?.frameType === TelemetryFrameType.TAP_NOTE_REVISION) {
+            if (this.midiSnapshot || this.params.pm === 'chord') return;
+            const record = this.recent.at(-2);
+            const levels = Note?.oneHopLevels(frame, this.telemetrySource, this.activeGeneration, this.lastFrameIndex, record);
+            if (levels) this.applyRevision(record.frameIndex, levels);
+            return;
+        }
         this.midiSnapshot = null;
         this.midiChannels = null;
         this.midiPitchClassChannels = null;
-        const Note = window.NoteSpectrogramPlugin;
         if (frame?.frameType === 32) {
             const snapshot = Note?.prototype.parseChordKeyTelemetryFrame(frame);
             if (!snapshot || snapshot.generation !== this.activeGeneration || frame.source !== this.telemetrySource ||
@@ -102,6 +113,7 @@ export class GuitarFretboardDisplay {
             this.activeGeneration = null;
         }
         if (this.activeGeneration === null || isNewer(snapshot.generation, this.activeGeneration)) {
+            this.positionMarks.clear();
             this.clearChordKey();
             this.activeGeneration = snapshot.generation;
             this.lastFrameIndex = null;
@@ -112,7 +124,8 @@ export class GuitarFretboardDisplay {
         this.lastFrameIndex = snapshot.frameIndex;
         this.peaks = this.detectPeaks(snapshot.levels, snapshot.volumeLevels);
         this.recent = this.recent.filter(record => ((snapshot.frameIndex - record.frameIndex) >>> 0) <= REVISION_AGE);
-        this.recent.push({ frameIndex: snapshot.frameIndex, peaks: this.peaks, volumes: snapshot.volumeLevels });
+        this.recent.push({ frameIndex: snapshot.frameIndex, peaks: this.peaks,
+            levels: snapshot.levels, volumes: snapshot.volumeLevels });
         for (const revision of snapshot.revisions) {
             this.applyRevision((snapshot.frameIndex - revision.age) >>> 0, revision.levels);
         }
@@ -200,7 +213,7 @@ export class GuitarFretboardDisplay {
                 if (!match) addVoice(peak);
                 else if (peak.confidence > match.confidence) match.confidence = peak.confidence;
             }
-            // A sound ruled out by the revision disappears at once unless the latest frame detects it.
+            // A sound ruled out by the revision leaves voice tracking unless the latest frame detects it.
             this.voices = this.voices.filter(voice => voice.confidence > 0 ||
                 !this.dropped.some(pitch => Math.abs(voice.target - pitch) < FOLLOW_SEMITONES));
             this.revisedPeaks = [];
@@ -504,14 +517,19 @@ export class GuitarFretboardDisplay {
             const strongest = notes.slice().sort((a, b) => sounding.get(b) - sounding.get(a));
             this.solveShape(strongest.slice(0, strings).sort((a, b) => a - b), { low, high: fx, offNut });
         }
-        const marks = [];
+        // Refresh active positions below. Only positions missing from the new shape fade out.
+        const marks = this.positionMarks;
+        const releaseTime = chordMode ? Math.min(nowMs, this.chordTime + STALE_MS) : nowMs;
+        for (const mark of marks.values()) mark.releasedAt ??= releaseTime;
         if (chordMode && liveChord) {
             for (const { midi, string, fret } of this.solveChordShape(low, fx)) {
-                marks.push({ midi, u: noteU(fret), v: stringV(string), radius: radiusAt(fret),
-                    alpha: 1, color: options.noteColor(midi, 1, this.midiPitchClassChannels?.get(pitchClass(midi))?.channel) });
+                const channel = this.midiPitchClassChannels?.get(pitchClass(midi))?.channel;
+                marks.set(`${string}/${fret}`, { midi, root, string, fret, stop: fret, scale: 1,
+                    level: 1, color: options.noteColor(midi, 1, channel) });
             }
         }
-        for (const { pitch, level, size, channel } of chordMode ? [] : this.voices) {
+        for (const voice of chordMode ? [] : this.voices) {
+            const { pitch, level, size, channel } = voice;
             const midi = Math.round(pitch);
             const placed = this.shape.get(midi);
             tn.forEach((open, string) => {
@@ -522,19 +540,35 @@ export class GuitarFretboardDisplay {
                 // Fretless marks follow the detected pitch; an open string stays on or past the nut.
                 const stop = pitch - open < cp ? cp : pitch - open;
                 // Size by Volume keeps a third of the dot so the quietest detected note stays visible.
-                marks.push({ midi, u: noteU(fretless ? stop : fret), v: stringV(string),
-                    radius: radiusAt(fret) * (params.vs ? 1 / 3 + 2 / 3 * size : 1),
-                    alpha: inShape ? level : level * 0.3, color: options.noteColor(fretless ? pitch : midi, level, channel) });
+                marks.set(`${string}/${fret}`, { midi, root, string, fret, voice, stop: fretless ? stop : fret,
+                    scale: params.vs ? 1 / 3 + 2 / 3 * size : 1, level: inShape ? level : level * 0.3,
+                    color: options.noteColor(fretless ? pitch : midi, level, channel) });
             });
         }
-        if (!marks.length) return;
+        for (const [key, mark] of marks) {
+            const elapsed = nowMs - (mark.releasedAt ?? nowMs);
+            // A sliding sound moves its mark instead of leaving a trail across frets.
+            const moved = fretless && mark.voice && (Math.round(mark.voice.pitch) !== mark.midi ||
+                (mark.fret === cp && offNut.has(mark.midi)));
+            // A voice that completed a longer Fall Time has already faded out.
+            const faded = mark.voice?.level === 0 && params.cf * 1000 >= POSITION_FADE_MS;
+            if (moved || faded || elapsed < 0 || elapsed >= POSITION_FADE_MS) {
+                marks.delete(key);
+                continue;
+            }
+            mark.alpha = mark.level * (1 - elapsed / POSITION_FADE_MS);
+            mark.u = noteU(mark.stop);
+            mark.v = stringV(mark.string);
+            mark.radius = radiusAt(mark.fret) * mark.scale;
+        }
+        if (!marks.size) return;
         options.drawSignal(context, target => {
-            for (const mark of marks) {
+            for (const mark of marks.values()) {
                 const [red, green, blue] = mark.color;
                 target.fillStyle = target.strokeStyle = `rgba(${red},${green},${blue},${mark.alpha})`;
                 circle(target, mark.u, mark.v, mark.radius);
                 target.fill();
-                if (pitchClass(mark.midi) === root) {
+                if (pitchClass(mark.midi) === mark.root) {
                     target.lineWidth = 2 * dpr;
                     circle(target, mark.u, mark.v, mark.radius * 1.25);
                     target.stroke();
@@ -542,7 +576,7 @@ export class GuitarFretboardDisplay {
             }
         });
         if (lb === 'none') return;
-        for (const mark of marks) {
+        for (const mark of marks.values()) {
             const labelSize = mark.radius * 0.95;
             if (labelSize < 6 * dpr) continue;
             const [red, green, blue] = mark.color;
@@ -550,7 +584,7 @@ export class GuitarFretboardDisplay {
             context.font = `bold ${labelSize}px Arial`;
             context.globalAlpha = mark.alpha;
             context.fillStyle = light ? '#000' : '#fff'; // theme-allow: Contrasting text on a note-colored dot.
-            options.textContext.fillText(lb === 'interval' ? INTERVAL_NAMES[pitchClass(mark.midi - root)]
+            options.textContext.fillText(lb === 'interval' ? INTERVAL_NAMES[pitchClass(mark.midi - mark.root)]
                 : names[pitchClass(mark.midi)], ...point(mark.u, mark.v));
         }
         context.globalAlpha = 1;

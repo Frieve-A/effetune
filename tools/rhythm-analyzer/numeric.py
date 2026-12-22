@@ -10,14 +10,15 @@ from pathlib import Path
 import numpy as np
 from numba import njit
 
-MODEL_SHA256 = "98219a84553a0a365dc8a5c6b5325cad3cd2ef2d6cdf80dcaaebc12e97948f5d"
+MODEL_SHA256 = "4fdb78126c015ebc4177deb66d35360cdf14b8fd00f0f8def373d667f69d6de5"
 MODEL_BYTES = 266494
 SR, HOP = 24000, 256
 FPS, DT = SR / HOP, HOP / SR
 LATENCY = 1024 / (2 * SR)
 T0 = DT - LATENCY
 CHANNELS, INPUTS, OUTPUTS, LAYERS, TAPS = 48, 500, 63, 9, 5
-RING_ROWS = (TAPS - 1) * ((1 << LAYERS) - 1) + LAYERS
+DILATIONS = (1, 2, 4, 8, 16, 32, 16, 32, 64)
+RING_ROWS = (TAPS - 1) * sum(DILATIONS) + LAYERS
 
 
 @njit(fastmath=False)
@@ -238,17 +239,20 @@ def elu(value):
 
 
 def tensor_layout():
-    result = [("mu", (INPUTS,), "<f4"), ("sd", (INPUTS,), "<f4"),
-              ("inp.weight", (CHANNELS, INPUTS), "<u2"), ("inp.bias", (CHANNELS,), "<u2")]
-    for layer in range(LAYERS):
-        result.extend([(f"convs.{layer}.weight", (CHANNELS, CHANNELS, TAPS), "<u2"),
-                       (f"convs.{layer}.bias", (CHANNELS,), "<u2")])
-    result.extend([("out.weight", (OUTPUTS, CHANNELS), "<u2"), ("out.bias", (OUTPUTS,), "<u2")])
-    return result
+    return [
+        ("kTcnMu", (INPUTS,), "<f4"), ("kTcnSd", (INPUTS,), "<f4"),
+        ("kTcnInpW", (INPUTS, CHANNELS), "<u2"), ("kTcnInpB", (CHANNELS,), "<u2"),
+        ("kTcnConvW", (LAYERS, CHANNELS, TAPS, CHANNELS), "<u2"),
+        ("kTcnConvB", (LAYERS, CHANNELS), "<u2"),
+        ("kTcnOutW", (CHANNELS, OUTPUTS), "<u2"), ("kTcnOutB", (OUTPUTS,), "<u2"),
+    ]
 
 
 def read_model(path):
-    blob = Path(path).read_bytes()
+    return decode_model(Path(path).read_bytes())
+
+
+def decode_model(blob):
     if len(blob) != MODEL_BYTES or hashlib.sha256(blob).hexdigest() != MODEL_SHA256:
         raise ValueError("The input is not the frozen T48M binary export.")
     result, offset = {}, 0
@@ -261,33 +265,35 @@ def read_model(path):
 
 class Tcn:
     def __init__(self, tensors):
-        self.mu, self.sd = tensors["mu"], tensors["sd"]
-        self.inw = decode_half(tensors["inp.weight"]).reshape(CHANNELS, INPUTS).T.copy()
-        self.inb = decode_half(tensors["inp.bias"])
-        self.convw = np.stack([decode_half(tensors[f"convs.{l}.weight"])
-                               .reshape(CHANNELS, CHANNELS, TAPS).transpose(1, 2, 0)
-                               for l in range(LAYERS)])
-        self.convb = np.stack([decode_half(tensors[f"convs.{l}.bias"]) for l in range(LAYERS)])
-        self.outw = decode_half(tensors["out.weight"]).reshape(OUTPUTS, CHANNELS).T.copy()
-        self.outb = decode_half(tensors["out.bias"])
+        self.mu, self.sd = tensors["kTcnMu"], tensors["kTcnSd"]
+        self.inw, self.inb, self.convw, self.convb, self.outw, self.outb = (
+            decode_half(tensors[key]).reshape(shape)
+            for key, shape, dtype in tensor_layout() if dtype == "<u2"
+        )
         self.reset()
 
     def reset(self):
         self.ring = np.zeros((RING_ROWS, CHANNELS), np.uint16)
         self.head = np.zeros(LAYERS, np.int64)
+        self.slow = np.zeros(CHANNELS, np.float32)
+        self.phase = 0
 
     def run(self, features):
-        return tcn_run(np.asarray(features, np.float32), self.mu, self.sd, self.inw, self.inb,
-                       self.convw, self.convb, self.outw, self.outb, self.ring, self.head)
+        result = tcn_run(np.asarray(features, np.float32), self.mu, self.sd, self.inw, self.inb,
+                         self.convw, self.convb, self.outw, self.outb, self.ring, self.head,
+                         self.slow, self.phase)
+        self.phase = (self.phase + len(features)) % 4
+        return result
 
 
 @njit(fastmath=False)
-def tcn_run(features, mu, sd, inw, inb, convw, convb, outw, outb, ring, heads):
+def tcn_run(features, mu, sd, inw, inb, convw, convb, outw, outb, ring, heads, slow, phase):
     ticks = features.shape[0]
     logits = np.empty((ticks, OUTPUTS), np.float32)
     beat = np.empty((ticks, 2), np.float32)
     tempo = np.empty((ticks, 61), np.float32)
     h, y = np.empty(CHANNELS, np.float32), np.empty(CHANNELS, np.float32)
+    fast = np.empty(CHANNELS, np.float32)
     for tick in range(ticks):
         for o in range(CHANNELS):
             h[o] = inb[o]
@@ -298,7 +304,12 @@ def tcn_run(features, mu, sd, inw, inb, convw, convb, outw, outb, ring, heads):
                 h[o] = np.float32(h[o] + product)
         offset = 0
         for l in range(LAYERS):
-            dilation, rows, head = 1 << l, 4 * (1 << l) + 1, heads[l]
+            if l == 6:
+                fast[:] = h
+                if (phase + tick) % 4:
+                    break
+            dilation = DILATIONS[l]
+            rows, head = 4 * dilation + 1, heads[l]
             for c in range(CHANNELS):
                 ring[offset + head, c] = half_code(h[c])
             for o in range(CHANNELS):
@@ -314,6 +325,10 @@ def tcn_run(features, mu, sd, inw, inb, convw, convb, outw, outb, ring, heads):
                 h[o] = np.float32(h[o] + elu(y[o]))
             heads[l] = 0 if head + 1 == rows else head + 1
             offset += rows
+        for c in range(CHANNELS):
+            if (phase + tick) % 4 == 0:
+                slow[c] = np.float32(h[c] - fast[c])
+            h[c] = np.float32(fast[c] + slow[c])
         for o in range(OUTPUTS):
             logits[tick, o] = outb[o]
         for c in range(CHANNELS):

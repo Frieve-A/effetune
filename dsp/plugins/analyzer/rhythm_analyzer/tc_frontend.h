@@ -59,6 +59,24 @@ public:
     prepared_ = false;
   }
   void push(float value) noexcept { samples_[position_++ & 2047u] = value; }
+  // Five spectral-flux bands, ordered as in the onset and period estimators.
+  // Reduce in eight lanes to preserve the calibration's float32 summation order.
+  static std::array<float, 5> bandFlux(const float *features) noexcept {
+    const auto mean = [](const float *x, int n) {
+      float lane[8]{};
+      int j = 0;
+      for (; j + 8 <= n; j += 8)
+        for (int k = 0; k < 8; ++k)
+          lane[k] += x[j + k];
+      float sum =
+          ((lane[0] + lane[1]) + (lane[2] + lane[3])) + ((lane[4] + lane[5]) + (lane[6] + lane[7]));
+      for (; j < n; ++j)
+        sum += x[j];
+      return sum / n;
+    };
+    const auto *x = features + 250;
+    return {mean(x, 34), mean(x + 106, 24), mean(x + 34, 34), mean(x + 130, 60), mean(x + 190, 60)};
+  }
   // In the 24 kHz stream the final 32 samples are 16 complex input pairs.
   static constexpr std::uint32_t kTail = 32u;
   void preparePrefix() noexcept {

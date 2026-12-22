@@ -2,8 +2,3 @@
 .saturation-plugin-ui {
     position: relative;
 }
-
-.saturation-plugin-ui canvas {
-    margin: 10px auto;
-    display: block;
-}

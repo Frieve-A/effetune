@@ -1733,6 +1733,97 @@ class PluginBase {
         return { container, canvas };
     }
 
+    // A bipolar input/output transfer curve. Capture the current response when drawing
+    // so the cursor always reads the same curve as the canvas.
+    createTransferGraph(makeTransfer) {
+        const container = document.createElement('div');
+        container.style.position = 'relative';
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 400;
+        canvas.style.width = '200px';
+        canvas.style.height = '200px';
+        canvas.style.margin = '10px auto';
+        canvas.style.display = 'block';
+        canvas.style.backgroundColor = 'var(--et-graph-bg-deep)';
+        container.appendChild(canvas);
+        const ctx = canvas.getContext('2d');
+        const inputAt = x => 2 * x / canvas.width - 1;
+        const outputY = output => (1 - output) * canvas.height / 2;
+        let transfer = makeTransfer();
+        const readout = window.GraphReadout?.attach({
+            mount: container,
+            surface: canvas,
+            read: x => {
+                const input = inputAt(x);
+                const output = transfer(input);
+                const y = outputY(output);
+                const { format } = window.GraphReadout;
+                return {
+                    cursor: `in ${format.number(input)}`,
+                    rows: [{ label: 'out', color: (window.ThemePalette?.get('graph-trace') ?? ''), value: format.number(output), y }],
+                    at: { x, y }
+                };
+            },
+            crosshair: 'xy'
+        });
+
+        const redraw = () => {
+            const width = canvas.width;
+            const height = canvas.height;
+            ctx.clearRect(0, 0, width, height);
+            ctx.strokeStyle = (window.ThemePalette?.get('graph-grid') ?? '');
+            ctx.lineWidth = 1;
+            // Interior quarter lines only; the axis bounds get no grid line.
+            for (let i = 1; i < 4; i++) {
+                const x = width * i / 4;
+                const y = height * i / 4;
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+                ctx.stroke();
+            }
+            ctx.fillStyle = (window.ThemePalette?.get('text-primary') ?? '');
+            ctx.font = '28px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('Input (FS)', width / 2, height - 5);
+            ctx.save();
+            ctx.translate(20, height / 2);
+            ctx.rotate(-Math.PI / 2);
+            ctx.fillText('Output (FS)', 0, 0);
+            ctx.restore();
+            ctx.fillStyle = (window.ThemePalette?.get('graph-label') ?? '');
+            // The 400 px canvas is shown at 200 CSS px: 24 px is a 12 px tick value.
+            ctx.font = '24px Arial';
+            ctx.fillText('-0.5', width * 0.25, height - 40);
+            ctx.fillText('0', width / 2, height - 40);
+            ctx.fillText('0.5', width * 0.75, height - 40);
+            ctx.textAlign = 'right';
+            ctx.fillText('0.5', 80, height * 0.25 + 8);
+            ctx.fillText('0', 80, height / 2 + 8);
+            ctx.fillText('-0.5', 80, height * 0.75 + 8);
+            ctx.strokeStyle = (window.ThemePalette?.get('graph-trace') ?? '');
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            transfer = makeTransfer();
+            for (let x = 0; x < width; x++) {
+                const y = outputY(transfer(inputAt(x)));
+                if (x === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            }
+            ctx.stroke();
+            readout?.refresh();
+        };
+
+        redraw();
+        return { container, redraw };
+    }
+
     createResponsiveGraph({ maxWidth = 1024, maxHeight = null, aspectRatio = '2.5 / 1', mobileAspectRatio = null, className, onResize } = {}) {
         const container = document.createElement('div');
         container.className = className

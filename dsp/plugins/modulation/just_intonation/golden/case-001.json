@@ -21,7 +21,7 @@
     "policy": "per-sample"
   },
   "referenceEngine": "production-native-promoted-v1",
-  "referenceHash": "sha256:bb61027f989fa2ed50d58e4b75cffe95894d2ba8160e9a0a3cb473259995285a",
+  "referenceHash": "sha256:645bc646f201c0e735597da89b3428401214ebf70f5efc264b05fab44e741737",
   "generationCommand": "node tools/dsp-parity/generate.mjs --type JustIntonationPlugin --promote-production-native",
   "outputFloats": 18434,
   "byteLength": 73736,

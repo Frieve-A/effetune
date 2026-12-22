@@ -5,12 +5,15 @@ public final class NativeEngine implements AutoCloseable {
     static { System.loadLibrary("effetune_android"); }
     private long handle;
     private final int channelCount;
+    private int outputChannelCount;
     public NativeEngine(int sampleRate, int maxFrames) { this(sampleRate, maxFrames, 2); }
     NativeEngine(int sampleRate, int maxFrames, int channels) {
         channelCount = channels;
+        outputChannelCount = channels;
         handle = create(sampleRate, maxFrames, channels);
     }
     public int getChannelCount() { return channelCount; }
+    int getOutputChannelCount() { return outputChannelCount; }
     static NativeEngine createBenchmark(int sampleRate, int blockSize, int channels) {
         return new NativeEngine(sampleRate, blockSize, channels);
     }
@@ -60,7 +63,11 @@ public final class NativeEngine implements AutoCloseable {
     public int getOutputDeviceId() { return outputDeviceId(handle); }
     public int setOutputDevice(int deviceId) { return outputDevice(handle, deviceId); }
     /** Applies the output device and buffer together, with one reopen of a running output. */
-    public int setOutput(int deviceId, int bufferBursts) { return output(handle, deviceId, bufferBursts); }
+    public int setOutput(int deviceId, int bufferBursts, int channels) {
+        int result = output(handle, deviceId, bufferBursts, channels);
+        if (result >= 0) outputChannelCount = channels;
+        return result;
+    }
     public void setMeasurementNoiseFile(int fd, int frames) { measurementNoiseFile(handle, fd, frames); }
     public void stopMeasurementNoise() { stopMeasurementNoise(handle); }
     int measurementChannels() { return measurementChannels(handle); }
@@ -256,7 +263,7 @@ public final class NativeEngine implements AutoCloseable {
     private static native int sampleRate(long handle);
     private static native int outputDeviceId(long handle);
     private static native int outputDevice(long handle, int deviceId);
-    private static native int output(long handle, int deviceId, int bufferBursts);
+    private static native int output(long handle, int deviceId, int bufferBursts, int channels);
     private static native int[] observeOutput(long handle);
     private static native void measurementNoiseFile(long handle, int fd, int frames);
     private static native void stopMeasurementNoise(long handle);

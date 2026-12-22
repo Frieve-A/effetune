@@ -1,0 +1,29 @@
+{
+  "formatVersion": 1,
+  "type": "TuningMeterPlugin",
+  "id": "four-channel-passthrough",
+  "stimulus": "fs",
+  "sampleRate": 48000,
+  "channels": 4,
+  "frameCount": 635,
+  "blockSize": 127,
+  "channelMode": "all4",
+  "channel": "A",
+  "caseIndex": 3,
+  "seed": "0xeffe7a5d",
+  "params": {
+    "rf": 440,
+    "av": 10
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.000001,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:5c35e5aa98d0fe25ae9e4f59e8f125a7d83ac0d2b6f2f4b3d98dd0074eccb342",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type TuningMeterPlugin --promote-production-native",
+  "outputFloats": 2540,
+  "byteLength": 10160,
+  "binary": "case-004.f32"
+}

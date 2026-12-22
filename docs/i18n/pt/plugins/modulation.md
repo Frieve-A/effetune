@@ -1,6 +1,6 @@
 ---
 title: "Plugins de Modulação - Chorus, phaser e pitch shifter - EffeTune"
-description: "Efeitos de modulação como Auto Filter, Auto Pan, Chorus, Doppler Distortion, Frequency Shifter, Phaser, Pitch Shifter, Rotary Speaker, Tremolo e Wow Flutter."
+description: "Efeitos de modulação como Auto Filter, Auto Pan, Chorus, Doppler Distortion, Frequency Shifter, Phaser, Pitch Correction, Pitch Shifter, Rotary Speaker, Tremolo e Wow Flutter."
 lang: pt
 ---
 
@@ -16,12 +16,13 @@ Uma coleção de plugins que adicionam movimento e variação à sua música atr
 - [Doppler Distortion](#doppler-distortion) - Simula as mudanças naturais e dinâmicas no som decorrentes do sutil movimento do cone do alto-falante.
 - [Frequency Shifter](#frequency-shifter) - Desloca frequências, aplica Ring Mod ou varredura barber-pole
 - [Just Intonation](#just-intonation) - Aproxima gravações de estudo e acompanhamentos MIDI da afinação justa
-- [Mode Swap](#mode-swap) - Permite ouvir a mesma gravação em modo maior e menor
+- [Mode Swap](#mode-swap) - Compare escalas e modos sem mudar a tônica
 - [Phaser](#phaser) - Cria picos e vales móveis com filtros all-pass
+- [Pitch Correction](#pitch-correction) - Corrige a afinação de cada nota, inclusive em acordes
 - [Pitch Shifter](#pitch-shifter) - Altera o tom da sua música sem afetar a velocidade de reprodução
 - [Pitch Shifter HQ](#pitch-shifter-hq) - Altera o pitch com menos artefatos de fase quando a qualidade importa mais que a latência ou o uso de CPU
 - [Rotary Speaker](#rotary-speaker) - Combina o movimento independente de corneta e tambor
-- [Swing](#swing) - Antecipa ou atrasa os contratempos sem alterar a altura das notas
+- [Swing](#swing) - Ajusta a intensidade do swing e sua posição no tempo sem alterar a altura das notas
 - [Tremolo](#tremolo) - Cria variações rítmicas de volume para um som pulsante e dinâmico
 - [Wow Flutter](#wow-flutter) - Reproduz as suaves variações de pitch de discos de vinil e toca-fitas
 
@@ -175,7 +176,7 @@ Para usar este efeito com Python, JavaScript ou AudioWorklet, consulte a [refer�
 
 ## Mode Swap
 
-Com o Mode Swap, você pode ouvir uma gravação em tom maior nas escalas menor natural, harmônica ou melódica, ou ouvir uma gravação em tom menor na escala maior. O efeito altera certas notas em um semitom e preserva a tônica e o ritmo.
+Com o Mode Swap, você pode ouvir a mesma gravação em várias escalas. O efeito eleva ou abaixa certas notas em um semitom e mantém a tônica e o ritmo. Em **Conversion**, escolha **Swap** (padrão) para passar de maior para menor ou vice-versa, ou **Scales** para escolher as duas escalas.
 
 ### Guia de escuta
 
@@ -183,11 +184,15 @@ Com o Mode Swap, você pode ouvir uma gravação em tom maior nas escalas menor 
 - Com **Melodic**, uma frase como sol–lá–si–lá–sol deve soar como sol–lá–si–lá♭–sol. O primeiro lá vem de uma nota mais grave e continua sendo lá. O segundo vem de uma nota mais aguda e vira lá♭.
 - Para um trecho em dó menor, selecione **Minor** e ajuste **Key** para **C**. Se houver mi♭, lá♭ ou si♭, essas notas sobem para mi, lá e si. As notas lá e si que já estavam na gravação mantêm a altura.
 - Se você não souber a tonalidade, comece com **Auto** em um trecho de tonalidade estável. A estimativa demora um pouco para se firmar e pode acompanhar com atraso uma mudança de tonalidade. Se o efeito alterar as notas erradas, defina manualmente o modo e a tônica da gravação.
+- Em um trecho em dó dórico, escolha **Scales**, selecione **C** em **Key** e **Dorian** em **From**. Em **To**, passe de **Dorian** para **Harmonic Minor**. Ouça como o lá desce para lá♭ e o si♭ sobe para si, mesmo quando as duas notas soam juntas.
 
 ### Parâmetros
 
+Em **Key**, escolha a tônica da gravação, de **C** a **B**. Defina a tônica manualmente em **Scales** ou ao selecionar **Major** ou **Minor** em **Swap**.
+
+#### Swap
+
 - **Input Mode** indica o modo da gravação. **Auto** (padrão) estima a tônica e o modo. As notas mantêm a altura original até a tonalidade ser identificada. **Major** converte para a escala menor escolhida e **Minor** converte para maior.
-- **Key** indica a tônica da gravação, de **C** a **B**, e está disponível em **Major** e **Minor**.
 - **Minor Scale** seleciona a escala de saída para gravações em tom maior, inclusive quando **Auto** detecta uma tonalidade maior. Se **Input Mode** estiver em **Minor**, o controle fica desativado e mantém a seleção.
 
 | **Minor Scale** | Graus que descem um semitom | Como soam mi, lá e si em dó maior |
@@ -195,6 +200,14 @@ Com o Mode Swap, você pode ouvir uma gravação em tom maior nas escalas menor 
 | **Natural** (menor natural, padrão) | Terceiro, sexto e sétimo | Mi♭, lá♭, si♭ |
 | **Harmonic** (menor harmônica) | Terceiro e sexto | Mi♭, lá♭, si |
 | **Melodic** (menor melódica) | O terceiro sempre. O sexto e o sétimo quando vêm de uma nota mais aguda. | Mi♭, lá, si na subida. Mi♭, lá♭, si♭ na descida. |
+
+#### Scales
+
+- Em **From**, escolha a escala original e, em **To**, a que deseja ouvir. Use **Ionian** para a escala maior e **Aeolian** para a menor natural. Cada nota da escala passa para o grau correspondente na nova escala. As notas que não pertencem à escala escolhida em **From** mantêm a altura. Escolha a mesma escala nos dois campos para ouvir o original com o mesmo atraso.
+- **Melodic Minor (Ascending)** usa a forma ascendente da escala menor melódica mesmo quando a melodia desce. Para que o sexto e o sétimo graus variem conforme a direção da melodia, use **Melodic** em **Swap**.
+- Abra **Edit degrees** abaixo de cada escala para personalizá-la. Conte a partir da tônica (1). Em relação à escala maior, **♭** abaixa a nota em um semitom e **♯** a eleva em um semitom. Ajuste os graus 2, 3, 6 e 7 individualmente. Para os graus 4 e 5, escolha **4 / 5**, **♯4 / 5** ou **4 / ♭5**. Cada campo permite configurar 48 escalas. Nove têm nome e as demais aparecem como **Custom**, com os graus escolhidos.
+
+### Status
 
 A linha de status abaixo dos controles mostra, em milissegundos, o atraso que o efeito acrescenta (**Latency**). Em **Auto**, ela também mostra a tonalidade detectada na gravação original, como **C Major** (dó maior) ou **A Minor** (lá menor). Um traço (—) aparece enquanto a tonalidade não é identificada.
 
@@ -226,6 +239,39 @@ Mistura o som original com cópias filtradas para criar picos e vales móveis. C
 - **Stereo Phase** (0–180°): Diferença de movimento em cada par estéreo.
 - **Direction**: Up/Down de Barber-pole. Ignorado em Classic.
 - **Mix** (0–100%): Proporção linear entre som original e processado. O cancelamento é mais profundo perto do centro.
+
+## Pitch Correction
+
+Pitch Correction aproxima a afinação das notas de uma gravação à escala selecionada no temperamento igual. O efeito corrige separadamente cada nota detectada, mesmo em acordes e conjuntos, e preserva em grande parte sons sem altura definida, como instrumentos de percussão e consoantes. Use-o para corrigir a afinação de vozes e instrumentos ou reduzir as variações expressivas de altura e obter uma sonoridade intencionalmente eletrônica.
+
+### Dicas de escuta
+
+- **Natural** (padrão, **Speed** 250 ms, **Chromatic**) corrige a altura central das notas, preservando a maior parte do vibrato e dos deslizamentos expressivos. Comece com essa predefinição para ouvir música e reduza **Amount** se a correção parecer excessiva.
+- **Fast Tune** (**Speed** 5 ms, **Chromatic**) estabiliza a altura das notas sustentadas. Experimente para aproximar uma gravação de orquestra da sonoridade de um sintetizador ou para reduzir oscilações de altura em gravações de baixo sem trastes ou contrabaixo acústico. Aumente **Speed** para preservar deslizamentos mais naturais.
+- **Hard Tune** (**Speed** 0 ms, **Auto**) produz mudanças de altura em degraus, com o caráter eletrônico típico da correção vocal intensa. Se a detecção automática errar a tonalidade, selecione **Scale** e **Key** de acordo com a música.
+
+### Parâmetros
+
+- **Amount** (0–100%, padrão 100%) regula a intensidade da correção. Em 0%, a altura permanece inalterada. Em 100%, aplica-se toda a correção calculada.
+- **Speed** (0–500 ms, padrão 250 ms) determina a rapidez com que a correção acompanha as mudanças de altura. Valores baixos reduzem vibrato e deslizamentos. Em 0 ms, a correção acompanha as mudanças imediatamente e as transições entre notas ficam em degraus. Valores altos preservam mais do movimento original enquanto corrigem a altura central das notas sustentadas.
+- **Scale** seleciona as notas de destino. **Chromatic** (padrão) permite as 12 notas por oitava. **Auto** usa a escala maior ou menor detectada e faz a correção cromática enquanto a tonalidade estiver indefinida. Para selecionar manualmente, use **Ionian** (maior), **Dorian**, **Phrygian**, **Lydian**, **Mixolydian**, **Aeolian** (menor natural), **Locrian**, **Harmonic Minor** ou **Melodic Minor (Ascending)**.
+- **Key** define a tônica de C a B, incluindo os sustenidos. O controle fica desativado com **Chromatic** ou **Auto**.
+- **Reference** (400–480 Hz, padrão 440 Hz) define a frequência da nota A4 (lá). Se uma gravação foi afinada em A = 442 Hz, selecione 442 Hz para preservar a afinação.
+
+As três predefinições do sistema ajustam **Amount** para 100% e mantêm os valores selecionados de **Key** e **Reference**.
+
+### Estado
+
+**Latency**, abaixo dos controles, mostra o atraso adicionado pelo efeito, em milissegundos. Com **Auto**, **Key** apresenta a tonalidade estimada, como **C Major** ou **A Minor**. Um traço indica que a tonalidade ainda é desconhecida. Se a detecção estiver incorreta, selecione manualmente a escala e a tônica.
+
+### Compatibilidade e limitações
+
+- Quando vários cantores ou instrumentos emitem a mesma nota, o efeito corrige a altura do conjunto. Ainda podem ocorrer batimentos entre eles. Harmônicos muito próximos, separados por menos de aproximadamente 8 Hz, podem ser corrigidos juntos de acordo com a nota mais forte. A sobreposição de harmônicos pode causar correções incompletas ou deixar vestígios audíveis da altura original.
+- No início de uma nota, a correção pode ser incompleta enquanto sua altura é detectada. Uma detecção incorreta pode deslocar a nota para uma altura errada. As caudas de reverberação também podem conservar parte da altura original.
+- Com **Speed** muito baixo, os deslizamentos entre notas tornam-se mais escalonados à medida que o vibrato diminui. O efeito corrige até oito alturas simultaneamente. Quando muitas notas oscilam ao mesmo tempo, as menos proeminentes podem manter parte da variação mesmo com **Speed** em 0 ms.
+- A faixa de frequências fundamentais que podem ser corrigidas vai de A0 a C8 (aproximadamente de 27,5 Hz a 4,19 kHz na afinação padrão). Os harmônicos acima de aproximadamente 12,8 kHz conservam sua altura original.
+- Use uma taxa de processamento de 44,1, 48, 88,2, 96, 176,4, 192, 352,8 ou 384 kHz. Em **Canal**, selecione **Stereo** para saída mono ou o primeiro par estéreo, ou escolha outro par disponível. Quando o efeito está indisponível, o áudio passa sem alterações e o motivo aparece abaixo dos controles.
+- Pitch Correction acrescenta um atraso fixo de aproximadamente um quarto de segundo. A exportação termina na duração do arquivo de entrada. Para preservar o final, adicione ao arquivo um trecho de silêncio com duração igual ou maior que o atraso total dos efeitos usados.
 
 ## Pitch Shifter
 
@@ -295,7 +341,7 @@ Divide o som entre uma corneta de agudos e um tambor de graves e aplica velocida
 
 ## Swing
 
-Swing detecta a pulsação e ajusta o momento em que os sons ocorrem entre um tempo e outro em toda a mixagem. O início de cada tempo e a altura das notas se mantêm. Use o efeito para dar balanço a um ritmo regular ou suavizar o balanço da gravação.
+Swing detecta a pulsação e ajusta o momento em que os sons ocorrem entre um tempo e outro em toda a mixagem. A altura das notas se mantém. Por padrão, o início de cada tempo também fica no lugar. Use o efeito para dar balanço a um ritmo regular ou suavizar o balanço da gravação.
 
 O Swing dá prioridade aos tempos e às mudanças de andamento do arquivo MIDI. Nos demais casos, pode usar a pulsação detectada pelo **Rhythm Analyzer**. Coloque-o logo antes do Swing no mesmo barramento e nos mesmos canais, mantenha a faixa de 40 a 240 BPM e desative **Metronome Click**. Se nenhuma das fontes estiver disponível, o próprio Swing detecta a pulsação.
 
@@ -305,7 +351,7 @@ Para duas batidas de chimbal por tempo, experimente **Light Swing**. Só **1/4**
 
 ### Parâmetros
 
-Cada controle desloca o som no meio do ciclo de −12,5% a +12,5% da duração do ciclo. Valores positivos atrasam o som e negativos o antecipam. Para manter o ritmo original, deixe os três em **0%**.
+Cada um dos três controles de duração de nota desloca o som no meio do ciclo de −12,5% a +12,5% da duração do ciclo. Valores positivos atrasam o som e negativos o antecipam. Para manter o ritmo original, deixe os três em **0%**.
 
 | Controle | Ciclos por tempo | Padrão | Atraso a +10% e 120 BPM |
 |---|---:|---:|---:|
@@ -313,7 +359,11 @@ Cada controle desloca o som no meio do ciclo de −12,5% a +12,5% da duração d
 | **1/8** | 2 | 0% | 25 ms |
 | **1/16** | 4 | 0% | 12,5 ms |
 
-A tabela mostra o atraso no meio do ciclo com cada controle usado isoladamente. Ao combiná-los, **1/16** desloca primeiro as subdivisões mais curtas. Em seguida, **1/8** e depois **1/4** deslocam grupos cada vez maiores de sons. O início de cada tempo permanece no lugar.
+A tabela mostra o atraso no meio do ciclo com cada controle usado isoladamente. Ao combiná-los, **1/16** desloca primeiro as subdivisões mais curtas. Em seguida, **1/8** e depois **1/4** deslocam grupos cada vez maiores de sons.
+
+**Phase** (de −50% a +50% de um tempo, padrão 0%) desloca o início dos três ciclos de uma vez. Valores positivos atrasam o início e negativos o adiantam. Se o Swing confundir o contratempo com a pulsação, experimente **+50%** usando apenas **1/4**. O ponto médio entre as pulsações detectadas fica fixo e as pulsações detectadas se deslocam.
+
+O medidor mostra o deslocamento combinado a cada instante como porcentagem da duração de uma batida. O centro indica que não há deslocamento. A barra se estende para a esquerda quando o som se adianta e para a direita quando se atrasa. Abaixo, **Latency** indica o atraso fixo do processamento.
 
 ### Compatibilidade e limitações
 

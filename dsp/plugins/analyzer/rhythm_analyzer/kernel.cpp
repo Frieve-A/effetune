@@ -5,6 +5,7 @@
 #include "effetune/dsp/denormal_noise.h"
 #include "rd6_clock.h"
 #include "rd6_engine.h"
+#include "rd6_transport.h"
 #include "rhythm_analysis_view.h"
 #include "rhythm_d.h"
 #if defined(ET_RHYTHM_EVALUATION)
@@ -85,8 +86,9 @@ public:
     if (analysisRate_ != 0u) {
       if (!beat_)
         beat_ = std::make_unique<rhythm_a3::Rd6Engine>();
-      beat_->sink = {this, &RhythmAnalyzerKernel::beatEvent, &RhythmAnalyzerKernel::analysisEvent,
-                     nullptr, &RhythmAnalyzerKernel::hardSilence};
+      beat_->sink = {
+          this,    &RhythmAnalyzerKernel::beatEvent,   &RhythmAnalyzerKernel::analysisEvent,
+          nullptr, &RhythmAnalyzerKernel::hardSilence, &RhythmAnalyzerKernel::timelineCommit};
       beat_->prepare(analysisRate_, hostRate_);
     } else
       beat_.reset();
@@ -138,6 +140,7 @@ public:
       queues_->lanes.clear();
       queues_->clicks.clear();
       queues_->clock.reset();
+      queues_->timeline.clear();
     }
     clearClick();
   }
@@ -187,6 +190,7 @@ public:
           beat_->sample(beatSample, static_cast<double>(input_ + frames - i) / hostRate_);
         }
         if (beat_->ticks() != before) {
+          analysis_.saveOutput(input_ + 1, beat_->completedOutput());
           dirty_ = true;
           if (beat_->cold())
             queues_->clock.reset();
@@ -293,6 +297,10 @@ public:
       slot[28] = event.band;
       slot[29] = event.flags;
     }
+    const bool more = queues_->events.count > count || queues_->drums.count > drumCount;
+    const bool sent =
+        !beat_ || (boundaryPending_ && more) ||
+        queues_->timeline.write(p, count, drumCount, beat_->timeline(), boundaryPending_);
     if (!writer.write(28u, 5u, p, kPayloadBytes))
       return false;
     for (std::uint32_t i = 0u; i < count; ++i)
@@ -300,7 +308,7 @@ public:
     for (std::uint32_t i = 0u; i < drumCount; ++i)
       queues_->drums.pop();
     dropped_ = 0u;
-    dirty_ = queues_->events.count != 0u || queues_->drums.count != 0u;
+    dirty_ = !sent || more;
     return true;
   }
   void warmUp() {
@@ -329,7 +337,13 @@ private:
     Queue<Event, kEventCapacity> lanes;
     Queue<std::uint64_t, 32u> clicks;
     rhythm_a3::ProvisionalClock clock;
+    rhythm_a3::TimelineTransport timeline;
   };
+  static void timelineCommit(void *context, const rhythm_a3::Rd6Engine::TimelineBeat &beat,
+                             double received) noexcept {
+    auto &self = *static_cast<RhythmAnalyzerKernel *>(context);
+    self.queues_->timeline.commit(beat, received);
+  }
   static void writeTime(std::uint8_t *p, double time) noexcept {
     const double position = time / rhythm_a3::kBeatDt, whole = std::floor(position);
     binary_io::writeU32(p, static_cast<std::uint32_t>(static_cast<std::int64_t>(whole)));
@@ -473,7 +487,8 @@ private:
     self.queues_->clock.forward(beat);
     Event event;
     event.time = beat.time;
-    event.strength = beat.confidence;
+    // Swing needs period support. Keep onset strength independent for the LED.
+    event.strength = static_cast<float>(self.beat_->confidence());
     event.period = static_cast<float>(beat.period);
     event.epoch = beat.epoch;
     event.index = static_cast<std::int32_t>(beat.index);

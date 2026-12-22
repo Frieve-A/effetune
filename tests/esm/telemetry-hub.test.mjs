@@ -214,6 +214,32 @@ test('hub validates subscriptions and supports explicit cleanup', () => {
 });
 
 
+test('visual sync keeps a one-hop correction behind its matching pitch frame even across packets', () => {
+  let now = 0, timer;
+  const received = [];
+  const hub = new TelemetryHub({ now: () => now, schedule(fn) { timer = fn; return 1; }, cancel() {} });
+  for (const type of [24, 38]) hub.subscribe(7, type, frame => received.push(frame.sequence));
+  hub.setVisualSyncResolver((id, endFrame) => endFrame);
+  const send = (frameType, sequence, generation, index, endFrame, tapId = 7) => {
+    const payload = new Uint8Array(frameType === 24 ? 9192 : 188);
+    const view = new DataView(payload.buffer);
+    view.setUint32(frameType === 24 ? 24 : 0, generation, true);
+    view.setUint32(frameType === 24 ? 16 : 4, index, true);
+    const packet = createPacket([{ frameType, formatVersion: frameType === 24 ? 6 : 1, tapId, sequence, payload }]);
+    hub.handleMessage({ type: 'dspTelemetry', packet, bytes: packet.byteLength, endFrame });
+  };
+  send(24, 1, 5, 7, 10, 8);
+  send(24, 2, 4, 7, 12);
+  send(24, 3, 5, 6, 14);
+  send(24, 4, 5, 7, 16);
+  send(38, 5, 5, 7, 0);
+  assert.deepEqual(received, []);
+  now = 15; timer();
+  assert.deepEqual(received, [2, 3]);
+  now = 16; timer();
+  assert.deepEqual(received, [2, 3, 4, 5]);
+});
+
 test('visual sync schedules independent taps by deadline and returns copied packets immediately', () => {
   let now = 0;
   let timer = null;

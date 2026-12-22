@@ -77,6 +77,7 @@ const expectedTargetPresetIds = new Map([
         'subtle-cone-color', 'pushed-speaker', 'ragged-cone'
     ]],
     ['SwingPlugin', ['light-swing', 'double-time', 'fine-swing', 'compound-swing', 'push-and-pull']],
+    ['PitchCorrectionPlugin', ['natural', 'fast-tune', 'hard-tune']],
     ['ChorusPlugin', [
         'classic-chorus', 'stereo-chorus', 'ensemble', 'flanger', 'jet-flanger', 'vibrato'
     ]],
@@ -110,6 +111,7 @@ const expectedTargetPresetIds = new Map([
 
 const defaultMatchingPresetIds = new Map([
     ['AdaptivePredictionEffectPlugin', new Set(['surprise'])],
+    ['PitchCorrectionPlugin', new Set(['natural'])],
     ['ChorusPlugin', new Set(['classic-chorus'])],
     ['PhaserPlugin', new Set(['classic-phaser'])],
     ['AutoFilterPlugin', new Set(['auto-filter-sweep'])],
@@ -170,6 +172,8 @@ const pluginEntries = (await fs.readFile(path.join(pluginRoot, 'plugins.txt'), '
 const context = vm.createContext(sandbox);
 const pluginBaseSource = await fs.readFile(path.join(pluginRoot, 'plugin-base.js'), 'utf8');
 vm.runInContext(pluginBaseSource, context, { filename: 'plugins/plugin-base.js' });
+const keyModeSource = await fs.readFile(path.join(pluginRoot, 'key-mode-plugin.js'), 'utf8');
+vm.runInContext(keyModeSource, context, { filename: 'plugins/key-mode-plugin.js' });
 
 const presetProviders = [];
 for (const entry of pluginEntries) {
@@ -188,10 +192,10 @@ const publicParameterKeys = plugin => Object.keys(plugin.getSerializableParamete
     .sort();
 
 test('plugin system presets have complete, valid, round-trippable parameter records', () => {
-    assert.equal(presetProviders.length, 31, 'system preset provider count');
+    assert.equal(presetProviders.length, 32, 'system preset provider count');
     const targetPresetCount = [...expectedTargetPresetIds.values()]
         .reduce((count, ids) => count + ids.length, 0);
-    assert.equal(targetPresetCount, 140);
+    assert.equal(targetPresetCount, 143);
 
     const providersByClass = new Map(presetProviders.map(provider => [provider.className, provider]));
     for (const [className, expectedIds] of expectedTargetPresetIds) {
@@ -221,7 +225,8 @@ test('plugin system presets have complete, valid, round-trippable parameter reco
         const parameterRecords = new Set();
         const isNewTarget = expectedTargetPresetIds.has(className);
         const defaultPlugin = new Plugin();
-        const expectedKeys = publicParameterKeys(defaultPlugin);
+        const expectedKeys = publicParameterKeys(defaultPlugin).filter(key =>
+            className !== 'PitchCorrectionPlugin' || (key !== 'ky' && key !== 'rf'));
         const defaultParameters = defaultPlugin.getParameters();
 
         for (const preset of presets) {

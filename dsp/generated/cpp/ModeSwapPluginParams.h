@@ -10,10 +10,13 @@ struct ModeSwapPluginParams {
   float inputMode;
   float key;
   float minorScale;
-  static constexpr std::uint32_t kHash = 0x32caacffu;
-  static constexpr std::uint32_t kFloatCount = 3u;
+  float conversion;
+  float fromScale;
+  float toScale;
+  static constexpr std::uint32_t kHash = 0xc582188fu;
+  static constexpr std::uint32_t kFloatCount = 6u;
 };
-static_assert(3u == 0u || sizeof(ModeSwapPluginParams) == sizeof(float) * 3u);
+static_assert(6u == 0u || sizeof(ModeSwapPluginParams) == sizeof(float) * 6u);
 
 } // namespace effetune::generated
 

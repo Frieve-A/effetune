@@ -1418,6 +1418,8 @@
   "visualizer.param.arrowAspect": "Отношение длины наконечника к ширине",
   "visualizer.param.hubSize": "Размер метки оси",
   "visualizer.param.showReadout": "Числовое показание",
+  "visualizer.param.rf": "Опорная A4",
+  "visualizer.param.av": "Время усреднения",
   "visualizer.param.showChannel": "Заголовок канала",
   "visualizer.param.showMode": "Заголовок режима",
   "visualizer.param.showSigns": "Метки − / +",
@@ -1771,6 +1773,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "Партия",
   "visualizer.param.lyricsVerse": "Куплет",

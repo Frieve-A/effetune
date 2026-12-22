@@ -483,6 +483,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Analyzer | Spectrogram | يعرض تغير الطيف الترددي مع الوقت | [تفاصيل](plugins/analyzer.md#spectrogram) |
 | Analyzer | Spectrum Analyzer | يعرض قوة الجهير والوسط والعالي في الوقت الحقيقي | [تفاصيل](plugins/analyzer.md#spectrum-analyzer) |
 | Analyzer | Stereo Meter | يوضح توازن الستيريو وترابط القناتين | [تفاصيل](plugins/analyzer.md#stereo-meter) |
+| Analyzer | Tuning Meter | يقدّر ضبط الموسيقى الممزوجة، مثل A4 = 440 Hz أو 442 Hz | [تفاصيل](plugins/analyzer.md#tuning-meter) |
 | Audio Unit / Audio Unit Instruments | (المكوّنات الإضافية المثبّتة) | تشغيل مؤثرات وآلات Audio Unit المثبّتة على جهاز Mac باستخدام Core Audio. | [التفاصيل](au.md) |
 | Basics | Bass Management | يوجّه الترددات المنخفضة إلى مكبّر جهير (سابوفر) واحد أو أكثر ويجمع قناة LFE مع جهير القنوات الرئيسية | [تفاصيل](plugins/basics.md#bass-management) |
 | Basics | Channel Divider | يقسم الإشارة الاستريو إلى نطاقات ترددية ويوجه كل نطاق إلى زوج مخارج استريو منفصل | [تفاصيل](plugins/basics.md#channel-divider) |
@@ -517,6 +518,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | EQ | Earphone Cable Sim | يساعد على التحقق من صغر تغيرات الاستجابة الترددية الناتجة عادةً عن كابلات سماعات الأذن العادية | [تفاصيل](plugins/eq.md#earphone-cable-sim) |
 | EQ | Group Delay EQ | يضبط تأخير كل نطاق ترددي دون تغيير طابع الصوت | [تفاصيل](plugins/eq.md#group-delay-eq) |
 | EQ | Group Delay PEQ | تحكم بارامتري بخمسة نطاقات في التأخير عند كل تردد دون تغيير طابع الصوت | [تفاصيل](plugins/eq.md#group-delay-peq) |
+| EQ | Harmonic EQ | يضبط قوة التردد الأساسي والتوافقيات الموجودة في الصوت بحسب رتبتها | [تفاصيل](plugins/eq.md#harmonic-eq) |
 | EQ | Headphone EQ | تصحيح FIR يقرّب استجابة سماعات الرأس من منحنى هدف استنادًا إلى قياسها | [تفاصيل](plugins/eq.md#headphone-eq) |
 | EQ | Hi Pass Filter | يزيل الترددات المنخفضة غير المرغوبة بدقة | [تفاصيل](plugins/eq.md#hi-pass-filter) |
 | EQ | Lo Pass Filter | يزيل الترددات العالية غير المرغوبة بدقة | [تفاصيل](plugins/eq.md#lo-pass-filter) |
@@ -553,10 +555,11 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Modulation | Just Intonation | يقرّب النغمات في تسجيلات التمرين ومصاحبات MIDI من الضبط بنسب ترددية بسيطة | [تفاصيل](plugins/modulation.md#just-intonation) |
 | Modulation | Mode Swap | يتيح سماع التسجيل نفسه في السلم الكبير والصغير | [تفاصيل](plugins/modulation.md#mode-swap) |
 | Modulation | Phaser | ينشئ قممًا وفجوات متحركة بمسح Classic أو Barber-pole | [تفاصيل](plugins/modulation.md#phaser) |
+| Modulation | Pitch Correction | يصحح طبقة كل نغمة على حدة، حتى في التآلفات | [تفاصيل](plugins/modulation.md#pitch-correction) |
 | Modulation | Pitch Shifter | يرفع أو يخفض درجة الموسيقى من دون تغيير السرعة | [تفاصيل](plugins/modulation.md#pitch-shifter) |
 | Modulation | Pitch Shifter HQ | يرفع أو يخفض الدرجة مع آثار طور أقل للاستماع الدقيق | [تفاصيل](plugins/modulation.md#pitch-shifter-hq) |
 | Modulation | Rotary Speaker | يجمع الحركة المستقلة للبوق والأسطوانة | [تفاصيل](plugins/modulation.md#rotary-speaker) |
-| Modulation | Swing | يقدّم الأصوات الواقعة بين النبضات أو يؤخّرها مع الحفاظ على طبقة الصوت | [تفاصيل](plugins/modulation.md#swing) |
+| Modulation | Swing | يضبط مقدار التأرجح وموضعه في الإيقاع دون تغيير طبقة الصوت | [تفاصيل](plugins/modulation.md#swing) |
 | Modulation | Tremolo | تأثير تضمين يعتمد على مستوى الصوت | [تفاصيل](plugins/modulation.md#tremolo) |
 | Modulation | Wow Flutter | يضيف تمايلًا لطيفًا في الدرجة بطابع الشريط أو الأسطوانة | [تفاصيل](plugins/modulation.md#wow-flutter) |
 | Resonator | Adaptive Prediction | يتعلم توقع الصوت لاستخراج الباقي أو إنشاء رنين يتطور مع الوقت | [تفاصيل](plugins/resonator.md#adaptive-prediction) |
@@ -576,6 +579,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Saturation | Bass Extender | يولّد جهيرًا أخفض بأوكتاف من محتوى منخفض التردد مناسب | [تفاصيل](plugins/saturation.md#bass-extender) |
 | Saturation | Dynamic Saturation | يحاكي الإزاحة غير الخطية لمخاريط السماعات | [تفاصيل](plugins/saturation.md#dynamic-saturation) |
 | Saturation | Exciter | يضيف محتوى توافقيًا لتعزيز الوضوح والحضور | [تفاصيل](plugins/saturation.md#exciter) |
+| Saturation | F0 Saturation | يشبّع النغمات المقدّرة كلًّا على حدة لتقليل تشوه التضمين البيني في التآلفات | [تفاصيل](plugins/saturation.md#f0-saturation) |
 | Saturation | Hard Clipping | تأثير قص رقمي صلب | [تفاصيل](plugins/saturation.md#hard-clipping) |
 | Saturation | Harmonic Distortion | يضيف طابعًا عبر تشويه توافقي قابل للضبط من الرتبة الثانية إلى الخامسة | [تفاصيل](plugins/saturation.md#harmonic-distortion) |
 | Saturation | Multiband Saturation | يضيف دفئًا أو حدة بشكل منفصل للنطاقات المنخفضة والمتوسطة والعالية | [تفاصيل](plugins/saturation.md#multiband-saturation) |
@@ -588,7 +592,7 @@ https://github.com/Frieve-A/effetune/blob/main/mcp/README.md
 | Spatial | Multiband Balance | تحكم خماسي النطاق في توازن الستيريو حسب التردد | [تفاصيل](plugins/spatial.md#multiband-balance) |
 | Spatial | Phase Select EQ | يعزز أو يخفض مكونات التردد المحددة حسب فرق الطور بين L/R وBalance | [تفاصيل](plugins/spatial.md#phase-select-eq) |
 | Spatial | Spatial Mapper | يفصل الصوت إلى Direct وDiffuse وResidual لتوجيه مرن متعدد القنوات | [تفاصيل](plugins/spatial.md#spatial-mapper) |
-| Spatial | Speaker Virtualizer | يحاكي عبر سماعات الرأس صوت مكبّري ستيريو أمامك | [تفاصيل](plugins/spatial.md#speaker-virtualizer) |
+| Spatial | Speaker Virtualizer | يحاكي عبر سماعات الرأس مكبّرات الصوت الستيريو والمحيطية | [تفاصيل](plugins/spatial.md#speaker-virtualizer) |
 | Spatial | Stereo Blend | يتحكم في عرض الستيريو من ستيريو معكوس القطبية مرورًا بـ mono وصولًا إلى ستيريو معزز | [تفاصيل](plugins/spatial.md#stereo-blend) |
 | VST 3 / VST 3 Instruments | (المكونات الإضافية المثبّتة) | يشغّل مؤثرات VST 3 وآلات VST 3 المثبّتة مع برنامج تشغيل صوت أصلي في تطبيق سطح المكتب. VST is a registered trademark of Steinberg Media Technologies GmbH. | [تفاصيل](vst3.md) |
 | Others | Distortion Correction | يقلل تشوه سماعاتك الخاصة باستخدام قياس يُجرى في EffeTune | [تفاصيل](plugins/others.md#distortion-correction) |

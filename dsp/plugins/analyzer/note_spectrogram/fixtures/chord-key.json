@@ -1,6 +1,6 @@
 {
   "synthetic": true,
-  "reference": "Frozen a64_p2F2_s0 CPU float32 model on quantized production planes",
+  "reference": "Frozen HarmNet and causal chord and key inference on synthetic PCM. Independent replay using 88 quantized observations and the physical short-window AC RMS at commit.",
   "sampleRate": 48000,
   "channels": 1,
   "blockSize": 128,
@@ -14,17 +14,20 @@
     "ck": true
   },
   "frames": 127,
-  "maxScoreError": 7.62939453125e-06,
+  "maxScoreError": 0.0,
   "marginThreshold": 1.52587890625e-05,
   "restartFrame": 45,
   "restart52Frame": 52,
   "telemetryFrames": 126,
   "inputSha256": "920251fdea1956644811da90ecda485facb655e3e2bf509d716c5b427b74ee29",
-  "planesSha256": "d5b2b7363cb1f55b5d6788ff991b9363f19bd2bc8363de4d54bd2e8bbe7428a2",
-  "scoresSha256": "af716518c86acce6515904c14dea09faa3201f74a77af3c5fcfbff857e6af8f6",
-  "referenceSha256": "a5a37423ec2e41958173375252d60f3a44ca22ecc5e9c8362656475ac5a16951",
-  "marginsSha256": "dd0e54dd5c6b4ba0cc19324d864f61b36dc21dc83429d3d77aeba17b027c5dca",
-  "restartReferenceSha256": "0d69be0d9c1a3f0ca2897a543841fbf7616adae03115d39352f63b5902faae2c",
-  "telemetrySha256": "a39cdd941517034a328594609c8c5d2e02c55f2b5afa667698c58d43207e4454",
-  "restart52ReferenceSha256": "43ed544daadd1495959d7152ccc5a4282c387387e6c5a4acb80d9fa565e7d481"
+  "planesSha256": "1e4f2f6e99dd1ae31d38d7c6c2e69c941e2df8b9a188bf589945f1aa0fc38549",
+  "scoresSha256": "ac7a069457afd9a7352b1df679e624fd1d70ac9f890739f6bcf84b5307d00ead",
+  "referenceSha256": "baa2de1a9e43b6b7c9636261bde47b3076d05d49f45193c536ceeb2a2f3c1fe0",
+  "marginsSha256": "4abb44df94ded0d82bd22a26a7c54bef529dd5b6a9793011ef7b90884fae0b39",
+  "restartReferenceSha256": "f6808d3c2dc10e458de16cbe4d7aa43614b2c79635c7f4018a59df843fa97045",
+  "telemetrySha256": "d7b3292659055b30294d90d5797ff5b01154d0c5ff69af795af310332f6a2d2a",
+  "restart52ReferenceSha256": "551ff02df1094fb0508f57f4147c5d7bb4b8091a484e79938594d5567f7ed737",
+  "commitRmsSha256": "f6acca73041cc7f0b3b7cf6efa193699312b3f1181c4ba33a42b69d444efc508",
+  "baseKeySha256": "6691a9243014e6e3f11f99e94a78ffb6f3fff03593ec45f6a48751150818dc87",
+  "probabilitiesSha256": "29e0936b1ef688b0acfd50b45c1aac74ba68796c6d3625cd51c42c10539a6fb9"
 }

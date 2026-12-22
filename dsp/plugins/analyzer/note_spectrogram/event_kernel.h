@@ -13,6 +13,8 @@ class EventKernel final {
 public:
   void reset() noexcept {
     state_.fill(0.0F);
+    sustain_.fill(0.0F);
+    ending_.fill(0.0F);
     previous_.fill(0.0F);
     flux_.fill(0.0F);
     projected_flux_.fill(0.0F);
@@ -42,11 +44,14 @@ public:
                             flux_.data());
   }
   const std::array<float, 8> &flux() const noexcept { return flux_; }
-  float infer(unsigned pitch, const float *context) noexcept {
+  float ending(unsigned pitch) const noexcept { return ending_[pitch]; }
+  float sustain(unsigned pitch) const noexcept { return sustain_[pitch]; }
+  float infer(unsigned pitch, const float *context, const float *evidence) noexcept {
     using namespace harmnet_weights;
     std::array<float, 16> projected{};
     std::copy(projected_flux_.begin(), projected_flux_.end(), projected.begin());
-    accumulateRows<64u, 16u>(projected.data(), weights(kEventContextWeight), context);
+    accumulateRows<56u, 16u>(projected.data(), weights(kEventContextWeight), context);
+    accumulateRows<5u, 16u>(projected.data(), weights(kEventEvidenceWeight), evidence);
     for (auto &value : projected)
       value = value > 0.0F ? value : 0.0F;
     auto *hidden = state_.data() + pitch * 16u;
@@ -61,13 +66,22 @@ public:
       const auto n = std::tanh(gi[32u + j] + r * gh[32u + j]);
       hidden[j] = (1.0F - z) * n + z * hidden[j];
     }
-    auto value = weights(kEventPitchBias)[pitch];
+    auto value = weights(kEventOutputBias)[0];
+    auto body = weights(kEventOutputBias)[1];
+    for (auto j = 0u; j < 16u; ++j)
+      body += weights(kEventOutputWeight)[16 + j] * hidden[j];
+    sustain_[pitch] = sigmoid(body);
+    auto ending = weights(kEventOutputBias)[2];
+    for (auto j = 0u; j < 16u; ++j)
+      ending += weights(kEventOutputWeight)[32 + j] * hidden[j];
+    ending_[pitch] = sigmoid(ending);
     for (auto j = 0u; j < 16u; ++j)
       value += weights(kEventOutputWeight)[j] * hidden[j];
     return value;
   }
 
 private:
+  std::array<float, 88> sustain_{}, ending_{};
   static const float *weights(std::size_t offset) noexcept {
     return harmnet_weights::kWeights.data() + offset;
   }

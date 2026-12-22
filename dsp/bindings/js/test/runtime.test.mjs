@@ -14,6 +14,8 @@ import {
   EFFECT_CATALOG,
   EFFECT_METADATA,
   EFFECT_TYPES,
+  F0Saturation,
+  HarmonicEQ,
   IRReverb,
   LevelMeter,
   LoPassFilter,
@@ -29,6 +31,7 @@ import {
   StereoMeter,
   StateError,
   StereoBlend,
+  TuningMeter,
   ValidationError,
   Volume,
   createChain,
@@ -78,6 +81,95 @@ test('Mode Swap executes on a stereo pair and reports its latency', async () => 
   } finally {
     chain.close();
     singleChannel.close();
+  }
+});
+
+test('Harmonic EQ validates processing rates and channel pairs and aligns delayed audio', async () => {
+  const pair = await createChain([new HarmonicEQ({ channel: '34' })], { variant: 'simd' });
+  const all = await createChain([new HarmonicEQ()], { variant: 'simd' });
+  const single = await createChain([new HarmonicEQ({ channel: 'left' })], { variant: 'simd' });
+  try {
+    await assert.rejects(pair.stream({ sampleRate: 50000, channels: 4 }), ValidationError);
+    await assert.rejects(all.stream({ sampleRate: 48000, channels: 4 }), ValidationError);
+    await assert.rejects(single.stream({ sampleRate: 48000, channels: 2 }), ValidationError);
+    for (const [sampleRate, latency] of [
+      [44100, 4800], [48000, 4800], [88200, 9726], [96000, 9726],
+      [176400, 19578], [192000, 19578], [352800, 39282], [384000, 39282]
+    ]) {
+      const stream = await pair.stream({ sampleRate, channels: 4 });
+      try {
+        assert.equal(stream.latencySamples, latency);
+        if (sampleRate === 96000) {
+          const input = Array.from({ length: 4 }, (_, index) => {
+            const signal = new Float32Array(latency + 64);
+            signal[0] = (index + 1) / 16;
+            return signal;
+          });
+          const output = await stream.process(input);
+          for (const [index, signal] of output.entries()) {
+            assert.ok(signal.subarray(0, latency).every(sample => Math.abs(sample) < 1e-6));
+            assert.ok(Math.abs(signal[latency] - input[index][0]) < 1e-6);
+          }
+        }
+      } finally {
+        stream.close();
+      }
+    }
+    for (const channels of [1, 2]) {
+      const stream = await all.stream({ sampleRate: 48000, channels });
+      assert.equal(stream.latencySamples, 4800);
+      stream.close();
+    }
+  } finally {
+    pair.close();
+    all.close();
+    single.close();
+  }
+});
+
+test('F0 Saturation validates channel pairs and rates and preserves input at zero mix', async () => {
+  const pair = await createChain([new F0Saturation({ channel: '34', bias: 0.3, mix: 0 })], { variant: 'simd' });
+  const all = await createChain([new F0Saturation({ mix: 0 })], { variant: 'simd' });
+  const single = await createChain([new F0Saturation({ channel: 'left' })], { variant: 'simd' });
+  try {
+    await assert.rejects(pair.stream({ sampleRate: 50000, channels: 4 }), ValidationError);
+    await assert.rejects(all.stream({ sampleRate: 48000, channels: 4 }), ValidationError);
+    await assert.rejects(single.stream({ sampleRate: 48000, channels: 2 }), ValidationError);
+    for (const [sampleRate, latency] of [
+      [44100, 9925], [48000, 10526], [88200, 19976], [96000, 21178],
+      [176400, 40078], [192000, 42482], [352800, 80282], [384000, 85090]
+    ]) {
+      const stream = await pair.stream({ sampleRate, channels: 4 });
+      try {
+        assert.equal(stream.latencySamples, latency);
+        if (sampleRate === 96000) {
+          const input = Array.from({ length: 4 }, (_, index) => {
+            const signal = new Float32Array(latency + 64);
+            signal[0] = (index + 1) / 16;
+            return signal;
+          });
+          const output = await stream.process(input);
+          for (const [index, signal] of output.entries()) {
+            assert.ok(signal.subarray(0, latency).every(sample => Math.abs(sample) < 1e-6));
+            assert.ok(Math.abs(signal[latency] - input[index][0]) < 1e-6);
+          }
+        }
+      } finally {
+        stream.close();
+      }
+    }
+    for (const channels of [1, 2]) {
+      const stream = await all.stream({ sampleRate: 48000, channels });
+      try {
+        assert.equal(stream.latencySamples, 10526);
+      } finally {
+        stream.close();
+      }
+    }
+  } finally {
+    pair.close();
+    all.close();
+    single.close();
   }
 });
 
@@ -594,6 +686,17 @@ test('Phaser stage choices are preserved and odd values are rejected across publ
   }
 });
 
+test('Note Spectrogram keeps app display options private and disabled', () => {
+  const effect = new NoteSpectrogram({ timbreEnabled: true, chordKeyEnabled: true });
+  const normalized = normalizeChainDocument([effect]).chain[0];
+  assert.deepEqual([...packEffect(normalized).values], [28, 91, 1, 1, 0, 0]);
+  for (const name of ['pitchDisplay', 'highPrecision']) {
+    assert.equal(Object.hasOwn(normalized.parameters, name), false);
+    const invalid = new NoteSpectrogram({ [name]: true });
+    assert.throws(() => normalizeChainDocument([invalid]), ValidationError);
+  }
+});
+
 test('all generated effects normalize and pack against their private layouts', () => {
   const assetTypes = new Set([
     'CrosstalkCancellation',
@@ -940,6 +1043,19 @@ test('all analyzer telemetry decoders expose semantic observations', async t => 
         assert.ok(frame.cents >= -50 && frame.cents <= 50);
         assert.ok(frame.confidence > 0 && frame.confidence <= 1);
         assert.ok(Number.isFinite(frame.levelDb));
+      }
+    },
+    {
+      effect: new TuningMeter({ id: 'tuning' }),
+      kind: 'tuning',
+      verify(frame) {
+        assert.equal(frame.sampleRate, 48000);
+        assert.ok(frame.timeSeconds > 0);
+        assert.ok(frame.hopSeconds > 0);
+        assert.ok(frame.frameIndex > 0);
+        assert.ok(frame.generation > 0);
+        assert.equal(frame.distribution.length, 100);
+        assert.ok(frame.distribution.every(level => level >= 0 && level <= 1));
       }
     },
     {

@@ -133,7 +133,7 @@ class SaturationPlugin extends PluginBase {
         }
         this.updateParameters();
         if (graphNeedsUpdate) {
-            this.updateTransferGraph();
+            this.updateTransferGraph?.();
         }
     }
 
@@ -161,96 +161,6 @@ class SaturationPlugin extends PluginBase {
         };
     }
 
-    updateTransferGraph() {
-        const canvas = this.canvas;
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        const width = canvas.width;
-        const height = canvas.height;
-        ctx.clearRect(0, 0, width, height);
-        ctx.strokeStyle = (window.ThemePalette?.get('graph-grid') ?? '');
-        ctx.lineWidth = 1;
-        // Interior quarter lines only; the axis bounds get no grid line
-        for (let i = 1; i < 4; i++) {
-            const x = width * i / 4;
-            const y = height * i / 4;
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, height);
-            ctx.moveTo(0, y);
-            ctx.lineTo(width, y);
-            ctx.stroke();
-        }
-        ctx.fillStyle = (window.ThemePalette?.get('text-primary') ?? '');
-        ctx.font = '28px Arial';
-        ctx.textAlign = 'center';
-        ctx.fillText('Input (FS)', width / 2, height - 5);
-        ctx.save();
-        ctx.translate(20, height / 2);
-        ctx.rotate(-Math.PI / 2);
-        ctx.fillText('Output (FS)', 0, 0);
-        ctx.restore();
-        ctx.fillStyle = (window.ThemePalette?.get('graph-label') ?? '');
-        // The 400 px canvas is shown at 200 CSS px: 24 px is a 12 px tick value. Tick values sit
-        // one row above the Input title and one column right of the Output title.
-        ctx.font = '24px Arial';
-        ctx.fillText('-0.5', width * 0.25, height - 40);
-        ctx.fillText('0', width / 2, height - 40);
-        ctx.fillText('0.5', width * 0.75, height - 40);
-        ctx.textAlign = 'right';
-        ctx.fillText('0.5', 80, height * 0.25 + 8);
-        ctx.fillText('0', 80, height / 2 + 8);
-        ctx.fillText('-0.5', 80, height * 0.75 + 8);
-        ctx.strokeStyle = (window.ThemePalette?.get('graph-trace') ?? '');
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        const mixRatio = this.mx / 100;
-        for (let i = 0; i < width; i++) {
-            const x = this._transferX(i, width);
-            const canvasY = this._transferY(x, height, mixRatio);
-            if (i === 0) {
-                ctx.moveTo(i, canvasY);
-            } else {
-                ctx.lineTo(i, canvasY);
-            }
-        }
-        ctx.stroke();
-
-        const frame = (this._readoutFrame ??= {});
-        frame.width = width;
-        frame.height = height;
-        frame.mixRatio = mixRatio;
-        frame.valid = true;
-        this._graphReadout?.refresh();
-    }
-
-    // Input level plotted at canvas x (the transfer graph spans -1..1 across the full width).
-    _transferX(x, width) {
-        return (x / width) * 2 - 1;
-    }
-
-    // Canvas y of the transfer curve's output for an input on the -1..1 axis.
-    _transferY(x, height, mixRatio = this.mx / 100) {
-        const wet = Math.tanh(this.dr * (x + this.bs)) - Math.tanh(this.dr * this.bs);
-        const y = ((1 - mixRatio) * x + mixRatio * wet) * Math.pow(10, this.gn / 20);
-        return ((1 - y) / 2) * height;
-    }
-
-    // Reads the transfer curve at canvas pixel x.
-    _readGraph(x) {
-        const frame = this._readoutFrame;
-        if (!frame?.valid) return null;
-        const { format } = window.GraphReadout;
-        const inValue = this._transferX(x, frame.width);
-        const y = this._transferY(inValue, frame.height, frame.mixRatio);
-        const outValue = 1 - 2 * y / frame.height;
-        return {
-            cursor: `in ${format.number(inValue)}`,
-            rows: [{ label: 'out', color: (window.ThemePalette?.get('graph-trace') ?? ''), value: format.number(outValue), y }],
-            at: { x, y }
-        };
-    }
-
     createUI() {
         const container = document.createElement('div');
         container.className = 'saturation-plugin-ui plugin-parameter-ui';
@@ -275,25 +185,18 @@ class SaturationPlugin extends PluginBase {
             this.setMx.bind(this), '%', 'mx'
         ));
 
-        // Graph container for canvas and labels
-        const graphContainer = document.createElement('div');
-        graphContainer.style.position = 'relative';
-        const canvas = document.createElement('canvas');
-        canvas.width = 400;
-        canvas.height = 400;
-        canvas.style.width = '200px';
-        canvas.style.height = '200px';
-        canvas.style.backgroundColor = 'var(--et-graph-bg-deep)';
-        this.canvas = canvas;
-        this.updateTransferGraph(); // Initial graph draw
-        graphContainer.appendChild(canvas);
-        container.appendChild(graphContainer);
-        this._graphReadout = window.GraphReadout?.attach({
-            mount: graphContainer,
-            surface: canvas,
-            read: x => this._readGraph(x),
-            crosshair: 'xy'
+        const graph = this.createTransferGraph(() => {
+            const { dr, bs, mx, gn } = this;
+            const mixRatio = mx / 100;
+            const offset = Math.tanh(dr * bs);
+            const gain = Math.pow(10, gn / 20);
+            return input => {
+                const wet = Math.tanh(dr * (input + bs)) - offset;
+                return ((1 - mixRatio) * input + mixRatio * wet) * gain;
+            };
         });
+        this.updateTransferGraph = graph.redraw;
+        container.appendChild(graph.container);
 
         // Gain control
         container.appendChild(this.createParameterControl(

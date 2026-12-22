@@ -1,0 +1,55 @@
+{
+  "formatVersion": 1,
+  "layout": "dense",
+  "arrays": [
+    {
+      "name": "projection",
+      "type": "float",
+      "shape": [
+        792
+      ],
+      "container": "array"
+    },
+    {
+      "name": "recurrent",
+      "type": "float",
+      "shape": [
+        192
+      ],
+      "container": "array"
+    },
+    {
+      "name": "bias",
+      "type": "float",
+      "shape": [
+        24
+      ],
+      "container": "array"
+    },
+    {
+      "name": "recBias",
+      "type": "float",
+      "shape": [
+        24
+      ],
+      "container": "array"
+    },
+    {
+      "name": "headWeights",
+      "type": "float",
+      "shape": [
+        8
+      ],
+      "container": "array"
+    },
+    {
+      "name": "headBias",
+      "type": "float",
+      "shape": [
+        1
+      ],
+      "container": "array"
+    }
+  ],
+  "sha256": "d0b7d063bc8a79557deb12ecbac5a7fa3eb69220db7a79f02ee4186726b4266b"
+}

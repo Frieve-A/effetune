@@ -8,6 +8,8 @@ import {
     SPEAKER_VIRTUALIZER_HEAD_SIZE, SPEAKER_VIRTUALIZER_ROOM_DECAY, SPEAKER_VIRTUALIZER_SAMPLE_RATES, fdFor
 } from './config.js';
 
+import { SPEAKER_VIRTUALIZER_LAYOUTS, SURROUND_ANGLES, REAR_ANGLES, HEIGHT_ANGLES, layoutSpeakerDirection } from './layouts.js';
+
 const DIRECT_FFT_SIZE = 4096;
 const DIRECT_FRAMES = 896;
 const RESAMPLE_GUARD = 96;
@@ -49,27 +51,30 @@ function normalizeConfig(candidate, data) {
     };
 }
 
-export function decodeSpeakerVirtualizerHead(data, headId) {
-    const head = data.heads.find(entry => entry.id === headId);
+function decodeHeadPaths(data, headId, pathCount) {
+    const head = data?.heads.find(entry => entry.id === headId);
     if (!head || data.sampleRate !== HRIR_SAMPLE_RATE) {
         throw designError('HRIR data is missing or has the wrong sample rate.', 'hrir-unavailable');
     }
     const bytes = globalThis.atob(head.samples);
     const { taps } = data;
-    if (bytes.length !== data.angles.length * 4 * taps * 2 || !(head.scale > 0)) {
+    if (bytes.length !== pathCount * taps * 2 || !(head.scale > 0)) {
         throw designError('HRIR samples could not be decoded.', 'hrir-unavailable');
     }
-    return new Map(data.angles.map((angle, angleIndex) => [angle,
-        Array.from({ length: 4 }, (_, pathIndex) => {
-            const start = (angleIndex * 4 + pathIndex) * taps * 2;
-            return Float64Array.from({ length: taps }, (_, index) => {
-                const offset = start + index * 2;
-                const bits = bytes.charCodeAt(offset) | bytes.charCodeAt(offset + 1) << 8;
-                const sample = bits >= 0x8000 ? bits - 0x10000 : bits;
-                return sample * head.scale;
-            });
-        })
-    ]));
+    return Array.from({ length: pathCount }, (_, pathIndex) => {
+        const start = pathIndex * taps * 2;
+        return Float64Array.from({ length: taps }, (_, index) => {
+            const offset = start + index * 2;
+            const bits = bytes.charCodeAt(offset) | bytes.charCodeAt(offset + 1) << 8;
+            const sample = bits >= 0x8000 ? bits - 0x10000 : bits;
+            return sample * head.scale;
+        });
+    });
+}
+
+export function decodeSpeakerVirtualizerHead(data, headId) {
+    const paths = decodeHeadPaths(data, headId, data.angles.length * 4);
+    return new Map(data.angles.map((angle, index) => [angle, paths.slice(index * 4, index * 4 + 4)]));
 }
 
 export function findHrirOnset(samples) {
@@ -108,10 +113,10 @@ function spectrumFromMagnitude(magnitude, phase, delay = 0) {
     return { real, imag };
 }
 
-function createDirectSpectra(hrirs, headSize, fft) {
+function createDirectSpectra(hrirs, headSize, fft, referencePaths = [0, 0, 3, 3]) {
     const onsets = hrirs.map(findHrirOnset);
     return hrirs.map((hrir, path) => {
-        const ipsilateral = path < 2 ? 0 : 3;
+        const ipsilateral = referencePaths[path];
         const relativeDelay = (onsets[path] - onsets[ipsilateral]) * headSize / 100;
         const magnitude = magnitudeOf(fft.realTransform(hrir));
         const phase = minimumPhaseForMagnitude(magnitude, fft);
@@ -192,21 +197,25 @@ function renderDirect(spectra, correction, fft) {
     });
 }
 
-function reflectionPaths(angle) {
+function reflectionPaths(angle, height = 0) {
     const azimuth = angle * Math.PI / 180;
+    const elevation = height * Math.PI / 180;
     const distance = 1.5;
-    const x = distance * Math.sin(azimuth);
-    const y = distance * Math.cos(azimuth);
+    const horizontal = distance * Math.cos(elevation);
+    const x = horizontal * Math.sin(azimuth);
+    const y = horizontal * Math.cos(azimuth);
+    const z = distance * Math.sin(elevation);
     // Ear-height speakers in a room with a 2.7 m ceiling, 4.7 m width
     // and a wall 1.9 m behind the listener. Each virtual image adds one echo.
     return [
-        [x, y, -2.4, 0.28], [x, y, 3, 0.22],
-        [4.7 - x, y, 0, 0.33], [-4.7 - x, y, 0, 0.33],
-        [x, -3.8 - y, 0, 0.27]
+        [x, y, -2.4 - z, 0.28], [x, y, 3 - z, 0.22],
+        [4.7 - x, y, z, 0.33], [-4.7 - x, y, z, 0.33],
+        [x, -3.8 - y, z, 0.27]
     ].map(([imageX, imageY, imageZ, reflection]) => {
         const length = Math.hypot(imageX, imageY, imageZ);
         return {
             angle: Math.atan2(imageX, imageY) * 180 / Math.PI,
+            height: Math.atan2(imageZ, Math.hypot(imageX, imageY)) * 180 / Math.PI,
             delay: Math.round((length - distance) * HRIR_SAMPLE_RATE / SPEED_OF_SOUND),
             gain: reflection * distance / length
         };
@@ -292,7 +301,17 @@ function nextPowerOfTwo(value) {
     return 2 ** Math.ceil(Math.log2(value));
 }
 
-export function designSpeakerVirtualizer(candidate, data) {
+function placeResponse(samples, offset, taps, gain) {
+    const channel = new Float32Array(taps);
+    const end = Math.min(samples.length, taps - offset);
+    for (let index = Math.max(0, -offset); index < end; index += 1) {
+        channel[index + offset] = samples[index] * gain;
+    }
+    return channel;
+}
+
+export function designSpeakerVirtualizer(candidate, data, multichannelData) {
+    if (candidate.ly && candidate.ly !== '2.0') return designMultichannel(candidate, data, multichannelData);
     const config = normalizeConfig(candidate, data);
     const hrirs = decodeSpeakerVirtualizerHead(data, config.hd);
     const fft = new FFT(DIRECT_FFT_SIZE);
@@ -335,15 +354,123 @@ export function designSpeakerVirtualizer(candidate, data) {
         // common integer shift fixes this without changing interaural timing.
         return fdFor(config.sampleRate) - Math.round(findHrirOnset(reference));
     });
-    const channels = resampled.map((path, pathIndex) => {
-        const channel = new Float32Array(taps);
-        const offset = offsets[pathIndex < 2 ? 0 : 1];
-        const end = Math.min(path.length, taps - offset);
-        for (let index = Math.max(0, -offset); index < end; index += 1) {
-            channel[index + offset] = path[index] * gain;
-        }
-        return channel;
-    });
+    const channels = resampled.map((path, pathIndex) =>
+        placeResponse(path, offsets[pathIndex < 2 ? 0 : 1], taps, gain));
     const payload = buildIrAssetPayload({ channels, sampleRate: config.sampleRate, topology: IR_ASSET_TOPOLOGY.trueStereo });
     return { payload, taps, config };
+}
+
+function decodeDirections(data, headId, stereoHrirs) {
+    const result = new Map();
+    for (const [angle, paths] of stereoHrirs) {
+        result.set(`${angle},0`, { angle, height: 0, paths: paths.slice(0, 2) });
+        result.set(`${-angle},0`, { angle: -angle, height: 0, paths: paths.slice(2) });
+    }
+    if (!data?.directions) throw designError('Multichannel HRIR data is missing.', 'hrir-unavailable');
+    const { directions } = data;
+    const paths = decodeHeadPaths(data, headId, directions.length * 2);
+    directions.forEach(([angle, height], index) => {
+        result.set(`${angle},${height}`, { angle, height, paths: paths.slice(index * 2, index * 2 + 2) });
+    });
+    return result;
+}
+
+function nearestDirection(directions, angle, height) {
+    const radians = Math.PI / 180;
+    const elevation = height * radians;
+    let nearest, best = -Infinity;
+    for (const direction of directions.values()) {
+        const candidateElevation = direction.height * radians;
+        const score = Math.sin(elevation) * Math.sin(candidateElevation) +
+            Math.cos(elevation) * Math.cos(candidateElevation) * Math.cos((angle - direction.angle) * radians);
+        if (score > best) {
+            best = score;
+            nearest = direction;
+        }
+    }
+    return nearest;
+}
+
+function referencePaths(angle) {
+    return angle > 0 ? [0, 0] : angle < 0 ? [1, 1] : [0, 1];
+}
+
+function designMultichannel(candidate, data, multichannelData) {
+    const config = normalizeConfig(candidate, data);
+    const layout = SPEAKER_VIRTUALIZER_LAYOUTS[candidate.ly];
+    if (!Array.isArray(layout)) throw designError('Unsupported speaker layout.', 'invalid-layout');
+    config.ly = candidate.ly;
+    config.su = SURROUND_ANGLES.includes(candidate.su) ? candidate.su : SPEAKER_VIRTUALIZER_DEFAULTS.su;
+    config.ra = REAR_ANGLES.includes(candidate.ra) ? candidate.ra : SPEAKER_VIRTUALIZER_DEFAULTS.ra;
+    config.ha = HEIGHT_ANGLES.includes(candidate.ha) ? candidate.ha : SPEAKER_VIRTUALIZER_DEFAULTS.ha;
+    const speakers = layout.filter(speaker => speaker !== 'LFE').map(speaker => ({
+        inputSlot: layout.indexOf(speaker), direction: layoutSpeakerDirection(speaker, config)
+    }));
+    const hrirs = decodeSpeakerVirtualizerHead(data, config.hd);
+    const directions = decodeDirections(multichannelData, config.hd, hrirs);
+    const fft = new FFT(DIRECT_FFT_SIZE);
+    const spectra = createDirectSpectra(hrirs.get(config.sa), config.hs, fft);
+    const correction = createToneCorrection(spectra, config.tc, fft);
+    const front = renderDirect(spectra, correction, fft);
+    const directByDirection = new Map([[`${config.sa},0`, front.slice(0, 2)], [`${-config.sa},0`, front.slice(2)]]);
+    const getDirect = (angle, height) => {
+        const key = `${angle},${height}`;
+        if (!directByDirection.has(key)) {
+            const { paths } = directions.get(key);
+            directByDirection.set(key, renderDirect(createDirectSpectra(paths, config.hs, fft, referencePaths(angle)), correction, fft));
+        }
+        return directByDirection.get(key);
+    };
+    const tailFrames = config.rm > 0 ? Math.round(config.rd * HRIR_SAMPLE_RATE / 1000) : 0;
+    const roomPaths = tailFrames ? speakers.map(({ direction }) => reflectionPaths(...direction)) : [];
+    const latestReflection = roomPaths.flat().reduce((delay, reflection) => Math.max(delay, reflection.delay), 0);
+    const earlyFrames = DIRECT_FRAMES + latestReflection + RESAMPLE_GUARD;
+    const taps = nextPowerOfTwo(Math.round(earlyFrames * config.sampleRate / HRIR_SAMPLE_RATE));
+    const direct = speakers.map(({ direction }) => getDirect(...direction));
+    const output = direct.map(pair => pair.map(response => {
+        const channel = new Float64Array(earlyFrames);
+        channel.set(response);
+        return channel;
+    }));
+    roomPaths.forEach((reflections, speaker) => {
+        for (const reflection of reflections) {
+            const { angle, height } = nearestDirection(directions, reflection.angle, reflection.height);
+            const hrirs = getDirect(angle, height);
+            const gain = reflection.gain * config.rm / 100;
+            for (let ear = 0; ear < 2; ear++) {
+                for (let index = 0; index < hrirs[ear].length; index++) {
+                    output[speaker][ear][reflection.delay + index] += hrirs[ear][index] * gain;
+                }
+            }
+        }
+    });
+    const frames = tailFrames ? ROOM_TAIL_START + tailFrames + RESAMPLE_GUARD : earlyFrames;
+    const tail = tailFrames ? Array.from({ length: 4 }, () => new Float64Array(frames)) : null;
+    if (tail) addDiffuseTail(tail, front, hrirs, config, tailFrames);
+    const normalizationFft = frames <= fft.size ? fft : new FFT(nextPowerOfTwo(frames));
+    const frontForNormalization = output.slice(0, 2).flat().map((channel, index) => {
+        if (!tail) return channel;
+        return tail[index].map((sample, i) => sample + (channel[i] ?? 0));
+    });
+    const power = stereoPinkNoisePower(frontForNormalization.map(path => normalizationFft.realTransform(path)), normalizationFft.size);
+    if (!(power > 1e-12)) throw designError('The head response has no usable level.', 'hrir-unavailable');
+    const gain = HRIR_SAMPLE_RATE / config.sampleRate / Math.sqrt(power);
+    const offsets = direct.map((pair, speaker) => referencePaths(speakers[speaker].direction[0]).map(ear =>
+        fdFor(config.sampleRate) - Math.round(findHrirOnset(resampleWindowedSinc(pair[ear], HRIR_SAMPLE_RATE, config.sampleRate)))));
+    const render = (path, offset, taps) => placeResponse(
+        resampleWindowedSinc(path, HRIR_SAMPLE_RATE, config.sampleRate), offset, taps, gain);
+    const channels = [0, 1].flatMap(ear => output.map((pair, index) => render(pair[ear], offsets[index][ear], taps)));
+    const paths = speakers.flatMap(({ inputSlot }, index) => [0, 1].map(ear => ({
+        inputSlot, outputSlot: ear, irChannel: ear * speakers.length + index
+    })));
+    const payload = buildIrAssetPayload({ channels, sampleRate: config.sampleRate, topology: IR_ASSET_TOPOLOGY.matrix, paths });
+    const tailTaps = tail ? nextPowerOfTwo(Math.round(frames * config.sampleRate / HRIR_SAMPLE_RATE)) : 0;
+    const tailPayload = tail && buildIrAssetPayload({
+        channels: tail.map((path, index) => render(path, offsets[index < 2 ? 0 : 1][index % 2], tailTaps)),
+        sampleRate: config.sampleRate, topology: IR_ASSET_TOPOLOGY.trueStereo
+    });
+    // LFE uses the average DC gain of the center speaker, with no HRTF or room tail.
+    const center = direct[2].map((path, ear) => render(path, offsets[2][ear], taps));
+    const lfeGain = center.reduce((sum, channel) => sum + Math.abs(channel.reduce((sum, sample) => sum + sample, 0)), 0) / 2;
+    return { payload, taps, tailPayload, tailTaps, config, lfeGain };
 }

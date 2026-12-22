@@ -31,6 +31,20 @@ test('EQ preview can play alongside the selected app input',() => {
   assert.deepEqual(sent,[440,880,null]);
 });
 
+test('native seek boundaries use the appropriate source or pipeline clock', () => {
+  const sent = [];
+  const manager = Object.assign(Object.create(NativeAudioManager.prototype), {
+    send: message => sent.push(message), frameOffset: 1400
+  });
+  const port = new EnginePort(manager, 1);
+  port.postMessage({type: 'streamBoundary', harmonyFrame: 12345});
+  port.postMessage({type: 'streamBoundary', harmonyFrame: 12345, direct: true});
+  assert.deepEqual(sent, [
+    {type: 'streamBoundary', harmonyFrame: 12345, branch: 1},
+    {type: 'streamBoundary', harmonyPipelineFrame: 10945, branch: 1}
+  ]);
+});
+
 test('native MIDI presentation excludes Chromium feed latency', () => {
   const native = Object.assign(Object.create(NativeAudioManager.prototype),{
     audioContext:{sampleRate:48000},
@@ -872,7 +886,7 @@ test('native fallback uses the default output while keeping the saved device and
   });
   await withGlobals({window},async () => {
     manager.receive({type:'sessionState',state:'open',width:4,outputChannels:1});
-    assert.deepEqual(window.audioPreferences,{...live,outputChannels:1});
+    assert.deepEqual(window.audioPreferences,live);
     assert.equal(manager.contextManager.outputChannelCount,4);
     assert.equal(window.electronIntegration.audioPreferences,window.audioPreferences);
 
@@ -930,7 +944,7 @@ test('native input None preserves current preferences after a failed save and a 
     assert.equal(await manager.reset(silent),'');
     assert.equal(releaseRequests,1);
     assert.equal(manager.ioManager.getInputSnapshot().state,'not-configured');
-    assert.deepEqual(window.audioPreferences,{...silent,outputChannels:1});
+    assert.deepEqual(window.audioPreferences,silent);
     assert.equal(window.electronIntegration.audioPreferences,window.audioPreferences);
     assert.equal(manager.preferences,window.audioPreferences);
     assert.deepEqual(saved,[[silent,{applyInPlace:'silent-input'}],[silent,{applyInPlace:'silent-input'}]]);

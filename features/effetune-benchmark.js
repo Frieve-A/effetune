@@ -393,6 +393,44 @@ export function configureFirBenchmarkWorkload({
     };
 }
 
+const MUSIC_CASES = new Map([
+    ['Harmonic EQ', [{ g0: -2, g1: 3, g2: 2 }, 'H1 −2, H2 +3, H3 +2 dB']],
+    ['F0 Saturation', [{ dr: 2, mx: 50 }, 'Drive 2x, Mix 50%']],
+    ['Just Intonation', [{ md: 'Major', ky: 'C' }, 'Fixed C major']],
+    ['Mode Swap', [{ im: 'Major', ky: 'C' }, 'C major to natural minor']],
+    ['Pitch Correction', [{ am: 100, sp: 0, sc: 'Auto' }, '100%, 0 ms, Auto']],
+    ['Swing', [{ am4: 12.5 }, '1/4 +12.5%']]
+]);
+
+export function configureMusicBenchmarkWorkload(plugin) {
+    const setup = MUSIC_CASES.get(plugin.name);
+    if (!setup) return null;
+    const [parameters, note] = setup;
+    plugin.setParameters(parameters);
+    return { note: `${note}; C major riff, 120 BPM, 1-bar warmup` };
+}
+
+export function createMusicBenchmarkInput(sampleRate, blockSize) {
+    // One bar of accented eighth notes, stored as planar stereo within each block.
+    const notes = [48, 64, 55, 71, 53, 69, 55, 62];
+    const frames = Math.ceil(2 * sampleRate / blockSize) * blockSize;
+    const input = new Float32Array(frames * 2);
+    const radiansPerNote = notes.map(note =>
+        2 * Math.PI * 440 * 2 ** ((note - 69) / 12) * frames / notes.length / sampleRate);
+    for (let frame = 0; frame < frames; frame++) {
+        const position = frame * notes.length / frames;
+        const index = Math.floor(position);
+        const t = position - index;
+        const phase = radiansPerNote[index] * t;
+        const envelope = Math.min(1, 80 * t, 10 * (1 - t)) * Math.exp(-1.5 * t) * (index % 2 ? 0.28 : 0.5);
+        const tone = Math.sin(phase) + 0.45 * Math.sin(2 * phase) + 0.25 * Math.sin(3 * phase);
+        const offset = Math.floor(frame / blockSize) * blockSize + frame;
+        input[offset] = envelope * tone;
+        input[offset + blockSize] = envelope * (0.9 * tone + 0.12 * Math.sin(4 * phase));
+    }
+    return input;
+}
+
 export function createBandwidthExtenderBenchmarkInput({
     sampleRate,
     duration,
@@ -473,9 +511,9 @@ function preparePlugin(plugin, sampleRate, blockSize, channelCount) {
     };
 }
 
-function createDeterministicTrueStereoIr() {
+function createDeterministicIr(channelCount) {
     const channels = Array.from(
-        { length: IR_REVERB_CHANNELS },
+        { length: channelCount },
         () => new Float32Array(BENCHMARK_IR_REVERB_FRAMES)
     );
     const seeds = [0x12345678, 0x9abcdef0, 0x31415926, 0x27182818];
@@ -490,25 +528,27 @@ function createDeterministicTrueStereoIr() {
         }
     }
     channels[0][0] = 1;
-    channels[1][0] = 0.25;
-    channels[2][0] = 0.25;
-    channels[3][0] = 1;
+    channels[channelCount - 1][0] = 1;
+    if (channelCount === 4) {
+        channels[1][0] = 0.25;
+        channels[2][0] = 0.25;
+    }
     return channels;
 }
 
 export function createIrReverbBenchmarkAssets({
     sampleRate,
     channelCount = 2,
+    channelMode = 'true',
     latency = '128',
     convolutionRate = 'auto'
 }) {
     const config = resolveIrProcessingConfig({
         sampleRate,
-        channelCount: IR_REVERB_CHANNELS,
+        channelCount: channelMode === 'indep' ? 2 : IR_REVERB_CHANNELS,
         engineChannels: channelCount,
         selectedChannels: channelCount,
-        topologyHint: 'true-stereo',
-        channelMode: 'true',
+        channelMode,
         latency,
         convolutionRate
     });
@@ -517,9 +557,9 @@ export function createIrReverbBenchmarkAssets({
     }
 
     const payload = buildIrAssetPayload({
-        channels: createDeterministicTrueStereoIr(),
+        channels: createDeterministicIr(config.assetChannels),
         sampleRate: config.sampleRate,
-        topology: IR_ASSET_TOPOLOGY.trueStereo
+        topology: config.topology
     });
     const footprintBytes = estimateIrKernelCommitFootprint({
         frames: BENCHMARK_IR_REVERB_FRAMES,

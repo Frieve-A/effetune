@@ -1,0 +1,18 @@
+{
+  "artifact": "pedal_trajectory_weights.bin",
+  "model": "Causal eight-state display pitch continuation correction",
+  "weights_bytes": 4164,
+  "weights_sha256": "d0b7d063bc8a79557deb12ecbac5a7fa3eb69220db7a79f02ee4186726b4266b",
+  "architecture": {
+    "input_features": 33,
+    "recurrent_hidden": 8,
+    "output": "bounded immediate display logit correction"
+  },
+  "training_sources": [
+    "Slakh2100",
+    "MusicNet",
+    "Synthetic keyboard exercises with and without sustain pedal"
+  ],
+  "training": "Fit a bounded logit correction from pedal-aware sounding-pitch annotations and causal audio features; the P0-only configuration uses the fixed immediate output. Sustained notes continue through the applicable pedal hold. No pedal event is provided during inference. Only the active immediate-output coefficient array is included.",
+  "working_precision": "Float32 with exact little-endian binary32 values; all coefficients fixed during inference."
+}

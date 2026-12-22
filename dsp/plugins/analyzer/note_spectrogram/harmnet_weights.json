@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "layout": "dense",
+  "arrays": [
+    {
+      "name": "kWeights",
+      "type": "float",
+      "shape": [
+        94091
+      ],
+      "container": "stdArray"
+    }
+  ],
+  "sha256": "046bc866511b17b9df2a982ae89db7a7d8f2ff81522a5b293af74a5cfa62c44f"
+}

@@ -1,0 +1,29 @@
+{
+  "formatVersion": 1,
+  "type": "TuningMeterPlugin",
+  "id": "mono-variable-block",
+  "stimulus": "imp",
+  "sampleRate": 44100,
+  "channels": 1,
+  "frameCount": 773,
+  "blockSize": 97,
+  "channelMode": "mono",
+  "channel": "L",
+  "caseIndex": 1,
+  "seed": "0xeffe7a5f",
+  "params": {
+    "rf": 440,
+    "av": 10
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.000001,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:5c35e5aa98d0fe25ae9e4f59e8f125a7d83ac0d2b6f2f4b3d98dd0074eccb342",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type TuningMeterPlugin --promote-production-native",
+  "outputFloats": 773,
+  "byteLength": 3092,
+  "binary": "case-002.f32"
+}

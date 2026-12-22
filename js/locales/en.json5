@@ -1429,6 +1429,8 @@
   "visualizer.param.arrowAspect": "Arrow tip aspect ratio",
   "visualizer.param.hubSize": "Pivot hub size",
   "visualizer.param.showReadout": "Numeric reading",
+  "visualizer.param.rf": "Reference A4",
+  "visualizer.param.av": "Averaging Time",
   "visualizer.param.showChannel": "Channel heading",
   "visualizer.param.showMode": "Mode heading",
   "visualizer.param.showSigns": "− / + marks",
@@ -1785,6 +1787,7 @@
   "visualizer.type.title": "Title",
   // Visualizer item names must remain in English in every locale; do not translate them.
   "visualizer.type.track-info": "Track information",
+  "visualizer.type.tuning-meter": "Tuning Meter",
   "visualizer.type.lyrics": "Lyrics",
   "visualizer.param.lyricsPart": "Part",
   "visualizer.param.lyricsVerse": "Verse",

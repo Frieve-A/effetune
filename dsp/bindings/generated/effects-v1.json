@@ -438,6 +438,35 @@
       "assets": []
     },
     {
+      "type": "TuningMeter",
+      "parameters": [
+        {
+          "name": "referenceA4",
+          "type": "number",
+          "count": 1,
+          "default": 440,
+          "minimum": 400,
+          "maximum": 480
+        },
+        {
+          "name": "averagingSeconds",
+          "type": "number",
+          "count": 1,
+          "default": 10,
+          "minimum": 2,
+          "maximum": 60
+        }
+      ],
+      "seeded": false,
+      "telemetry": [
+        "tuning"
+      ],
+      "latency": {
+        "kind": "zero"
+      },
+      "assets": []
+    },
+    {
       "type": "BassManagement",
       "parameters": [
         {
@@ -2868,6 +2897,56 @@
           "required": true
         }
       ]
+    },
+    {
+      "type": "HarmonicEQ",
+      "parameters": [
+        {
+          "name": "harmonicGain",
+          "type": "number",
+          "count": 16,
+          "default": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "unit": "dB",
+          "minimum": -18,
+          "maximum": 18
+        }
+      ],
+      "seeded": false,
+      "sampleRates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000,
+        352800,
+        384000
+      ],
+      "telemetry": [],
+      "latency": {
+        "kind": "sampleRateDependent",
+        "dependsOn": [
+          "sampleRate"
+        ]
+      },
+      "assets": []
     },
     {
       "type": "HeadphoneEQ",
@@ -5935,6 +6014,32 @@
             "Harmonic",
             "Melodic"
           ]
+        },
+        {
+          "name": "conversion",
+          "type": "string",
+          "count": 1,
+          "default": "Swap",
+          "values": [
+            "Swap",
+            "Scales"
+          ]
+        },
+        {
+          "name": "fromScale",
+          "type": "integer",
+          "count": 1,
+          "default": 0,
+          "minimum": 0,
+          "maximum": 47
+        },
+        {
+          "name": "toScale",
+          "type": "integer",
+          "count": 1,
+          "default": 14,
+          "minimum": 0,
+          "maximum": 47
         }
       ],
       "seeded": false,
@@ -6053,6 +6158,96 @@
       "telemetry": [],
       "latency": {
         "kind": "zero"
+      },
+      "assets": []
+    },
+    {
+      "type": "PitchCorrection",
+      "parameters": [
+        {
+          "name": "amount",
+          "type": "number",
+          "count": 1,
+          "default": 100,
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "name": "speed",
+          "type": "number",
+          "count": 1,
+          "default": 250,
+          "unit": "ms",
+          "minimum": 0,
+          "maximum": 500
+        },
+        {
+          "name": "scale",
+          "type": "string",
+          "count": 1,
+          "default": "Chromatic",
+          "values": [
+            "Chromatic",
+            "Auto",
+            "Ionian",
+            "Dorian",
+            "Phrygian",
+            "Lydian",
+            "Mixolydian",
+            "Aeolian",
+            "Locrian",
+            "Harmonic Minor",
+            "Melodic Minor (Ascending)"
+          ]
+        },
+        {
+          "name": "key",
+          "type": "string",
+          "count": 1,
+          "default": "C",
+          "values": [
+            "C",
+            "C#",
+            "D",
+            "D#",
+            "E",
+            "F",
+            "F#",
+            "G",
+            "G#",
+            "A",
+            "A#",
+            "B"
+          ]
+        },
+        {
+          "name": "reference",
+          "type": "number",
+          "count": 1,
+          "default": 440,
+          "unit": "Hz",
+          "minimum": 400,
+          "maximum": 480
+        }
+      ],
+      "seeded": false,
+      "sampleRates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000,
+        352800,
+        384000
+      ],
+      "telemetry": [],
+      "latency": {
+        "kind": "sampleRateDependent",
+        "dependsOn": [
+          "sampleRate"
+        ]
       },
       "assets": []
     },
@@ -6258,6 +6453,15 @@
           "unit": "%",
           "minimum": -12.5,
           "maximum": 12.5
+        },
+        {
+          "name": "phase",
+          "type": "number",
+          "count": 1,
+          "default": 0,
+          "unit": "%",
+          "minimum": -50,
+          "maximum": 50
         }
       ],
       "seeded": false,
@@ -7829,6 +8033,56 @@
         "kind": "dynamic",
         "dependsOn": [
           "oversampling"
+        ]
+      },
+      "assets": []
+    },
+    {
+      "type": "F0Saturation",
+      "parameters": [
+        {
+          "name": "drive",
+          "type": "number",
+          "count": 1,
+          "default": 2,
+          "unit": "x",
+          "minimum": 1,
+          "maximum": 64
+        },
+        {
+          "name": "bias",
+          "type": "number",
+          "count": 1,
+          "default": 0,
+          "minimum": -0.3,
+          "maximum": 0.3
+        },
+        {
+          "name": "mix",
+          "type": "number",
+          "count": 1,
+          "default": 50,
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 100
+        }
+      ],
+      "seeded": false,
+      "sampleRates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000,
+        352800,
+        384000
+      ],
+      "telemetry": [],
+      "latency": {
+        "kind": "sampleRateDependent",
+        "dependsOn": [
+          "sampleRate"
         ]
       },
       "assets": []
@@ -9781,7 +10035,7 @@
     }
   ],
   "contractDigests": {
-    "publicCatalogSha256": "271e33c09e0996858f74966bfa184fa86743957e4faad7cb139ea18432c92491",
-    "privateLayoutSha256": "84f051eb8e618e3ecd8eb2a371d14955206f69828dfa0162aa51a4dd743db18e"
+    "publicCatalogSha256": "43d9d0c89dc2f8f6a12788263986ffa8f29f105c019edfe08b82c691f32c5c18",
+    "privateLayoutSha256": "4c13485c01cb7ad29936e8a42008e72adbaefeaa77829e83a0b0b3d647157cd8"
   }
 }

@@ -51,8 +51,8 @@ public:
                                        std::uint64_t durationNs, bool profileQuanta);
   int outputDeviceId() const;
   // Zero selects adaptive buffering, -1 the system mixer, and 2–12 a fixed burst count.
-  int setOutput(int deviceId, int bufferBursts);
-  int setOutputDevice(int deviceId) { return setOutput(deviceId, bufferBursts_); }
+  int setOutput(int deviceId, int bufferBursts, int playbackChannels);
+  int setOutputDevice(int deviceId) { return setOutput(deviceId, bufferBursts_, playbackChannels_); }
   int setInputDevice(int deviceId);
   int setNetworkOutput(bool attached, bool paused, unsigned rate, unsigned bits);
   int setNetworkLocalDelay(unsigned request, bool active, double ms, bool local);
@@ -261,6 +261,8 @@ private:
   std::vector<float> measurementPlanar_;
   std::int32_t sampleRate_, maxFrames_;
   const std::int32_t channels_;
+  // Playback uses the selected device's width; measurement may open its own stream format.
+  std::int32_t playbackChannels_;
   std::int32_t streamChannels_;
   bool directMeasurementStreams_ = false;
   int preferredOutput_ = 0;

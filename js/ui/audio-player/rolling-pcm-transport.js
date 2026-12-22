@@ -382,6 +382,7 @@ export class RollingPcmTransport {
     frame = this.positionFrame,
     deferRefill = false,
     fadeIn = false,
+    harmonySeek = false,
     nextAfter = null
   } = {}) {
     if (!this.prepared || this.disposed || this.failed || !this.metadata) return false;
@@ -389,7 +390,9 @@ export class RollingPcmTransport {
         !Number.isFinite(when)) return false;
     if (this.playing) return true;
     if (this.nativeFile) {
-      this.nativeFileEntry = this.nativeFile.start(this, frame, { gain: this.nativeGain, fadeIn, nextAfter });
+      this.nativeFileEntry = this.nativeFile.start(this, frame, {
+        gain: this.nativeGain, fadeIn, harmonySeek, nextAfter
+      });
       if (!this.nativeFileEntry) return false;
       this.nativeNeedsSeek = false;
     }
@@ -1257,7 +1260,9 @@ export class RollingPcmTransport {
       })
     );
     try {
-      const activated = !resume || this.activate({ frame: target, deferRefill: true, fadeIn: Boolean(this.nativeFile) });
+      const activated = !resume || this.activate({
+        frame: target, deferRefill: true, fadeIn: Boolean(this.nativeFile), harmonySeek: true
+      });
       if (!activated || !this.reservationLedger.promote(
         candidateReservationOwner,
         oldReservationOwner,

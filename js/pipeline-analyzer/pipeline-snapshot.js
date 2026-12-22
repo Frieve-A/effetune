@@ -3,6 +3,7 @@ import { normalizeMeasurementSettings } from './mls.js';
 import { getPipelineAnalysisRequirements } from './analysis-requirements.js';
 import { SF2_TABLE_VERSION, SF2_TABLE_HEADER_WORDS } from '../sfz/asset.js';
 import { getPluginFormatUnsupportedReason } from '../audio/plugin-execution-capabilities.js';
+import { speakerVirtualizerAssetFrames } from '../ir-library/ir-asset-payload.js';
 import { selectOfflineEngine, collectPluginHostStates, predictPluginHostSkipped } from '../native/offline-engine.js';
 import { isIOSOfflineAudioUnit } from '../ios/plugin-host.js';
 
@@ -199,10 +200,12 @@ function copyDspSnapshot(moduleInfo, enabledTypes, requiredTypes, preferredTypes
     };
 }
 
-function irAssetSupportSamples(descriptor) {
+function irAssetSupportSamples(descriptor, type) {
     if (descriptor?.formatTag !== 1 || !(descriptor.payload instanceof ArrayBuffer) ||
         descriptor.payload.byteLength < 12) return 0;
-    const frames = new DataView(descriptor.payload).getUint32(8, true);
+    const frames = type === 'SpeakerVirtualizerPlugin'
+        ? speakerVirtualizerAssetFrames(descriptor.payload)
+        : new DataView(descriptor.payload).getUint32(8, true);
     const rateDivider = Number.isSafeInteger(descriptor.rateDivider) && descriptor.rateDivider > 0
         ? descriptor.rateDivider
         : 1;
@@ -402,13 +405,18 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
     for (const entry of executionEntries) {
         if (entry.expectsExecutionBypass) continue;
         if (options.prepareOriginalAssets && entry.plugin.offlineDspAssetFromOriginal) {
-            const { assets: prepared } = await entry.plugin.createOfflineDspState({
+            const { assets: prepared, parameters } = await entry.plugin.createOfflineDspState({
                 sampleRate: format.sampleRate, outputChannelCount: format.channelCount, isCurrent
             });
             guardCurrent(isCurrent);
+            if (parameters && typeof entry.plugin.getWorkletPluginData === 'function') {
+                const data = cloneValue(entry.plugin.getWorkletPluginData(parameters));
+                entry.data = { ...entry.data, ...data };
+                preparedEntries.find(candidate => candidate.plugin === entry.plugin).data = entry.data;
+            }
             for (const [slot, descriptor] of prepared) {
                 assets.push({ pluginId: entry.data.id, slot, ...descriptor });
-                assetSupportSamples += irAssetSupportSamples(descriptor);
+                assetSupportSamples += irAssetSupportSamples(descriptor, entry.type);
             }
             continue;
         }
@@ -471,7 +479,7 @@ async function collectProcessingSnapshot(options, format, isAnalysis = false) {
                 Object.entries(descriptor).filter(([, value]) => typeof value !== 'function')
             );
             assets.push({ pluginId: entry.data.id, slot, ...transportable });
-            assetSupportSamples += irAssetSupportSamples(descriptor);
+            assetSupportSamples += irAssetSupportSamples(descriptor, entry.type);
         }
     }
 

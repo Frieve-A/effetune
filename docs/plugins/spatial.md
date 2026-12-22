@@ -16,7 +16,7 @@ A collection of plugins that enhance how your music sounds in your headphones or
 - [Multiband Balance](#multiband-balance) - 5-band frequency-dependent stereo balance control  
 - [Phase Select EQ](#phase-select-eq) - Boosts or cuts frequency components selected by L/R phase difference and Balance
 - [Spatial Mapper](#spatial-mapper) - Separates direct, diffuse, and residual sound and routes each component across the channel bus
-- [Speaker Virtualizer](#speaker-virtualizer) - Simulates a pair of stereo speakers in front of you over headphones
+- [Speaker Virtualizer](#speaker-virtualizer) - Simulates stereo and surround speakers over headphones
 - [Stereo Blend](#stereo-blend) - Controls stereo width from polarity-swapped stereo through mono to enhanced stereo
 
 ## Crossfeed Filter
@@ -370,23 +370,60 @@ A routed output row replaces that bus channel with the mapped result. An output 
 
 ## Speaker Virtualizer
 
-If music seems to come from inside your head on headphones or earbuds, try Speaker Virtualizer. It uses measured head-related transfer functions (HRTFs) to reproduce how sound from each front speaker reaches both ears. No measurements or extra downloads are needed. To soften extreme left/right separation with a simple mix of delayed, low-pass filtered sound, try [Crossfeed Filter](#crossfeed-filter).
+Speaker Virtualizer reproduces the sound of speakers arranged in a virtual listening space through headphones or earbuds. It uses measured head-related transfer functions (HRTFs) to simulate how sound from each speaker reaches both ears. You can listen to stereo music as if speakers were in front of you, or hear surround and overhead channels from multichannel audio. No measurements or manual downloads are needed.
 
-Play a song with a centered vocal. Start with **Head** set to **KU100**, **Speaker Angle** at 30° and **Room** at 0%. Compare heads and listen for a voice that stays centered in front of you. If the recording sounds too dry, try **Room** at 10%.
+In the web app, including an installed PWA, connect to the internet the first time you use a multichannel Layout. The required data is downloaded automatically and can be reused offline while cached.
+
+### Listening Enhancement Guide
+
+- **Stereo music** — Keep **Layout** at 2.0. Play a song with a centered vocal. Start with **Head** set to **KU100**, **Speaker Angle** at 30° and **Room** at 0%. Compare different heads and listen for a voice that stays centered in front of you. If the recording sounds too dry, try **Room** at 10%. For a simpler way to soften extreme stereo separation, try [Crossfeed Filter](#crossfeed-filter).
+- **Multichannel music** — To play a compatible 5.1 WAV, FLAC or DSD file on headphones, set **Output Channels** in **Audio Configuration** to 6, add Speaker Virtualizer near the end of the effect chain, and set **Layout** to 5.1. If the source uses a different channel order, add [Matrix](basics.md#matrix) before it to rearrange the channels.
+- **Upmixed stereo music** — To create a broader surround sound field from stereo music, set **Output Channels** to 6 or 12, add [Spatial Mapper](#spatial-mapper) with the **5.1 Upmix** or **7.1.4 Upmix** preset, and follow it with Speaker Virtualizer using the matching Layout.
+
+The music player supports input files of up to six channels. Use Spatial Mapper or Matrix to create and route channels for larger layouts. You can also put Speaker Virtualizer near the end of a multichannel speaker chain to listen to it on headphones.
+
+You can select a processing width of up to 16 channels even when you use ordinary stereo headphones. Multichannel layouts send the virtual speakers to channels 1–2, mute the other channels belonging to the layout, and pass any channels beyond the layout through. Offline file processing writes the full processing width, with the headphone mix in channels 1–2.
 
 ### Parameters
 
+- **Layout** — Selects the arrangement of virtual speakers, from 2.0 to 9.1.6. Match it to the input channel arrangement. 2.0 uses a stereo pair.
+- **Speaker Angle** — Sets the angle of each front speaker from straight ahead (20° to 60° in 10° steps). Larger angles spread them farther apart.
+- **Surround Angle** — Sets the angle of the side surround speakers from straight ahead (90°, 100°, 110° or 120°). Larger angles move them farther toward the rear. Start at 110° for 5.1 layouts and 90° for 7.1 and 9.1 layouts.
+- **Rear Angle** — Sets the angle of the rear speakers from straight ahead (120°, 135° or 150°). Larger angles move them closer together behind you. Start at 135°.
+- **Height Angle** — Sets the elevation of the overhead speakers above the horizontal plane (30°, 45° or 60°). Larger angles move them higher. Start at 45°.
+- **LFE Gain** — Adjusts the low-frequency effects (LFE) channel from -24 to +24 dB. LFE is added equally to both ears and remains independent of Strength, Tone Correction and Room. Start at 0 dB. Raise it if the source calls for more LFE level, such as a recording intended for +10 dB LFE playback.
 - **Head** — Selects measurements from a dummy head (KU100 or KEMAR) or a person (Subject 1–18). The choice affects tone and perceived direction.
-- **Speaker Angle** — Sets the angle of each speaker from straight ahead, from 20° to 60° in 10° steps. Larger angles spread the pair farther apart.
 - **Head Size** — Scales the difference in arrival time between the ears. 100% keeps the measured difference. Higher values increase it and can make sounds seem farther to the sides.
 - **Tone Correction** — At 0% you hear the profile without tonal correction. Raise it toward 100% to flatten broad peaks and dips in the response of centered sounds.
 - **Room** — Adds early reflections and reverberation. At 0% you hear only direct sound.
 - **Room Decay** — Sets how long the reverberation takes to fade in milliseconds. Higher values prolong it. Available when Room is above 0%.
-- **Strength** — Blends the original stereo signal (0%) with the virtual speakers (100%).
-- **Output Gain** — Start at 0 dB. The effect automatically adjusts the level to approximate bypass volume, though some tracks may still sound louder or quieter. Lower Output Gain if the sound clips.
+- **Strength** — Blends the normal headphone signal (0%) with the virtual speakers (100%). With multichannel input, 0% gives a stereo downmix of all channels in the selected layout.
+- **Output Gain** — Start at 0 dB. Lower the gain if the combined sound clips or becomes too loud.
 - **Latency** — Lower values reduce processing delay. Try a higher value if playback stutters. The filter adds a fixed delay even at 0 samples.
 
-After changing settings, wait for the virtual speakers to be ready. The delay shown in samples and milliseconds includes the fixed filter delay. If the effect is bypassed, check that you have a stereo pair at 44.1, 48, 88.2, 96, 176.4 or 192 kHz.
+Controls for speaker positions absent from the selected layout are unavailable.
+
+### Multichannel Layouts
+
+Select at least the channel count shown in the table under **Output Channels**. For 2.0, you can choose any stereo pair via channel routing. All other layouts start at channel 1.
+
+| Layout | Channels needed | Channel order |
+| --- | ---: | --- |
+| 2.0 | 2 | L, R |
+| 5.1 | 6 | L, R, C, LFE, Ls, Rs |
+| 5.1.2 | 8 | L, R, C, LFE, Ls, Rs, Ltm, Rtm |
+| 5.1.4 | 10 | L, R, C, LFE, Ls, Rs, Ltf, Rtf, Ltb, Rtb |
+| 7.1 | 8 | L, R, C, LFE, Ls, Rs, Lb, Rb |
+| 7.1.2 | 10 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltm, Rtm |
+| 7.1.4 | 12 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltf, Rtf, Ltb, Rtb |
+| 7.1.6 | 14 | L, R, C, LFE, Ls, Rs, Lb, Rb, Ltf, Rtf, Ltm, Rtm, Ltb, Rtb |
+| 9.1.2 | 12 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltm, Rtm |
+| 9.1.4 | 14 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltf, Rtf, Ltb, Rtb |
+| 9.1.6 | 16 | L, R, C, LFE, Ls, Rs, Lb, Rb, Lw, Rw, Ltf, Rtf, Ltm, Rtm, Ltb, Rtb |
+
+L/R = front left/right, C = center, LFE = low-frequency effects, Ls/Rs = surround left/right, Lb/Rb = rear left/right, Lw/Rw = wide left/right, Ltf/Rtf = top front left/right, Ltm/Rtm = top middle left/right, Ltb/Rtb = top rear left/right.
+
+After changing settings, wait for the virtual speakers to be ready. The delay shown in samples and milliseconds includes the fixed filter delay. If the effect is bypassed, check that **Output Channels** is sufficient for the selected layout and the sample rate is 44.1, 48, 88.2, 96, 176.4 or 192 kHz. The browser extension supports only the 2.0 layout.
 
 Measurements from [SADIE II](https://doi.org/10.5281/zenodo.12092466) (AudioLab, University of York).
 

@@ -67,6 +67,8 @@ Select a movable object to see the placement map. The colours show how the score
 
 Use **Response** to locate bass dips by frequency, **Seats** to compare listening positions, **Reflections** to see how soon sound reflects off each surface, **Reverb** to compare decay times across frequency bands and **Bass decay** to find lingering low notes. Choose a seat and source when reading a response.
 
+In **Response** and **Seats**, set **Compare** to **Channels**, then choose **Current** or **Plan** under **Layout**. The left and right curves share the same scale. The larger the vertical gap at a frequency, the greater the level difference. Choose **Layouts** to compare the same source across layouts.
+
 To hear how moving the seat changes the decay of bass notes, use [Room Tuning Reverb](plugins/reverb.md#room-tuning-reverb) to compare **Current** and **Plan** with the same music.
 
 Choose a saved measurement under **Measurement overlay** in the prediction graph. **Response** and **Seats** show the saved response on the right-hand dB axis. Compare the shapes of the curves. **Reflections**, **Reverb** and **Bass decay** use a saved impulse response. If several points are available, choose a **Measurement point**. The scales on the left and right match in these three graphs. In **Reflections**, the prediction uses the direct sound as its reference. The measured curve shows energy in windows of about 0.1 ms relative to the reference peak, usually the direct sound. **Reverb** estimates decay by octave, and **Bass decay** uses one-third-octave bands. A missing dot means there was too little usable signal to estimate a decay time.

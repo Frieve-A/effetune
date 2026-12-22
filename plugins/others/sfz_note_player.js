@@ -362,7 +362,7 @@ class SFZNotePlayerPlugin extends SFZInstrumentPlugin {
         controls.className = 'sfz-controls analyzer-parameters';
         controls.append(bankRow, this._status, this._createPresetControl());
         controls.appendChild(this.createRadioGroup('Detection', [
-            { value: 'Classic', label: 'Classic (Low Latency)' }, { value: 'Event', label: 'Event (+140 ms)' }
+            { value: 'Classic', label: 'Classic (Low Latency)' }, { value: 'Event', label: 'Event' }
         ], this.dt, value => this.setParameters({ dt: value }), 'dt'));
         controls.appendChild(this.createRadioGroup('Color', [
             { value: 'Normal', label: 'Normal' }, { value: 'Rainbow', label: 'Note Colors' }

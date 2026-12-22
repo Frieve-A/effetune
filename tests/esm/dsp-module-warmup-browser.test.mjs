@@ -10,6 +10,7 @@ const origin = 'https://effetune.test';
 const scripts = new Map([
     '/js/audio/dsp-module-warmup.js',
     '/js/audio/dsp-module-warmup-worker.js',
+    '/js/audio/dsp-params.generated.js',
     '/js/audio/dsp-engine-binding.js'
 ].map(path => [path, readFileSync(new URL(`../..${path}`, import.meta.url), 'utf8')]));
 

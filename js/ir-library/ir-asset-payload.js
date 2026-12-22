@@ -11,12 +11,13 @@ export const IR_ASSET_TOPOLOGY = Object.freeze({
 });
 
 const MAX_CHANNELS = 16;
-const MAX_MATRIX_PATHS = 16;
+const MAX_MATRIX_PATHS = 32;
 const MATRIX_PATH_BYTES = 12;
 
-function validateChannels(channels) {
-  if (!Array.isArray(channels) || channels.length < 1 || channels.length > MAX_CHANNELS) {
-    throw new TypeError('IR channels must contain between 1 and 16 Float32Array values');
+function validateChannels(channels, topology) {
+  const limit = topology === IR_ASSET_TOPOLOGY.matrix ? MAX_MATRIX_PATHS : MAX_CHANNELS;
+  if (!Array.isArray(channels) || channels.length < 1 || channels.length > limit) {
+    throw new TypeError(`IR channels must contain between 1 and ${limit} Float32Array values`);
   }
   const frames = channels[0] instanceof Float32Array ? channels[0].length : 0;
   if (frames === 0) throw new TypeError('IR channels must not be empty');
@@ -42,7 +43,7 @@ function validateTopology(topology, paths, channelCount) {
     return [];
   }
   if (!Array.isArray(paths) || paths.length < 1 || paths.length > MAX_MATRIX_PATHS) {
-    throw new TypeError('Matrix topology requires between 1 and 16 paths');
+    throw new TypeError(`Matrix topology requires between 1 and ${MAX_MATRIX_PATHS} paths`);
   }
   return paths.map(path => {
     const inputSlot = path?.inputSlot;
@@ -63,7 +64,7 @@ export function buildIrAssetPayload({
   topology = IR_ASSET_TOPOLOGY.unspecified,
   paths
 }) {
-  const frames = validateChannels(channels);
+  const frames = validateChannels(channels, topology);
   if (!Number.isSafeInteger(sampleRate) || sampleRate <= 0 || sampleRate > 0xffffffff) {
     throw new TypeError('IR sample rate must be a positive 32-bit integer');
   }
@@ -95,4 +96,40 @@ export function buildIrAssetPayload({
   }
 
   return payload;
+}
+
+// Replace the short speaker matrix and optional long room response atomically.
+// The transport sees one opaque ETA1 channel. Each nested IR keeps its own length.
+export function packSpeakerVirtualizerAsset(matrix, tail = null) {
+  const contentBytes = matrix.byteLength + (tail?.byteLength ?? 0);
+  const bytes = new Uint8Array(IR_ASSET_HEADER_BYTES + contentBytes);
+  const header = new DataView(bytes.buffer);
+  header.setUint32(0, IR_ASSET_MAGIC, true);
+  header.setUint32(4, 1, true);
+  header.setUint32(8, contentBytes / Float32Array.BYTES_PER_ELEMENT, true);
+  header.setUint32(12, new DataView(matrix).getUint32(12, true), true);
+  bytes.set(new Uint8Array(matrix), IR_ASSET_HEADER_BYTES);
+  if (tail) bytes.set(new Uint8Array(tail), IR_ASSET_HEADER_BYTES + matrix.byteLength);
+  return bytes.buffer;
+}
+
+// The packaged length counts opaque words rather than response samples.
+// Analysis needs the longest actual response in the packet.
+export function speakerVirtualizerAssetFrames(payload) {
+  if (!(payload instanceof ArrayBuffer) || payload.byteLength < IR_ASSET_HEADER_BYTES) return 0;
+  const header = new DataView(payload);
+  if (header.getUint32(0, true) !== IR_ASSET_MAGIC) return 0;
+  const topology = header.getUint32(16, true);
+  if (topology === IR_ASSET_TOPOLOGY.trueStereo) return header.getUint32(8, true);
+  if (topology !== IR_ASSET_TOPOLOGY.unspecified || payload.byteLength < 2 * IR_ASSET_HEADER_BYTES) return 0;
+  const matrix = new DataView(payload, IR_ASSET_HEADER_BYTES);
+  if (matrix.getUint32(0, true) !== IR_ASSET_MAGIC || matrix.getUint32(16, true) !== IR_ASSET_TOPOLOGY.matrix) return 0;
+  const matrixFrames = matrix.getUint32(8, true);
+  const tailOffset = 2 * IR_ASSET_HEADER_BYTES + matrix.getUint32(20, true) * MATRIX_PATH_BYTES +
+    matrix.getUint32(4, true) * matrixFrames * Float32Array.BYTES_PER_ELEMENT;
+  if (tailOffset === payload.byteLength) return matrixFrames;
+  if (tailOffset + IR_ASSET_HEADER_BYTES > payload.byteLength) return 0;
+  const tail = new DataView(payload, tailOffset);
+  if (tail.getUint32(0, true) !== IR_ASSET_MAGIC || tail.getUint32(16, true) !== IR_ASSET_TOPOLOGY.trueStereo) return 0;
+  return Math.max(matrixFrames, tail.getUint32(8, true));
 }

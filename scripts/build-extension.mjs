@@ -89,6 +89,7 @@ export async function buildExtension() {
     }
     const vendorNotices = [
         ['js/speaker-virtualizer/hrir-data.generated.js', 'js/speaker-virtualizer/SADIE-II.NOTICE.txt'],
+        ['js/speaker-virtualizer/hrir-multichannel-data.generated.js', 'js/speaker-virtualizer/SADIE-II.NOTICE.txt'],
         ['js/vendor/jszip-3.10.2.min.js', 'js/vendor/jszip-3.10.2.NOTICE.txt'],
         ['js/vendor/jsmediatags-3.9.7.min.js', 'js/vendor/jsmediatags-3.9.7.NOTICE.txt'],
         ['js/vendor/music-metadata-browser.mjs', 'js/vendor/music-metadata-browser.NOTICE.txt'],

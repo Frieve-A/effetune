@@ -4,6 +4,7 @@
 #include "rd6_clock.h"
 #include "rd6_decoder.h"
 #include "rd6_engine.h"
+#include "rd6_transport.h"
 #include "tc_tcn.h"
 #include <algorithm>
 #include <array>
@@ -189,8 +190,11 @@ void decoderContract() {
   control->sink = {&controlLog, &DecoderLog::onForward, &DecoderLog::onAnalysis};
   bool earlyPreview = false;
   for (std::uint32_t k = 0u; k < 750u; ++k) {
-    decoder->push(k % 47u < 3u ? .98f : .01f, tempo);
-    control->push(k % 47u < 3u ? .98f : .01f, tempo);
+    const float pulse = k % 47u < 3u ? .98f : .01f;
+    const float flux[5]{pulse, pulse, pulse, pulse, pulse};
+    const float future = (k + 12) % 47u < 3u ? .98f : .01f;
+    decoder->push(pulse, tempo, false, flux, future);
+    control->push(pulse, tempo, false, flux, future);
     Rd6Decoder::Preview preview;
     const auto before = log.analysis.size();
     {
@@ -198,10 +202,9 @@ void decoderContract() {
       preview = decoder->preview();
     }
     CHECK(log.analysis.size() == before && decoder->committed() == control->committed());
-    CHECK(std::equal(decoder->posterior(), decoder->posterior() + decoder->stateCount(),
-                     control->posterior()));
-    CHECK(std::equal(decoder->viterbi(), decoder->viterbi() + decoder->stateCount(),
-                     control->viterbi()));
+    CHECK(decoder->period() == control->period());
+    CHECK(decoder->confidence() == control->confidence());
+    CHECK(decoder->evidence() == control->evidence());
     CHECK(preview.count <= preview.beats.size());
     if (log.analysis.empty() && preview.count != 0u)
       earlyPreview = true;
@@ -217,7 +220,7 @@ void decoderContract() {
   CHECK(log.forward.size() > 10u && log.analysis.size() > 8u);
   for (std::size_t i = 1u; i < log.forward.size(); ++i) {
     CHECK(log.forward[i].tick > log.forward[i - 1u].tick);
-    CHECK(log.forward[i].tick - log.forward[i].decision <= .025 / kBeatDt + 1e-9);
+    CHECK(log.forward[i].tick + 1.25 - log.forward[i].decision <= kForecastLead + 1e-9);
   }
   for (const auto &beat : log.analysis) {
     CHECK(beat.decision >= beat.tick + 94.0);
@@ -228,7 +231,8 @@ void decoderContract() {
   CHECK(log.analysis.size() >= committed.size());
   for (std::size_t i = 0u; i < committed.size(); ++i)
     CHECK(log.analysis[i].tick == committed[i].tick);
-  decoder->push(.4f, tempo, true);
+  const float silent[5]{};
+  decoder->push(.4f, tempo, true, silent, 0.f);
   CHECK(!decoder->shown() && decoder->confidence() == 0.0);
   decoder->prepare(80.0, 160.0);
   CHECK(decoder->ticks() == 0 && decoder->committed() == 0 && !decoder->shown());
@@ -353,12 +357,36 @@ void beatTimingContract(const std::vector<float> &signal, std::uint32_t rate) {
     Rd6Decoder decoder;
     std::vector<BeatEvent> forward, analysis;
     std::vector<double> availability;
+    std::vector<Rd6Engine::TimelineBeat> committed;
+    Rd6Engine::Timeline previous;
+    bool revised = false;
+    static void seal(void *p, const Rd6Engine::TimelineBeat &beat, double received) {
+      auto &self = *static_cast<Replay *>(p);
+      CHECK(received == self.now);
+      CHECK(self.committed.empty() || beat.time > self.committed.back().time);
+      self.committed.push_back(beat);
+    }
     double now = 0.0;
-    static void tick(void *p, std::uint64_t, const float *, const float *outputs,
+    static void tick(void *p, std::uint64_t, const float *features, const float *outputs,
                      const Rd6Decoder &) {
       auto &self = *static_cast<Replay *>(p);
       self.availability.push_back(self.now);
-      self.decoder.push(outputs[0], outputs + 2u, self.engine.silent());
+      const auto tail = self.engine.timeline();
+      CHECK(tail.received == self.now && tail.count <= tail.beats.size());
+      for (unsigned i = 0; i < tail.count; ++i) {
+        const auto &beat = tail.beats[i];
+        CHECK(i == 0 || beat.time > tail.beats[i - 1].time);
+        CHECK(self.committed.empty() || beat.time > self.committed.back().time);
+        CHECK(beat.id && beat.epoch && beat.period > 0.);
+        for (unsigned j = 0; j < self.previous.count; ++j) {
+          const auto &old = self.previous.beats[j];
+          if (beat.id == old.id && beat.epoch == old.epoch && beat.time != old.time)
+            self.revised = true;
+        }
+      }
+      self.previous = tail;
+      const auto flux = TcFrontEnd::bandFlux(features);
+      self.decoder.push(outputs[0], outputs + 2u, self.engine.silent(), flux.data(), outputs[1]);
     }
   };
   auto replay = std::make_unique<Replay>();
@@ -369,7 +397,9 @@ void beatTimingContract(const std::vector<float> &signal, std::uint32_t rate) {
       replay.get(),
       [](void *p, const BeatEvent &e) { static_cast<Replay *>(p)->forward.push_back(e); },
       [](void *p, const BeatEvent &e) { static_cast<Replay *>(p)->analysis.push_back(e); },
-      &Replay::tick};
+      &Replay::tick,
+      nullptr,
+      &Replay::seal};
   replay->engine.prepare(rate, rate);
   for (std::size_t i = 0u; i < signal.size(); ++i) {
     replay->now = static_cast<double>(i + 1u) / rate;
@@ -388,6 +418,73 @@ void beatTimingContract(const std::vector<float> &signal, std::uint32_t rate) {
   };
   compare(replay->forward, raw.forward, 1.25 * kBeatDt);
   compare(replay->analysis, raw.analysis, 0.0);
+  const auto pending = replay->engine.timeline();
+  const auto sealed = replay->committed.size();
+  CHECK(replay->revised && sealed > 0 && pending.count > 1);
+  replay->engine.flush();
+  replay->engine.flush();
+  CHECK(replay->engine.timeline().count == 0);
+  CHECK(replay->committed.size() == sealed + pending.count);
+  for (unsigned i = 0; i < pending.count && sealed + i < replay->committed.size(); ++i) {
+    const auto &actual = replay->committed[sealed + i], &expected = pending.beats[i];
+    CHECK(actual.time == expected.time && actual.period == expected.period);
+    CHECK(actual.epoch == expected.epoch && actual.id == expected.id);
+  }
+}
+void timelineTransport() {
+  TimelineTransport transport;
+  Rd6Engine::Timeline tail;
+  tail.epoch = 2;
+  tail.received = 13.;
+  for (unsigned id = 1; id <= 14; ++id)
+    transport.commit({id * .5, .5, id < 10 ? 1u : 2u, id}, id * .5 + 2.);
+  tail.count = BeatTimeline::kCapacity;
+  for (unsigned i = 0; i < tail.count; ++i)
+    tail.beats[i] = {7.5 + i * .5, .5, tail.epoch, i + 15};
+
+  std::array<std::uint8_t, 2024> payload{};
+  const auto *p = payload.data();
+  payload.fill(0x55);
+  const auto full = payload;
+  CHECK(!transport.write(payload.data(), 16, 16, tail, false));
+  CHECK(!transport.write(payload.data(), 10, 16, tail, false));
+  CHECK(full == payload);
+  // Exactly enough space for the mutable tail. Neither active array is touched.
+  CHECK(transport.write(payload.data(), 9, 16, tail, false));
+  CHECK(u32(p + 1312) == 0x31334c54u && u32(p + 1328) == 14u);
+  CHECK(u32(p + 1332) == 12u && u32(p + 1336) == 0u && u32(p + 1132) == 15u);
+  CHECK(std::equal(p, p + 1120, full.data()));
+  CHECK(std::equal(p + 1344, p + 2024, full.data() + 1344));
+  CHECK(transport.write(payload.data(), 0, 16, tail, false));
+  CHECK(u32(p + 1336) == 9u && u32(p + 832 + 12) == 6u);
+
+  // Retry an end marker until every retained commit can be delivered.
+  tail.count = 0;
+  payload.fill(0);
+  CHECK(!transport.write(payload.data(), 15, 14, tail, true));
+  CHECK(u32(p + 1992) == 0u);
+  CHECK(transport.write(payload.data(), 0, 0, tail, true));
+  CHECK(u32(p + 1992) == 0x31334c54u && u32(p + 2020) == 1u);
+  CHECK(u32(p + 2016) == 12u && u32(p + 1620) == 3u && u32(p + 1972) == 14u);
+  CHECK(u32(p + 1624) == 1u && u32(p + 1976) == 2u);
+  transport.clear();
+  CHECK(transport.write(payload.data(), 0, 0, tail, false));
+  CHECK(u32(p + 2008) == 0u && u32(p + 2016) == 0u && u32(p + 2020) == 0u);
+}
+void timelineWithdrawal() {
+  BeatTimeline timeline;
+  // One early estimate is contradicted by sustained observations half a beat away.
+  BeatTimeline::Observation input{48., 2., .8, 48., 2., .2, 0., 1., .1, 2., true};
+  timeline.update(input, false);
+  CHECK(timeline.latest().size() == 1u);
+  input.carries = false;
+  input.period = input.phaseLock = 80.;
+  for (int i = 1; i < 80; ++i) {
+    input.offset = input.phaseTime = 42. - i;
+    timeline.update(input, false);
+    timeline.retire(BeatTimeline::Boundary::Running, [](const auto &) { CHECK(false); });
+  }
+  CHECK(timeline.latest().empty());
 }
 void provisionalTransport() {
   constexpr std::uint32_t rate = 48000u, frames = 128u, length = rate * 10u;
@@ -476,7 +573,21 @@ void provisionalTransport() {
   while (const auto *p = h.take())
     consume(p, 10.0);
   CHECK(kinds[0] > 20u && kinds[3] > 20u && replacements > 20u);
-  CHECK(kinds[2] > 0u && kinds[4] > 0u && kinds[5] > 10u && batchedAnalysis > 0u);
+  CHECK(kinds[2] == 20u && kinds[4] == 0u && kinds[5] > 10u && batchedAnalysis > 0u);
+  // The drum pattern has a clear pulse. Exercise hidden announcements separately
+  // on stationary noise, where the gate must withhold unsupported clicks.
+  h.kernel->reset();
+  seed = 0x1234567u;
+  unsigned hidden = 0;
+  for (unsigned block = 0; block < 1500; ++block) {
+    for (unsigned i = 0; i < frames; ++i)
+      audio[i] = static_cast<float>(.01 * noise());
+    h.kernel->process(audio.data(), 1, frames, {block * frames / double(rate)});
+    if (const auto *p = h.take())
+      for (unsigned i = 0; i < u32(p + 28u); ++i)
+        hidden += p[832u + i * 32u + 29u] == 4u;
+  }
+  CHECK(hidden > 0);
   std::printf("{\"transport_v5\":true,\"committed_lanes\":%u,\"invalid_lanes\":%u,"
               "\"shown_forward\":%u,\"provisional_lanes\":%u,\"hidden_forward\":%u,"
               "\"committed_beats\":%u,\"matched_replacements\":%u,\"multi_beat_packets\":%u}\n",
@@ -487,6 +598,7 @@ void coldSilenceContract() {
   auto engine = std::make_unique<Rd6Engine>();
   engine->prepare(48000u, 48000.0);
   const auto initialEpoch = engine->anchor().epoch;
+  const auto initialTimelineEpoch = engine->timeline().epoch;
   // Quiet nonzero room tone must not trigger the digital-silence cold reset.
   for (std::uint32_t i = 0u; i < 96000u; ++i)
     engine->sample(1e-10f, static_cast<double>(i + 1u) / 48000.0);
@@ -495,11 +607,27 @@ void coldSilenceContract() {
   for (std::uint32_t i = 0u; i < 9600u; ++i)
     engine->sample(0.0f, 2.0 + static_cast<double>(i + 1u) / 48000.0);
   CHECK(engine->anchor().epoch == initialEpoch && engine->ticks() > ticks);
-  for (std::uint32_t i = 0u; i < 48000u; ++i)
-    engine->sample(0.0f, 2.2 + static_cast<double>(i + 1u) / 48000.0);
+  double coldAt = 0.;
+  for (std::uint32_t i = 0u; i < 48000u; ++i) {
+    const double now = 2.2 + static_cast<double>(i + 1u) / 48000.0;
+    engine->sample(0.0f, now);
+    if (coldAt == 0. && engine->cold())
+      coldAt = now;
+  }
   CHECK(engine->anchor().epoch == initialEpoch + 1u);
   CHECK(engine->anchor().period == 0.0 && !engine->shown() && engine->confidence() == 0.0);
   CHECK(engine->ticks() > ticks + 94u);
+  const auto cold = engine->timeline();
+  CHECK(cold.count == 0u && cold.epoch == initialTimelineEpoch + 1u);
+  CHECK(coldAt > 0. && cold.received == coldAt);
+  engine->setRange(45., 230.);
+  const auto ranged = engine->timeline();
+  CHECK(ranged.count == 0u && ranged.epoch == cold.epoch + 1u);
+  CHECK(ranged.received == cold.received);
+  engine->reset();
+  engine->flush();
+  const auto reset = engine->timeline();
+  CHECK(reset.count == 0u && reset.epoch == ranged.epoch + 1u && reset.received == 0.);
 }
 void benchmark() {
   for (bool click : {false, true}) {
@@ -822,6 +950,12 @@ void drumKernelContract() {
           harness.packets.data(), static_cast<unsigned>(harness.packets.size()), nullptr);
       for (unsigned offset = 0u; offset + 2040u <= bytes; offset += 2040u)
         collect(harness.packets.data() + offset + 16u);
+      CHECK(bytes >= 2040u);
+      if (bytes >= 2040u) {
+        const auto *last = harness.packets.data() + bytes - 2024u;
+        const auto *end = last + (u32(last + 28u) < u32(last + 1500u) ? 1312u : 1992u);
+        CHECK(u32(end) == 0x31334c54u && u32(end + 20u) == 0u && u32(end + 28u) == 1u);
+      }
       CHECK(!hits.empty());
       if (frames == 128u)
         baseline = hits;
@@ -866,6 +1000,8 @@ int main(int argc, char **argv) {
     transportContract();
     liveControls();
     provisionalTransport();
+    timelineWithdrawal();
+    timelineTransport();
     coldSilenceContract();
   }
   CHECK(effetune::allocation_guard::violationCount() == 0u);

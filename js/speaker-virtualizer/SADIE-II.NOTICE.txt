@@ -5,7 +5,7 @@ https://doi.org/10.5281/zenodo.12092466
 Applied Sciences 8(11), 2029 (2018), https://doi.org/10.3390/app8112029
 Licensed under the Apache License, Version 2.0.
 
-EffeTune extracts selected horizontal directions from the 48 kHz responses
+EffeTune extracts selected horizontal and elevated directions from the 48 kHz responses
 and quantizes the original windowed signals to 16 bits per sample. At run
 time, Speaker Virtualizer separates minimum-phase responses and delays,
 adjusts timing, applies optional equalization and room reflections with

@@ -1,14 +1,11 @@
 {
   "synthetic": true,
-  "threshold": 0.8,
-  "graceFrames": 1,
+  "threshold": 0.6,
+  "repeatThreshold": 0.55,
+  "minimumSupport": 0.33,
+  "fallbackSupport": 0.975,
   "intervals": [
     [
-      [
-        2,
-        3,
-        21
-      ],
       [
         3,
         4,
@@ -16,11 +13,6 @@
       ]
     ],
     [
-      [
-        2,
-        3,
-        21
-      ],
       [
         3,
         6,
@@ -30,16 +22,6 @@
     [
       [
         3,
-        5,
-        21
-      ],
-      [
-        5,
-        7,
-        21
-      ],
-      [
-        7,
         9,
         21
       ],
@@ -49,48 +31,19 @@
         21
       ]
     ],
-    [
-      [
-        3,
-        4,
-        21
-      ]
-    ],
+    [],
     [
       [
         3,
         7,
         21
-      ],
-      [
-        7,
-        24,
-        21
-      ]
-    ],
-    [
-      [
-        5,
-        10,
-        21
       ]
     ],
     [],
     [],
-    [
-      [
-        4,
-        5,
-        21
-      ]
-    ],
-    [
-      [
-        7,
-        8,
-        21
-      ]
-    ]
+    [],
+    [],
+    []
   ],
-  "reference": "Independent event_first attack_replay decoder"
+  "reference": "Peak rule with sustain equal to presence and no release forecast"
 }

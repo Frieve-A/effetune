@@ -1,12 +1,7 @@
-// Frozen T48M as a causal stream, one tick per push.
-// h = inp((x - mu) / sd); for d = 1, 2, ..., 256: h = h + elu(conv_k5_dil_d(h)) on the zero-padded
-// past; logits = out(elu(h)); softmax. Parameters are IEEE binary16 codes; each dilated layer keeps
-// the binary16 value (nearest even) of its input's last 4 d + 1 ticks in a ring (zero history =
-// torch's left zero padding) and its taps read the ring, while the residual h stays float32.
-// float32 accumulation in a fixed order per output (bias, then inputs c ascending, taps k
-// ascending), vectorisable across outputs without reassociation; binary16 <-> float32 conversions
-// are exact and independent of subnormal flushing, ELU and softmax go through portable_math
-// (double, rounded to float), so native = WASM.
+// Causal dual-rate TCN. Layers 0-5 run every tick. Layers 6-8 run every fourth
+// tick and their combined residual is held for the next three. Ring rows contain
+// binary16 inputs, while the residual path stays float32. Each output accumulates
+// the bias, then the input channels and taps in order, without reassociation.
 #pragma once
 #include <algorithm>
 #include <bit>
@@ -56,30 +51,39 @@ inline std::uint16_t tcFloatToHalf(float x) noexcept {
 class TcTcn {
 public:
   static constexpr std::uint32_t kIn = 500u, kCh = 48u, kTaps = 5u, kLayers = 9u, kOut = 63u;
-  static constexpr std::uint32_t kReceptive = 1u + (kTaps - 1u) * ((1u << kLayers) - 1u); // 2045
+  static constexpr std::uint32_t kFastLayers = 6u, kStride = 4u;
+  static constexpr std::uint32_t dilation(std::uint32_t layer) noexcept {
+    return (1u << layer) / (layer < kFastLayers ? 1u : kStride);
+  }
   // Ring rows over all layers: sum of (4 d + 1).
-  static constexpr std::uint32_t kRows = (kTaps - 1u) * ((1u << kLayers) - 1u) + kLayers; // 2053
+  static constexpr std::uint32_t kRows =
+      (kTaps - 1u) *
+          ((1u << kFastLayers) - 1u + ((1u << kLayers) - (1u << kFastLayers)) / kStride) +
+      kLayers;
 
   TcTcn() noexcept {
     std::uint32_t offset = 0u;
     for (std::uint32_t l = 0u; l < kLayers; ++l) {
       offset_[l] = offset;
-      rows_[l] = (kTaps - 1u) * (1u << l) + 1u;
+      rows_[l] = (kTaps - 1u) * dilation(l) + 1u;
       offset += rows_[l];
     }
     reset();
   }
 
   void reset() noexcept {
+    phase_ = 0;
+    std::fill_n(slow_, kCh, 0.f);
     for (std::uint16_t &v : ring_)
       v = 0u;
     for (std::uint32_t &h : head_)
       h = 0u;
   }
 
-  // Full-precision features; beat/downbeat sigmoid followed by 61 binary16 tempo probabilities.
+  // Full-precision features; beat and 12-tick forecast sigmoids followed by 61 binary16 tempo
+  // probabilities.
   void push(const float in[kIn], float out[kOut]) noexcept {
-    float h[kCh], y[kCh];
+    float h[kCh], y[kCh], fast[kCh]{};
     for (std::uint32_t o = 0u; o < kCh; ++o)
       h[o] = tcHalfToFloat(tc::kTcnInpB[o]);
     for (std::uint32_t c = 0u; c < kIn; ++c) {
@@ -89,7 +93,12 @@ public:
         h[o] += w[o] * x;
     }
     for (std::uint32_t l = 0u; l < kLayers; ++l) {
-      const std::uint32_t d = 1u << l, rows = rows_[l], head = head_[l];
+      if (l == kFastLayers) {
+        if (phase_)
+          break;
+        std::copy_n(h, kCh, fast);
+      }
+      const std::uint32_t d = dilation(l), rows = rows_[l], head = head_[l];
       std::uint16_t *ring = ring_ + offset_[l] * kCh;
       std::uint16_t *slot = ring + head * kCh;
       for (std::uint32_t c = 0u; c < kCh; ++c)
@@ -112,6 +121,16 @@ public:
         h[o] += tcElu(y[o]);
       head_[l] = head + 1u == rows ? 0u : head + 1u;
     }
+    // Apply the same two rounded operations at every phase, including the refresh tick.
+    if (!phase_) {
+      for (std::uint32_t j = 0; j < kCh; ++j) {
+        slow_[j] = h[j] - fast[j];
+        h[j] = fast[j];
+      }
+    }
+    for (std::uint32_t j = 0; j < kCh; ++j)
+      h[j] += slow_[j];
+    phase_ = (phase_ + 1u) % kStride;
     float logits[kOut];
     for (std::uint32_t j = 0u; j < kOut; ++j)
       logits[j] = tcHalfToFloat(tc::kTcnOutB[j]);
@@ -158,6 +177,8 @@ private:
   }
   const Weights &weights_ = weights();
   std::uint16_t ring_[kRows * kCh];
+  std::uint32_t phase_ = 0;
+  float slow_[kCh]{};
   std::uint32_t head_[kLayers];
   std::uint32_t offset_[kLayers], rows_[kLayers];
 };

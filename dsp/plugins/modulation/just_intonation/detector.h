@@ -253,22 +253,23 @@ private:
         }
       }
     }
-    double raw = 0.0;
-    if (s.distribution.observations() >= 5u) {
-      if (s.firstReference == kMissing) {
-        s.firstReference = frame;
-      }
-      raw = s.distribution.median();
+    // Track median stability while collecting the first five observations.
+    // Starting the window only after the fifth can lose short opening notes.
+    constexpr auto minimumObservations = 5u;
+    const auto observations = s.distribution.observations();
+    if (observations != 0u && s.firstReference == kMissing) {
+      s.firstReference = frame;
     }
+    const auto raw = observations == 0u ? 0.0 : s.distribution.median();
     s.rawReference[frame % s.rawReference.size()] = raw;
-    const auto adjusted = std::abs(raw) >= 3.0 ? raw : 0.0;
+    const auto adjusted = observations >= minimumObservations && std::abs(raw) >= 3.0 ? raw : 0.0;
     if (std::abs(adjusted - s.reference) >= 1.5) {
       s.reference = adjusted;
     }
     entry.reference = s.reference;
     entry.referenceArrival = history(frame + 2u).arrival;
-    if (!std::isfinite(s.stableTime) && s.firstReference != kMissing &&
-        frame - s.firstReference >= 5u) {
+    if (!std::isfinite(s.stableTime) && observations >= minimumObservations &&
+        frame - s.firstReference >= s.rawReference.size() - 1u) {
       const auto [low, high] = std::minmax_element(s.rawReference.begin(), s.rawReference.end());
       if (*high - *low < 2.0) {
         s.stableTime = seconds(entry.referenceArrival);

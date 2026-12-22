@@ -216,12 +216,11 @@ test('initAudioContext applies Electron preferences and handles macOS context st
       sinkId: 'hdmi'
     });
     assert.equal(manager.audioContext.destination.channelCount, 6);
-    assert.equal(manager.outputChannelCount, 6);
-    assert.equal(manager.useMediaStreamOutput, false);
+    assert.equal(manager.outputChannelCount, 8);
     assert.equal(manager.audioContext.destination.channelInterpretation, 'discrete');
     assert.equal(manager.audioContext.destination.channelCountMode, 'explicit');
-    assert.deepEqual(manager._pendingAudioConfig, { outputChannels: 6 });
-    assert.equal(globalThis.window.audioPreferences.outputChannels, 6);
+    assert.deepEqual(manager._pendingAudioConfig, { outputChannels: 8 });
+    assert.equal(globalThis.window.audioPreferences.outputChannels, 8);
     assert.equal('silenceGain' in manager, false);
 
     manager.audioContext.state = 'suspended';
@@ -311,7 +310,7 @@ test('Web contexts without sink selection preserve the selected device for the m
   });
 });
 
-test('Linux Electron retains four processing channels with legacy output preferences', async () => {
+test('Linux Electron retains four processing channels when the destination reports only two', async () => {
   await withAudioGlobals({
     window: {
       electronAPI: { platform: 'linux' },
@@ -329,7 +328,6 @@ test('Linux Electron retains four processing channels with legacy output prefere
     assert.equal(await manager.initAudioContext(), '');
     assert.equal(manager.audioContext.destination.channelCount, 2);
     assert.equal(manager.outputChannelCount, 4);
-    assert.equal(manager.useMediaStreamOutput, true);
     assert.equal(globalThis.window.audioPreferences.outputChannels, 4);
     assert.deepEqual(manager._pendingAudioConfig, { outputChannels: 4 });
     assert.equal(await manager.loadAudioWorklet(), '');
@@ -342,14 +340,15 @@ test('Linux Electron retains four processing channels with legacy output prefere
   });
 });
 
-test('output outside the Linux MediaStream path is limited to the destination capacity', async t => {
-  for (const { platform, channels, available } of [
-    { platform: 'win32', channels: 4, available: true },
-    { platform: 'win32', channels: 32, available: true },
-    { platform: undefined, channels: 4, available: true },
-    { platform: 'linux', channels: 10, available: true },
-    { platform: 'linux', channels: 3.5, available: true },
-    { platform: 'linux', channels: 4, available: false }
+test('physical output is limited to destination capacity while the processing bus retains its configured width', async t => {
+  for (const { platform, channels, available, expected, maximum = 2 } of [
+    { platform: 'win32', channels: 4, available: true, expected: 4 },
+    { platform: 'win32', channels: 32, available: true, expected: 2 },
+    { platform: undefined, channels: 6, available: true, expected: 6 },
+    { platform: 'linux', channels: 10, available: true, expected: 10 },
+    { platform: 'linux', channels: 3.5, available: true, expected: 2 },
+    { platform: 'linux', channels: 16, available: false, expected: 16 },
+    { platform: undefined, channels: 16, available: true, maximum: 0, expected: 16 }
   ]) {
     await t.test(`${platform ?? 'Web'}: ${channels}ch, MediaStream=${available}`, async () => {
       await withAudioGlobals({
@@ -361,24 +360,25 @@ test('output outside the Linux MediaStream path is limited to the destination ca
       }, async ({ calls, AudioNodeClass }) => {
         globalThis.AudioWorkletNode = createAudioWorkletNodeClass(calls);
         globalThis.window.AudioContext = createAudioContextClass(calls, AudioNodeClass, {
-          maxChannelCount: 2,
+          maxChannelCount: maximum,
           mediaStreamDestinationAvailable: available,
           audioWorklet: { addModule: async () => {} }
         });
         const manager = new AudioContextManager();
         assert.equal(await manager.initAudioContext(), '');
         assert.equal(manager.audioContext.destination.channelCount, 2);
-        assert.equal(manager.outputChannelCount, 2);
-        assert.equal(manager.useMediaStreamOutput, false);
-        assert.equal(globalThis.window.audioPreferences.outputChannels, 2);
-        assert.deepEqual(manager._pendingAudioConfig, { outputChannels: 2 });
+        assert.equal(manager.audioContext.destination.channelInterpretation, 'discrete');
+        assert.equal(manager.audioContext.destination.channelCountMode, 'explicit');
+        assert.equal(manager.outputChannelCount, expected);
+        assert.equal(globalThis.window.audioPreferences.outputChannels, expected);
+        assert.deepEqual(manager._pendingAudioConfig, { outputChannels: expected });
         assert.equal(await manager.loadAudioWorklet(), '');
         const workletOptions = calls.find(call => call[0] === 'newAudioWorkletNode')?.[3];
-        assert.equal(workletOptions.channelCount, 2);
-        assert.deepEqual(workletOptions.outputChannelCount, [2]);
-        assert.equal(workletOptions.processorOptions.initialOutputChannelCount, 2);
+        assert.equal(workletOptions.channelCount, expected);
+        assert.deepEqual(workletOptions.outputChannelCount, [expected]);
+        assert.equal(workletOptions.processorOptions.initialOutputChannelCount, expected);
         assert.ok(calls.some(call => call[0] === 'workletPostMessage' &&
-          call[1].type === 'updateAudioConfig' && call[1].outputChannels === 2));
+          call[1].type === 'updateAudioConfig' && call[1].outputChannels === expected));
         assert.equal(calls.some(call => call[0] === 'audioContextClose'), false);
       });
     });

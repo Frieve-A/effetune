@@ -39,6 +39,7 @@ export class FakeElement {
     this.parentNode = null;
     this.eventListeners = new Map();
     this.attributes = {};
+    this.dataset = {};
     this.className = '';
     this.classList = {
       add: (...tokens) => {
@@ -53,7 +54,7 @@ export class FakeElement {
     this.selected = false;
     this.disabled = false;
     this.textContent = '';
-    this.style = {};
+    this.style = { setProperty(name, value) { this[name] = value; } };
     this._innerHTML = '';
   }
 

@@ -90,6 +90,11 @@ export class AudioIOManager {
         this.currentOutputDeviceId = null;
         this._devicePollIntervalId = null;
         this._pollDeviceWasAbsent = false;
+        this._linuxMediaOutputDevice = null;
+        this._linuxMediaOutputNeedsRefresh = false;
+        this._linuxMediaOutputRevision = 0;
+        this._linuxMediaOutputReapplying = null;
+        this._linuxMediaOutputChangeHandler = null;
         // Guard against overlapping poll tick executions
         this._pollRunning = false;
     }
@@ -107,7 +112,7 @@ export class AudioIOManager {
         if (this.iosHost) {
             this._syncAudioSessionType();
             await setIOSAudioInput(iosInputId || 'default');
-            audio = { ...audio, channelCount: { ideal: this.contextManager.outputChannelCount || 2 } };
+            audio = { ...audio, channelCount: { ideal: this.contextManager.audioContext?.destination?.channelCount || 2 } };
             if (acquisitionGeneration !== this._inputAcquisitionGeneration) throw this._createStaleInputAcquisitionError();
         }
         return navigator.mediaDevices.getUserMedia({ audio });
@@ -313,11 +318,6 @@ export class AudioIOManager {
     }
 
     _connectOutputGainToDefaultDestination() {
-        // A failed multichannel bridge must stay disconnected even when startup
-        // or a later pipeline rebuild attempts to reconnect the output.
-        if (this.contextManager?.useMediaStreamOutput) {
-            return 'Audio Error: Multichannel output is unavailable. Reopen audio settings to select an available output device.';
-        }
         const destination = this.contextManager?.audioContext?.destination;
         if (!this.outputGainNode || !destination) {
             return '';
@@ -331,11 +331,9 @@ export class AudioIOManager {
             console.warn('Error disconnecting output gain before default fallback:', error);
         }
         try {
+            destination.channelCountMode = 'explicit';
+            destination.channelInterpretation = 'discrete';
             this.defaultDestinationConnection = this.outputGainNode.connect(destination);
-            if (destination.channelCount > 2) {
-                destination.channelCountMode = 'explicit';
-                destination.channelInterpretation = 'discrete';
-            }
             return '';
         } catch (error) {
             console.error('Error connecting outputGain to default destination:', error);
@@ -360,6 +358,16 @@ export class AudioIOManager {
         };
     }
 
+    getPhysicalOutputChannelCapacity(deviceId) {
+        if (this.currentOutputDeviceId !== deviceId) return undefined;
+        if (this.audioElement) {
+            return this.destinationNode?.channelCount > 2
+                ? (this._isWideMediaOutputReady() ? this._linuxMediaOutputDevice?.capacity : undefined)
+                : 2;
+        }
+        return this.contextManager.audioContext?.destination?.maxChannelCount || 2;
+    }
+
     _recordOutputFallback(preferences, reason, result, details = {}) {
         const match = result === 'success' ? 'fellBackToDefault' : result === 'unknown' ? 'unknown' : 'fallbackFailed';
         this.contextManager.diagnosticOutputMatch = match;
@@ -368,18 +376,169 @@ export class AudioIOManager {
             outputDeviceLabel: preferences?.outputDeviceLabel, ...details });
     }
 
-    _routeToDefaultOutput(preferences, cause, errorName) {
+    _clearMediaOutput() {
         if (this.audioElement) {
             this.audioElement.pause();
             this.audioElement.srcObject = null;
             this.audioElement = null;
         }
+        for (const track of this.destinationNode?.stream?.getTracks?.() || []) track.stop();
+        this.destinationNode?.disconnect?.();
+        this.destinationNode = null;
+        this._linuxMediaOutputDevice = null;
+    }
+
+    _routeToDefaultOutput(preferences, cause, errorName) {
+        this._clearMediaOutput();
         this.directOutputMode = true;
         this._applyDefaultOutputPreference(preferences, { useDefaultDestination: true });
         const error = this._connectOutputGainToDefaultDestination();
         this._recordOutputFallback(preferences, 'elementFallback',
             error ? 'failed' : this.defaultDestinationConnection ? 'success' : 'unknown', { cause, errorName });
         return error;
+    }
+
+    _canCheckLinuxMediaOutput() {
+        return window.electronAPI?.platform === 'linux' && this.contextManager.outputChannelCount > 2 &&
+            typeof window.electronAPI?.audioEngine?.list === 'function' &&
+            typeof this.contextManager.audioContext?.createMediaStreamDestination === 'function';
+    }
+
+    async _confirmLinuxMediaOutput(deviceId, devices = null) {
+        if (!this._canCheckLinuxMediaOutput()) return null;
+        try {
+            const outputs = (devices || await navigator.mediaDevices.enumerateDevices())
+                .filter(device => device.kind === 'audiooutput' && device.deviceId);
+            const concrete = outputs.filter(device => device.deviceId !== 'default');
+            const route = outputs.find(device => device.deviceId === deviceId);
+            let selected = route;
+            if (deviceId === 'default') {
+                const group = selected?.groupId;
+                const matches = group ? concrete.filter(device => device.groupId === group) : [];
+                selected = matches.length === 1 ? matches[0] : null;
+            }
+            // Browser sink IDs are opaque. Only an exact and unique PulseAudio description
+            // in each list identifies the sink; a default route must match the Pulse default too.
+            if (!selected?.label || concrete.filter(device => device.label === selected.label).length !== 1) return null;
+            const native = await window.electronAPI.audioEngine.list('miniaudio');
+            if (!native?.ok || native.backend?.toLowerCase() !== 'pulseaudio') return null;
+            const matches = native.outputs.filter(device => device.name === selected.label);
+            if (matches.length !== 1 || (deviceId === 'default' && !matches[0].isDefault)) return null;
+            const width = matches[0].channels;
+            if (!Number.isInteger(width) || width <= 2) return null;
+            return { capacity: Math.min(8, width),
+                device: { deviceId: route.deviceId, label: route.label, groupId: route.groupId } };
+        } catch (error) {
+            console.warn('Could not confirm Linux media output channels:', error);
+            return null;
+        }
+    }
+
+    _linuxMediaOutputWidth(deviceId, confirmed) {
+        const context = this.contextManager.audioContext;
+        const directChannels = (context.sinkId || 'default') === deviceId ? context.destination.channelCount : 2;
+        const width = Math.min(this.contextManager.outputChannelCount || 2, confirmed?.capacity || 0);
+        return width > directChannels ? width : 0;
+    }
+
+    _invalidateLinuxMediaOutput() {
+        this._linuxMediaOutputRevision++;
+        this._linuxMediaOutputNeedsRefresh = true;
+        if (this.destinationNode?.channelCount > 2) this.audioElement?.pause();
+    }
+
+    _isWideMediaOutputReady() {
+        const boundId = this.audioElement?.sinkId || 'default';
+        return !!this.audioElement && !this._linuxMediaOutputNeedsRefresh && this._linuxMediaOutputDevice?.deviceId === boundId &&
+            this.currentOutputDeviceId === boundId;
+    }
+
+    _isOutputSuspended() {
+        const controller = window.audioManager?.powerPolicyController;
+        return controller?.enabled && String(controller.getEffectiveState?.()).toLowerCase() === 'suspended';
+    }
+
+    async _checkLinuxMediaOutput(deviceId, devices = null, forceMediaRebind = false) {
+        const context = this.contextManager.audioContext;
+        const element = this.audioElement;
+        const mediaWidth = element && this.destinationNode?.channelCount > 2 ? this.destinationNode.channelCount : 0;
+        if (element && this._linuxMediaOutputReapplying === element) return null;
+        const rebindMedia = mediaWidth && (forceMediaRebind || (element.sinkId || 'default') !== deviceId);
+        if (rebindMedia) {
+            this._invalidateLinuxMediaOutput();
+            this._linuxMediaOutputReapplying = element;
+        }
+        const revision = this._linuxMediaOutputRevision;
+        const directWidth = (context.sinkId || 'default') === deviceId ? context.destination.channelCount : 2;
+        try {
+            const confirmed = mediaWidth || directWidth < Math.min(this.contextManager.outputChannelCount || 2, 8)
+                ? await this._confirmLinuxMediaOutput(deviceId, devices) : null;
+            if (this.contextManager.audioContext !== context || this.audioElement !== element ||
+                revision !== this._linuxMediaOutputRevision || (!rebindMedia && element && this._linuxMediaOutputReapplying === element)) return null;
+            if (this._linuxMediaOutputWidth(deviceId, confirmed) !== mediaWidth) {
+                this._invalidateLinuxMediaOutput();
+                return false;
+            }
+            if (rebindMedia) {
+                await this._setSinkIdWithTimeout(element, deviceId, 3000);
+                if (this.contextManager.audioContext !== context || this.audioElement !== element ||
+                    revision !== this._linuxMediaOutputRevision) return null;
+                if ((element.sinkId || 'default') !== deviceId) return false;
+                if (this.destinationNode?.stream) element.srcObject = this.destinationNode.stream;
+            }
+            if (mediaWidth) {
+                if ((element.sinkId || 'default') !== deviceId) {
+                    this._invalidateLinuxMediaOutput();
+                    return false;
+                }
+                this.currentOutputDeviceId = deviceId;
+            }
+            const route = confirmed?.device || devices?.find(device => device.deviceId === deviceId && device.kind === 'audiooutput');
+            this._linuxMediaOutputDevice = route ? {
+                deviceId: route.deviceId, label: route.label, groupId: route.groupId, capacity: confirmed?.capacity
+            } : null;
+            this._linuxMediaOutputNeedsRefresh = false;
+            return true;
+        } catch (error) {
+            console.warn('Could not rebind confirmed Linux media output:', error);
+            return false;
+        } finally {
+            if (rebindMedia && this._linuxMediaOutputReapplying === element) this._linuxMediaOutputReapplying = null;
+        }
+    }
+
+    async _initMediaOutput(deviceId, channels, preferences) {
+        const context = this.contextManager.audioContext;
+        this.audioElement = new Audio();
+        if (typeof this.audioElement.setSinkId !== 'function' ||
+            typeof context.createMediaStreamDestination !== 'function') {
+            throw new Error('Audio element device selection is unavailable.');
+        }
+        this.destinationNode = context.createMediaStreamDestination();
+        this.destinationNode.channelCount = channels;
+        this.destinationNode.channelInterpretation = 'discrete';
+        this.destinationNode.channelCountMode = 'explicit';
+        await this._setSinkIdWithTimeout(this.audioElement, deviceId, 3000);
+        if (channels > 2 && (this.audioElement.sinkId || 'default') !== deviceId) {
+            throw new Error('The selected multichannel device could not be bound.');
+        }
+        this.currentOutputDeviceId = deviceId;
+        const element = this.audioElement;
+        element.srcObject = this.destinationNode.stream;
+        element.addEventListener('error', () => {
+            if (this.audioElement !== element) return;
+            if (channels > 2) {
+                this._invalidateLinuxMediaOutput();
+                const message = 'Audio Error: Multichannel media output failed. Reopen audio settings to select an available output device.';
+                console.warn(message);
+                window.app?.setStartupWarning?.(message);
+            } else {
+                this._routeToDefaultOutput(preferences, 'mediaError');
+            }
+        });
+        element.volume = 1;
+        element.muted = false;
+        await element.play();
     }
 
     /**
@@ -743,49 +902,6 @@ export class AudioIOManager {
         });
     }
 
-    async _initMultichannelMediaStreamOutput(deviceId) {
-        const channels = this.contextManager.outputChannelCount;
-        try {
-            // Chromium's Linux PulseAudio backend can underreport the selected
-            // sink's channel count. Local MediaStream playback preserves the
-            // source layout without using AudioContext.destination's limit.
-            this.destinationNode = this.contextManager.audioContext.createMediaStreamDestination();
-            this.destinationNode.channelCount = channels;
-            this.destinationNode.channelCountMode = 'explicit';
-            this.destinationNode.channelInterpretation = 'discrete';
-            this.audioElement = new Audio();
-            this.audioElement.volume = 1;
-            this.audioElement.muted = false;
-            if (typeof this.audioElement.setSinkId !== 'function') {
-                throw new Error('Multichannel media output requires audio element device selection.');
-            }
-            await this._setSinkIdWithTimeout(this.audioElement, deviceId);
-            this.currentOutputDeviceId = deviceId;
-            this.audioElement.srcObject = this.destinationNode.stream;
-            await this.audioElement.play();
-            const outputElement = this.audioElement;
-            this.audioElement.addEventListener('error', () => {
-                if (this.audioElement !== outputElement) return;
-                outputElement.pause();
-                const message = `Audio Error: ${channels}-channel media output failed. Reopen audio settings to select an available output device.`;
-                console.error(message);
-                window.app?.setStartupWarning?.(message);
-            });
-            return '';
-        } catch (error) {
-            // Falling back to the context here would discard channels and could
-            // send audio to a different device. Keep the user's selection.
-            this.audioElement?.pause();
-            if (this.audioElement) this.audioElement.srcObject = null;
-            this.audioElement = null;
-            for (const track of this.destinationNode?.stream?.getTracks?.() || []) track.stop();
-            this.destinationNode?.disconnect?.();
-            this.destinationNode = null;
-            this.currentOutputDeviceId = null;
-            return `Audio Error: Failed to initialize ${channels}-channel media output: ${error.message}`;
-        }
-    }
-
     /**
      * Initialize audio output
      * @returns {Promise<string>} - Empty string on success, error message on failure
@@ -807,84 +923,97 @@ export class AudioIOManager {
             const isElectron = this._isElectronEnvironment();
             const resolvedDeviceId = isElectron ? this.contextManager.resolvedOutputDeviceId : null;
             const requestedOutputDeviceId = resolvedDeviceId || preferences?.outputDeviceId || 'default';
-            if (this.contextManager.useMediaStreamOutput) {
-                return await this._initMultichannelMediaStreamOutput(requestedOutputDeviceId);
-            }
             const context = this.contextManager.audioContext;
             const hasExplicitOutputDevice = requestedOutputDeviceId !== 'default';
             const hasContextSink = typeof context.setSinkId === 'function';
-
-            // The Linux path above handles underreported multichannel limits.
-            // Other outputs prefer the context when device selection is available.
             this.destinationNode = null;
-            this.directOutputMode = isElectron || hasContextSink || !hasExplicitOutputDevice ||
-                preferences?.outputChannels > 2;
-            if (this.directOutputMode) {
-                this.currentOutputDeviceId = requestedOutputDeviceId;
-                if (hasContextSink && (isElectron || hasExplicitOutputDevice)) {
-                    try {
-                        await this._setSinkIdWithTimeout(context, requestedOutputDeviceId, 3000);
-                    } catch (error) {
-                        console.warn('[audioCtxSink] setSinkId failed:', error);
-                        // The desktop keeps the saved device available for reconnect recovery.
-                        this.currentOutputDeviceId = 'default';
-                        if (!isElectron) this._applyDefaultOutputPreference(preferences);
-                        try {
-                            await this._setSinkIdWithTimeout(context, 'default', 3000);
-                            this._recordOutputFallback(preferences, 'sinkFailed', 'success', { errorName: error.name });
-                        } catch (fallbackError) {
-                            this._recordOutputFallback(preferences, 'sinkFailed', 'failed', { errorName: fallbackError.name });
-                            console.warn('[audioCtxSink] Default output recovery failed:', fallbackError);
-                        }
-                    }
-                    this.audioContextSinkMode = true;
-                } else if (hasExplicitOutputDevice) {
-                    this._recordOutputFallback(preferences, 'selectionUnavailable', 'unknown');
-                    console.warn('AudioContext output selection is unavailable; using default output.');
+            const elementOnly = !isElectron && !hasContextSink && hasExplicitOutputDevice;
+            if (elementOnly) {
+                try {
+                    await this._initMediaOutput(requestedOutputDeviceId, 2, preferences);
+                    return '';
+                } catch (error) {
+                    console.warn('Audio element output failed:', error);
+                    return this._routeToDefaultOutput(preferences, 'selectionOrPlaybackFailed', error?.name);
+                }
+            }
+
+            this.directOutputMode = true;
+            this.currentOutputDeviceId = requestedOutputDeviceId;
+            if (hasContextSink && (isElectron || hasExplicitOutputDevice)) {
+                try {
+                    await this._setSinkIdWithTimeout(context, requestedOutputDeviceId, 3000);
+                } catch (error) {
+                    console.warn('[audioCtxSink] setSinkId failed:', error);
+                    // The desktop keeps the saved device available for reconnect recovery.
                     this.currentOutputDeviceId = 'default';
                     if (!isElectron) this._applyDefaultOutputPreference(preferences);
+                    try {
+                        await this._setSinkIdWithTimeout(context, 'default', 3000);
+                        this._recordOutputFallback(preferences, 'sinkFailed', 'success', { errorName: error.name });
+                    } catch (fallbackError) {
+                        this._recordOutputFallback(preferences, 'sinkFailed', 'failed', { errorName: fallbackError.name });
+                        console.warn('[audioCtxSink] Default output recovery failed:', fallbackError);
+                    }
                 }
-
-                if (isElectron && typeof window.electronIntegration?.loadAudioPreferences === 'function') {
-                    this.startDevicePoll(
-                        () => window.electronIntegration.loadAudioPreferences(),
-                        // A stuck macOS CoreAudio sink needs process recovery. Other
-                        // platforms rebuild without saving preferences or reloading.
-                        () => {
-                            if (window.electronAPI?.platform === 'darwin' && window.app?._doMacosRelaunch) {
-                                return window.app._doMacosRelaunch();
-                            }
-                            return window.audioManager?.reset(null) ?? Promise.resolve();
-                        },
-                        false
-                    );
-                }
-                return '';
+                this.audioContextSinkMode = true;
+                this.contextManager.configureOutputDestination?.();
+            } else if (hasExplicitOutputDevice) {
+                this._recordOutputFallback(preferences, 'selectionUnavailable', 'unknown');
+                console.warn('AudioContext output selection is unavailable; using default output.');
+                this.currentOutputDeviceId = 'default';
+                if (!isElectron) this._applyDefaultOutputPreference(preferences);
             }
 
-            try {
-                this.audioElement = new Audio();
-                if (typeof this.audioElement.setSinkId !== 'function' ||
-                    typeof context.createMediaStreamDestination !== 'function') {
-                    return this._routeToDefaultOutput(preferences, 'apiUnavailable');
+            const directChannels = this.currentOutputDeviceId === requestedOutputDeviceId ? context.destination.channelCount : 2;
+            if (this._canCheckLinuxMediaOutput() && directChannels < Math.min(this.contextManager.outputChannelCount || 2, 8)) {
+                const confirmed = await this._confirmLinuxMediaOutput(requestedOutputDeviceId);
+                const mediaWidth = this._linuxMediaOutputWidth(requestedOutputDeviceId, confirmed);
+                if (mediaWidth) {
+                    const directDevice = this.currentOutputDeviceId;
+                    const diagnosticMatch = this.contextManager.diagnosticOutputMatch;
+                    try {
+                        await this._initMediaOutput(requestedOutputDeviceId, mediaWidth, preferences);
+                        this.directOutputMode = false;
+                        this.audioContextSinkMode = false;
+                    } catch (error) {
+                        // The context is ready and retains its original discrete connection path.
+                        console.warn('Confirmed Linux media output failed:', error);
+                        this._clearMediaOutput();
+                        this.currentOutputDeviceId = directDevice;
+                        this.contextManager.diagnosticOutputMatch = diagnosticMatch;
+                    }
                 }
-                this.destinationNode = context.createMediaStreamDestination();
-                await this._setSinkIdWithTimeout(this.audioElement, requestedOutputDeviceId, 3000);
-                this.currentOutputDeviceId = requestedOutputDeviceId;
-                this.audioElement.srcObject = this.destinationNode.stream;
-                this.audioElement.addEventListener('error', () => {
-                    this._routeToDefaultOutput(preferences, 'mediaError');
-                });
-                await this.audioElement.play();
-            } catch (error) {
-                console.warn('Browser output selection failed; using default output:', error);
-                return this._routeToDefaultOutput(preferences, 'selectionOrPlaybackFailed', error?.name);
+                if (confirmed) this._linuxMediaOutputDevice = {...confirmed.device, capacity: confirmed.capacity};
             }
-
+            if (isElectron) this._startDesktopOutputPoll();
             return '';
         } catch (error) {
             console.error('Audio output initialization error:', error);
             return `Audio Error: ${error.message}`;
+        }
+    }
+
+    _startDesktopOutputPoll() {
+        if (typeof window.electronIntegration?.loadAudioPreferences !== 'function') return;
+        const poll = this.startDevicePoll(
+            () => window.electronIntegration.loadAudioPreferences(),
+            // A stuck macOS CoreAudio sink needs process recovery. Other
+            // platforms rebuild without saving preferences or reloading.
+            () => {
+                if (window.electronAPI?.platform === 'darwin' && window.app?._doMacosRelaunch) {
+                    return window.app._doMacosRelaunch();
+                }
+                return window.audioManager?.reset(null) ?? Promise.resolve();
+            },
+            false
+        );
+        if (this._canCheckLinuxMediaOutput()) {
+            this._linuxMediaOutputChangeHandler = () => {
+                this._invalidateLinuxMediaOutput();
+                return poll().catch(error => console.warn('Linux output recheck failed:', error));
+            };
+            navigator.mediaDevices?.addEventListener?.('devicechange', this._linuxMediaOutputChangeHandler);
         }
     }
     
@@ -971,7 +1100,9 @@ export class AudioIOManager {
                 // setSinkId can hang indefinitely on macOS when HDMI is in a
                 // re-re-connect / multi-display flux state — use the timeout wrapper.
                 await this._setSinkIdWithTimeout(ctx, deviceId, RUNTIME_SETSINK_TIMEOUT_MS);
+                this.contextManager.configureOutputDestination?.();
                 this.currentOutputDeviceId = deviceId;
+                if (this._canCheckLinuxMediaOutput() && await this._checkLinuxMediaOutput(deviceId) !== true) return false;
                 console.log('Reapplied output device (ctx):', deviceId);
                 return true;
             } catch (error) {
@@ -982,9 +1113,23 @@ export class AudioIOManager {
         if (!this.audioElement || typeof this.audioElement.setSinkId !== 'function') {
             return false;
         }
+        const element = this.audioElement;
+        const mediaChannels = this.destinationNode?.channelCount;
+        if (mediaChannels > 2) {
+            if (await this._checkLinuxMediaOutput(deviceId, null, true) !== true || !this._isWideMediaOutputReady()) return false;
+            if (this._isOutputSuspended()) return true;
+            try {
+                await element.play();
+                return this._isWideMediaOutputReady();
+            } catch (error) {
+                console.warn('Failed to resume confirmed Linux media output:', error);
+                return false;
+            }
+        }
         try {
             // Same hang risk on the audio-element renderer path — wrap with timeout.
             await this._setSinkIdWithTimeout(this.audioElement, deviceId, RUNTIME_SETSINK_TIMEOUT_MS);
+            if (this.audioElement !== element) return false;
             this.currentOutputDeviceId = deviceId;
             if (this.destinationNode && this.destinationNode.stream) {
                 this.audioElement.srcObject = this.destinationNode.stream;
@@ -992,7 +1137,6 @@ export class AudioIOManager {
             try {
                 await this.audioElement.play();
             } catch (e) {
-                if (this.contextManager.useMediaStreamOutput) return false;
                 // Ignore play errors
             }
             console.log('Reapplied output device (el):', deviceId);
@@ -1012,13 +1156,15 @@ export class AudioIOManager {
     startDevicePoll(getPrefs, onReset, initiallyAbsent = false) {
         this.stopDevicePoll();
         this._pollDeviceWasAbsent = initiallyAbsent;
-        this._devicePollIntervalId = setInterval(async () => {
+        const poll = async () => {
             if (!window.electronIntegration?.isElectronEnvironment?.()) return;
             // Skip if a previous poll tick is still running (avoids stacking)
             if (this._pollRunning) return;
             this._pollRunning = true;
             try { await this._pollTick(getPrefs, onReset); } finally { this._pollRunning = false; }
-        }, 4000);
+        };
+        this._devicePollIntervalId = setInterval(poll, 4000);
+        return poll;
     }
 
     async _pollTick(getPrefs, onReset) {
@@ -1055,6 +1201,7 @@ export class AudioIOManager {
         // Current sinkId: use AudioContext or audioElement depending on mode
         const ctx = this.contextManager?.audioContext;
         const el = this.audioContextSinkMode ? null : this.audioElement;
+        const mediaChannels = el ? this.destinationNode?.channelCount : null;
         const currentSinkId = this.audioContextSinkMode
             ? (ctx?.sinkId ?? 'no-ctx')
             : (el?.sinkId ?? 'no-element');
@@ -1064,15 +1211,45 @@ export class AudioIOManager {
             this.diagnosticPollMatch = pollMatch;
             recordDiagnosticEvent('outputDevicePoll', { result: pollMatch });
         }
-        if (!foundDevice) return;
-        if (!this.audioContextSinkMode && !el) return;
+        if (!foundDevice) {
+            if (mediaChannels > 2 && !this._linuxMediaOutputNeedsRefresh) this._invalidateLinuxMediaOutput();
+            return;
+        }
+        if (!this.audioContextSinkMode && !el && !this._canCheckLinuxMediaOutput()) return;
 
         const activeDeviceId = foundDevice.deviceId;
         const updatedPrefs = foundByLabel ? { ...prefs, outputDeviceId: activeDeviceId } : prefs;
-        const powerController = window.audioManager?.powerPolicyController;
-        if (powerController?.enabled &&
-            String(powerController.getEffectiveState?.()).toLowerCase() === 'suspended') {
-            // Device polling must not undo an intentional policy suspension.
+        const fallbackToDefault = this.audioContextSinkMode && this.currentOutputDeviceId === 'default' && activeDeviceId !== 'default';
+        const mediaDevice = this._linuxMediaOutputDevice;
+        if (el && this._linuxMediaOutputReapplying === el) return;
+        if (!fallbackToDefault && this._canCheckLinuxMediaOutput() && (this._linuxMediaOutputNeedsRefresh || wasAbsent || currentSinkId !== activeDeviceId ||
+            mediaDevice?.deviceId !== foundDevice.deviceId || mediaDevice?.label !== foundDevice.label ||
+            mediaDevice?.groupId !== foundDevice.groupId)) {
+            if (mediaChannels > 2 && !this._linuxMediaOutputNeedsRefresh) this._invalidateLinuxMediaOutput();
+            if (this.audioContextSinkMode && currentSinkId === activeDeviceId) this.contextManager.configureOutputDestination?.();
+            const result = await this._checkLinuxMediaOutput(activeDeviceId, devices, wasAbsent);
+            if (result === null) return;
+            if (!result) {
+                try {
+                    await onReset(updatedPrefs);
+                } catch (e) {
+                    console.error('[_pollTick] Audio output reset failed:', e);
+                }
+                return;
+            }
+        }
+        if (this._isOutputSuspended()) {
+            // Device checks may update geometry, but must not resume suspended playback.
+            return;
+        }
+
+        if (mediaChannels > 2) {
+            if (this._isWideMediaOutputReady() && (el.paused || el.readyState < 2)) {
+                try { await el.play(); } catch (e) {
+                    console.warn('[_pollTick] Confirmed Linux media output failed to play:', e.message ?? e);
+                    await onReset(updatedPrefs);
+                }
+            }
             return;
         }
 
@@ -1098,8 +1275,9 @@ export class AudioIOManager {
             return;
         }
 
-        if (this.audioContextSinkMode && this.currentOutputDeviceId === 'default' && activeDeviceId !== 'default') {
-            // A device can be listed while it still refuses to open. Retry without restarting the app.
+        if (fallbackToDefault) {
+            // A listed device may still refuse to open. Try the saved sink before
+            // considering its geometry; keep the working default output if it rejects.
             if (await this.reapplyOutputDevice(activeDeviceId)) {
                 this.contextManager.diagnosticRequestedOutputId = activeDeviceId;
             }
@@ -1128,6 +1306,11 @@ export class AudioIOManager {
                     await this._setSinkIdWithTimeout(ctx, '');
                     await new Promise(r => setTimeout(r, 1000));
                     await this._setSinkIdWithTimeout(ctx, activeDeviceId);
+                    this.contextManager.configureOutputDestination?.();
+                    if (this._canCheckLinuxMediaOutput() && await this._checkLinuxMediaOutput(activeDeviceId, devices) !== true) {
+                        await onReset(updatedPrefs);
+                        return;
+                    }
                     await this._resumeForDevicePoll(ctx, 15000).catch(() => {});
                     if (ctx.state === 'running') {
                         await window.audioManager?.rebuildPipeline(false).catch(() => {});
@@ -1143,7 +1326,7 @@ export class AudioIOManager {
                 console.warn('[_pollTick] toggle+resume failed, falling back to full reset:', e.message ?? e);
                 await onReset(updatedPrefs);
             }
-        } else if (!this.audioContextSinkMode && (el.paused || el.readyState < 2)) {
+        } else if (!this.audioContextSinkMode && el && (el.paused || el.readyState < 2)) {
             try { await el.play(); } catch (e) {
                 console.warn('[_pollTick] el.play() failed, falling back to full reset:', e.message ?? e);
                 await onReset(prefs);
@@ -1373,6 +1556,7 @@ export class AudioIOManager {
     }
 
     playOutputBridgeForGesture() {
+        if (this.destinationNode?.channelCount > 2 && !this._isWideMediaOutputReady()) return Promise.resolve(false);
         if (!this.audioElement || !this.audioElement.paused) return Promise.resolve(true);
         const playResult = this.audioElement.play();
         return Promise.resolve(playResult).then(() => true);
@@ -1382,6 +1566,13 @@ export class AudioIOManager {
      * Stop periodic device polling
      */
     stopDevicePoll() {
+        if (this._linuxMediaOutputChangeHandler) {
+            navigator.mediaDevices?.removeEventListener?.('devicechange', this._linuxMediaOutputChangeHandler);
+            this._linuxMediaOutputChangeHandler = null;
+        }
+        this._linuxMediaOutputNeedsRefresh = false;
+        this._linuxMediaOutputRevision++;
+        this._linuxMediaOutputReapplying = null;
         if (this._devicePollIntervalId !== null) {
             clearInterval(this._devicePollIntervalId);
             this._devicePollIntervalId = null;
@@ -1401,11 +1592,7 @@ export class AudioIOManager {
         this.audioContextSinkMode = false;
 
         // Stop audio element if it exists
-        if (this.audioElement) {
-            this.audioElement.pause();
-            this.audioElement.srcObject = null;
-            this.audioElement = null;
-        }
+        this._clearMediaOutput();
         
         // Disconnect output gain node (which now sits between worklet and the
         // physical destination). Disconnecting it implicitly unhooks the path
@@ -1434,10 +1621,6 @@ export class AudioIOManager {
 
         // Clear nodes
         this.sourceNode = null;
-        if (this.contextManager?.useMediaStreamOutput) {
-            for (const track of this.destinationNode?.stream?.getTracks?.() || []) track.stop();
-            this.destinationNode?.disconnect?.();
-        }
         this.destinationNode = null;
         this.defaultDestinationConnection = null;
     }

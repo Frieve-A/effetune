@@ -1,0 +1,23 @@
+.harmonic-eq-gains {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 20px;
+}
+
+.harmonic-eq-gains > div {
+    flex: 1 1 380px;
+    min-width: 0;
+}
+
+.harmonic-eq-gains .parameter-row label {
+    width: 145px;
+}
+
+.harmonic-eq-plugin-ui .eq-reset-button {
+    align-self: flex-end;
+    margin-top: 6px;
+    padding: 5px 15px;
+    border: 1px solid var(--et-surface-35);
+    border-radius: 4px;
+    cursor: pointer;
+}

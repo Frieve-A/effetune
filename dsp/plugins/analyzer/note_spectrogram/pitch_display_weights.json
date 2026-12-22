@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "layout": "dense",
+  "arrays": [
+    {
+      "name": "projection",
+      "type": "float",
+      "shape": [
+        4352
+      ],
+      "container": "array"
+    },
+    {
+      "name": "bias",
+      "type": "float",
+      "shape": [
+        32
+      ],
+      "container": "array"
+    },
+    {
+      "name": "output",
+      "type": "float",
+      "shape": [
+        32
+      ],
+      "container": "array"
+    },
+    {
+      "name": "individual",
+      "type": "float",
+      "shape": [
+        88
+      ],
+      "container": "array"
+    }
+  ],
+  "sha256": "57d3d8236cf6aaf929c11afd2795c9fba17a11ab52e66cdc1246626eb59b95de"
+}

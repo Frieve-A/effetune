@@ -9,7 +9,6 @@ import {
   NO_AUDIO_INPUT_DEVICE_ID,
   SYSTEM_AUDIO_INPUT_DEVICE_ID
 } from '../../js/audio/audio-device-constants.js';
-import { PipelineProcessor } from '../../js/audio/pipeline-processor.js';
 import { flushMicrotasks, withGlobals } from '../helpers/global-test-utils.mjs';
 
 class FakeNode {
@@ -547,98 +546,291 @@ test('audio input handles saved-device permission failures and non-permission fa
   });
 });
 
-test('multichannel media output preserves four channels without connecting the stereo destination', async () => {
-  const warnings = [];
-  const stream = createStream('quad-output');
+test('a wider processing bus connects directly to the discrete stereo destination', async () => {
   await withAudioIO({
-    context: { audioContext: { contextSetSinkId: true, destinationStream: stream } },
+    context: { audioContext: { contextSetSinkId: true, channelCount: 2 } },
     window: {
       electron: true,
       electronAPI: { platform: 'linux' },
-      app: { setStartupWarning: message => warnings.push(message) },
-      preferences: { outputDeviceId: 'quad-device', outputChannels: 4 }
+      preferences: { outputDeviceId: 'speaker', outputChannels: 16 }
     }
   }, async ({ manager, contextManager, calls }) => {
-    contextManager.outputChannelCount = 4;
-    contextManager.useMediaStreamOutput = true;
+    contextManager.outputChannelCount = 16;
     manager.sourceNode = new FakeNode('source', calls);
     assert.equal(await manager.initAudioOutput(), '');
-    assert.equal(manager.directOutputMode, false);
-    assert.equal(manager.audioContextSinkMode, false);
-    assert.equal(manager.destinationNode.channelCount, 4);
-    assert.equal(manager.destinationNode.channelCountMode, 'explicit');
-    assert.equal(manager.destinationNode.channelInterpretation, 'discrete');
-    assert.equal(manager.audioElement.sinkId, 'quad-device');
-    assert.equal(manager.audioElement.srcObject, stream);
     assert.equal(await manager.connectAudioNodes(), '');
-    assert.deepEqual(manager.outputGainNode.connections, [manager.destinationNode]);
-    assert.equal(calls.some(call => call[0] === 'ctx.setSinkId'), false);
-    manager.audioElement.dispatch('error');
-    assert.equal(manager.audioElement.paused, true);
-    assert.equal(manager.defaultDestinationConnection, null);
-    assert.match(warnings[0], /4.channel.*output/i);
-    const retiredElement = manager.audioElement;
-    manager.cleanupAudio();
-    assert.equal(stream.tracks[0].stopped, true);
-    assert.equal(await manager.initAudioOutput(), '');
-    retiredElement.dispatch('error');
-    assert.equal(manager.audioElement.paused, false);
-    assert.equal(warnings.length, 1);
+    assert.equal(manager.directOutputMode, true);
+    assert.equal(manager.destinationNode, null);
+    assert.equal(manager.audioElement, null);
+    assert.equal(contextManager.audioContext.destination.channelCount, 2);
+    assert.equal(contextManager.audioContext.destination.channelInterpretation, 'discrete');
+    assert.equal(contextManager.audioContext.destination.channelCountMode, 'explicit');
+    assert.deepEqual(manager.outputGainNode.connections, [contextManager.audioContext.destination]);
     manager.cleanupAudio();
   });
 });
 
-test('failed multichannel output stays disconnected when the startup pipeline is rebuilt', async () => {
-  for (const failure of [
-    { audio: { rejectSinkId: true } },
-    { audio: { playReject: true } },
-    { audio: { noSinkId: true } },
-    { context: { audioContext: { failMediaDestination: true } } }
+test('Linux widens media output only for an exact, uniquely identified PulseAudio sink', async t => {
+  const speaker = { kind: 'audiooutput', deviceId: 'speaker', groupId: 'group', label: 'Surround DAC' };
+  const defaultDevice = { kind: 'audiooutput', deviceId: 'default', groupId: 'group', label: 'Default' };
+  const nativeSink = { id: 'pulse-sink', name: speaker.label, channels: 6, isDefault: true };
+  for (const fixture of [
+    { name: 'explicit match', selected: 'speaker', expected: 6 },
+    { name: 'context sink fails but media can select the confirmed device', selected: 'speaker', rejectContextSink: true, expected: 6 },
+    { name: 'verified default alias', selected: 'default', expected: 6 },
+    { name: 'medium keeps the processing prefix', selected: 'speaker', nativeSinks: [{...nativeSink, channels: 12}], expected: 8 },
+    { name: 'media capacity stays independent of the processing width', selected: 'speaker', processing: 4,
+      nativeSinks: [{...nativeSink, channels: 12}], expected: 4, capacity: 8 },
+    { name: 'stereo sink', selected: 'speaker', nativeSinks: [{...nativeSink, channels: 2}], expected: 0 },
+    { name: 'no matching label', selected: 'speaker', nativeSinks: [{...nativeSink, name: 'Unrelated DAC'}], expected: 0 },
+    { name: 'ambiguous browser description', selected: 'speaker', browserDevices: [defaultDevice, speaker, {...speaker, deviceId: 'duplicate'}], expected: 0 },
+    { name: 'ambiguous native description', selected: 'speaker', nativeSinks: [nativeSink, {...nativeSink, id: 'duplicate'}], expected: 0 },
+    { name: 'unverified default', selected: 'default', nativeSinks: [{...nativeSink, isDefault: false}], expected: 0 },
+    { name: 'unmatched default group', selected: 'default', browserDevices: [{...defaultDevice, groupId: ''}, speaker], expected: 0 },
+    { name: 'non-PulseAudio listing', selected: 'speaker', backend: 'ALSA', expected: 0 },
+    { name: 'unavailable listing', selected: 'speaker', unavailable: true, expected: 0 },
+    { name: 'direct route wide enough', selected: 'speaker', physical: 8, expected: 0 }
   ]) {
-    await withAudioIO({
-      ...failure,
-      window: {
-        electron: true,
-        preferences: { outputDeviceId: 'quad-device', outputChannels: 4 }
-      }
-    }, async ({ manager, contextManager, calls, windowRef }) => {
-      contextManager.outputChannelCount = 4;
-      contextManager.useMediaStreamOutput = true;
-      const result = await manager.initAudioOutput();
-      assert.match(result, /Audio Error:/);
-      assert.equal(manager.defaultDestinationConnection, null);
-      assert.equal(manager.destinationNode, null);
-      assert.equal(manager.audioElement, null);
-      assert.equal(calls.some(call => call[0] === 'saveAudioPreferences'), false);
-      assert.equal((await windowRef.electronIntegration.loadAudioPreferences()).outputDeviceId, 'quad-device');
-      assert.equal(calls.some(call => call[0] === 'audio.setSinkId' && call[1] === 'default'), false);
-      manager.sourceNode = new FakeNode('source', calls);
-      contextManager.workletNode.port = { postMessage() {} };
-      const processor = new PipelineProcessor(contextManager, manager);
-      assert.match(await processor.rebuildPipeline(true), /Audio Error:.*[Mm]ultichannel/);
-      assert.equal(manager.defaultDestinationConnection, null);
-      assert.equal(calls.some(call => call[0] === 'connect' && call[2] === 'destination'), false);
-      manager.cleanupAudio();
+    await t.test(fixture.name, async () => {
+      let listCalls = 0;
+      await withAudioIO({
+        context: { audioContext: { contextSetSinkId: true, contextSetSinkIdReject: fixture.rejectContextSink,
+          channelCount: fixture.physical || 2 } },
+        navigator: { devices: fixture.browserDevices || [defaultDevice, speaker] },
+        window: {
+          electron: true,
+          electronAPI: { platform: 'linux', audioEngine: { async list() {
+            listCalls++;
+            if (fixture.unavailable) throw new Error('Native list unavailable');
+            return { ok: true, backend: fixture.backend || 'PulseAudio', outputs: fixture.nativeSinks || [nativeSink] };
+          } } },
+          preferences: { outputDeviceId: fixture.selected, outputChannels: fixture.processing || 16 }
+        }
+      }, async ({ manager, contextManager, calls }) => {
+        contextManager.outputChannelCount = fixture.processing || 16;
+        manager.sourceNode = new FakeNode('source', calls);
+        assert.equal(await manager.initAudioOutput(), '');
+        assert.equal(await manager.connectAudioNodes(), '');
+        assert.equal(manager.directOutputMode, !fixture.expected);
+        assert.equal(manager.currentOutputDeviceId, fixture.selected);
+        if (fixture.expected) {
+          assert.equal(manager.audioElement.sinkId, fixture.selected);
+          assert.equal(manager.audioElement.muted, false);
+          assert.equal(manager.destinationNode.channelCount, fixture.expected);
+          assert.equal(manager.destinationNode.channelCountMode, 'explicit');
+          assert.equal(manager.destinationNode.channelInterpretation, 'discrete');
+          if (fixture.capacity) assert.equal(manager.getPhysicalOutputChannelCapacity(fixture.selected), fixture.capacity);
+          assert.deepEqual(manager.outputGainNode.connections, [manager.destinationNode]);
+        } else {
+          assert.equal(manager.destinationNode, null);
+          assert.deepEqual(manager.outputGainNode.connections, [contextManager.audioContext.destination]);
+        }
+        if (fixture.physical) assert.equal(listCalls, 0);
+        manager.cleanupAudio();
+      });
     });
   }
 });
 
-test('multichannel media output supports the selected default device and reports failed playback recovery', async () => {
+test('confirmed Linux media output falls back to the direct selected sink on startup failure', async () => {
+  const stream = createStream('surround-output');
   await withAudioIO({
-    window: { electron: true, preferences: { outputDeviceId: 'default', outputChannels: 4 } }
-  }, async ({ manager, contextManager }) => {
-    contextManager.outputChannelCount = 4;
-    contextManager.useMediaStreamOutput = true;
+    context: { audioContext: { contextSetSinkId: true, channelCount: 2, destinationStream: stream } },
+    audio: { playReject: true },
+    navigator: { devices: [{ kind: 'audiooutput', deviceId: 'speaker', label: 'Surround DAC' }] },
+    window: { electron: true, electronAPI: { platform: 'linux', audioEngine: { async list() {
+      return { ok: true, backend: 'PulseAudio', outputs: [{ name: 'Surround DAC', channels: 6 }] };
+    } } }, preferences: { outputDeviceId: 'speaker', outputChannels: 12 } }
+  }, async ({ manager, contextManager, calls, windowRef }) => {
+    contextManager.outputChannelCount = 12;
+    manager.sourceNode = new FakeNode('source', calls);
     assert.equal(await manager.initAudioOutput(), '');
-    assert.equal(manager.currentOutputDeviceId, 'default');
-    manager.audioElement.play = async () => { throw new Error('device unavailable'); };
-    assert.equal(await manager.reapplyOutputDevice('quad-device'), false);
-    assert.equal(manager.defaultDestinationConnection, null);
+    assert.equal(manager.currentOutputDeviceId, 'speaker');
+    assert.equal(manager.audioElement, null);
+    assert.equal(stream.tracks[0].stopped, true);
+    assert.equal(await manager.connectAudioNodes(), '');
+    assert.deepEqual(manager.outputGainNode.connections, [contextManager.audioContext.destination]);
+    assert.equal((await windowRef.electronIntegration.loadAudioPreferences()).outputDeviceId, 'speaker');
+  });
+});
+
+test('Linux multichannel media output is not reused when the physical sink becomes stereo', async () => {
+  let physicalChannels = 6;
+  let listCalls = 0;
+  await withAudioIO({
+    context: { audioContext: { contextSetSinkId: true, channelCount: 2 } },
+    navigator: { devices: [{kind: 'audiooutput', deviceId: 'speaker', label: 'DAC'}] },
+    window: { electron: true, electronAPI: { platform: 'linux', audioEngine: { async list() {
+      listCalls++;
+      return {ok: true, backend: 'PulseAudio', outputs: [{name: 'DAC', channels: physicalChannels}]};
+    } } }, preferences: { outputDeviceId: 'speaker', outputChannels: 16 } }
+  }, async ({ manager, contextManager, calls, intervals, navigatorRef, windowRef }) => {
+    let deviceChange;
+    navigatorRef.mediaDevices.addEventListener = (type, handler) => {
+      assert.equal(type, 'devicechange');
+      deviceChange = handler;
+    };
+    navigatorRef.mediaDevices.removeEventListener = (type, handler) => {
+      assert.equal(type, 'devicechange');
+      assert.equal(handler, deviceChange);
+      deviceChange = null;
+    };
+    contextManager.outputChannelCount = 16;
+    assert.equal(await manager.initAudioOutput(), '');
+    assert.equal(manager.destinationNode.channelCount, 6);
+    const poll = [...intervals.values()][0].callbackFn;
+    await poll();
+    assert.equal(listCalls, 1, 'steady-state polling does not enumerate native sinks again');
+    windowRef.audioManager.powerPolicyController = { enabled: true, getEffectiveState: () => 'SUSPENDED' };
+    const unchanged = deviceChange();
+    assert.equal(manager.audioElement.paused, true, 'devicechange pauses an open wide stream synchronously');
+    assert.equal(await manager.playOutputBridgeForGesture(), false, 'no gesture play until the physical route is confirmed');
+    await unchanged;
+    assert.equal(listCalls, 2);
+    assert.equal(manager.audioElement.paused, true, 'same geometry is confirmed without resuming a suspended route');
+    assert.equal(await manager.playOutputBridgeForGesture(), true);
+    physicalChannels = 2;
+    const changed = deviceChange();
+    assert.equal(manager.audioElement.paused, true);
+    assert.equal(await manager.playOutputBridgeForGesture(), false);
+    await changed;
+    assert.equal(listCalls, 3);
+    assert.equal(manager.audioElement.paused, true);
+    assert.ok(calls.some(call => call[0] === 'audioManager.reset'));
+    // Until a reset actually replaces the graph, the unconfirmed wider stream must stay paused.
+    await poll();
+    assert.equal(listCalls, 4);
+    assert.equal(manager.audioElement.paused, true);
+    assert.equal(await manager.playOutputBridgeForGesture(), false);
+    assert.equal(await manager.reapplyOutputDevice('speaker'), false);
+    assert.equal(calls.filter(call => call[0] === 'audio.setSinkId').length, 1);
+    manager.cleanupAudio();
+    assert.equal(deviceChange, null);
+  });
+});
+
+test('Linux suspended wide output binds a replacement sink before permitting gesture playback', async () => {
+  const devices = [{kind:'audiooutput', deviceId:'old', groupId:'dac-old', label:'DAC'}];
+  await withAudioIO({
+    context: {audioContext:{contextSetSinkId:true,channelCount:2}},
+    navigator: {devices},
+    window: {electron:true,electronAPI:{platform:'linux',audioEngine:{async list() {
+      return {ok:true,backend:'PulseAudio',outputs:[{name:'DAC',channels:6}]};
+    }}},preferences:{outputDeviceId:'old',outputDeviceLabel:'DAC',outputChannels:16}}
+  }, async ({manager,contextManager,calls,navigatorRef,windowRef}) => {
+    let deviceChange;
+    navigatorRef.mediaDevices.addEventListener = (_type,handler) => {deviceChange=handler;};
+    contextManager.outputChannelCount = 16;
+    assert.equal(await manager.initAudioOutput(), '');
+    const element = manager.audioElement;
+    assert.equal(element.sinkId, 'old');
+    const playCalls = calls.filter(call=>call[0]==='audio.play').length;
+    windowRef.audioManager.powerPolicyController = {enabled:true,getEffectiveState:()=> 'SUSPENDED'};
+    const setSinkId = element.setSinkId;
+    let startBind, finishBind;
+    const bindingStarted = new Promise(resolve=>{startBind=resolve;});
+    const bindingGate = new Promise(resolve=>{finishBind=resolve;});
+    element.setSinkId = async id => {
+      if (id==='new') {startBind(); await bindingGate;}
+      return setSinkId.call(element,id);
+    };
+    devices[0] = {kind:'audiooutput',deviceId:'new',groupId:'dac-new',label:'DAC'};
+    const checking = deviceChange();
+    assert.equal(element.paused,true);
+    await bindingStarted;
+    assert.equal(element.sinkId,'old');
+    assert.equal(await manager.playOutputBridgeForGesture(),false);
+    assert.equal(calls.filter(call=>call[0]==='audio.play').length,playCalls);
+    finishBind();
+    await checking;
+    assert.equal(element.sinkId,'new');
+    assert.equal(manager.currentOutputDeviceId,'new');
+    assert.equal(element.paused,true,'rebinding does not resume suspended playback');
+    assert.equal(calls.filter(call=>call[0]==='audio.play').length,playCalls);
+    assert.ok(!calls.some(call=>call[0]==='audioManager.reset'));
+    assert.equal(await manager.playOutputBridgeForGesture(),true);
+    assert.equal(element.paused,false);
     manager.cleanupAudio();
   });
 });
 
-test('desktop output uses the context when no multichannel bridge is required', async () => {
+test('Linux direct default fallback retries an unopenable wide preferred sink before considering a reset', async () => {
+  const rejectedMediaDevices = new Map([['surround',true]]);
+  let preferredAvailable = false;
+  await withAudioIO({
+    context: {audioContext:{contextSetSinkId:true,channelCount:2}},
+    audio: {rejectSinkIds:rejectedMediaDevices},
+    navigator: {devices:[{kind:'audiooutput',deviceId:'surround',label:'DAC'}]},
+    window: {electron:true,electronAPI:{platform:'linux',audioEngine:{async list() {
+      return {ok:true,backend:'PulseAudio',outputs:[{name:'DAC',channels:6}]};
+    }}},preferences:{outputDeviceId:'surround',outputDeviceLabel:'DAC',outputChannels:16}}
+  }, async ({manager,contextManager,calls,intervals,windowRef}) => {
+    contextManager.outputChannelCount=16;
+    const ctx = contextManager.audioContext;
+    ctx.setSinkId=async id=>{
+      calls.push(['ctx.setSinkId',id]);
+      if (id==='surround' && !preferredAvailable) throw new Error('preferred output unavailable');
+      ctx.sinkId=id;
+    };
+    manager.sourceNode=new FakeNode('source',calls);
+    assert.equal(await manager.initAudioOutput(),'');
+    assert.equal(await manager.connectAudioNodes(),'');
+    assert.equal(manager.currentOutputDeviceId,'default');
+    assert.equal(manager.audioElement,null);
+    assert.deepEqual(manager.outputGainNode.connections,[ctx.destination]);
+    const poll = [...intervals.values()][0].callbackFn;
+    const originalAttempts = calls.filter(call=>call[0]==='ctx.setSinkId'&&call[1]==='surround').length;
+    for (let i=0;i<3;i++) await poll();
+    assert.equal(calls.filter(call=>call[0]==='ctx.setSinkId'&&call[1]==='surround').length,originalAttempts+3);
+    assert.ok(!calls.some(call=>call[0]==='audioManager.reset'));
+    assert.equal(manager.currentOutputDeviceId,'default');
+    assert.deepEqual(manager.outputGainNode.connections,[ctx.destination]);
+    preferredAvailable=true;
+    rejectedMediaDevices.delete('surround');
+    windowRef.audioManager.reset=async()=>{
+      calls.push(['audioManager.reset']);
+      manager.cleanupAudio();
+      return manager.initAudioOutput();
+    };
+    await poll();
+    assert.equal(manager.currentOutputDeviceId,'surround');
+    assert.ok(!calls.some(call=>call[0]==='audioManager.reset'),'successful lightweight retry binds before considering geometry');
+    await poll();
+    assert.equal(calls.filter(call=>call[0]==='audioManager.reset').length,1);
+    assert.equal(manager.audioElement.sinkId,'surround');
+    assert.equal(manager.destinationNode.channelCount,6);
+    manager.cleanupAudio();
+  });
+});
+
+test('Linux direct output requests graph recovery when the confirmed default route widens', async () => {
+  const stereo = {kind:'audiooutput', deviceId:'stereo', groupId:'g-stereo', label:'Stereo DAC'};
+  const wide = {kind:'audiooutput', deviceId:'surround', groupId:'g-wide', label:'Surround DAC'};
+  const alias = {kind:'audiooutput', deviceId:'default', groupId:'g-stereo', label:'Default'};
+  let nativeSink = { name:'Stereo DAC', channels:2, isDefault:true };
+  await withAudioIO({
+    context: {audioContext:{contextSetSinkId:true, channelCount:2}},
+    navigator: {devices:[alias,stereo,wide]},
+    window: {electron:true, electronAPI:{platform:'linux',audioEngine:{async list() {
+      return {ok:true,backend:'PulseAudio',outputs:[nativeSink]};
+    }}}, preferences:{outputDeviceId:'default',outputChannels:16}}
+  }, async ({manager,contextManager,calls,navigatorRef}) => {
+    let deviceChange;
+    navigatorRef.mediaDevices.addEventListener = (_type, handler) => {deviceChange = handler;};
+    contextManager.outputChannelCount = 16;
+    assert.equal(await manager.initAudioOutput(), '');
+    assert.equal(manager.directOutputMode, true);
+    assert.equal(await manager.reapplyOutputDevice('default'), true);
+    alias.groupId = 'g-wide';
+    nativeSink = { name:'Surround DAC', channels:6, isDefault:true };
+    await deviceChange();
+    assert.ok(calls.some(call => call[0] === 'audioManager.reset'));
+    assert.equal(await manager.reapplyOutputDevice('default'), false, 'native widening after sink recovery requests the normal graph reset');
+    manager.cleanupAudio();
+  });
+});
+
+test('desktop output uses the context for every processing width', async () => {
   for (const preferences of [null, { outputDeviceId: 'default' },
     { outputDeviceId: 'speaker', outputChannels: 2, lowLatencyOutput: false },
     { outputDeviceId: 'speaker', outputChannels: 2, lowLatencyOutput: true },
@@ -667,10 +859,10 @@ test('desktop output uses the context when no multichannel bridge is required', 
 test('Web output selects a media element only for a selected stereo sink without AudioContext sink support', async () => {
   for (const contextSetSinkId of [false, true]) {
     for (const outputDeviceId of ['default', 'speaker']) {
-      for (const outputChannels of [2, 6]) {
-        const legacy = !contextSetSinkId && outputDeviceId !== 'default' && outputChannels === 2;
+      for (const [outputChannels, physicalChannels] of [[2, 2], [6, 2], [6, 6], [16, 6]]) {
+        const legacy = !contextSetSinkId && outputDeviceId !== 'default';
         await withAudioIO({
-          context: { audioContext: { contextSetSinkId, channelCount: outputChannels } },
+          context: { audioContext: { contextSetSinkId, channelCount: physicalChannels } },
           window: { audioPreferences: { outputDeviceId, outputChannels, lowLatencyOutput: true } }
         }, async ({ manager, calls, contextManager }) => {
           assert.equal(await manager.initAudioOutput(), '');
@@ -685,6 +877,9 @@ test('Web output selects a media element only for a selected stereo sink without
           if (legacy) {
             assert.equal(manager.audioElement.sinkId, 'speaker');
             assert.equal(manager.audioElement.paused, false);
+            assert.equal(manager.destinationNode.channelCount, 2);
+            assert.equal(manager.destinationNode.channelInterpretation, 'discrete');
+            assert.equal(manager.destinationNode.channelCountMode, 'explicit');
           } else if (contextSetSinkId) {
             assert.equal(contextManager.audioContext.sinkId, outputDeviceId);
           } else {
@@ -821,7 +1016,7 @@ test('connectAudioNodes handles sink modes, web fallback, and error returns', as
     manager.outputGainNode = contextManager.audioContext.createGain();
     manager.directOutputMode = true;
     assert.equal(await manager.connectAudioNodes(), '');
-    assert.equal(contextManager.audioContext.destination.channelInterpretation, 'speakers');
+    assert.equal(contextManager.audioContext.destination.channelInterpretation, 'discrete');
   });
 
   await withAudioIO({

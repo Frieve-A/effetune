@@ -32,6 +32,7 @@ test('Swing shows one localized native warning, restores rate guidance and clear
   const document = createFakeDocument();
   class PluginBase {
     registerProcessor() {}
+    _refreshAnimationState() {}
     createParameterControl() { return document.createElement('input'); }
   }
   const source = readFileSync(new URL('../../plugins/modulation/swing.js', import.meta.url), 'utf8');
@@ -44,7 +45,7 @@ test('Swing shows one localized native warning, restores rate guidance and clear
     const notice = createWasmExecutionNotice(plugin);
     assert.match(notice.textContent, /native audio engine/i);
     assert.doesNotMatch(notice.textContent, /WebAssembly/);
-    assert.equal(status.hidden, true);
+    assert.equal(status.textContent, 'Latency: —');
     window.uiManager = { t: key => key === 'status.nativeEffectUnavailable' ? '再起動してください。' : key };
     const rebuilt = createWasmExecutionNotice(plugin);
     assert.equal(rebuilt.textContent, '再起動してください。');
@@ -53,10 +54,10 @@ test('Swing shows one localized native warning, restores rate guidance and clear
     assert.match(status.textContent, /48 kHz/);
     send(plugin, 'bypassed', 'wasmUnavailable');
     assert.match(rebuilt.textContent, /WebAssembly/);
-    assert.equal(status.hidden, true);
+    assert.equal(status.textContent, 'Latency: —');
     send(plugin, 'active');
     assert.equal(rebuilt.hidden, true);
-    assert.equal(status.hidden, true);
+    assert.equal(status.textContent, 'Latency: —');
   });
 });
 

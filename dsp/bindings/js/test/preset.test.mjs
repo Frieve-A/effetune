@@ -6,8 +6,11 @@ import test from 'node:test';
 
 import {
   EffectError,
+  Graph,
   ValidationError,
   createChain,
+  createF0Saturation,
+  createHarmonicEQ,
   createModeSwap,
   importLegacyPreset,
   parsePreset
@@ -22,6 +25,7 @@ function readFixture() {
 
 test('Mode Swap legacy import retains the settings and preserves channel bypass', () => {
   const effect = createModeSwap({ inputMode: 'Minor', key: 'F#' });
+  const defaults = { conversion: 'Swap', fromScale: 0, toScale: 14 };
   assert.equal(effect.type, 'ModeSwap');
   for (const [channel, expectedChannel, enabled] of [
     [undefined, 'stereo', true],
@@ -34,15 +38,99 @@ test('Mode Swap legacy import retains the settings and preserves channel bypass'
     });
     assert.deepEqual(entry, {
       id: 'ModeSwap#1', type: 'ModeSwap', channel: expectedChannel, enabled,
-      parameters: { inputMode: 'Minor', key: 'F#', minorScale: 'Natural' }
+      parameters: { inputMode: 'Minor', key: 'F#', minorScale: 'Natural', ...defaults }
     });
   }
   const updated = importLegacyPreset({
     plugins: [{ nm: 'Mode Swap', im: 'Major', ky: 'F#', ms: 'Melodic', ch: '34' }]
   });
-  assert.deepEqual(updated.chain[0].parameters, { inputMode: 'Major', key: 'F#', minorScale: 'Melodic' });
+  assert.deepEqual(updated.chain[0].parameters, { inputMode: 'Major', key: 'F#', minorScale: 'Melodic', ...defaults });
   assert.deepEqual(parsePreset(JSON.stringify(updated)), updated);
   assert.equal(createModeSwap({ minorScale: 'Harmonic' }).parameters.minorScale, 'Harmonic');
+});
+
+test('Mode Swap scale codes survive Chain updates and Graph reconstruction', async () => {
+  const preset = importLegacyPreset({ plugins: [{ nm: 'Mode Swap', cv: 'Scales', fs: 10, ts: 6 }] });
+  assert.deepEqual(preset.chain[0].parameters, {
+    inputMode: 'Auto', key: 'C', minorScale: 'Natural', conversion: 'Scales', fromScale: 10, toScale: 6
+  });
+  assert.deepEqual(parsePreset(JSON.stringify(preset)), preset);
+  const id = preset.chain[0].id;
+  const chain = await createChain([createModeSwap({ id, channel: 'stereo' })]);
+  let stream, graph, graphStream;
+  try {
+    const options = { sampleRate: 48000, channels: 2 };
+    stream = await chain.stream(options);
+    stream.setParam(id, 'conversion', 'Scales').setParam(id, 'fromScale', 10).setParam(id, 'toScale', 6);
+    assert.deepEqual(stream.preset, preset);
+    assert.throws(() => stream.setParam(id, 'toScale', 48), ValidationError);
+    graph = await Graph.fromChain(stream.preset);
+    assert.deepEqual(graph.toChain(), preset);
+    graphStream = await graph.stream(options);
+    assert.throws(() => graphStream.setParam(id, 'toScale', 47),
+      error => error.code === 'GRAPH_RECONFIGURATION_REQUIRED');
+    const input = Float32Array.from({ length: 24000 }, (_, i) => 0.25 * Math.sin(2 * Math.PI * 440 * i / 48000));
+    const [actual] = await stream.process([input, input]);
+    const [reference] = await graphStream.process([input, input]);
+    assert.ok(actual.every((value, i) => Math.abs(value - reference[i]) < 1e-6));
+  } finally {
+    graphStream?.close();
+    graph?.close();
+    stream?.close();
+    chain.close();
+  }
+});
+
+test('Harmonic EQ imports all sixteen order gains and preserves channel bypass', () => {
+  const previousGains = [-6, -3.5, -3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3, 6];
+  const limits = Array.from({ length: 16 }, (_, order) => order % 2 === 0 ? -18 : 18);
+  for (const harmonicGain of [previousGains, limits, limits.map(gain => -gain)]) {
+    const parameters = Object.fromEntries(harmonicGain.map((gain, index) => [`g${index}`, gain]));
+    assert.deepEqual(createHarmonicEQ({ harmonicGain }).parameters, { harmonicGain });
+    for (const [channel, expectedChannel, enabled] of [
+      [undefined, 'stereo', true], ['34', '34', true], ['A', 'all', false], ['L', 'left', false]
+    ]) {
+      const imported = importLegacyPreset({
+        pipeline: [{ name: 'Harmonic EQ', channel, parameters }]
+      });
+      assert.deepEqual(imported.chain[0], {
+        id: 'HarmonicEQ#1', type: 'HarmonicEQ', channel: expectedChannel, enabled,
+        parameters: { harmonicGain }
+      });
+      assert.deepEqual(parsePreset(JSON.stringify(imported)), imported);
+    }
+  }
+  for (const harmonicGain of [[0], [...Array(15).fill(0), -18.1], [...Array(15).fill(0), 18.1]]) {
+    assert.throws(() => parsePreset({
+      version: 1,
+      chain: [{ type: 'HarmonicEQ', parameters: { harmonicGain } }]
+    }), ValidationError);
+  }
+});
+
+test('F0 Saturation imports parameters and preserves pair-only legacy routing', () => {
+  const parameters = { dr: 64, bs: 0.15, mx: 75 };
+  assert.deepEqual(createF0Saturation({ drive: 64, bias: 0.15, mix: 75 }).parameters, { drive: 64, bias: 0.15, mix: 75 });
+  assert.throws(() => parsePreset({
+    version: 1, chain: [createF0Saturation({ drive: 64.1 }).toJSON()]
+  }), ValidationError);
+  for (const bias of [-0.31, 0.31]) {
+    assert.throws(() => parsePreset({
+      version: 1, chain: [createF0Saturation({ bias }).toJSON()]
+    }), ValidationError);
+  }
+  for (const [channel, expectedChannel, enabled] of [
+    [undefined, 'stereo', true], ['34', '34', true], ['A', 'all', false], ['L', 'left', false]
+  ]) {
+    const imported = importLegacyPreset({
+      pipeline: [{ name: 'F0 Saturation', channel, parameters }]
+    });
+    assert.deepEqual(imported.chain[0], {
+      id: 'F0Saturation#1', type: 'F0Saturation', channel: expectedChannel, enabled,
+      parameters: { drive: 64, bias: 0.15, mix: 75 }
+    });
+    assert.deepEqual(parsePreset(JSON.stringify(imported)), imported);
+  }
 });
 
 test('semantic presets are strict and do not guess legacy formats', async () => {

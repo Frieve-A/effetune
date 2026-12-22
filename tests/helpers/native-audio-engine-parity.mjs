@@ -139,6 +139,11 @@ export async function withNativeWorkletParity(executable, options, action) {
       }
 
       const result = await action({
+        async streamBoundary(frame) {
+          const message = { type: 'streamBoundary', frame };
+          reference.send(message);
+          await session.send(message);
+        },
         async stageAsset(pluginId, revision, {payload, ...metadata}) {
           const message = {type:'setPluginAsset',pluginId,slot:0,operationRevision:revision,...metadata};
           reference.send({...message,payload});

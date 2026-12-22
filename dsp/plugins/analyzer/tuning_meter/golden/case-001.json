@@ -1,0 +1,29 @@
+{
+  "formatVersion": 1,
+  "type": "TuningMeterPlugin",
+  "id": "default-stereo-noise",
+  "stimulus": "noise",
+  "sampleRate": 48000,
+  "channels": 2,
+  "frameCount": 12000,
+  "blockSize": 128,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 0,
+  "seed": "0xeffe7a5e",
+  "params": {
+    "rf": 440,
+    "av": 10
+  },
+  "events": [],
+  "tolerance": {
+    "abs": 0.000001,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:5c35e5aa98d0fe25ae9e4f59e8f125a7d83ac0d2b6f2f4b3d98dd0074eccb342",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type TuningMeterPlugin --promote-production-native",
+  "outputFloats": 24000,
+  "byteLength": 96000,
+  "binary": "case-001.f32"
+}

@@ -1,0 +1,59 @@
+{
+  "formatVersion": 1,
+  "type": "HarmonicEQPlugin",
+  "id": "odd-harmonics-change-48k",
+  "stimulus": "sq50",
+  "sampleRate": 48000,
+  "channels": 2,
+  "frameCount": 19501,
+  "blockSize": 32,
+  "channelMode": "stereo",
+  "channel": null,
+  "caseIndex": 1,
+  "seed": "0xeffe7a5f",
+  "params": {
+    "g0": 18,
+    "g1": 0,
+    "g2": -18,
+    "g3": 0,
+    "g4": 0,
+    "g5": 0,
+    "g6": 0,
+    "g7": 0,
+    "g8": 0,
+    "g9": 0,
+    "g10": 0,
+    "g11": 0,
+    "g12": 0,
+    "g13": 0,
+    "g14": 2,
+    "g15": 0
+  },
+  "events": [
+    {
+      "frame": 5101,
+      "params": {
+        "g0": -18,
+        "g2": 18
+      }
+    },
+    {
+      "frame": 9907,
+      "params": {
+        "g0": 0,
+        "g2": 0,
+        "g14": 0
+      }
+    }
+  ],
+  "tolerance": {
+    "abs": 0.00002,
+    "policy": "per-sample"
+  },
+  "referenceEngine": "production-native-promoted-v1",
+  "referenceHash": "sha256:7ebcf288f64d362159ea0b2068669596e797db940672923a72dc9571bf30f66a",
+  "generationCommand": "node tools/dsp-parity/generate.mjs --type HarmonicEQPlugin --promote-production-native",
+  "outputFloats": 39002,
+  "byteLength": 156008,
+  "binary": "case-002.f32"
+}

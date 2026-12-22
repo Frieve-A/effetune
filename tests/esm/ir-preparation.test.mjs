@@ -5,7 +5,8 @@ import {
   buildIrAssetPayload,
   IR_ASSET_HEADER_BYTES,
   IR_ASSET_MAGIC,
-  IR_ASSET_TOPOLOGY
+  IR_ASSET_TOPOLOGY,
+  packSpeakerVirtualizerAsset
 } from '../../js/ir-library/ir-asset-payload.js';
 import {
   emitPreparedIr,
@@ -66,6 +67,35 @@ test('IR payload builder places matrix paths before sample data', () => {
   );
   assert.equal(view.getFloat32(IR_ASSET_HEADER_BYTES + 24, true), 0.5);
   assert.equal(view.getFloat32(IR_ASSET_HEADER_BYTES + 28, true), -0.25);
+});
+
+test('Speaker Virtualizer packs a wide matrix and an optional longer room response in one slot', () => {
+  const matrix = count => buildIrAssetPayload({
+    channels: Array.from({ length: count }, (_, i) => Float32Array.of(i)),
+    sampleRate: 96000,
+    topology: IR_ASSET_TOPOLOGY.matrix,
+    paths: Array.from({ length: count }, (_, i) => ({
+      inputSlot: i >> 1, outputSlot: i % 2, irChannel: i
+    }))
+  });
+  const direct = matrix(32);
+  assert.throws(() => matrix(33), /channels/);
+  const tail = buildIrAssetPayload({
+    channels: Array.from({ length: 4 }, () => new Float32Array(512)),
+    sampleRate: 96000,
+    topology: IR_ASSET_TOPOLOGY.trueStereo
+  });
+  for (const room of [null, tail]) {
+    const packet = packSpeakerVirtualizerAsset(direct, room);
+    const header = new DataView(packet);
+    assert.equal(header.getUint32(0, true), IR_ASSET_MAGIC);
+    assert.equal(header.getUint32(4, true), 1);
+    assert.equal(header.getUint32(8, true) * 4, packet.byteLength - IR_ASSET_HEADER_BYTES);
+    assert.equal(header.getUint32(12, true), 96000);
+    const end = IR_ASSET_HEADER_BYTES + direct.byteLength;
+    assert.deepEqual(packet.slice(IR_ASSET_HEADER_BYTES, end), direct);
+    assert.deepEqual(packet.slice(end), room ?? new ArrayBuffer(0));
+  }
 });
 
 test('IR payload builder rejects malformed assets before allocation', () => {

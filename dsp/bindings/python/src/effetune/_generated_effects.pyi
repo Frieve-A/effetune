@@ -146,6 +146,18 @@ class StereoMeter(Effect):
         channel: EffectChannel = ...,
     ) -> None: ...
 
+class TuningMeter(Effect):
+    effect_type: Literal["TuningMeter"]
+    def __init__(
+        self,
+        *,
+        reference_a4: float = ...,
+        averaging_seconds: float = ...,
+        id: str | None = ...,
+        enabled: bool = ...,
+        channel: EffectChannel = ...,
+    ) -> None: ...
+
 class BassManagement(Effect):
     effect_type: Literal["BassManagement"]
     def __init__(
@@ -644,6 +656,17 @@ class GroupDelayPEQ(Effect):
         enabled: bool = ...,
         channel: EffectChannel = ...,
         assets: IRReverbAssets,
+    ) -> None: ...
+
+class HarmonicEQ(Effect):
+    effect_type: Literal["HarmonicEQ"]
+    def __init__(
+        self,
+        *,
+        harmonic_gain: tuple[float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float] = ...,
+        id: str | None = ...,
+        enabled: bool = ...,
+        channel: EffectChannel = ...,
     ) -> None: ...
 
 class HeadphoneEQ(Effect):
@@ -1259,6 +1282,9 @@ class ModeSwap(Effect):
         input_mode: Literal["Auto", "Major", "Minor"] = ...,
         key: Literal["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] = ...,
         minor_scale: Literal["Natural", "Harmonic", "Melodic"] = ...,
+        conversion: Literal["Swap", "Scales"] = ...,
+        from_scale: int = ...,
+        to_scale: int = ...,
         id: str | None = ...,
         enabled: bool = ...,
         channel: EffectChannel = ...,
@@ -1278,6 +1304,21 @@ class Phaser(Effect):
         stereo_phase: float = ...,
         direction: Literal["Up", "Down"] = ...,
         mix: float = ...,
+        id: str | None = ...,
+        enabled: bool = ...,
+        channel: EffectChannel = ...,
+    ) -> None: ...
+
+class PitchCorrection(Effect):
+    effect_type: Literal["PitchCorrection"]
+    def __init__(
+        self,
+        *,
+        amount: float = ...,
+        speed: float = ...,
+        scale: Literal["Chromatic", "Auto", "Ionian", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Aeolian", "Locrian", "Harmonic Minor", "Melodic Minor (Ascending)"] = ...,
+        key: Literal["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] = ...,
+        reference: float = ...,
         id: str | None = ...,
         enabled: bool = ...,
         channel: EffectChannel = ...,
@@ -1336,6 +1377,7 @@ class Swing(Effect):
         quarter_note: float = ...,
         eighth_note: float = ...,
         sixteenth_note: float = ...,
+        phase: float = ...,
         id: str | None = ...,
         enabled: bool = ...,
         channel: EffectChannel = ...,
@@ -1681,6 +1723,19 @@ class Exciter(Effect):
         bias: float = ...,
         mix: float = ...,
         oversampling: Literal[1, 2, 4, 8] = ...,
+        id: str | None = ...,
+        enabled: bool = ...,
+        channel: EffectChannel = ...,
+    ) -> None: ...
+
+class F0Saturation(Effect):
+    effect_type: Literal["F0Saturation"]
+    def __init__(
+        self,
+        *,
+        drive: float = ...,
+        bias: float = ...,
+        mix: float = ...,
         id: str | None = ...,
         enabled: bool = ...,
         channel: EffectChannel = ...,

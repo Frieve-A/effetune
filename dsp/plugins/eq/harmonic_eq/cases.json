@@ -1,0 +1,35 @@
+{
+  "cases": [
+    {
+      "id": "zero-gain-delay-44k",
+      "stimulus": "imp",
+      "sampleRate": 44100,
+      "channelMode": "mono",
+      "frames": 6145,
+      "blockSize": 37,
+      "params": {}
+    },
+    {
+      "id": "odd-harmonics-change-48k",
+      "stimulus": "sq50",
+      "sampleRate": 48000,
+      "channelMode": "stereo",
+      "frames": 19501,
+      "blockSize": 32,
+      "params": { "g0": 18, "g2": -18, "g14": 2 },
+      "events": [
+        { "frame": 5101, "params": { "g0": -18, "g2": 18 } },
+        { "frame": 9907, "params": { "g0": 0, "g2": 0, "g14": 0 } }
+      ]
+    },
+    {
+      "id": "noise-spectrum-96k",
+      "stimulus": "noise",
+      "sampleRate": 96000,
+      "channelMode": "stereo",
+      "frames": 19457,
+      "blockSize": 128,
+      "params": { "g1": 6, "g8": -4, "g15": -6 }
+    }
+  ]
+}

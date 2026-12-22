@@ -4,7 +4,9 @@
     --et-parameter-row-margin: 2px;
 }
 
-.plugin-parameter-ui .key-mode-status {
+.plugin-parameter-ui .f0-saturation-status,
+.plugin-parameter-ui .key-mode-status,
+.plugin-parameter-ui .swing-status {
     color: var(--et-surface-74);
     font-size: 0.9em;
     font-variant-numeric: tabular-nums;
@@ -13,6 +15,89 @@
     white-space: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
+}
+
+.swing-meter {
+    position: relative;
+    container-type: inline-size;
+    width: 100%;
+    height: var(--et-control-height-field);
+    margin-bottom: 10px;
+    background: var(--et-graph-bg-deep);
+    color: var(--et-graph-label);
+    font: 12px/1 Arial, sans-serif;
+    direction: ltr;
+}
+
+.swing-meter::before {
+    content: "";
+    position: absolute;
+    inset: 1px calc(50% - max(0%, var(--swing-shift))) 1px calc(50% + min(0%, var(--swing-shift)));
+    background: var(--et-graph-trace-fill);
+}
+
+.swing-meter > span {
+    position: absolute;
+    top: 0;
+    bottom: 1px;
+    display: flex;
+    align-items: flex-end;
+    transform: translateX(-50%);
+    -webkit-text-stroke: 2px var(--et-graph-bg-deep);
+    paint-order: stroke fill;
+}
+
+.swing-meter > span::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 12px;
+    width: 1px;
+    background: var(--et-graph-grid-soft);
+}
+
+.swing-meter > span:nth-child(5)::before {
+    background: var(--et-text-primary);
+}
+
+@container (width < 240px) {
+    .swing-meter > span:nth-child(even) { display: none; }
+}
+
+.swing-reading {
+    position: absolute;
+    top: 1px;
+    right: 4px;
+    color: var(--et-text-primary);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    width: 4.5ch;
+    padding: 0 1.1em 0 1ch;
+    box-sizing: content-box;
+}
+
+.swing-reading::before, .swing-reading::after {
+    position: absolute;
+    top: 0;
+}
+
+.swing-reading::before { content: attr(data-sign); left: 0; }
+.swing-reading::after { content: "%"; right: 0; }
+
+.mode-swap-scale select {
+    max-width: 100%;
+}
+
+.mode-swap-scale summary {
+    color: var(--et-text-secondary);
+    cursor: pointer;
+    line-height: var(--et-control-height-field);
+    width: fit-content;
+}
+
+body.layout-mobile .mode-swap-scale summary {
+    line-height: var(--et-mobile-control-height);
 }
 
 .plugin-parameter-ui .parameter-row {
