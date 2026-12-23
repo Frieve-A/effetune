@@ -1,4 +1,4 @@
-self.EFFECTUNE_CACHE_VERSION = "effetune-v2.23.0-023e61ab7a67737e";
+self.EFFECTUNE_CACHE_VERSION = "effetune-v2.23.0-30cf5b116a66858e";
 self.EFFECTUNE_PRECACHE_URLS = [
   "./LICENSE",
   "./css/asset-library.css",
@@ -1179,7 +1179,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/midi/midi-mapping-dialog.js": "sha256-/Lh6QY6xxPRYzR29iQg1wMjShMn1orrD1yhN7HVFOC8=",
   "./js/midi/midi-mapping-engine.js": "sha256-o+WD677WQ4hHtozbJ3v1jDSaes0h55IZIlX6y4fiDUE=",
   "./js/midi/midi-mapping-store.js": "sha256-rjeSvSTOA5DPJLMyrzX06RgTsaK4zNGIlaRx4SOF0A8=",
-  "./js/midi/musicxml-parser.js": "sha256-k9GUn3FVMLWlIr+CU56UC5Ad69mBgbbUuX1CbCM4b/8=",
+  "./js/midi/musicxml-parser.js": "sha256-aGEXZczOATlUW6iPZeOpAlUoM8HnnhfkSL6xzQz5hs0=",
   "./js/midi/param-adapter.js": "sha256-xpP7USnMb67aIucO+REPYAgEgF1fC8dbYVIIxlCekCM=",
   "./js/midi/score-file.js": "sha256-PeqTWnv67ZQFc+Cz0BolkzpRyiqYl7UAk/+1GnFfIH4=",
   "./js/midi/score-worker.js": "sha256-z0ruEt8RV6OOff2PIsKixM2tE5oHSeRYK2S8ZWuPWNA=",
