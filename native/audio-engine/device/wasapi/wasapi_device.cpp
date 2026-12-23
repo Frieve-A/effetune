@@ -14,6 +14,7 @@
 
 #include "device/device.h"
 #include "device/planar_buffer.h"
+#include "device/windows_support.h"
 #include "exclusive_format.h"
 #include "loopback_silence.h"
 #include "render_priority.h"
@@ -114,18 +115,6 @@ DeviceError classify(HRESULT hr) noexcept {
   return DeviceError::Internal;
 }
 
-std::string utf8(const wchar_t *text) {
-  const int size =
-      WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, -1, nullptr, 0, nullptr, nullptr);
-  if (size <= 1)
-    return {};
-  std::string result(static_cast<std::size_t>(size), '\0');
-  WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, -1, result.data(), size, nullptr,
-                      nullptr);
-  result.pop_back();
-  return result;
-}
-
 std::wstring wide(const std::string &text) {
   if (text.empty() || text.find('\0') != std::string::npos ||
       text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
@@ -173,19 +162,6 @@ WasapiSampleFormat sampleFormat(const WAVEFORMATEX &format) noexcept {
       format.nBlockAlign != format.nChannels * (format.wBitsPerSample / 8u))
     return {};
   return {format.wBitsPerSample / 8u, validBits, tag == WAVE_FORMAT_IEEE_FLOAT};
-}
-
-std::uint64_t monotonicNs() noexcept {
-  LARGE_INTEGER counter{};
-  QueryPerformanceCounter(&counter);
-  static const auto ticksPerSecond = [] {
-    LARGE_INTEGER frequency{};
-    QueryPerformanceFrequency(&frequency);
-    return static_cast<std::uint64_t>(frequency.QuadPart);
-  }();
-  const auto ticks = static_cast<std::uint64_t>(counter.QuadPart);
-  return ticks / ticksPerSecond * 1000000000u +
-         ticks % ticksPerSecond * 1000000000u / ticksPerSecond;
 }
 
 class StreamNotification final : public IMMNotificationClient, public IAudioSessionEvents {
@@ -441,9 +417,12 @@ public:
     if (!exclusive_)
       sample_ = sampleFormat(*mix);
     if (mix->nChannels != listedFormat->nChannels ||
-        (!exclusive_ && (!sample_.supported() || sampleRate == 0)) ||
-        !selectDeviceChannels(mix->nChannels, request.selection.channels, channels_))
+        (!exclusive_ && (!sample_.supported() || sampleRate == 0)))
       return DeviceError::UnsupportedFormat;
+    const auto selection =
+        selectDeviceChannels(mix->nChannels, request.selection, channels_, format_);
+    if (selection != DeviceError::None)
+      return selection;
     if (exclusive_)
       hr = initializeExclusiveStream(endpoint.Get(), client_, *mix, request, sample_, sampleRate);
     else
@@ -785,8 +764,10 @@ public:
       return DeviceError::Internal;
     auto stream = std::make_unique<WasapiStream>(callbacks_, DeviceDirection::Output);
     const auto error = stream->open(enumerator_.Get(), request);
-    if (error != DeviceError::None)
+    if (error != DeviceError::None) {
+      result.channels = stream->format().channels;
       return error;
+    }
     result = stream->format();
     output_ = std::move(stream);
     return DeviceError::None;
@@ -803,8 +784,10 @@ public:
     auto error = stream->open(enumerator_.Get(), *request, output_.get());
     if (error == DeviceError::None)
       error = stream->start();
-    if (error != DeviceError::None)
+    if (error != DeviceError::None) {
+      result.channels = stream->format().channels;
       return error;
+    }
     result = stream->format();
     input_ = std::move(stream);
     return DeviceError::None;

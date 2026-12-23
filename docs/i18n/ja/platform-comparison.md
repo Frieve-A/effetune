@@ -41,6 +41,7 @@ features:
   audio-unit: Audio Unit エフェクト・インストゥルメントの読み込み
   resampling-quality: リサンプリング品質
   exclusive: WASAPI 排他モードでの出力
+  asio: ASIO ドライバーでの入出力
   acoustic: マイクを使ったスピーカーの測定
   room-tuning: ルームチューニング
   vibration: スマートフォンを使った振動の測定
@@ -56,7 +57,7 @@ features:
 notes:
   multichannel: 出力チャンネル数は、ステレオの機器を使う場合も最大16チャンネルまで設定できます。機器にはチャンネル1から順に、出力可能な数だけ送られます。Web版やデスクトップ版・iOS版の「標準」ドライバーでは、実際の出力は原則としてブラウザが認識するチャンネル数までです。Linuxの「標準」では、より多くのチャンネルを持つPulseAudioの出力機器を確認できる場合に、別の経路で最大8チャンネルを出力できます。ブラウザが音声要素でのみ出力機器の選択に対応している場合、選んだ機器にはステレオ信号を送ります。ブラウザ拡張版はステレオです。DSPライブラリは組み込み先のアプリから受け取ったマルチチャンネル音声を処理し、機器への出力はそのアプリが担当します。
   local-files: Web 版では、フォルダーへのアクセス方法がブラウザによって異なります。次に開いたときにフォルダーを選び直すことがあります。iOS 版では「ファイル」で音楽フォルダを選び、EffeTune にアクセスを許可します。
-  system-audio: EffeTune の出力先には、Windows の既定の出力とは別のデバイスを選びます。
+  system-audio: EffeTune の出力先に Windows の既定の出力とは別のデバイスを選ぶか、ASIO ドライバーを使います。
   app-audio: macOS 15 以降で Core Audio を使い、取り込み元のアプリと同じステレオ出力デバイスを選びます。
   fir-room-eq: ブラウザ拡張版では測定結果をインポートできます。DSP ライブラリでは、あらかじめ用意した補正用インパルス応答を渡します。
   visualizer: ブラウザ拡張版では音声を可視化できます。曲情報とジャケット画像の表示には対応していません。
@@ -88,6 +89,8 @@ effect_notes:
 
 iPhone・iPad の Safari で使う場合は **Web / PWA** を選んでください。**iOS（開発版）** は、iOS 17・iPadOS 17 以降を対象に[ソースからビルドするネイティブアプリ](../../../BUILD.md#ios-builds)です。
 
-Web 版と、オーディオドライバーに **標準** を選んだデスクトップ版では、JavaScript と WebAssembly（WASM）を切り替えられます。デスクトップ版のネイティブ処理では、Windows は **WASAPI**、macOS は **Core Audio**、Linux は **PulseAudio または ALSA** を使います。ブラウザ拡張版はタブのステレオ音声を WASM で処理します。Android 版はリアルタイム再生にネイティブ処理、オフライン処理に WASM を使います。
+Web 版と、オーディオドライバーに **標準** を選んだデスクトップ版では、JavaScript と WebAssembly（WASM）を切り替えられます。デスクトップ版のネイティブ処理では、Windows は **WASAPI または ASIO®**、macOS は **Core Audio**、Linux は **PulseAudio または ALSA** を使います。ブラウザ拡張版はタブのステレオ音声を WASM で処理します。Android 版はリアルタイム再生にネイティブ処理、オフライン処理に WASM を使います。
 
 **DSP ライブラリ**は、自分のアプリにエフェクトを組み込みたい開発者向けです。Python ではネイティブエンジン、JavaScript では WASM を使います。音声の入出力や操作画面は組み込み先のアプリが用意します。
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.

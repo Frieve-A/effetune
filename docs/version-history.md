@@ -9,7 +9,8 @@ lang: en
 ### Version 2.24.0 (Dec 25, 2026)
 - Added F0 Saturation, Harmonic EQ, Pitch Correction and Tuning Meter effects
 - Added multichannel surround layouts to Speaker Virtualizer
-- Expanded multichannel processing to stereo output devices
+- Added ASIO® driver support for Windows native audio input and output
+- Improved recognition accuracy for pitch, chords, keys, instruments, beats, etc.
 - Various minor improvements
 
 ### Version 2.23.0 (Dec 18, 2026)
@@ -420,3 +421,5 @@ lang: en
 
 ### Version 0.01 (February 2, 2025)
 - Initial release
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.

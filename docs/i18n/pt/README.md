@@ -169,7 +169,11 @@ Para ouvir a entrada ao vivo com menos atraso, reduza o buffer. Se ouvir estalos
 
 No Windows, selecione WASAPI e ative o **Modo exclusivo** abaixo de **Dispositivo de Saída** para enviar o áudio diretamente ao dispositivo, sem passar pelo mixer nem pela conversão de taxa de amostragem do Windows. A opção vem desativada. O EffeTune usa a taxa de amostragem de processamento se o dispositivo for compatível com ela. Caso contrário, converte o áudio para a taxa compatível imediatamente superior ou, se todas forem inferiores, para a mais alta. O EffeTune mantém o controle exclusivo do dispositivo mesmo quando não há reprodução, então outros aplicativos e sons do sistema não serão ouvidos nele. O volume do Windows pode não surtir efeito. Se o dispositivo não abrir, feche os outros aplicativos que estiverem usando o dispositivo e verifique a opção **Permitir que os aplicativos assumam o controle exclusivo deste dispositivo** nas configurações de som do Windows para esse dispositivo.
 
-O EffeTune usa os canais que o sistema operacional reconhece no dispositivo de entrada selecionado. Para capturar até 16 canais juntos, escolha uma interface que apareça no sistema como um único dispositivo multicanal. Ative **Entrada de áudio mesmo ao usar o Player** para misturar a entrada com o som do player. No Windows, **System Audio (som de outros aplicativos)** exige um dispositivo de saída diferente do padrão do Windows.
+Se houver um driver ASIO® de 64 bits da sua interface de áudio ou do seu DAC instalado no Windows, você pode escolher **ASIO** em **Driver** e selecionar o equipamento em **Dispositivo de Saída**. Para a entrada, escolha o mesmo dispositivo ASIO, outra entrada do Windows, como um microfone USB, ou **System Audio (som de outros aplicativos)**. O tamanho do buffer segue a configuração do driver ASIO. Para alterá-lo, aplique a seleção de ASIO, abra novamente **Configuração de Áudio** e clique em **Painel de Controle ASIO**.
+
+O EffeTune usa os canais que o sistema operacional reconhece no dispositivo de entrada selecionado. Para capturar até 16 canais juntos, escolha uma interface que apareça no sistema como um único dispositivo multicanal. Ative **Entrada de áudio mesmo ao usar o Player** para misturar a entrada com o som do player. No Windows, **System Audio (som de outros aplicativos)** exige um dispositivo de saída diferente do padrão do Windows, exceto com ASIO.
+
+Para usar canais diferentes dos primeiros, como as saídas 3 e 4 de uma interface de áudio, clique em **Escolher canais** abaixo de **Dispositivo de Entrada** ou **Canais de Saída**. A opção está disponível com todos os drivers, exceto **Padrão**, depois que você seleciona um dispositivo específico e aplica a alteração. O EffeTune lembra a escolha de cada dispositivo. Se um canal escolhido deixar de estar disponível, essa entrada ou saída ficará em silêncio até você escolher os canais novamente.
 
 No macOS 15 ou posterior, se **Áudio de um aplicativo** aparecer em **Dispositivo de Entrada** com o **Core Audio** selecionado, você pode ouvir um único aplicativo pelo EffeTune. Inicie a reprodução no aplicativo e selecione a mesma saída estéreo no EffeTune. Se mudar de driver ou de saída, clique primeiro em **Aplicar** e reabra a **Configuração de Áudio**. Escolha **Áudio de um aplicativo**, selecione o **Aplicativo de origem** e clique em **Aplicar**. Se o macOS solicitar, permita a gravação do áudio do sistema. Os outros aplicativos continuam tocando normalmente.
 
@@ -178,6 +182,8 @@ O EffeTune lembra qual aplicativo você escolheu, mesmo após recarregar ou rein
 Se mudar de ideia enquanto a conexão é estabelecida, clique em **Cancelar conexão**. Para voltar ao som original e limpar a seleção, clique em **Parar captura** ou mude o **Dispositivo de Entrada**.
 
 Se o áudio não iniciar, escolha **Redefinir Áudio** ou volte ao driver **Padrão**. No macOS, permita que o EffeTune acesse o microfone quando solicitado se você quiser usar uma entrada física de áudio.
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 ### Plug-ins VST 3 e Audio Unit
 

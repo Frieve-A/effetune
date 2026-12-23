@@ -169,7 +169,11 @@ Pour entendre l’entrée en direct plus rapidement, réduisez le tampon. Si le 
 
 Sous Windows, sélectionnez WASAPI et activez **Mode exclusif** sous **Périphérique de sortie** pour envoyer le son directement au périphérique, sans passer par le mélangeur ni par la conversion de fréquence d’échantillonnage de Windows. Cette option est désactivée par défaut. EffeTune utilise la fréquence d’échantillonnage de traitement si le périphérique la prend en charge. Sinon, il convertit le son vers la fréquence compatible supérieure la plus proche ou, si elles sont toutes inférieures, vers la plus élevée. EffeTune garde l’usage exclusif du périphérique même en l’absence de lecture. Les autres applications et les sons système ne sont donc pas audibles sur ce périphérique. Le réglage du volume de Windows peut être sans effet. Si le périphérique ne s’ouvre pas, fermez les autres applications qui l’utilisent et vérifiez l’option **Autoriser les applications à prendre le contrôle exclusif de ce périphérique** dans les paramètres de son de Windows pour ce périphérique.
 
-EffeTune utilise les canaux que le système d’exploitation reconnaît sur le périphérique d’entrée sélectionné. Pour capter jusqu’à 16 canaux ensemble, choisissez une interface que le système présente comme un seul périphérique multicanal. Activez **Entrée audio même lors de l'utilisation du lecteur** pour mélanger l’entrée et le son du lecteur. Sous Windows, **System Audio (son des autres applications)** nécessite une sortie différente de la sortie Windows par défaut.
+Sous Windows, si un pilote ASIO® 64 bits est installé pour votre interface audio ou votre DAC, vous pouvez choisir **ASIO** dans **Pilote**, puis sélectionner l’appareil dans **Périphérique de sortie**. Pour l’entrée, choisissez le même périphérique ASIO, une autre entrée Windows, comme un micro USB, ou **System Audio (son des autres applications)**. La taille du tampon est celle définie dans le pilote ASIO. Pour la modifier, appliquez d’abord le choix d’ASIO, rouvrez **Configuration audio**, puis cliquez sur **Panneau de configuration ASIO**.
+
+EffeTune utilise les canaux que le système d’exploitation reconnaît sur le périphérique d’entrée sélectionné. Pour capter jusqu’à 16 canaux ensemble, choisissez une interface que le système présente comme un seul périphérique multicanal. Activez **Entrée audio même lors de l'utilisation du lecteur** pour mélanger l’entrée et le son du lecteur. Sous Windows, **System Audio (son des autres applications)** nécessite une sortie différente de la sortie Windows par défaut, sauf avec ASIO.
+
+Pour utiliser d’autres canaux que les premiers, par exemple les sorties 3 et 4 d’une interface audio, cliquez sur **Choisir les canaux** sous **Périphérique d'entrée** ou **Canaux de sortie**. Cette option est disponible avec tous les pilotes sauf **Standard**, une fois un périphérique précis sélectionné et appliqué. EffeTune mémorise le choix pour chaque périphérique. Si un canal choisi n’est plus disponible, l’entrée ou la sortie concernée reste silencieuse jusqu’à ce que vous choisissiez de nouveau les canaux.
 
 Sous macOS 15 ou ultérieur, si **Son d’une application** figure parmi les choix de **Périphérique d'entrée** avec **Core Audio**, vous pouvez écouter une application à travers EffeTune. Lancez la lecture dans cette application et choisissez la même sortie stéréo dans EffeTune. Si vous changez de pilote ou de sortie, cliquez d’abord sur **Appliquer**, puis rouvrez **Configuration audio**. Choisissez **Son d’une application**, sélectionnez l’**Application source** et cliquez sur **Appliquer**. Si macOS le demande, autorisez l’enregistrement du son du système. Les autres applications continuent à jouer normalement.
 
@@ -178,6 +182,8 @@ EffeTune mémorise l’application sélectionnée, même après un rechargement 
 Si vous changez d’avis pendant la connexion, cliquez sur **Annuler la connexion**. Pour retrouver le son d’origine et effacer la sélection, cliquez sur **Arrêter la capture** ou changez de **Périphérique d'entrée**.
 
 Si le son ne démarre pas, choisissez **Réinitialiser l'audio** ou revenez au pilote **Standard**. Sous macOS, autorisez EffeTune à accéder au micro à l’invite si vous souhaitez utiliser une entrée matérielle.
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 ### Plug-ins VST 3 et Audio Unit
 

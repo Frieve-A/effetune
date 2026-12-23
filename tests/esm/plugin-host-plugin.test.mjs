@@ -107,6 +107,8 @@ test('static unavailability follows the host, the startup driver and the catalog
         [{ audioManager: { isAndroid: true } }, null, 'webOnly', 'VST 3 plug-ins are available only in the desktop app.'],
         [{ electronAPI: { pluginHostV1: {}, audioEngine: { startupDriver: () => 'web' } } }, null, 'standard',
             'VST 3 plug-ins work only with a native audio driver.'],
+        ...['asio', 'miniaudio'].map(driver => [
+            { electronAPI: { pluginHostV1: {}, audioEngine: { startupDriver: () => driver } } }, { classes: [ENTRY] }, null, '']),
         [{}, { classes: [] }, 'missing', 'This plug-in is not installed on this computer.'],
         [{}, { classes: [ENTRY] }, null, '']
     ];

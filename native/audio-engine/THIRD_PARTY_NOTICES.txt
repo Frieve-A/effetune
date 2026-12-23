@@ -1,6 +1,8 @@
 EffeTune native audio engine third-party notices
 ================================================
 
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
+
 PFFFT is statically linked on all platforms. Its source and license are in
 https://github.com/Frieve-A/effetune/tree/main/dsp/vendor/pffft.
 

@@ -54,6 +54,12 @@ const nativePackageBuildContracts = [
   }
 ];
 
+// Copied from the ASIO SDK only when the engine is built with ASIO, so the package lists it as an optional app file.
+const asioLogoContract = {
+  producer: 'scripts/build-audio-engine.mjs',
+  output: path.posix.join('out/native/audio-engine/win32-x64', 'asio-compatible-logo.png')
+};
+
 const assetBuildContracts = [{
   producer: 'scripts/build-android-assets.mjs',
   output: path.posix.join('out/android/assets/licenses', 'pffft-LICENSE.txt'),
@@ -208,7 +214,7 @@ function existingRepositoryFile(relativePath) {
 }
 
 function isGeneratedBuildOutputReference(file, candidate) {
-  return nativePackageBuildContracts.some(contract => candidate === contract.output &&
+  return [...nativePackageBuildContracts, asioLogoContract].some(contract => candidate === contract.output &&
     (file === 'package.json' || file === contract.producer)) ||
     assetBuildContracts.some(contract => file === contract.producer && candidate === contract.output);
 }

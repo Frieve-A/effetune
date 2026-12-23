@@ -13,7 +13,7 @@ EffeTune 桌面版可以把电脑上已安装的 VST 3 效果器和 VST 3 乐器
 ## 使用条件
 
 - Windows、macOS 或 Linux 上的桌面版（包括 Microsoft Store 版）。网页版和 Android 应用不能使用 VST 3 插件。
-- 原生音频驱动。打开 **设置 > 音频设置**，在 **驱动程序** 中选择 **标准** 以外的驱动，例如 **WASAPI**、**Core Audio** 或 **PulseAudio**。使用 **标准** 时，VST 3 节点仍保留在效果链中，但不会处理音频。
+- 原生音频驱动。打开 **设置 > 音频设置**，在 **驱动程序** 中选择 **标准** 以外的驱动，例如 **WASAPI**、**ASIO®**、**Core Audio** 或 **PulseAudio**。使用 **标准** 时，VST 3 节点仍保留在效果链中，但不会处理音频。
 - 适用于你的操作系统和处理器的插件。不支持 VST 2 插件。
 
 VST 3 插件是由各自开发者提供的程序。请只安装来源可信的插件。
@@ -99,4 +99,4 @@ Microsoft Store 版也会在相同的文件夹中查找并运行插件。不过�
 
 ## 商标
 
-VST is a registered trademark of Steinberg Media Technologies GmbH.
+VST is a registered trademark of Steinberg Media Technologies GmbH. ASIO is a registered trademark of Steinberg Media Technologies GmbH.

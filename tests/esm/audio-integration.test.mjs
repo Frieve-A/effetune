@@ -718,6 +718,123 @@ test('Changing the driver keeps same-name devices, resets the others and saves w
   });
 });
 
+const ASIO_A = 'asio:{AAAAAAAA-0000-0000-0000-000000000000}', ASIO_B = 'asio:{BBBBBBBB-0000-0000-0000-000000000000}';
+
+async function openAsioDialog(preferences, { installed = [ASIO_A, ASIO_B], sent = [], callback } = {}) {
+  const document = createFakeDocument();
+  const harness = createAudioHarness({ saveResult: { success: false }, window: { audioManager: {
+    openSettings: { outputDeviceId: preferences.outputDeviceId }, physicalOutputs: { count: 8, names: [] },
+    send: message => sent.push(message)
+  } } });
+  const drivers = installed.map(id => ({ id, name: `Driver ${id[6]}`, channels: 2 }));
+  Object.assign(harness.window.electronAPI, { platform: 'win32', audioEngine: { list: async driver => ({
+    ok: true, backend: driver, backends: installed.length ? ['wasapi', 'asio'] : ['wasapi'],
+    inputs: [{ id: 'mic', name: 'Mic', isDefault: true }, ...(driver === 'asio' ? drivers : [])],
+    outputs: driver === 'asio' ? drivers : [{ id: 'speakers', name: 'Speakers', isDefault: true }]
+  }) } });
+  const el = id => document.getElementById(id);
+  const change = async (id, value) => { el(id).value = value; await el(id).dispatchEvent('change'); };
+  const values = id => el(id).children.map(option => option.value);
+  await withGlobals({ window: harness.window, document, navigator: { mediaDevices: createWindowEventTarget() } }, () =>
+    withMutedConsole('warn', () => withMutedConsole('log', async () => {
+      await showAudioConfigDialog(true, preferences);
+      await flushMicrotasks();
+      await callback({ el, change, values, apply: async () => {
+        await el('apply-button').dispatchEvent('click');
+        return harness.calls.filter(call => call[0] === 'saveAudioPreferences').at(-1)?.[1];
+      } });
+      await el('cancel-button').dispatchEvent('click');
+    })));
+}
+
+test('ASIO is offered only when a driver is installed and saves a specific driver', async () => {
+  await openAsioDialog({ audioDriver: 'wasapi', outputDeviceId: 'default' }, { installed: [], callback: ({ values }) => {
+    assert.deepEqual(values('audio-driver'), ['standard', 'wasapi']);
+  } });
+  for (const audioDriver of ['standard', 'wasapi']) {
+    await openAsioDialog({ audioDriver, outputDeviceId: 'default', wasapiExclusive: true }, { callback:
+      async ({ el, change, values, apply }) => {
+        assert.deepEqual(values('audio-driver'), ['standard', 'wasapi', 'asio']);
+        assert.equal(el('asio-section').hidden, true);
+        await change('audio-driver', 'asio');
+        assert.deepEqual(values('output-device'), [ASIO_A, ASIO_B]);
+        assert.equal(el('output-device').value, ASIO_A);
+        assert.equal(el('asio-section').hidden, false);
+        assert.equal(el('asio-control-panel').disabled, true);
+        assert.equal(el('wasapi-exclusive-section').hidden, true);
+        assert.equal(el('resampling-quality-section').hidden, false);
+        el('resampling-quality').value = 'high';
+        el('wasapi-exclusive').checked = false;
+        const saved = await apply();
+        assert.deepEqual([saved.audioDriver, saved.outputDeviceId, saved.resamplingQuality], ['asio', ASIO_A, 'high']);
+        assert.notEqual(saved.wasapiExclusive, false);
+      } });
+  }
+});
+
+test('ASIO inputs follow the selected output driver and its control panel needs the open driver', async () => {
+  const sent = [];
+  await openAsioDialog({ audioDriver: 'asio', outputDeviceId: ASIO_A, inputDeviceId: ASIO_A }, { sent, callback:
+    async ({ el, change, values }) => {
+      assert.equal(el('input-device').value, ASIO_A);
+      assert.ok(!values('input-device').includes(ASIO_B));
+      assert.equal(el('asio-control-panel').disabled, false);
+      await el('asio-control-panel').dispatchEvent('click');
+      assert.deepEqual(sent, [{ type: 'asioControlPanel', open: true }]);
+      await el('asio-logo').dispatchEvent('error');
+      assert.deepEqual([el('asio-logo').hidden, el('asio-trademark').hidden], [true, false]);
+      const systemAudio = el('input-device').children.find(option => option.value === SYSTEM_AUDIO_INPUT_DEVICE_ID);
+      assert.ok(!systemAudio?.disabled);
+
+      await change('output-device', ASIO_B);
+      assert.equal(el('input-device').value, ASIO_B);
+      assert.ok(!values('input-device').includes(ASIO_A));
+      assert.equal(el('asio-control-panel').disabled, true);
+      await change('input-device', 'mic');
+      await change('output-device', ASIO_A);
+      assert.equal(el('input-device').value, 'mic');
+    } });
+});
+
+test('channel selection needs the device in use and survives choosing another driver', async () => {
+  await openAsioDialog({ audioDriver: 'asio', outputDeviceId: ASIO_A, inputDeviceId: ASIO_A, outputChannels: 2 }, { callback:
+    async ({ el, change, apply }) => {
+      assert.equal(el('output-channels-section').hidden, false);
+      assert.equal(el('output-channels-button').disabled, false);
+      const opened = el('output-channels-button').dispatchEvent('click');
+      const row = el('channel-map-rows').children[0].children.at(-1);
+      row.value = '5';
+      await row.dispatchEvent('change');
+      await el('channel-map-ok').dispatchEvent('click');
+      await opened;
+      await change('output-device', ASIO_B);
+      assert.equal(el('output-channels-button').disabled, true);
+      await change('output-device', ASIO_A);
+      assert.equal(el('output-channels-button').disabled, false);
+      await change('audio-driver', 'standard');
+      assert.equal(el('output-channels-section').hidden, true);
+      await change('audio-driver', 'asio');
+      await change('output-device', ASIO_A);
+      const saved = await apply();
+      assert.deepEqual(JSON.parse(saved.deviceChannelMaps), { output: { [ASIO_A]: [5, 1] } });
+    } });
+});
+
+test('a missing ASIO driver stays selected with its input, and ASIO never saves a default output', async () => {
+  const saved = { audioDriver: 'asio', outputDeviceId: ASIO_A, outputDeviceLabel: 'Driver A', inputDeviceId: ASIO_A };
+  await openAsioDialog(saved, { installed: [ASIO_B], callback: async ({ el, apply }) => {
+    assert.equal(el('output-device').value, ASIO_A);
+    el('gapless-playback').checked = false;
+    el('resampling-quality').value = 'high';
+    const applied = await apply();
+    assert.deepEqual([applied.outputDeviceId, applied.inputDeviceId], [ASIO_A, ASIO_A]);
+  } });
+  await openAsioDialog({ audioDriver: 'asio' }, { installed: [], callback: async ({ el, apply }) => {
+    assert.equal(el('apply-button').disabled, true);
+    assert.equal(await apply(), undefined);
+  } });
+});
+
 test('Core Audio shows and persists resampling quality through the audio reload path', async () => {
   for (const changeMidi of [false, true]) {
     const document = createFakeDocument();

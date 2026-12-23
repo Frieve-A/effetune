@@ -181,8 +181,10 @@ public:
     if (probe != MA_SUCCESS)
       return classify(probe);
     const auto physicalChannels = miniaudio::listChannels(info);
-    if (!selectDeviceChannels(physicalChannels, request.selection.channels, channels_))
-      return DeviceError::UnsupportedFormat;
+    const auto selection =
+        selectDeviceChannels(physicalChannels, request.selection, channels_, format_);
+    if (selection != DeviceError::None)
+      return selection;
 
     auto config = miniaudio::deviceConfig(type, backend_, request.buffer);
     config.pUserData = this;
@@ -431,8 +433,10 @@ public:
       return status_ == MA_SUCCESS ? DeviceError::Internal : classify(status_);
     auto stream = std::make_unique<MiniaudioStream>(callbacks_, DeviceDirection::Output);
     const auto error = stream->open(context_, request);
-    if (error != DeviceError::None)
+    if (error != DeviceError::None) {
+      result.channels = stream->format().channels;
       return error;
+    }
     result = stream->format();
     output_ = std::move(stream);
     return DeviceError::None;
@@ -451,8 +455,10 @@ public:
     auto error = stream->open(context_, *request);
     if (error == DeviceError::None)
       error = stream->start();
-    if (error != DeviceError::None)
+    if (error != DeviceError::None) {
+      result.channels = stream->format().channels;
       return error;
+    }
     result = stream->format();
     input_ = std::move(stream);
     return DeviceError::None;

@@ -11,9 +11,13 @@
 #include <chrono>
 #include <deque>
 #include <functional>
+#include <optional>
+#include <vector>
 
 namespace effetune::audio {
 DeviceBufferSettings deviceBufferSettings(const JsonValue &message);
+// Returns no channels for an absent list and nothing for a malformed one.
+std::optional<std::vector<unsigned>> channelList(const JsonValue &message, const char *key);
 
 class DeviceHost {
 public:
@@ -25,6 +29,10 @@ public:
   PluginHostKernels pluginHost{0};
   PluginHostKernels pluginHostParallel{1};
   DeviceList list();
+  void openControlPanel(void *owner) {
+    if (device_)
+      device_->openControlPanel(owner);
+  }
   std::unique_ptr<ProcessTap> makeProcessTap(bool test);
   std::string tapOutputUid() const;
   unsigned outputGeneration() const noexcept { return outputGeneration_; }
@@ -44,7 +52,7 @@ public:
   DeviceError openMeasurement(unsigned rate, const std::string &outputId, unsigned channels,
                               const std::string &inputId, std::vector<unsigned> indices,
                               unsigned deviceRate, unsigned captureRate, bool synchronous,
-                              DeviceBufferSettings buffer);
+                              DeviceBufferSettings buffer, std::vector<unsigned> outputMap = {});
   void closeMeasurement() noexcept;
   bool measuring() const noexcept { return measuring_.load(); }
   Measurement measurement;
@@ -57,7 +65,8 @@ public:
   void endAsset() noexcept { assetDeadline_.reset(); }
   bool assetBusy() const noexcept { return assetDeadline_.has_value(); }
   DeviceError open(SessionFormat &format, const std::string &output, const std::string &input,
-                   DeviceBufferSettings buffer, const std::string &loopbackEndpointId = {});
+                   DeviceBufferSettings buffer, const std::string &loopbackEndpointId = {},
+                   std::vector<unsigned> outputMap = {}, std::vector<unsigned> inputMap = {});
   DeviceError start();
   void stop() noexcept;
   void stall() noexcept;
@@ -76,7 +85,8 @@ public:
     return written_.load(std::memory_order_acquire) == consumed_.load(std::memory_order_acquire);
   }
   bool commandsFinished() const noexcept { return commandsSettled() && completions_.empty(); }
-  DeviceError replaceInput(const std::string &id, const std::string &loopbackEndpointId = {});
+  DeviceError replaceInput(const std::string &id, const std::string &loopbackEndpointId = {},
+                           std::vector<unsigned> inputMap = {});
   DeviceError recover(bool inputOnly);
   DeviceError recoverReset(int reasons);
   bool resetTestDevice(unsigned sampleRate, unsigned channels, std::string_view unavailableId,
@@ -92,6 +102,13 @@ public:
   const DeviceStreamFormat &outputFormat() const noexcept { return output_; }
   const std::string &backend() const noexcept { return backend_; }
   const DeviceStreamFormat &inputFormat() const noexcept { return input_; }
+  struct PhysicalChannels {
+    unsigned count{};
+    std::vector<std::string> names;
+  };
+  // These stay valid after a device was refused because a selected channel does not exist.
+  const PhysicalChannels &physicalOutputs() const noexcept { return physicalOutputs_; }
+  const PhysicalChannels &physicalInputs() const noexcept { return physicalInputs_; }
   struct ClockSnapshot {
     std::uint64_t timeNs, pipelineFrame, feedDelay, feedUnderruns, captureUnderruns;
     double converterDelay, captureRatio, captureConverterDelay;
@@ -120,6 +137,9 @@ private:
   DeviceError inputError_ = DeviceError::None;
   SessionFormat requested_;
   std::string outputId_, inputId_, loopbackEndpointId_;
+  // The physical channels that the user chose, or empty to use the first ones.
+  std::vector<unsigned> outputMap_, inputMap_;
+  PhysicalChannels physicalOutputs_, physicalInputs_;
   DeviceBufferSettings buffer_;
   std::string backend_;
   bool reopening_ = false, rebuilt_ = false;

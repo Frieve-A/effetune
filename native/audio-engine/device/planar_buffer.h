@@ -1,5 +1,7 @@
 #pragma once
 
+#include "device/device.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <span>
@@ -24,6 +26,15 @@ inline bool selectDeviceChannels(std::uint32_t physical, std::span<const std::ui
     selected.assign(requested.begin(), requested.end());
   }
   return true;
+}
+
+inline DeviceError selectDeviceChannels(std::uint32_t physical, const DeviceSelection &selection,
+                                        std::vector<std::uint32_t> &selected,
+                                        DeviceStreamFormat &format) {
+  if (selectDeviceChannels(physical, selection.channels, selected))
+    return DeviceError::None;
+  format.channels = physical;
+  return selection.exact ? DeviceError::ChannelsUnavailable : DeviceError::UnsupportedFormat;
 }
 
 template <typename Read>

@@ -9,6 +9,7 @@ const MAX_LINE_CHARACTERS = 4096;
 const MAX_WORDS = 2048;
 const MAX_RUBY = 2048;
 const LRC_KANA_READING = /^[\p{Script=Hiragana}\p{Script=Katakana}ー\s'’・.-]+$/u;
+const LRC_HIRAGANA_READING = /^[\p{Script=Hiragana}ー]+$/u;
 const LRC_LATIN_READING = /^[\p{Script=Hiragana}\p{Script=Katakana}ーA-Za-z0-9\s'’・.-]+$/u;
 const LRC_KANA_CONTENT = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const LRC_READING_CONTENT = /[\p{Script=Hiragana}\p{Script=Katakana}A-Za-z]/u;
@@ -54,11 +55,12 @@ function parseLrcRuby(text) {
       const end = text.indexOf(close, index + 1);
       const reading = end > index + 1 ? text.slice(index + 1, end) : '';
       const match = LRC_RUBY_BASE.exec(base.slice(ruby.at(-1)?.end ?? 0));
-      // "(...)" follows XF's 1-or-2 character reading base, so a long
-      // parenthetical phrase after a word remains lyric text. "[...]" and
-      // "《...》" explicitly mark readings and may span a longer compound.
+      // After more than two characters, "(...)" is a reading only when it is
+      // all hiragana, so other parenthetical phrases remain lyric text. "[...]"
+      // and "《...》" explicitly mark readings and may span a longer compound.
       const baseLength = match ? [...match[1]].length : 0;
-      if (match && LRC_HAN.test(match[1]) && (character !== '(' || baseLength <= 2) &&
+      if (match && LRC_HAN.test(match[1]) &&
+          (character !== '(' || baseLength <= 2 || LRC_HIRAGANA_READING.test(reading)) &&
           isLrcReading(reading, character === '《')) {
         ruby.push({ start: base.length - match[1].length, end: base.length, text: reading });
         index = end + 1;

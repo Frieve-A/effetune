@@ -166,6 +166,11 @@ test('metronome dotted beat and instrument selection apply to sounding pitches',
     assert.equal(parseMusicXml(value).duration, 1);
     const secondType = score(['<direction><direction-type><words>Adagio</words></direction-type><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>60</per-minute></metronome></direction-type></direction>' + note('A', 4)]);
     assert.equal(parseMusicXml(secondType).duration, 1);
+    for (const [perMinute, duration] of [['c. 60', 1], ['moderate', .5]]) {
+        const approximate = score(['<direction><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>' +
+            perMinute + '</per-minute></metronome></direction-type></direction>' + note('A', 4)]);
+        assert.equal(parseMusicXml(approximate).duration, duration, perMinute);
+    }
     const hidden = score([note('A').replace('<note>', '<note print-object="no" print-spacing="no">')]);
     assert.equal(ons(parseMusicXml(hidden)).length, 1, 'invisible notes still sound');
     const drum = score(['<note dynamics="50"><unpitched><display-step>C</display-step><display-octave>4</display-octave></unpitched><duration>4</duration><instrument id="I1"/></note>'])

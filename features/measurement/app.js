@@ -34,6 +34,7 @@ import {
 } from './audio-utils/channel-selection.js';
 import { SUPPORTED_OUTPUT_CHANNEL_COUNTS } from './audio-utils/output-routing.js';
 import { getNativeMeasurementDriver, nativeMeasurementDevice } from './audio-utils/native-measurement.js';
+import { inputAvailableWithOutput, inputFollowingOutput } from '../../js/electron/audio-drivers.js';
 import { essFrequencyLimit, measurementKind } from './measurement-model.js';
 import { openVibrationSetup } from './ui/vibration-setup.js';
 import { takePipelineHandoffOnce } from '../../js/pipeline-analyzer/pipeline-handoff-store.js';
@@ -744,18 +745,6 @@ async function populateAudioDevices(refresh = false) {
         // Get devices
         const devices = audioUtils.devices;
         
-        // Populate input devices
-        const inputSelect = document.getElementById('audioInput');
-        const previousInput = inputSelect.value;
-        inputSelect.innerHTML = '';
-        
-        devices.inputs.forEach(device => {
-            const option = document.createElement('option');
-            option.value = device.id;
-            option.text = device.label;
-            inputSelect.appendChild(option);
-        });
-        
         // Populate output devices
         const outputSelect = document.getElementById('audioOutput');
         const previousOutput = outputSelect.value;
@@ -767,18 +756,38 @@ async function populateAudioDevices(refresh = false) {
             option.text = device.label;
             outputSelect.appendChild(option);
         });
-        if (isAndroidHost() || isIOSHost() || audioUtils.nativeMeasurement) {
-            // Keep the previous selection when it still exists; otherwise start
-            // from the system default device instead of the first enumerated one.
-            for (const [select, list, previous] of [[inputSelect, devices.inputs, previousInput],
-                [outputSelect, devices.outputs, previousOutput]]) {
-                select.value = (nativeMeasurementDevice(list, previous) ?? nativeMeasurementDevice(list))?.id ?? '';
-            }
-            syncNativeMeasurementChannels();
-        }
+        if (usesNativeDeviceList()) selectNativeDevice(outputSelect, devices.outputs, previousOutput);
+        populateInputDevices();
+        if (usesNativeDeviceList()) syncNativeMeasurementChannels();
     } catch (error) {
         console.error('Error populating audio devices:', error);
     }
+}
+
+function usesNativeDeviceList() {
+    return isAndroidHost() || isIOSHost() || !!audioUtils.nativeMeasurement;
+}
+
+// Keep the previous selection when it still exists; otherwise start
+// from the system default device instead of the first enumerated one.
+function selectNativeDevice(select, devices, previous) {
+    select.value = (nativeMeasurementDevice(devices, previous) ?? nativeMeasurementDevice(devices))?.id ?? '';
+}
+
+// List the inputs that can be used with the selected output device.
+function populateInputDevices() {
+    const select = document.getElementById('audioInput');
+    const output = document.getElementById('audioOutput').value;
+    const previous = inputFollowingOutput(select.value, output);
+    const inputs = audioUtils.devices.inputs.filter(device => inputAvailableWithOutput(device.id, output));
+    select.innerHTML = '';
+    inputs.forEach(device => {
+        const option = document.createElement('option');
+        option.value = device.id;
+        option.text = device.label;
+        select.appendChild(option);
+    });
+    if (usesNativeDeviceList()) selectNativeDevice(select, inputs, previous);
 }
 
 function syncNativeMeasurementChannels(settings = {}) {
@@ -1013,21 +1022,22 @@ function selectSavedAudioDevices() {
         const audioInput = document.getElementById('audioInput');
         const audioOutput = document.getElementById('audioOutput');
         
-        // Select saved input device if available
-        if (settings.audioInputId && audioInput) {
-            for (let i = 0; i < audioInput.options.length; i++) {
-                if (audioInput.options[i].value === settings.audioInputId) {
-                    audioInput.selectedIndex = i;
-                    break;
-                }
-            }
-        }
-        
         // Select saved output device if available
         if (settings.audioOutputId && audioOutput) {
             for (let i = 0; i < audioOutput.options.length; i++) {
                 if (audioOutput.options[i].value === settings.audioOutputId) {
                     audioOutput.selectedIndex = i;
+                    break;
+                }
+            }
+        }
+        if (audioUtils.nativeMeasurement) populateInputDevices();
+
+        // Select saved input device if available
+        if (settings.audioInputId && audioInput) {
+            for (let i = 0; i < audioInput.options.length; i++) {
+                if (audioInput.options[i].value === settings.audioInputId) {
+                    audioInput.selectedIndex = i;
                     break;
                 }
             }
@@ -1175,6 +1185,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('averaging').addEventListener('change', saveUserSettings);
     for (const id of ['audioInput', 'audioOutput']) {
         document.getElementById(id).addEventListener('change', () => {
+            if (id === 'audioOutput' && audioUtils.nativeMeasurement) populateInputDevices();
             syncNativeMeasurementChannels();
             saveUserSettings();
         });

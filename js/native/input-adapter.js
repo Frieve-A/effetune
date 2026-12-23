@@ -24,6 +24,12 @@ export class NativeInputAdapter extends AudioIOManager {
     if (this.inputSourceNode !== this.deviceSource) super._refreshInputTrackState(options);
   }
   async evaluateSystemAudioGuard(outputId = this.currentOutputDeviceId) {
+    if (this.manager.preferences.audioDriver === 'asio') {
+      // ASIO outputs cannot be matched to Windows devices, so capture only needs the Windows default output.
+      const {devices} = await listDriverDevices('wasapi', '');
+      const defaultGroupId = getDefaultOutputGroupId(devices.filter(device => device.kind === 'audiooutput'));
+      return {allowed:!!defaultGroupId,reason:defaultGroupId ? null : 'output-device-unknown',defaultGroupId};
+    }
     if (outputId === 'default') return {...evaluateSystemAudioGuard(outputId, []),defaultGroupId:null};
     const {devices} = await listDriverDevices(this.manager.preferences.audioDriver, '');
     const outputs = devices.filter(device => device.kind === 'audiooutput');

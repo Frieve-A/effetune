@@ -41,6 +41,7 @@ features:
   audio-unit: 加载 Audio Unit 效果器和乐器
   resampling-quality: 重采样质量
   exclusive: WASAPI 独占模式输出
+  asio: 通过 ASIO 驱动程序输入和输出音频
   acoustic: 使用麦克风测量扬声器
   room-tuning: 房间声学调校
   vibration: 使用手机测量振动
@@ -56,7 +57,7 @@ features:
 notes:
   multichannel: 即使使用立体声设备，也可以在输出通道设置中选择最多 16 个处理通道。设备从通道 1 开始按顺序接收其支持的通道数。网页版及桌面版、iOS 版的「标准」驱动的实际输出通常受浏览器识别的通道数限制。 在 Linux 上，如果确认 PulseAudio 输出设备支持更多通道，「标准」驱动可以通过另一输出路径发送最多 8 个通道。如果浏览器仅支持通过音频元素选择输出设备，则向所选设备发送立体声信号。浏览器扩展仅支持立体声。DSP 库处理宿主应用提供的多通道音频缓冲区，由宿主应用负责输出。
   local-files: 网页版访问文件夹的方式取决于浏览器。再次打开应用时，可能需要重新选择文件夹。在 iOS 上，请在“文件”App 中选择音乐文件夹，授权 EffeTune 访问。
-  system-audio: 请为 EffeTune 选择与 Windows 默认输出设备不同的设备。
+  system-audio: 请为 EffeTune 选择与 Windows 默认输出设备不同的设备，或使用 ASIO 驱动程序。
   app-audio: 在 macOS 15 或更新版本中使用 Core Audio，并选择与音源应用相同的立体声输出设备。
   fir-room-eq: 浏览器扩展可以导入测量结果。使用 DSP 库时，需要提供预先准备好的校正脉冲响应。
   visualizer: 浏览器扩展可实时显示音频图像，但不显示曲目信息和封面。
@@ -88,6 +89,8 @@ effect_notes:
 
 在 iPhone 或 iPad 上通过 Safari 使用 EffeTune 时，请选择 **Web / PWA**。**iOS（开发版）** 一栏介绍的是[可从源码构建的原生应用](../../../BUILD.md#ios-builds)，适用于 iOS 17、iPadOS 17 及更高版本。
 
-网页版和使用 **标准** 音频驱动的桌面版可以选择 JavaScript 或 WebAssembly（WASM）。桌面版使用原生处理时，Windows 采用 **WASAPI**，macOS 采用 **Core Audio**，Linux 采用 **PulseAudio 或 ALSA**。浏览器扩展通过 WASM 处理标签页的立体声音频。Android 版实时播放时使用原生引擎，离线处理时使用 WASM。
+网页版和使用 **标准** 音频驱动的桌面版可以选择 JavaScript 或 WebAssembly（WASM）。桌面版使用原生处理时，Windows 采用 **WASAPI 或 ASIO®**，macOS 采用 **Core Audio**，Linux 采用 **PulseAudio 或 ALSA**。浏览器扩展通过 WASM 处理标签页的立体声音频。Android 版实时播放时使用原生引擎，离线处理时使用 WASM。
 
 **DSP 库**适合希望在自己的应用中加入效果器的开发者。Python 使用原生引擎，JavaScript 使用 WASM。音频设备和用户界面由接入该库的应用提供。
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.

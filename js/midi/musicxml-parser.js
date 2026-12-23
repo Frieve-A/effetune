@@ -179,7 +179,9 @@ export function parseMusicXml(input, { fileName = '', fallbackTitle } = {}) {
                     if (!tempo && metronome) {
                         const units = { whole: 4, half: 2, quarter: 1, eighth: .5, '16th': .25, '32nd': .125 };
                         const unit = units[text(metronome, 'beat-unit')];
-                        tempo = number(metronome, 'per-minute') * unit * (2 - 2 ** -children(metronome, 'beat-unit-dot').length);
+                        // The value is free text such as "c. 60"; without a number it sets no tempo.
+                        const perMinute = Number(/\d+(?:\.\d+)?/.exec(text(metronome, 'per-minute'))?.[0] ?? 0);
+                        tempo = perMinute * unit * (2 - 2 ** -children(metronome, 'beat-unit-dot').length);
                     }
                     if (tempo) {
                         if (!Number.isFinite(tempo) || tempo <= 0) fail();

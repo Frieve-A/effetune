@@ -137,6 +137,7 @@ jobs:
             openhome:
               - 'native/openhome-sidecar/**'
               - 'scripts/build-openhome-sidecar.mjs'
+              - 'scripts/locked-archive.mjs'
               - 'scripts/retry-acquisition.mjs'
               - 'tools/openhome-linux-provenance.mjs'
               - 'tools/verify-openhome-package.mjs'
@@ -160,6 +161,7 @@ jobs:
               - 'plugins/plugins.txt'
               - 'js/plugin-support-scripts.js'
               - 'scripts/build-audio-engine.mjs'
+              - 'scripts/locked-archive.mjs'
               - 'scripts/retry-acquisition.mjs'
               - 'electron/audio-engine-*.cjs'
               - 'electron/plugin-host-*.cjs'
@@ -481,9 +483,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Build native audio engine
-        run: npm run build:audio-engine -- --arch ${{ matrix.architecture }}
+        run: npm run build:audio-engine -- --arch ${{ matrix.architecture }} ${{ runner.os == 'Windows' && '--asio' || '' }}
       - name: Verify native audio engine C++ tests
-        run: npm run test:audio-engine -- --arch ${{ matrix.architecture }}
+        run: npm run test:audio-engine -- --arch ${{ matrix.architecture }} ${{ runner.os == 'Windows' && '--asio' || '' }}
       - name: Verify native audio engine integration and worklet parity
         env:
           EFFETUNE_AUDIO_ENGINE_REQUIRED: '1'

@@ -450,6 +450,7 @@ test('native audio engine enumerates the null backend as JSON without opening a 
   assert.equal(result.status, 0, result.stderr);
   const listing = JSON.parse(result.stdout);
   assert.equal(listing.backend, 'null');
+  assert.equal(listing.backends[0], process.platform === 'win32' ? 'wasapi' : 'miniaudio');
   assert.ok(Array.isArray(listing.inputs));
   assert.ok(Array.isArray(listing.outputs));
 });

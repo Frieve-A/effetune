@@ -707,6 +707,7 @@
   "error:measurementDevicesUnavailable": "측정에 사용할 오디오 장치를 열 수 없습니다. 선택한 장치가 연결되어 있고 사용 가능한지 확인한 후 다시 시도하세요.",
   "error:measurementRateUnavailable": "선택한 오디오 기기에서 이 샘플링 주파수를 사용할 수 없습니다. 다른 주파수나 기기를 선택하세요.",
   "error:measurementInputChannelUnavailable": "선택한 입력 채널을 사용할 수 없습니다. 마이크 또는 오디오 인터페이스에서 지원하는 채널을 선택하세요.",
+  "error:measurementOutputChannelsUnavailable": "이 장치에 지정한 출력 채널 중 일부를 사용할 수 없습니다. EffeTune의 오디오 설정에서 출력 채널을 다시 선택한 후 다시 시도하세요.",
   "error:levelAdjustmentFailed": "오디오 입력을 준비하지 못했습니다. 입력 장치를 확인한 뒤 다시 시도하십시오.",
   "error:audioUnsupported": "이 브라우저에서는 오디오 측정을 실행할 수 없습니다. 최신 Chrome 또는 Edge를 사용하십시오.",
   "error:audioInitFailed": "오디오 장치를 준비하지 못했습니다. 브라우저 권한을 확인한 뒤 다시 시도하십시오.",

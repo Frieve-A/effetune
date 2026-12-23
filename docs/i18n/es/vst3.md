@@ -13,7 +13,7 @@ En macOS, consulta [Plugins Audio Unit](au.md) para usar efectos e instrumentos 
 ## Requisitos
 
 - La aplicación de escritorio en Windows, macOS o Linux, incluida la edición de Microsoft Store. Los plugins VST 3 no están disponibles en la aplicación web ni en la aplicación para Android.
-- Un controlador de audio nativo. Abre **Configuración > Configuración de audio** y elige en **Controlador** una opción distinta de **Estándar**, como **WASAPI**, **Core Audio** o **PulseAudio**. Con **Estándar**, los nodos VST 3 permanecen en la cadena, pero no procesan audio.
+- Un controlador de audio nativo. Abre **Configuración > Configuración de audio** y elige en **Controlador** una opción distinta de **Estándar**, como **WASAPI**, **ASIO®**, **Core Audio** o **PulseAudio**. Con **Estándar**, los nodos VST 3 permanecen en la cadena, pero no procesan audio.
 - Un plugin compilado para tu sistema operativo y tu procesador. Los plugins VST 2 no son compatibles.
 
 Un plugin VST 3 es un programa creado por su propio desarrollador. Instala solo plugins de fuentes de confianza.
@@ -99,4 +99,4 @@ La edición de Microsoft Store encuentra y ejecuta los plugins en las mismas car
 
 ## Marca registrada
 
-VST is a registered trademark of Steinberg Media Technologies GmbH.
+VST is a registered trademark of Steinberg Media Technologies GmbH. ASIO is a registered trademark of Steinberg Media Technologies GmbH.

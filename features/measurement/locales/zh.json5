@@ -707,6 +707,7 @@
 "error:measurementDevicesUnavailable": "无法打开所选的音频设备进行测量。请确认设备已连接且可用，然后重试。",
 "error:measurementRateUnavailable": "所选音频设备不支持此采样率。请选择其他采样率或更换设备。",
 "error:measurementInputChannelUnavailable": "所选输入声道不可用。请选择麦克风或音频接口支持的声道。",
+"error:measurementOutputChannelsUnavailable": "为此设备选择的部分输出通道不可用。请在 EffeTune 的音频设置中重新选择输出通道，然后重试。",
 "error:levelAdjustmentFailed": "无法准备音频输入。请检查输入设备后重试。",
 "error:audioUnsupported": "此浏览器无法进行音频测量。请使用最新版 Chrome 或 Edge。",
 "error:audioInitFailed": "无法准备音频设备。请检查浏览器权限后重试。",

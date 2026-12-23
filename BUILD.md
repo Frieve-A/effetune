@@ -503,6 +503,13 @@ Get-ChildItem dsp -Recurse -File |
   ForEach-Object { clang-format --dry-run --Werror $_.FullName }
 ```
 
+For C++ changes under `native/audio-engine/`, run the check that CI applies with the same style file:
+
+```bash
+find native/audio-engine -path native/audio-engine/vendor -prune -o \( -name '*.cpp' -o -name '*.h' \) -print0 |
+  xargs -0 clang-format --style=file:dsp/.clang-format --dry-run --Werror
+```
+
 Use a current clang-format version that accepts the repository's `.clang-format`; the LLVM
 binary bundled with the current Visual Studio installation is suitable on Windows. A parser
 or configuration error is a failed check. `npm run verify` does not include this C++ check.
@@ -995,6 +1002,15 @@ npm run test:audio-engine
 ```
 
 The build produces the engine and `effetune-plugin-host` in `out/native/audio-engine/<platform>-<arch>/`. x64 builds include baseline SSE2 and an AVX2/FMA `-v3` variant. The sidecar checks instruction support before starting the v3 engine, and the desktop host selects the baseline executable if the CPU cannot run v3. Set `EFFETUNE_AUDIO_ENGINE_FORCE_BASELINE=1` to exercise that fallback. `test:audio-engine` verifies Debug and Release for every variant on the host. On Linux or WSL, also run `npm run test:audio-engine -- --gcc` for the GCC Debug warning build.
+
+ASIO® support is optional and Windows-only. Release and CI builds include it, while the plain commands above build without it. To add it to the engine and its native tests, pass `--asio`:
+
+```bash
+npm run build:audio-engine -- --asio
+npm run test:audio-engine -- --asio
+```
+
+`--asio` downloads the Steinberg ASIO SDK pinned in `native/audio-engine/asio-sdk.lock.json` to `out/native/asio-sdk/`, and the build fails if the download or its SHA-256 check fails. To use a local copy instead, set `EFFETUNE_ASIO_SDK_DIR` to the SDK root that contains `common/iasiodrv.h`. This variable enables ASIO even without `--asio`. The SDK license does not allow redistribution, so never commit any part of the SDK. To update it, change `version`, `url`, and `sha256` in the lock file together, review the license and trademark guidelines in the new SDK, then run both commands above. As an optional check on a machine with ASIO drivers installed, run `npm run smoke:audio-engine:device -- --backend asio`. It opens each registered driver with muted output and reports drivers that cannot be opened. ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 On macOS, run `node tests/helpers/run-au-host-tests.mjs` from a logged-in desktop session after both native commands. The runner registers a temporary Audio Unit in the current user's plug-in folder and removes it at exit. Add `--electron` to include the app and plug-in editor checks.
 

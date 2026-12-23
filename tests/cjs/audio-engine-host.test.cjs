@@ -472,6 +472,29 @@ test('a failed VST 3 preset write settles pending requests and bounds shutdown',
   assert.match(diagnostics[1][1].message, /timed out/);
 });
 
+test('ASIO starts only on Windows and its control panel is owned by the main window',async () => {
+  const child = childProcess(), feed = new Port(), control = new Port();
+  let args;
+  const editorOwner = () => { const handle = Buffer.alloc(8); handle.writeBigUInt64LE(42n); return handle; };
+  const host = new AudioEngineHost({root:'.',platform:'win32',arch:'arm64',diagnostic() {},
+    processFactory(_file,launchArgs) {
+      args = launchArgs;
+      child.stdout.write(encodeFrame(kinds.control,{type:'hello',version:1,backends:['asio']}));
+      return child;
+    }});
+  host.editorOwner = editorOwner;
+  await host.start('asio',control,feed);
+  assert.equal(args[args.indexOf('--backend') + 1],'asio');
+  const read = frameReader(child.stdin);
+  assert.equal((await read()).message.type,'hello');
+  control.emit('message',{data:{type:'asioControlPanel',open:true,owner:'7'}});
+  const {message} = await read();
+  assert.deepEqual([message.type,message.owner],['asioControlPanel','42']);
+  await host.stop();
+  const linux = new AudioEngineHost({root:'.',platform:'linux',diagnostic() {},processFactory:childProcess});
+  await assert.rejects(linux.start('asio',new Port(),new Port()));
+});
+
 test('the feed survives ordinary pipe backpressure and drops only after reaching its bounded queue',async () => {
   const child = childProcess(), feed = new Port();
   const host = new AudioEngineHost({root:'.',platform:'win32',arch:'arm64',testBackend:'null',diagnostic() {},

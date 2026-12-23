@@ -36,7 +36,7 @@ Para procesar el audio de una pestaña de Chrome o Edge, consulta la [guía de l
 
 ## 1. Configuración inicial para streaming
 
-En macOS 15 o posterior, si **Core Audio** ofrece **Audio de una aplicación**, puedes procesar el sonido de una aplicación que esté reproduciendo audio y escucharlo en la misma salida estéreo. En Windows, con la aplicación de escritorio y dos dispositivos de salida, puedes usar **System Audio**. Otra opción es un dispositivo de audio virtual como VB-CABLE.
+En macOS 15 o posterior, si **Core Audio** ofrece **Audio de una aplicación**, puedes procesar el sonido de una aplicación que esté reproduciendo audio y escucharlo en la misma salida estéreo. En Windows, con la aplicación de escritorio y dos dispositivos de salida, puedes usar **System Audio**; con **ASIO®** basta con uno. Otra opción es un dispositivo de audio virtual como VB-CABLE.
 
 **¿Por qué no aparece o no se oye mi aplicación en el Mac?** Inicia la reproducción en la aplicación. Si vas a elegirla por primera vez, pulsa **Actualizar lista**. Comprueba que la aplicación y EffeTune usen la misma salida estéreo y que **Este dispositivo** esté activado en **Salida de red**. Si EffeTune está esperando a que vuelva el audio de la aplicación, se conecta automáticamente cuando está disponible. Si denegaste el permiso, permite que EffeTune grabe el audio del sistema en **Ajustes del Sistema > Privacidad y seguridad** y vuelve a elegir la aplicación.
 
@@ -44,16 +44,16 @@ En macOS 15 o posterior, si **Core Audio** ofrece **Audio de una aplicación**, 
 
 **System Audio** captura el sonido que las demás aplicaciones reproducen por la salida predeterminada de Windows, así que no necesitas un dispositivo de audio virtual.
 
-La salida de EffeTune debe ser un dispositivo distinto de la salida predeterminada de Windows. Por ejemplo, deja como salida predeterminada de Windows los altavoces integrados o HDMI y elige tu DAC USB como salida de EffeTune.
+Salvo que elijas **ASIO** en **Controlador**, la salida de EffeTune debe ser un dispositivo distinto de la salida predeterminada de Windows. Por ejemplo, deja como salida predeterminada de Windows los altavoces integrados o HDMI y elige tu DAC USB como salida de EffeTune. Con ASIO puedes usar System Audio aunque tu DAC USB sea la salida predeterminada de Windows.
 
 1. Abre **Configuración de audio** en el menú Configuración.
-2. **Dispositivo de salida:** elige tu DAC o tus altavoces. No elijas la salida predeterminada de Windows.
+2. **Dispositivo de salida:** elige tu DAC o tus altavoces. Salvo que uses ASIO, no elijas la salida predeterminada de Windows.
 3. **Dispositivo de entrada:** elige **System Audio (sonido de otras aplicaciones)**.
 4. Reproduce música en tu aplicación de streaming, activa y desactiva el **ON/OFF** principal de EffeTune y confirma que el sonido cambia.
 
 Mientras EffeTune usa System Audio, la salida predeterminada de Windows queda silenciada, de modo que las demás aplicaciones solo se oyen a través de EffeTune. El silencio se quita al elegir otra entrada o al cerrar EffeTune.
 
-Si el **Dispositivo de salida** es la salida predeterminada de Windows o el mismo dispositivo, no se puede elegir System Audio y **Configuración de audio** muestra el motivo. Si durante el uso la salida predeterminada de Windows pasa a ser el mismo dispositivo que la salida de EffeTune, o la captura se detiene, EffeTune cambia la entrada a silencio y muestra un mensaje. Elige un dispositivo de salida distinto de la salida predeterminada de Windows y vuelve a seleccionar System Audio en **Configuración de audio**.
+Con un controlador distinto de ASIO, si el **Dispositivo de salida** es la salida predeterminada de Windows o el mismo dispositivo, no se puede elegir System Audio y **Configuración de audio** muestra el motivo. EffeTune también cambia la entrada a silencio y muestra un mensaje si durante el uso la salida predeterminada de Windows pasa a ser el mismo dispositivo que la salida de EffeTune. En ese caso, elige un dispositivo de salida distinto de la salida predeterminada de Windows y vuelve a seleccionar System Audio en **Configuración de audio**. Si la captura se detiene, EffeTune también cambia la entrada a silencio y muestra un mensaje; vuelve a seleccionar System Audio.
 
 ### 1.2. Dispositivo de audio virtual (VB-CABLE)
 
@@ -134,6 +134,7 @@ Configura la salida HDMI del PC según la disposición de altavoces del receptor
 
 ### 3.2. Interfaces sin controladores multicanal (p.ej., MOTU M4)
 Out 1‑2 y Out 3‑4 aparecen como dispositivos separados, impidiendo la salida de 4 canales. Soluciones alternativas:
+- En la aplicación de escritorio para Windows, si el fabricante ofrece un controlador ASIO, elige **ASIO** en **Controlador**, dentro de **Configuración de audio**. Las salidas que el controlador ofrezca en conjunto, hasta 16 canales, funcionarán como un solo dispositivo.
 - Usa **Voicemeeter** para combinar canales a través de ASIO.
 - Usa **ASIO Link Pro** para exponer un dispositivo virtual de 4 canales (avanzado).
 
@@ -216,5 +217,7 @@ Usa **Copiar ajustes PEQ por canal** cuando quieras pegar una corrección estát
 * VB-CABLE: <https://vb-audio.com/Cable/>
 * Voicemeeter: <https://vb-audio.com/Voicemeeter/>
 * ASIO Link Pro (versión fija no oficial): busca "ASIO Link Pro 2.4.1"
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 [← Volver al README](README.md)

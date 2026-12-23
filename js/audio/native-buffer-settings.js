@@ -14,7 +14,8 @@ export const nativeBufferControls = {
 
 export function nativeBufferFields(platform, backend) {
   if (platform === 'ios') return ['iosBufferMs'];
-  if (platform === 'win32') return ['wasapiBufferMs'];
+  // The ASIO driver's own control panel sets its buffer size.
+  if (platform === 'win32') return backend?.toLowerCase() === 'asio' ? [] : ['wasapiBufferMs'];
   if (platform === 'darwin') return ['coreAudioBufferFrames'];
   if (platform === 'android') return ['androidBufferBursts'];
   switch (backend?.toLowerCase()) {

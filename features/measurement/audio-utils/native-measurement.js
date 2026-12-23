@@ -1,5 +1,6 @@
 import { connectAudioEngine, NativeControlClient } from '../../../js/native/engine-connection.js';
 import { desktopBufferSettings } from '../../../js/audio/native-buffer-settings.js';
+import { channelMapFor } from '../../../js/audio/device-channel-maps.js';
 import { loadAudioPreferences } from '../../../js/electron/audio-preference-store.js';
 import i18n from '../i18n.js';
 
@@ -8,7 +9,7 @@ const POLL_INTERVAL_MS = 100;
 
 export function getNativeMeasurementDriver(bridge = globalThis.window?.electronAPI?.audioEngine) {
     const driver = bridge?.startupDriver?.();
-    return driver === 'wasapi' || driver === 'miniaudio' ? driver : null;
+    return ['wasapi', 'asio', 'miniaudio'].includes(driver) ? driver : null;
 }
 
 export function nativeMeasurementDevice(devices, id) {
@@ -39,6 +40,12 @@ export class NativeMeasurement {
     async listDevices() {
         const { ok, inputs, outputs } = await this.bridge.list(this.driver);
         if (!ok) throw deviceError();
+        if (this.driver === 'asio') {
+            // ASIO reports no default output, so start with the driver used for playback.
+            const { outputDeviceId } = await loadAudioPreferences(true) ?? {};
+            for (const output of outputs) output.isDefault = output.id === outputDeviceId;
+        }
+        this.defaultOutputDeviceId = outputs.find(output => output.isDefault)?.id;
         const named = device => ({ ...device, label: device.name });
         return { inputs: inputs.filter(device => device.id !== 'system-audio').map(named), outputs: outputs.map(named) };
     }
@@ -71,10 +78,22 @@ export class NativeMeasurement {
             }
             const preferences = globalThis.window?.electronAPI?.loadAudioPreferences ? await loadAudioPreferences(true) : null;
             signal.throwIfAborted();
+            // Measure through the same terminals that playback uses; playback through the default output has no map.
+            const playsThroughDefault = (preferences?.outputDeviceId || 'default') === 'default' &&
+                options.outputDeviceId === this.defaultOutputDeviceId;
+            const outputMap = channelMapFor(preferences, 'output', playsThroughDefault ? 'default' : options.outputDeviceId);
+            if (outputMap?.length < options.outputChannels) {
+                throw Object.assign(new Error('The measurement needs more output channels than are assigned'),
+                    { code: 'channelsUnavailable' });
+            }
             const session = await this.client.request({ type: 'openMeasurement', ...options,
-                ...(preferences && desktopBufferSettings(preferences)) }, 'measurementState',
+                ...(preferences && desktopBufferSettings(preferences)),
+                ...(outputMap && { outputChannelMap: outputMap.slice(0, options.outputChannels) })
+            }, 'measurementState',
                 reply => reply.state === 'open' || reply.state === 'failed');
-            if (session.state !== 'open') throw new Error(`Native measurement device open failed: ${session.reason}`);
+            if (session.state !== 'open') {
+                throw Object.assign(new Error(`Native measurement device open failed: ${session.reason}`), { code: session.reason });
+            }
             this.session = session;
             this.inputPeak = 0;
             signal.throwIfAborted();
@@ -83,6 +102,7 @@ export class NativeMeasurement {
             signal.throwIfAborted();
             console.error('Could not open the native measurement devices:', error);
             if (error.code === 'microphone-denied') throw new DOMException('Microphone access denied', 'NotAllowedError');
+            if (error.code === 'channelsUnavailable') throw new Error(i18n.t('error:measurementOutputChannelsUnavailable'));
             throw deviceError();
         }
     }

@@ -41,6 +41,7 @@ features:
   audio-unit: Audio Unit 이펙트 및 악기 불러오기
   resampling-quality: 리샘플링 품질
   exclusive: WASAPI 단독 모드 출력
+  asio: ASIO 드라이버를 통한 오디오 입출력
   acoustic: 마이크로 스피커 측정
   room-tuning: 룸 튜닝
   vibration: 휴대전화로 진동 측정
@@ -56,7 +57,7 @@ features:
 notes:
   multichannel: 출력 채널에서 스테레오 장치를 사용하더라도 최대 16채널을 처리하도록 설정할 수 있습니다. 장치에는 1번부터 번호 순서대로 지원 가능한 채널 수만큼 전달됩니다. 웹 버전 및 데스크톱·iOS의 표준 드라이버에서 실제 출력은 일반적으로 브라우저가 인식하는 채널 수로 제한됩니다. Linux의 표준 드라이버에서는 더 많은 채널을 지원하는 PulseAudio 출력 장치가 확인되면 별도 경로로 최대 8채널을 출력할 수 있습니다. 오디오 요소를 통해서만 출력 장치를 선택할 수 있는 브라우저에서는 선택한 장치로 스테레오 신호를 보냅니다. 확장 프로그램은 스테레오로 작동합니다. DSP 라이브러리는 호스트 앱에서 받은 다채널 버퍼를 처리하고 출력은 해당 앱이 담당합니다.
   local-files: 웹 버전에서 폴더에 접근하는 방식은 브라우저에 따라 다릅니다. 앱을 다시 열 때 폴더를 다시 선택해야 할 수 있습니다. iOS에서는 파일 앱에서 음악 폴더를 선택해 EffeTune에 접근 권한을 주세요.
-  system-audio: EffeTune의 출력 장치로 Windows 기본 출력 장치와 다른 장치를 선택하세요.
+  system-audio: EffeTune의 출력 장치로 Windows 기본 출력 장치와 다른 장치를 선택하거나 ASIO 드라이버를 사용하세요.
   app-audio: macOS 15 이상에서 Core Audio를 사용하고, 오디오를 가져올 앱과 같은 스테레오 출력 장치를 선택하세요.
   fir-room-eq: 브라우저 확장 프로그램에서는 측정 결과를 가져올 수 있습니다. DSP 라이브러리에서는 미리 준비한 보정용 임펄스 응답을 제공해야 합니다.
   visualizer: 브라우저 확장 프로그램에서는 오디오 시각화를 볼 수 있지만 곡 정보와 앨범 표지는 표시되지 않습니다.
@@ -88,6 +89,8 @@ effect_notes:
 
 iPhone이나 iPad에서 Safari로 사용할 때는 **Web / PWA**를 선택하세요. **iOS (개발판)** 열은 [소스에서 직접 빌드하는 네이티브 앱](../../../BUILD.md#ios-builds)의 기능을 보여 줍니다. 이 앱은 iOS 17 또는 iPadOS 17 이상에서 사용할 수 있습니다.
 
-웹 버전과 **표준** 오디오 드라이버를 사용하는 데스크톱 버전에서는 JavaScript와 WebAssembly(WASM) 중 하나를 선택할 수 있습니다. 데스크톱에서 네이티브 처리를 선택하면 Windows는 **WASAPI**, macOS는 **Core Audio**, Linux는 **PulseAudio 또는 ALSA**를 사용합니다. 브라우저 확장 프로그램은 WASM으로 탭의 스테레오 오디오를 처리합니다. Android 버전은 실시간 재생에 네이티브 엔진을, 오프라인 처리에 WASM을 사용합니다.
+웹 버전과 **표준** 오디오 드라이버를 사용하는 데스크톱 버전에서는 JavaScript와 WebAssembly(WASM) 중 하나를 선택할 수 있습니다. 데스크톱에서 네이티브 처리를 선택하면 Windows는 **WASAPI 또는 ASIO®**, macOS는 **Core Audio**, Linux는 **PulseAudio 또는 ALSA**를 사용합니다. 브라우저 확장 프로그램은 WASM으로 탭의 스테레오 오디오를 처리합니다. Android 버전은 실시간 재생에 네이티브 엔진을, 오프라인 처리에 WASM을 사용합니다.
 
 **DSP 라이브러리**는 자신의 앱에 이펙트를 추가하려는 개발자를 위한 도구입니다. Python에서는 네이티브 엔진을, JavaScript에서는 WASM을 사용합니다. 오디오 장치 연결과 사용자 인터페이스는 라이브러리를 사용하는 앱에서 제공합니다.
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.

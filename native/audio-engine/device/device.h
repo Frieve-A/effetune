@@ -29,6 +29,7 @@ enum class DeviceError {
   Permission,
   Internal,
   ExclusiveNotAllowed,
+  ChannelsUnavailable,
 };
 struct DeviceBufferSettings {
   std::uint32_t wasapiBufferMs{50};
@@ -50,6 +51,8 @@ inline std::string_view deviceErrorName(DeviceError value) {
     return "busy";
   case DeviceError::ExclusiveNotAllowed:
     return "exclusiveNotAllowed";
+  case DeviceError::ChannelsUnavailable:
+    return "channelsUnavailable";
   case DeviceError::UnsupportedFormat:
     return "unsupportedFormat";
   default:
@@ -73,6 +76,8 @@ struct DeviceList {
 struct DeviceSelection {
   std::string id{"default"};
   std::vector<std::uint32_t> channels;
+  // The user chose these channels, so a missing one is an error instead of being left out.
+  bool exact{};
 };
 
 struct DeviceRequest {
@@ -143,6 +148,8 @@ public:
   virtual DeviceError list(DeviceList &result) = 0;
   virtual std::unique_ptr<ProcessTap> makeProcessTap() { return {}; }
   virtual std::string outputUid() const { return {}; }
+  // Opening fails with ChannelsUnavailable when an exact selection does not exist. The physical
+  // channel count in the result and the channel names are valid in that case too.
   virtual DeviceError openOutput(const DeviceRequest &request, DeviceStreamFormat &result) = 0;
   // Capture lifetime follows selection independently of the output stream.
   virtual DeviceError replaceInput(const DeviceRequest *request, DeviceStreamFormat &result) = 0;
@@ -151,6 +158,9 @@ public:
   virtual void stop() noexcept = 0;
   virtual void close() noexcept = 0;
   virtual void poll() noexcept = 0;
+  virtual void openControlPanel(void *) {}
+  // The names of all physical channels of the open device, or nothing when the driver has none.
+  virtual std::vector<std::string> channelNames(DeviceDirection) const { return {}; }
 };
 
 std::unique_ptr<AudioDevice> makeWasapiDevice(DeviceCallbacks callbacks);

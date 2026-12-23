@@ -60,6 +60,7 @@ const AUDIO_PIPELINE_DEFAULTS = Object.freeze({
   outputChannels: AUDIO_PREFERENCE_DEFAULTS.outputChannels,
   latencyHint: AUDIO_PREFERENCE_DEFAULTS.latencyHint,
   wasapiExclusive: false,
+  deviceChannelMaps: '',
   ...desktopBufferSettings()
 });
 

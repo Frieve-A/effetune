@@ -1,22 +1,17 @@
-import { createHash } from 'node:crypto';
 import {
   copyFileSync,
-  createWriteStream,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { get as httpsGet } from 'node:https';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { retryAcquisition } from './retry-acquisition.mjs';
+import { ensureArchive, extractArchive, sha256 } from './locked-archive.mjs';
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(scriptDirectory, '..');
@@ -186,93 +181,6 @@ function runInVisualStudio(command, cwd, vsDevCmd) {
   } finally {
     rmSync(wrapper, { force: true });
   }
-}
-
-function sha256(filePath) {
-  const hash = createHash('sha256');
-  hash.update(readFileSync(filePath));
-  return hash.digest('hex');
-}
-
-function assertInside(parent, candidate) {
-  const child = relative(resolve(parent), resolve(candidate));
-  if (child === '' || child.startsWith('..') || child.includes(':')) {
-    throw new Error(`Refusing to modify a path outside ${parent}.`);
-  }
-}
-
-async function download(url, destination, redirects = 0) {
-  if (redirects > 5) {
-    throw new Error('Dependency download exceeded the redirect limit.');
-  }
-  const parsed = new URL(url);
-  if (parsed.protocol !== 'https:') {
-    throw new Error('Dependency downloads must use HTTPS.');
-  }
-
-  const response = await new Promise((resolveResponse, rejectResponse) => {
-    const request = httpsGet(parsed, {
-      headers: { 'User-Agent': 'effetune-openhome-build' }, signal: AbortSignal.timeout(300_000)
-    }, resolveResponse);
-    request.setTimeout(60_000, () => request.destroy(
-      Object.assign(new Error('Dependency download timed out.'), { code: 'ETIMEDOUT' })));
-    request.on('error', rejectResponse);
-  });
-  if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
-    response.destroy();
-    return download(new URL(response.headers.location, parsed), destination, redirects + 1);
-  }
-  if (response.statusCode !== 200) {
-    response.destroy();
-    throw Object.assign(new Error(`Dependency download returned HTTP ${response.statusCode}.`),
-      { status: response.statusCode });
-  }
-  await pipeline(response, createWriteStream(destination, { flags: 'wx' }));
-}
-
-async function ensureArchive(entry) {
-  const archivePath = join(cacheRoot, `${entry.name}-${entry.commit}.zip`);
-  if (!existsSync(archivePath)) {
-    const partialPath = `${archivePath}.partial-${process.pid}`;
-    console.log(`Downloading ${entry.name} ${entry.commit}...`);
-    await retryAcquisition(async () => {
-      try {
-        await download(entry.url, partialPath);
-        renameSync(partialPath, archivePath);
-      } finally {
-        rmSync(partialPath, { force: true });
-      }
-    });
-  }
-
-  const actualHash = sha256(archivePath);
-  if (actualHash !== entry.sha256.toLowerCase()) {
-    throw new Error(`${entry.name} archive SHA-256 does not match dependencies.lock.json.`);
-  }
-  return archivePath;
-}
-
-function extractArchive(entry, archivePath, root) {
-  const destination = join(root, `${entry.name}-${entry.commit}`);
-  if (existsSync(destination)) {
-    return destination;
-  }
-
-  const temporaryRoot = join(root, `.extract-${entry.name}-${process.pid}`);
-  assertInside(root, temporaryRoot);
-  rmSync(temporaryRoot, { recursive: true, force: true });
-  mkdirSync(temporaryRoot, { recursive: true });
-  try {
-    run('cmake', ['-E', 'tar', 'xf', archivePath], { cwd: temporaryRoot });
-    const extracted = join(temporaryRoot, `${entry.name}-${entry.commit}`);
-    if (!existsSync(extracted)) {
-      throw new Error(`${entry.name} archive has an unexpected top-level directory.`);
-    }
-    renameSync(extracted, destination);
-  } finally {
-    rmSync(temporaryRoot, { recursive: true, force: true });
-  }
-  return destination;
 }
 
 export function patchOhNetSizeFormats(ohNetRoot) {
@@ -528,16 +436,17 @@ async function prepareLockedSources(root) {
     throw new Error('The OpenHome dependency lock has an unsupported format.');
   }
 
-  mkdirSync(cacheRoot, { recursive: true });
-  mkdirSync(root, { recursive: true });
-
   const roots = new Map();
   for (const entry of lock.archives) {
     if (!entry.name || !entry.commit || !entry.url || !/^[0-9a-f]{64}$/i.test(entry.sha256)) {
       throw new Error('The OpenHome dependency lock contains an invalid archive entry.');
     }
-    const archivePath = await ensureArchive(entry);
-    roots.set(entry.name, extractArchive(entry, archivePath, root));
+    const directory = `${entry.name}-${entry.commit}`;
+    const archivePath = join(cacheRoot, `${directory}.zip`);
+    const destination = join(root, directory);
+    await ensureArchive(entry, archivePath, lockPath);
+    extractArchive(archivePath, destination);
+    roots.set(entry.name, destination);
   }
 
   const ohNetRoot = roots.get('ohNet');

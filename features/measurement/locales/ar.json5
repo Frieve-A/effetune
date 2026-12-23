@@ -707,6 +707,7 @@
   "error:measurementDevicesUnavailable": "تعذّر فتح أجهزة الصوت المحددة للقياس. تحقق من توصيلها وتوافرها، ثم حاول مرة أخرى.",
   "error:measurementRateUnavailable": "لا تدعم أجهزة الصوت المحددة معدل أخذ العينات هذا. اختر معدلًا آخر أو جهازًا آخر.",
   "error:measurementInputChannelUnavailable": "قناة الإدخال المحددة غير متاحة. اختر قناة يدعمها الميكروفون أو واجهة الصوت.",
+  "error:measurementOutputChannelsUnavailable": "بعض قنوات الإخراج المحددة لهذا الجهاز غير متاحة. اختر قنوات الإخراج من جديد في إعدادات الصوت في EffeTune، ثم حاول مرة أخرى.",
   "error:levelAdjustmentFailed": "تعذر تجهيز إدخال الصوت. تحقق من جهاز الإدخال وحاول مرة أخرى.",
   "error:audioUnsupported": "لا يمكن لهذا المتصفح إجراء قياسات صوتية. استخدم أحدث إصدار من Chrome أو Edge.",
   "error:audioInitFailed": "تعذر تجهيز أجهزة الصوت. تحقق من أذونات المتصفح ثم حاول مرة أخرى.",

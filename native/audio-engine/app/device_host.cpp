@@ -1,8 +1,13 @@
 #include "device_host.h"
+#if defined(ET_AUDIO_ENGINE_ASIO)
+#include "device/asio/asio_device.h"
+#endif
 #include "device/null/realtime_null.h"
 #include "host/clocked_fifo.h"
 #include "host/io_pipeline.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <numeric>
 #include <stdexcept>
@@ -23,6 +28,22 @@ DeviceBufferSettings deviceBufferSettings(const JsonValue &message) {
   read("alsaPeriods", settings.alsaPeriods, 2, 8);
   settings.wasapiExclusive = message.GetBool("wasapiExclusive").value_or(false);
   return settings;
+}
+
+std::optional<std::vector<unsigned>> channelList(const JsonValue &message, const char *key) {
+  std::vector<unsigned> channels;
+  const auto *list = message.Find(key);
+  if (!list)
+    return channels;
+  if (!list->IsArray())
+    return {};
+  for (const auto &item : list->AsArray()) {
+    if (!item.IsNumber() || item.AsNumber() < 0 || item.AsNumber() > UINT32_MAX ||
+        std::floor(item.AsNumber()) != item.AsNumber())
+      return {};
+    channels.push_back(static_cast<unsigned>(item.AsNumber()));
+  }
+  return channels;
 }
 
 DeviceHost::DeviceHost(std::string_view backend, bool muteOutput) : muteOutput_(muteOutput) {
@@ -50,6 +71,10 @@ DeviceHost::DeviceHost(std::string_view backend, bool muteOutput) : muteOutput_(
 #elif defined(ET_AUDIO_ENGINE_WASAPI)
   if (backend == "wasapi")
     device_ = makeWasapiDevice(callbacks);
+#if defined(ET_AUDIO_ENGINE_ASIO)
+  if (backend == "asio")
+    device_ = makeAsioDevice(callbacks);
+#endif
 #elif defined(ET_AUDIO_ENGINE_MINIAUDIO)
   if (backend == "miniaudio")
     device_ = makeMiniaudioDevice(callbacks);
@@ -73,7 +98,8 @@ DeviceError DeviceHost::openMeasurement(unsigned rate, const std::string &output
                                         unsigned channels, const std::string &inputId,
                                         std::vector<unsigned> indices, unsigned deviceRate,
                                         unsigned captureRate, bool synchronous,
-                                        DeviceBufferSettings buffer) {
+                                        DeviceBufferSettings buffer,
+                                        std::vector<unsigned> outputMap) {
   if (measuring() || session.isOpen())
     return DeviceError::Busy;
   if (rate < 8000 || rate > 384000 || !channels || channels > 16 || indices.empty() ||
@@ -85,8 +111,14 @@ DeviceError DeviceHost::openMeasurement(unsigned rate, const std::string &output
   DeviceError status = DeviceError::None;
   if (device_) {
     DeviceRequest outputRequest{{outputId, {}}, rate, buffer, true};
-    outputRequest.selection.channels.resize(channels);
-    std::iota(outputRequest.selection.channels.begin(), outputRequest.selection.channels.end(), 0u);
+    if (outputMap.empty()) {
+      outputRequest.selection.channels.resize(channels);
+      std::iota(outputRequest.selection.channels.begin(), outputRequest.selection.channels.end(),
+                0u);
+    } else {
+      outputRequest.selection.channels = std::move(outputMap);
+      outputRequest.selection.exact = true;
+    }
     status = device_->openOutput(outputRequest, output_);
     if (status == DeviceError::None) {
       const DeviceRequest inputRequest{{inputId, indices}, rate, buffer, true};
@@ -129,7 +161,8 @@ void DeviceHost::closeMeasurement() noexcept {
 
 DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
                              const std::string &input, DeviceBufferSettings buffer,
-                             const std::string &loopbackEndpointId) {
+                             const std::string &loopbackEndpointId, std::vector<unsigned> outputMap,
+                             std::vector<unsigned> inputMap) {
   if (measuring() || (session.isOpen() && !reopening_))
     return DeviceError::Busy;
   if (!reopening_) {
@@ -139,6 +172,8 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
     inputId_ = input;
     loopbackEndpointId_ = loopbackEndpointId;
     buffer_ = buffer;
+    outputMap_ = std::move(outputMap);
+    inputMap_ = std::move(inputMap);
   }
   inputError_ = DeviceError::None;
   if (!device_ && input == systemAudioId) {
@@ -158,17 +193,28 @@ DeviceError DeviceHost::open(SessionFormat &format, const std::string &output,
     if (selected == devices.outputs.end())
       return DeviceError::Unavailable;
     DeviceRequest request{{output, {}}, format.sampleRate, buffer};
-    request.selection.channels.resize(std::min(format.outputChannels, selected->channels));
-    std::iota(request.selection.channels.begin(), request.selection.channels.end(), 0u);
+    if (outputMap_.empty()) {
+      request.selection.channels.resize(std::min(format.outputChannels, selected->channels));
+      std::iota(request.selection.channels.begin(), request.selection.channels.end(), 0u);
+    } else {
+      request.selection.channels = outputMap_;
+      request.selection.exact = true;
+    }
     status = device_->openOutput(request, output_);
+    physicalOutputs_ = {output_.channels, device_->channelNames(DeviceDirection::Output)};
+    physicalInputs_ = {};
     if (status != DeviceError::None) {
       device_->close();
       return status;
     }
     if (!input.empty() && input != "none") {
-      const DeviceRequest captureRequest{
-          {input, {}}, format.sampleRate, buffer, false, loopbackEndpointId};
+      const DeviceRequest captureRequest{{input, inputMap_, !inputMap_.empty()},
+                                         format.sampleRate,
+                                         buffer,
+                                         false,
+                                         loopbackEndpointId};
       inputError_ = device_->replaceInput(&captureRequest, input_);
+      physicalInputs_ = {input_.channels, device_->channelNames(DeviceDirection::Input)};
     }
     format.outputChannels = output_.selectedChannels;
     format.inputChannels = inputError_ == DeviceError::None ? input_.selectedChannels : 0;
@@ -392,22 +438,28 @@ void DeviceHost::applyCommands() noexcept {
   }
 }
 
-DeviceError DeviceHost::replaceInput(const std::string &id, const std::string &loopbackEndpointId) {
+DeviceError DeviceHost::replaceInput(const std::string &id, const std::string &loopbackEndpointId,
+                                     std::vector<unsigned> inputMap) {
   if (!session.isOpen())
     return DeviceError::Unavailable;
   inputId_ = id;
   loopbackEndpointId_ = loopbackEndpointId;
+  inputMap_ = std::move(inputMap);
   rebuilt_ = false;
   captureReady_.store(false, std::memory_order_release);
   if (!device_) {
     inputError_ = id == systemAudioId ? DeviceError::Unavailable : DeviceError::None;
     return inputError_;
   }
-  const DeviceRequest request{
-      {id, {}}, session.format().sampleRate, buffer_, false, loopbackEndpointId};
+  const DeviceRequest request{{id, inputMap_, !inputMap_.empty()},
+                              session.format().sampleRate,
+                              buffer_,
+                              false,
+                              loopbackEndpointId};
   const bool releaseInput = id.empty() || id == "none";
   input_ = {};
   inputError_ = device_->replaceInput(releaseInput ? nullptr : &request, input_);
+  physicalInputs_ = {input_.channels, device_->channelNames(DeviceDirection::Input)};
   const unsigned channels = inputError_ == DeviceError::None ? input_.selectedChannels : 0;
   if (channels <= session.format().width()) {
     const auto rate = input_.sampleRate ? input_.sampleRate : session.format().sampleRate;
@@ -459,7 +511,7 @@ DeviceError DeviceHost::recover(bool inputOnly) {
   if (!session.isOpen())
     return DeviceError::Unavailable;
   if (inputOnly)
-    return replaceInput(inputId_, loopbackEndpointId_);
+    return replaceInput(inputId_, loopbackEndpointId_, inputMap_);
   const bool resume = running_ || resumeAfterStall_;
   resumeAfterStall_ = false;
   stop();
@@ -536,6 +588,11 @@ void DeviceHost::renderOutput(std::span<float> out, std::span<const float> in, u
     session.output().closeTopology();
   if (state != Owner::Control)
     applyCommands();
+  // Synchronous input reaches the session without the FIFO or its rate converter.
+  const bool synchronousInput = !in.empty();
+  // The device switches its input before the session applies the matching command.
+  if (in.size() != std::size_t(frames) * session.io()->captureChannels())
+    in = {};
   clockSequence_.fetch_add(1);
   timeNs_.store(clock.timeNs);
   position_.store(session.position());
@@ -543,13 +600,14 @@ void DeviceHost::renderOutput(std::span<float> out, std::span<const float> in, u
   feedDelay_.store(session.feed().queued() +
                    static_cast<std::uint64_t>(session.feed().delayInputFrames()));
   feedTarget_.store(static_cast<unsigned>(session.feed().target()));
-  captureTarget_.store(static_cast<unsigned>(session.capture().target()));
+  captureTarget_.store(synchronousInput ? 0u : static_cast<unsigned>(session.capture().target()));
   feedUnderruns_.store(session.feed().underruns());
   captureUnderruns_.store(session.capture().underruns());
   captureState_.store(static_cast<unsigned>(session.capture().state()));
   const bool capturing = session.io()->captureChannels();
-  captureRatio_.store(capturing ? session.capture().inputPerOutput() : 0.);
-  captureConverterDelay_.store(capturing ? session.capture().delayInputFrames() : 0.);
+  const bool fifoInput = capturing && !synchronousInput;
+  captureRatio_.store(fifoInput ? session.capture().inputPerOutput() : 0.);
+  captureConverterDelay_.store(fifoInput ? session.capture().delayInputFrames() : 0.);
   clockSequence_.fetch_add(1);
   if (clock.discontinuity)
     discontinuities_.fetch_add(1, std::memory_order_relaxed);

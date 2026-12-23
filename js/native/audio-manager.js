@@ -4,6 +4,7 @@ import { DSP_PARAM_PACKERS } from '../audio/dsp-params.generated.js';
 import { APP_AUDIO_INPUT_DEVICE_ID, NO_AUDIO_INPUT_DEVICE_ID, SYSTEM_AUDIO_INPUT_DEVICE_ID } from '../audio/audio-device-constants.js';
 import { saveAudioPreferences } from '../electron/audio-preference-store.js';
 import { desktopBufferSettings } from '../audio/native-buffer-settings.js';
+import { channelMapFor, outputChannelMapFor } from '../audio/device-channel-maps.js';
 import { EnginePort, unpackSpectrumOverlay } from './engine-endpoint.js';
 import { NativeInputAdapter } from './input-adapter.js';
 import { unpackCheckpoints } from './instrument-transport.js';
@@ -13,18 +14,23 @@ import { NativeFilePlayback } from './file-playback.js';
 import { AppAudioInput } from './app-audio-input.js';
 
 const FEED_BATCH_FRAMES = 512;
-const DEVICE_COMMANDS = new Set(['openSession','releaseRecovery','flushFeed','startStream','stopStream','replaceInput']);
-const DEVICE_ERRORS = {unavailable:'unavailable',unsupportedFormat:'format',permission:'permission',busy:'busy'};
+const DEVICE_COMMANDS = new Set(['openSession','releaseRecovery','flushFeed','startStream','stopStream','replaceInput','asioControlPanel']);
+const DEVICE_ERRORS = {unavailable:'unavailable',unsupportedFormat:'format',permission:'permission',busy:'busy',
+  channelsUnavailable:'channelsUnavailable'};
 const EXCLUSIVE_DEVICE_ERRORS = {busy:'exclusiveBusy',unsupportedFormat:'exclusiveFormat',exclusiveNotAllowed:'exclusiveNotAllowed'};
 
-function outputErrorKey(reason, exclusive, fallback) {
-  const key = exclusive && Object.hasOwn(EXCLUSIVE_DEVICE_ERRORS,reason) ? EXCLUSIVE_DEVICE_ERRORS[reason]
+function outputErrorKey(reason, driver, wasapiExclusive, fallback) {
+  const key = driver === 'asio' && (reason === 'unavailable' || reason === 'busy') ? 'asioUnavailable'
+    : driver === 'wasapi' && wasapiExclusive && Object.hasOwn(EXCLUSIVE_DEVICE_ERRORS,reason) ? EXCLUSIVE_DEVICE_ERRORS[reason]
     : Object.hasOwn(DEVICE_ERRORS,reason) ? DEVICE_ERRORS[reason] : fallback;
   return 'dialog.audioConfig.driver.' + key;
 }
 
 // A specific hardware input that fails to open falls back to the system default.
-const fallsBackToDefault = id => !!id && id !== 'default' &&
+// An ASIO input belongs to the output driver, so another device never replaces it.
+// Missing channels need a new choice from the user, not another device.
+const fallsBackToDefault = (id, reason) => reason !== 'permission' && reason !== 'channelsUnavailable' &&
+  !!id && id !== 'default' && !id.startsWith('asio:') &&
   id !== NO_AUDIO_INPUT_DEVICE_ID && id !== SYSTEM_AUDIO_INPUT_DEVICE_ID && id !== APP_AUDIO_INPUT_DEVICE_ID;
 
 export class NativeAudioManager extends AudioManager {
@@ -223,16 +229,20 @@ export class NativeAudioManager extends AudioManager {
     this._cancelPendingDspControlRequests();
     this.resetClock();
     this.dspCapabilities = window.dspCapabilities = null;
-    this.outputErrorKey = outputErrorKey(reason,this.preferences?.audioDriver === 'wasapi' && this.openSettings?.wasapiExclusive,'stopped');
+    this.outputErrorKey = outputErrorKey(reason,this.preferences?.audioDriver,this.openSettings?.wasapiExclusive,'stopped');
     window.uiManager?.setError?.(this.outputErrorKey,true);
   }
   _setAudioPreferencesMirror(preferences) {
     super._setAudioPreferencesMirror(preferences);
     this.preferences = preferences;
   }
+  // ASIO has no default output, and switching to an unrelated driver would hide the failure.
+  get fallsBackToDefaultOutput() {
+    return this.preferences?.audioDriver !== 'asio' && this.openSettings?.outputDeviceId !== 'default';
+  }
   async openDefaultOutput() {
     if (this.appAudio?.busy && !await this.appAudio.stop('outputChanged')) throw new Error('App Audio release failed');
-    const settings = {...this.openSettings,outputDeviceId:'default'};
+    const settings = {...this.openSettings,outputDeviceId:'default',outputChannelMap:undefined};
     if (settings.inputDeviceId === SYSTEM_AUDIO_INPUT_DEVICE_ID &&
         !(await this.ioManager.evaluateSystemAudioGuard(settings.outputDeviceId)).allowed) settings.inputDeviceId = '';
     let result;
@@ -286,7 +296,7 @@ export class NativeAudioManager extends AudioManager {
     try {
       await this.attachPorts(this.preferences.audioDriver,oldConnection);
       if (this.appAudio.connection === oldConnection) throw new Error('Replacement engine lacks App Audio');
-      const settings = {...this.openSettings,inputDeviceId:''};
+      const settings = {...this.openSettings,inputDeviceId:'',inputChannelMap:undefined};
       delete settings.loopbackEndpointId;
       this.openSettings = settings;
       const [opened, {detail:ready}] = await Promise.all([
@@ -332,6 +342,7 @@ export class NativeAudioManager extends AudioManager {
       // Input frames consumed per pipeline frame; the input FIFO adjusts it to follow the output clock.
       captureRatio:c?.captureRatio ?? null,
       openSettings:settings && {sampleRate:settings.sampleRate,outputChannels:settings.outputChannels,
+        outputChannelMap:settings.outputChannelMap,inputChannelMap:settings.inputChannelMap,
         resamplingQuality:settings.resamplingQuality,
         wasapiExclusive:!!settings.wasapiExclusive,...desktopBufferSettings(settings)},
       counters:this.diagnosticCounters ?? {}
@@ -368,7 +379,7 @@ export class NativeAudioManager extends AudioManager {
       this.diagnosticFrame = undefined;
       this.diagnosticActivity = ['closed','stopped'].includes(data.state) ? 'stopped' : 'unknown';
       if (data.state === 'failed') this.diagnosticFailure = {
-        reason:['unavailable','busy','unsupportedFormat','exclusiveNotAllowed','permission','internal'].includes(data.reason)
+        reason:['unavailable','busy','unsupportedFormat','exclusiveNotAllowed','permission','channelsUnavailable','internal'].includes(data.reason)
           ? data.reason : 'unknown',
         epochMs
       };
@@ -379,6 +390,9 @@ export class NativeAudioManager extends AudioManager {
       recordDiagnosticEvent(data.type, {state:data.state,reason:data.reason,stage:data.stage,
         direction:data.direction,reasons:data.reasons});
     }
+    // The channel dialog offers these, also after an open failed for a missing channel.
+    if (data.type === 'sessionState' && ['open','failed'].includes(data.state)) this.physicalOutputs = data.physicalOutputs;
+    if (data.type === 'inputState') this.physicalInputs = data.physicalInputs;
     this.observeClock(data);
     if (this.fileRecoveryNeeded && this.filePlayback?.current?.generation !== this.fileRecoveryNeeded) {
       this.fileRecoveryNeeded = null;
@@ -417,7 +431,7 @@ export class NativeAudioManager extends AudioManager {
       this.resetClock();
     } else if (data.type === 'sessionState' && data.state === 'failed' && this.expectRecovery) {
       this.expectRecovery = false;
-      if (data.reason === 'unavailable' && this.openSettings?.outputDeviceId !== 'default') {
+      if (data.reason === 'unavailable' && this.fallsBackToDefaultOutput) {
         // Dispatch this failed open before registering the fallback open's waiter.
         void Promise.resolve().then(() => this.openDefaultOutput()).then(result => {
           if (result.state !== 'open') this.failOutput(result.reason);
@@ -460,9 +474,10 @@ export class NativeAudioManager extends AudioManager {
         if (!this.ioManager.inputStream)
           this.ioManager.setInput(data.state,!data.requestId && !!this.tap,data.reopened);
         if (data.state === 'acquired') this.inputWarning = null;
-        const fallback = data.requestId && data.reason !== 'permission' && fallsBackToDefault(this.requestedInputId);
+        const fallback = data.requestId && fallsBackToDefault(this.requestedInputId,data.reason);
         if (data.state === 'failed' && !fallback && this.preferences.inputDeviceId !== SYSTEM_AUDIO_INPUT_DEVICE_ID) {
-          this.inputWarning = data.reason === 'permission' ? 'error.microphoneAccessDenied' : 'browser.deviceError';
+          this.inputWarning = data.reason === 'permission' ? 'error.microphoneAccessDenied'
+            : data.reason === 'channelsUnavailable' ? 'dialog.audioConfig.inputChannelsUnavailable' : 'browser.deviceError';
           window.uiManager?.showTransientMessage?.(this.inputWarning,true,{},3000);
         }
       }
@@ -506,34 +521,36 @@ export class NativeAudioManager extends AudioManager {
       const input = this.preferences.inputDeviceId || 'default';
       const hardwareInput = ![NO_AUDIO_INPUT_DEVICE_ID,SYSTEM_AUDIO_INPUT_DEVICE_ID,APP_AUDIO_INPUT_DEVICE_ID].includes(input);
       const permission = !hardwareInput || await this.requestMicrophoneAccess();
+      const outputDeviceId = this.preferences.outputDeviceId || (this.preferences.audioDriver === 'asio' ? '' : 'default');
       let capture = null;
       if (input === SYSTEM_AUDIO_INPUT_DEVICE_ID) {
-        try { capture = await this.ioManager.prepareSystemAudio(this.preferences.outputDeviceId || 'default'); }
+        try { capture = await this.ioManager.prepareSystemAudio(outputDeviceId); }
         catch (error) { console.warn('System Audio input preparation:',error); }
       }
       const settings = {type:'openSession',sampleRate:this.audioContext.sampleRate,
         ...(this.isElectronNative && {resamplingQuality:this.preferences.resamplingQuality ?? 'standard'}),
         ...(capture && {loopbackEndpointId:capture.groupId}),
-        outputChannels:this.preferences.outputChannels || 2,outputDeviceId:this.preferences.outputDeviceId || 'default',
+        outputChannels:this.preferences.outputChannels || 2,outputDeviceId,
         inputDeviceId:capture || (hardwareInput && permission) ? input : '',
+        outputChannelMap:outputChannelMapFor(this.preferences,outputDeviceId),
+        inputChannelMap:channelMapFor(this.preferences,'input',input),
         wasapiExclusive:!!this.preferences.wasapiExclusive,...desktopBufferSettings(this.preferences)};
       this.openSettings = settings;
       let opened = await this.request(settings,'sessionState');
-      if (opened.state !== 'open' && opened.reason === 'unavailable' &&
-          settings.outputDeviceId !== 'default') {
+      if (opened.state !== 'open' && opened.reason === 'unavailable' && this.fallsBackToDefaultOutput) {
         opened = await this.openDefaultOutput();
         if (capture) await this.ioManager.endSystemAudio();
         capture = null;
       }
       if (opened.state !== 'open') {
-        this.outputErrorKey = outputErrorKey(opened.reason,this.preferences.audioDriver === 'wasapi' && settings.wasapiExclusive,'startFailed');
+        this.outputErrorKey = outputErrorKey(opened.reason,this.preferences.audioDriver,settings.wasapiExclusive,'startFailed');
         throw new Error(`Audio device could not open: ${opened.reason}`);
       }
       this.send({type:'fadeOutput',gain:0,duration:0});
       this.ioManager.currentOutputDeviceId = this.openSettings.outputDeviceId;
       const inputState = opened.inputFailed ? 'failed' : opened.inputChannels ? 'acquired':'none';
       this.ioManager.setInput(inputState);
-      if (opened.inputFailed && permission && fallsBackToDefault(input)) {
+      if (opened.inputFailed && permission && fallsBackToDefault(input,opened.inputReason)) {
         await this.fallBackToDefaultInput(input,'openFailed')
           .catch(error => console.warn('Native default input fallback:',error));
       }
@@ -930,12 +947,13 @@ export class NativeAudioManager extends AudioManager {
     const inputDeviceId = allowed && id !== NO_AUDIO_INPUT_DEVICE_ID ? id : '';
     this.requestedInputId = inputDeviceId;
     const loopbackEndpointId = inputDeviceId === SYSTEM_AUDIO_INPUT_DEVICE_ID ? this.ioManager.nativeCapture?.groupId : undefined;
-    this.send({type:'replaceInput',inputDeviceId,loopbackEndpointId,requestId});
+    const inputChannelMap = channelMapFor(this.preferences,'input',inputDeviceId);
+    this.send({type:'replaceInput',inputDeviceId,loopbackEndpointId,inputChannelMap,requestId});
     const {detail} = await result;
     if (requestId !== this.inputRequest) throw this.ioManager._createStaleInputAcquisitionError();
-    this.openSettings = {...this.openSettings,inputDeviceId,loopbackEndpointId};
+    this.openSettings = {...this.openSettings,inputDeviceId,loopbackEndpointId,inputChannelMap};
     if (!allowed) throw new DOMException('Microphone access denied','NotAllowedError');
-    if (detail.state === 'failed' && detail.reason !== 'permission' && fallsBackToDefault(inputDeviceId))
+    if (detail.state === 'failed' && fallsBackToDefault(inputDeviceId,detail.reason))
       return this.fallBackToDefaultInput(inputDeviceId,detail.reason,timeoutMs);
     return detail;
   }

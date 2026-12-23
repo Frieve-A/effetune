@@ -42,14 +42,14 @@ export function diagnosticSummary({ win, environment, android, ios, iosSession, 
         [NO_AUDIO_INPUT_DEVICE_ID]: translate('dialog.audioConfig.inputDevice.none', 'None (music file player only)'),
         [SYSTEM_AUDIO_INPUT_DEVICE_ID]: translate('dialog.audioConfig.inputDevice.systemAudio', 'System Audio (sound from other apps)')
     }[preferences.inputDeviceId] ?? (inputLabel || defaultDevice);
-    const driver = native ? (ios ? 'Core Audio' : environment ? driverName(environment.platform, native.session?.backend) : unknown)
+    const driver = native ? (ios ? 'Core Audio' : environment ? driverName(environment.platform, native.session?.backend ?? preferences.audioDriver) : unknown)
         : android ? 'AAudio / OpenSL ES' : translate('dialog.audioConfig.driver.standard', 'Standard');
     const session = native?.session;
     const hasInput = session?.inputChannels > 0;
     const exclusive = native?.openSettings?.wasapiExclusive;
     section(t('audio', 'Audio devices'), [
         t('driver', 'Driver: {name}', { name: driver }),
-        native && environment?.platform === 'win32' && t('outputMode', 'Output mode: {mode}', {
+        driver === 'WASAPI' && t('outputMode', 'Output mode: {mode}', {
             mode: exclusive === true ? t('exclusiveMode', 'Exclusive')
                 : exclusive === false ? t('sharedMode', 'Shared') : unknown
         }),
@@ -88,8 +88,9 @@ export function diagnosticSummary({ win, environment, android, ios, iosSession, 
     if (browserRate > 0 && processing > 0) conversion('browserConversion', 'Browser audio sample rate conversion', browserRate, processing);
     if (session) {
         conversion('outputConversion', 'Output sample rate conversion', session.sampleRate, session.deviceRate);
-        if (hasInput && !ios) {
-            // Device input always passes the adaptive converter that follows the output device clock.
+        // The capture ratio is 0 when the input shares the output device clock and is not converted.
+        if (hasInput && !ios && native.captureRatio !== 0) {
+            // Other device input passes the adaptive converter that follows the output device clock.
             // The adjustment is the converter's current change from the nominal input-to-output ratio.
             const ppm = Math.round((native.captureRatio * session.sampleRate / session.captureRate - 1) * 1e7) / 10;
             const values = {

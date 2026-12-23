@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { extractFile } from '@electron/asar';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,6 +9,7 @@ import {
 } from './audio-engine-session.mjs';
 
 const notice = 'THIRD_PARTY_NOTICES.txt';
+const asioLogo = join('out', 'native', 'audio-engine', 'win32-x64', 'asio-compatible-logo.png');
 const scanTimeoutMs = 15_000;
 const expectedNotice = new URL(`../native/audio-engine/${notice}`, import.meta.url);
 
@@ -55,6 +57,17 @@ async function verifyNullSession(executable, allowUnsupportedCpu) {
   });
 }
 
+// An engine built without ASIO rejects the backend, while one with it succeeds even when no driver is installed.
+function verifyAsioBackend(executable, allowUnsupportedCpu) {
+  const result = spawnSync(executable, ['--list-devices', '--backend', 'asio'], {
+    encoding: 'utf8', timeout: scanTimeoutMs, windowsHide: true,
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.signal, null, result.stderr);
+  if (allowUnsupportedCpu && result.status === unsupportedCpuExitCode) return;
+  assert.equal(result.status, 0, `${executable} must include the ASIO backend: ${result.stderr}`);
+}
+
 // Starts the VST 3 host in scan mode on a module that does not exist, so no real plug-in is loaded.
 function verifyHostScan(host, directory) {
   const result = spawnSync(host, ['--scan', join(directory, 'missing.vst3')], {
@@ -76,7 +89,8 @@ function verifyHostScan(host, directory) {
   }
 }
 
-export async function verifyAudioEngineResources(resources, platform, architecture, verifySignature = false) {
+export async function verifyAudioEngineResources(resources, platform, architecture,
+  { verifySignature = false, requireAsio = false } = {}) {
   const directory = join(resources, 'audio-engine');
   assert.ok(lstatSync(directory).isDirectory(), `${directory} must be a resource directory`);
   const { baseline, v3 } = executableNames(platform, architecture);
@@ -114,6 +128,11 @@ export async function verifyAudioEngineResources(resources, platform, architectu
     for (const name of names) verifyLinuxRequirements(join(directory, name), architecture);
   }
   await verifyNullSession(join(directory, baseline), false);
+  if (requireAsio) {
+    assert.ok(extractFile(join(resources, 'app.asar'), asioLogo).length > 0, 'The ASIO logo must not be empty.');
+    verifyAsioBackend(join(directory, baseline), false);
+    if (v3) verifyAsioBackend(join(directory, v3), true);
+  }
   verifyHostScan(join(directory, host), directory);
   if (v3) {
     const optimized = join(directory, v3);
@@ -127,7 +146,7 @@ export async function verifyAudioEngineResources(resources, platform, architectu
   }
 }
 
-export async function verifyAudioEnginePackage(directory, verifySignature = false) {
+export async function verifyAudioEnginePackage(directory, options = {}) {
   const paths = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -145,11 +164,14 @@ export async function verifyAudioEnginePackage(directory, verifySignature = fals
   }
   assert.ok(paths.length > 0, `No unpacked desktop package found in ${directory}`);
   for (const [resources, platform, architecture] of paths) {
-    await verifyAudioEngineResources(resources, platform, architecture, verifySignature);
+    await verifyAudioEngineResources(resources, platform, architecture, options);
     console.log(`Native audio engine package passed (${platform}-${architecture}).`);
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  await verifyAudioEnginePackage(resolve(process.argv[2] ?? 'dist'), process.argv[3] === '--verify-signature');
+  await verifyAudioEnginePackage(resolve(process.argv[2] ?? 'dist'), {
+    verifySignature: process.argv.includes('--verify-signature'),
+    requireAsio: process.argv.includes('--require-asio'),
+  });
 }

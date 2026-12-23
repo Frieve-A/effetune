@@ -13,7 +13,7 @@ lang: ar
 ## المتطلبات
 
 - تطبيق سطح المكتب على Windows أو macOS أو Linux، بما في ذلك إصدار Microsoft Store. لا تتوفر مكونات VST 3 الإضافية في تطبيق الويب ولا في تطبيق Android.
-- برنامج تشغيل صوت أصلي. افتح **الإعدادات > إعدادات الصوت** واختر في **برنامج التشغيل** خيارًا غير **قياسي**، مثل **WASAPI** أو **Core Audio** أو **PulseAudio**. مع **قياسي** تبقى عُقد VST 3 في السلسلة لكنها لا تعالج الصوت.
+- برنامج تشغيل صوت أصلي. افتح **الإعدادات > إعدادات الصوت** واختر في **برنامج التشغيل** خيارًا غير **قياسي**، مثل **WASAPI** أو **ASIO®** أو **Core Audio** أو **PulseAudio**. مع **قياسي** تبقى عُقد VST 3 في السلسلة لكنها لا تعالج الصوت.
 - مكوّن إضافي مصمَّم لنظام التشغيل والمعالج لديك. مكونات VST 2 الإضافية غير مدعومة.
 
 المكوّن الإضافي VST 3 برنامج من إنتاج مطوّره. لا تثبّت إلا المكونات الإضافية الواردة من مصادر موثوقة.
@@ -99,4 +99,4 @@ lang: ar
 
 ## العلامة التجارية
 
-VST is a registered trademark of Steinberg Media Technologies GmbH.
+VST is a registered trademark of Steinberg Media Technologies GmbH. ASIO is a registered trademark of Steinberg Media Technologies GmbH.

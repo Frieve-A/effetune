@@ -397,3 +397,34 @@ test('unclosed XF readings and parenthetical phrases across events stay visible 
     assert.deepEqual(lines.map(line => line.text), ['(バイバイ alright!', '未[み完', '終(お', 'わり)', '漢(か']);
     assert.ok(lines.every(line => !line.ruby?.length));
 });
+
+test('explicit XF ruby keeps its word, event boundary and literal contents', () => {
+    const cases = [
+        [['世界', '中[じゅう]'], '世界中', [2, 3, 'じゅう']],
+        [['身', '体', '[からだ]'], '身体', [0, 2, 'からだ']],
+        [['前', '/世界中[せかいじゅう]'], '世界中', [0, 3, 'せかいじゅう']],
+        [['行く[いく]'], '行く', [0, 2, 'いく']],
+        [['夢(行く[いく])'], '夢(行く)', [2, 4, 'いく']],
+        [['Café[カフェ]'], 'Café', [0, 4, 'カフェ']],
+        [['一ヶ月[いっかげつ]'], '一ヶ月', [0, 3, 'いっかげつ']],
+        [['本気[マジ！]'], '本気', [0, 2, 'マジ！']],
+        [['学校[ｶﾞｯｺｳ]'], '学校', [0, 2, 'ｶﾞｯｺｳ']],
+        [['頁(ﾍﾟｰｼﾞ)'], '頁', [0, 1, 'ﾍﾟｰｼﾞ']]
+    ];
+    for (const [events, text, [start, end, reading]] of cases) {
+        const cues = events.map((value, seconds) => ({ text: value, seconds, part: '0', verse: '1', xf: true }));
+        const line = getMidiLyricsData({ duration: 9, lyrics: { source: 'xf', cues } }).lines.findLast(item => item.text);
+        assert.equal(line.text, text);
+        assert.deepEqual(line.ruby, [{ start, end, text: reading }], events.join('|'));
+    }
+});
+
+test('XF phrases in brackets keep their event times, ruby boundaries and escaped line breaks', () => {
+    const lines = events => getMidiLyricsData({ duration: 9, lyrics: { source: 'xf',
+        cues: events.map((text, seconds) => ({ text, seconds, part: '0', verse: '1', xf: true })) } }).lines.filter(line => line.text);
+    assert.deepEqual(lines(['君', '(Love', ' me', ' do!)', 'ね'])[0].words.map(word => [word.time, word.text]),
+        [[0, '君'], [1, '(Love'], [2, ' me'], [3, ' do!)'], [4, 'ね']]);
+    assert.deepEqual(lines(['君(世界', '中[じゅう]!)'])[0].ruby, [{ start: 4, end: 5, text: 'じゅう' }]);
+    assert.deepEqual(lines(['漢(か\\r次の行', 'です']).map(line => line.text), ['漢(か', '次の行です']);
+    assert.deepEqual(lines(['漢[か\\n次の行', 'です']).map(line => [line.text, line.paragraph]), [['漢[か', 0], ['次の行です', 1]]);
+});

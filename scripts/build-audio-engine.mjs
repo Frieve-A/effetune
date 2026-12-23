@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureArchive, extractArchive } from './locked-archive.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const platform = process.platform;
@@ -51,6 +52,40 @@ function visualStudioToolchain() {
   return { env, compiler: [clangCl, clangCl] };
 }
 
+// Returns the SDK root to build with, or an empty string to build without ASIO.
+async function asioSdkDirectory(requested) {
+  const localSdk = process.env.EFFETUNE_ASIO_SDK_DIR;
+  let sdk;
+  if (localSdk) {
+    sdk = resolve(localSdk);
+  } else if (requested) {
+    const lockPath = join(source, 'asio-sdk.lock.json');
+    const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+    sdk = join(root, 'out', 'native', 'asio-sdk', `ASIO-SDK-${lock.version}`);
+    await ensureArchive(lock, `${sdk}.zip`, lockPath);
+    extractArchive(`${sdk}.zip`, sdk, 'ASIOSDK');
+  } else {
+    return '';
+  }
+  if (!existsSync(join(sdk, 'common', 'iasiodrv.h'))) {
+    throw new Error(`The ASIO SDK header common/iasiodrv.h was not found in ${sdk}.`);
+  }
+  return sdk.replaceAll('\\', '/');
+}
+
+// Places the unmodified SDK logo where the app loads it, or removes the copy left by an earlier ASIO build.
+function updateAsioLogo(asioSdk) {
+  const destination = join(output, 'asio-compatible-logo.png');
+  if (!asioSdk) {
+    rmSync(destination, { force: true });
+    return;
+  }
+  const logo = join(asioSdk, 'Steinberg ASIO Logo Artwork', 'ASIO-compatible-logo-Steinberg-TM-BW.png');
+  if (!existsSync(logo)) throw new Error(`The ASIO logo was not found: ${logo}`);
+  mkdirSync(output, { recursive: true });
+  copyFileSync(logo, destination);
+}
+
 function windowsCompilerChanged(buildDirectory, compiler) {
   const cachePath = join(buildDirectory, 'CMakeCache.txt');
   if (!existsSync(cachePath)) return false;
@@ -60,7 +95,7 @@ function windowsCompilerChanged(buildDirectory, compiler) {
     .some(([, cached]) => resolve(cached).toLowerCase() !== compilerPath);
 }
 
-function build({ compiler, env, configuration, variant, test }) {
+function build({ compiler, env, configuration, variant, test, asioSdk }) {
   const buildName = `${basename(compiler[0], '.exe')}-${variant}-${configuration}${test ? '-tests' : ''}`;
   const buildDirectory = join(output, 'cmake', buildName);
   const runtimeDirectory = test ? join(output, 'tests', buildName) : output;
@@ -71,6 +106,8 @@ function build({ compiler, env, configuration, variant, test }) {
     `-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${runtimeDirectory}`,
     `-DET_AUDIO_ENGINE_X64_V3=${variant === 'v3' ? 'ON' : 'OFF'}`,
     `-DET_AUDIO_ENGINE_BUILD_TESTS=${test ? 'ON' : 'OFF'}`,
+    // Always passed so that a cached SDK path never outlives the request.
+    `-DET_ASIO_SDK_DIR=${asioSdk}`,
   ];
   if (platform === 'darwin') {
     definitions.push(`-DCMAKE_OSX_ARCHITECTURES=${architecture === 'x64' ? 'x86_64' : 'arm64'}`);
@@ -85,14 +122,16 @@ function build({ compiler, env, configuration, variant, test }) {
   }
 }
 
-function main(args) {
+async function main(args) {
   let test = false;
   let gcc = false;
+  let asio = false;
   let requestedArchitecture = architecture;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === '--native-tests') test = true;
     else if (argument === '--gcc') gcc = true;
+    else if (argument === '--asio') asio = true;
     else if (argument === '--arch') requestedArchitecture = args[++index];
     else if (argument.startsWith('--arch=')) requestedArchitecture = argument.slice('--arch='.length);
     else throw new Error(`Unknown audio engine build argument: ${argument}`);
@@ -107,23 +146,27 @@ function main(args) {
   if (gcc && (!test || platform !== 'linux')) {
     throw new Error('--gcc requires --native-tests on Linux.');
   }
+  if (asio && platform !== 'win32') throw new Error('--asio requires Windows.');
 
   let env = process.env;
   let compiler = gcc ? ['gcc', 'g++'] : ['clang', 'clang++'];
+  let asioSdk = '';
   if (platform === 'win32') {
+    asioSdk = await asioSdkDirectory(asio);
+    if (!test) updateAsioLogo(asioSdk);
     ({ env, compiler } = visualStudioToolchain());
   }
   const configurations = gcc ? ['Debug'] : ['Debug', 'Release'];
   const variants = architecture === 'x64' && !gcc ? ['baseline', 'v3'] : ['baseline'];
   for (const configuration of test ? configurations : ['Release']) {
     for (const variant of variants) {
-      build({ compiler, env, configuration, variant, test });
+      build({ compiler, env, configuration, variant, test, asioSdk });
     }
   }
 }
 
 try {
-  main(process.argv.slice(2));
+  await main(process.argv.slice(2));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

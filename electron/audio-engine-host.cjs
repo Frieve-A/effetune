@@ -59,7 +59,7 @@ function nativeDriverFor(platform) {
 }
 
 function validDriver(driver, platform) {
-  return driver === nativeDriverFor(platform);
+  return driver === nativeDriverFor(platform) || platform === 'win32' && driver === 'asio';
 }
 
 function spawnEngine(processFactory, executable, args, env) {
@@ -120,10 +120,10 @@ class AudioEngineHost {
     this.pluginHostRequestId = 0;
   }
 
-  // An opening editor window is owned by EffeTune's main window, so it stays above that window
-  // without being topmost. Only main names the owner: the handle (an HWND or an X11 window ID)
-  // replaces anything the renderer sent.
-  ownEditor(message) {
+  // An opening plugin editor or ASIO control panel is owned by EffeTune's main window, so it stays
+  // above that window without being topmost. Only main names the owner: the handle (an HWND or an
+  // X11 window ID) replaces anything the renderer sent.
+  ownWindow(message) {
     delete message.owner;
     const handle = message.open ? this.editorOwner?.() : null;
     if (handle?.length >= 8) message.owner = handle.readBigUInt64LE().toString();
@@ -235,7 +235,7 @@ class AudioEngineHost {
               this.diagnostic('Audio engine dropped a renderer frame that only the main process may send:', message.type);
               return;
             }
-            if (message.type === 'pluginHostEditor') this.ownEditor(message);
+            if (['pluginHostEditor','asioControlPanel'].includes(message.type)) this.ownWindow(message);
             session.appAudio?.outgoing(message);
             const actual = kind === kinds.feed && message.type === 'feedSilence' ? kinds.control : kind;
             this.write(session, actual, message, attachment);

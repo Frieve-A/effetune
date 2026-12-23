@@ -137,6 +137,8 @@ test('every desktop release builds and verifies its packaged native audio engine
     if (platform === 'windows') {
       const e2e = steps.findIndex(step => step.includes('npm run test:rolling-pcm:electron'));
       assert.ok(native < e2e && e2e < pack);
+      assert.match(steps[native], /build:audio-engine -- --asio$/m);
+      assert.match(steps[smoke], /-- --require-asio$/m);
       assert.match(steps[e2e], /EFFETUNE_AUDIO_ENGINE_REQUIRED: '1'/);
       assert.match(block, /audio-engine\/effetune-audio-engine\.exe/);
       assert.match(block, /audio-engine\/effetune-audio-engine-v3\.exe/);
@@ -519,7 +521,7 @@ test('desktop builds use the verified tag commit for every platform and source a
   const sources = jobBlock(workflows.desktopRelease, 'sources');
   assert.match(sources, /needs: \[preflight, linux, windows, macos\]/);
   assert.match(sources, /ref: \$\{\{ needs\.preflight\.outputs\.source_sha \}\}/);
-  assert.match(buildWindows, /run: npm run test:audio-engine\n\n      - name: Run rolling PCM Electron tests/);
+  assert.match(buildWindows, /run: npm run test:audio-engine -- --asio\n\n      - name: Run rolling PCM Electron tests/);
   assert.match(buildWindows, /node scripts\/pack-ecs\.mjs --prepackaged dist\/win-unpacked --output dist/);
   assert.match(buildMacos, /node scripts\/pack-ecs\.mjs --sign-vmp --output dist/);
   for (const build of [buildWindows, buildMacos]) {

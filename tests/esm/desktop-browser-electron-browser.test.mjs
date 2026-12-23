@@ -980,7 +980,7 @@ test('Browser HTML fullscreen fills its window and restores layout without repla
   // document.requestFullscreen() remains pending on these Electron versions.
   const knownMacReentryFailure = process.platform === 'darwin' && await application.evaluate(() => {
     const version = process.versions.electron;
-    return ['45.2.1', '45.5.0'].includes(version) || (version === '45.6.1' && process.arch === 'arm64');
+    return ['45.2.1', '45.5.0'].includes(version) || (['45.6.1', '45.8.2'].includes(version) && process.arch === 'arm64');
   });
   const requestsBeforeReentry = await browserEvaluate(application, 'window.fullscreenRequests');
   await clickElement('fullscreen-button');

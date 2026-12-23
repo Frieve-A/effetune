@@ -707,6 +707,7 @@
 "error:measurementDevicesUnavailable": "माप के लिए चुने गए ऑडियो डिवाइस नहीं खोले जा सके। जाँचें कि वे जुड़े हैं और उपलब्ध हैं, फिर कोशिश करें।",
 "error:measurementRateUnavailable": "चुने गए ऑडियो डिवाइस इस सैंपल दर पर काम नहीं कर सकते। दूसरी सैंपल दर या दूसरा डिवाइस चुनें।",
 "error:measurementInputChannelUnavailable": "चुना गया इनपुट चैनल उपलब्ध नहीं है। ऐसा चैनल चुनें जिसे आपका माइक्रोफ़ोन या ऑडियो इंटरफ़ेस सपोर्ट करता हो।",
+"error:measurementOutputChannelsUnavailable": "इस डिवाइस के लिए चुने गए कुछ आउटपुट चैनल उपलब्ध नहीं हैं। EffeTune के ऑडियो विन्यास में आउटपुट चैनल फिर से चुनें, फिर कोशिश करें।",
 "error:levelAdjustmentFailed": "ऑडियो input तैयार नहीं हो सका। input device जाँचें और फिर प्रयास करें।",
 "error:audioUnsupported": "यह browser audio measurement नहीं चला सकता। Chrome या Edge का नवीनतम version इस्तेमाल करें।",
 "error:audioInitFailed": "Audio devices तैयार नहीं हो सके। Browser permissions जाँचें और फिर प्रयास करें।",

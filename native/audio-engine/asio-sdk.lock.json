@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "name": "ASIO SDK",
+  "version": "2.3.5",
+  "url": "https://download.steinberg.net/sdk_downloads/ASIO-SDK_2.3.5_2026-12-10.zip",
+  "sha256": "ef5c3d2d6ce0ee83adfd90dad9fc1c77a7e0e82e46218312ff610919503d8da6",
+  "license": "Steinberg ASIO License (proprietary; do not redistribute)"
+}

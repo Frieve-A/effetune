@@ -300,6 +300,71 @@ test('native endpoints route the complete worklet command vocabulary and preserv
   assert.deepEqual(received.map(m => m.type),['dspReady','assetState','sfzPreparationContext','midiCheckpoints']);
 });
 
+test('an ASIO driver that cannot open is reported at startup and recovery without opening another device',async t => {
+  t.mock.method(console,'warn',() => {});
+  const {window,Tap,sent,errors,options} = nativeOutputHarness();
+  await withGlobals({window,AudioWorkletNode:Tap},async () => {
+    const preferences = {audioDriver:'asio',outputDeviceId:'asio:{A}',inputDeviceId:NO_AUDIO_INPUT_DEVICE_ID};
+    const newManager = () => {
+      const manager = new NativeAudioManager({});
+      manager.contextManager.initAudioContext = async () => {
+        manager.contextManager.audioContext = {sampleRate:48000,audioWorklet:{async addModule() {}},async resume() {}};
+      };
+      return manager;
+    };
+    const key = 'dialog.audioConfig.driver.asioUnavailable';
+    // ASIO cannot tell a disconnected device from one in use, so both get the same guidance.
+    for (const reason of ['unavailable','busy']) {
+      options.rejectOpen = reason;
+      assert.equal(await newManager().initAudio(preferences),'Audio Error: ' + key);
+      options.rejectOpen = null;
+      const recovery = newManager();
+      assert.equal(await recovery.initAudio(preferences),'');
+      recovery.receive({type:'deviceReset',direction:'output'});
+      recovery.receive({type:'sessionState',state:'failed',reason});
+      await flushMicrotasks();
+      assert.equal(errors.at(-1),key);
+    }
+  });
+  assert.deepEqual(sent.filter(message => message.type === 'openSession').map(message => message.outputDeviceId),
+    Array(4).fill('asio:{A}'));
+});
+
+test('saved channel assignments are sent for their own device and direction only',async t => {
+  t.mock.method(console,'warn',() => {});
+  const {window,Tap,sent,errors,options} = nativeOutputHarness();
+  await withGlobals({window,AudioWorkletNode:Tap},async () => {
+    const open = async (outputDeviceId,extra = {}) => {
+      const manager = new NativeAudioManager({});
+      manager.contextManager.initAudioContext = async () => {
+        manager.contextManager.audioContext = {sampleRate:48000,audioWorklet:{async addModule() {}},async resume() {}};
+      };
+      const error = await manager.initAudio({audioDriver:'asio',outputDeviceId,inputDeviceId:NO_AUDIO_INPUT_DEVICE_ID,
+        outputChannels:2,deviceChannelMaps:JSON.stringify({output:{'asio:{A}':[4,5,6]},input:{'asio:{B}':[1]}}),...extra});
+      return {error,map:sent.filter(message => message.type === 'openSession').at(-1).outputChannelMap};
+    };
+    assert.deepEqual(await open('asio:{A}'),{error:'',map:[4,5]});
+    assert.deepEqual(await open('asio:{A}',{outputChannels:8}),{error:'',map:[4,5,6]});
+    assert.deepEqual(await open('asio:{B}'),{error:'',map:undefined});
+    options.rejectOpen = 'channelsUnavailable';
+    const opened = sent.filter(message => message.type === 'openSession').length;
+    assert.equal((await open('asio:{A}')).error,'Audio Error: dialog.audioConfig.driver.channelsUnavailable');
+    assert.equal(sent.filter(message => message.type === 'openSession').length,opened + 1);
+  });
+  assert.ok(errors.every(error => !error.includes('asioUnavailable')));
+});
+
+test('System Audio with ASIO captures the Windows default output',async () => {
+  const outputs = [{id:'speakers',name:'Speakers',isDefault:true}];
+  const adapter = new NativeInputAdapter({preferences:{audioDriver:'asio'}});
+  const list = async driver => ({ok:true,inputs:[],outputs:driver === 'wasapi' ? outputs : []});
+  await withGlobals({window:{electronAPI:{audioEngine:{list}}}},async () => {
+    assert.deepEqual(await adapter.evaluateSystemAudioGuard('asio:{A}'),{allowed:true,reason:null,defaultGroupId:'speakers'});
+    outputs.pop();
+    assert.equal((await adapter.evaluateSystemAudioGuard('asio:{A}')).allowed,false);
+  });
+});
+
 test('startup opens System Audio with the saved output and builds the tap at the native mix width',async () => {
   const calls = [];
   let defaultEndpoint = 'source-A';
@@ -880,7 +945,7 @@ test('native fallback uses the default output while keeping the saved device and
     session:{width:4},tap:{channelCount:4},ioManager:{currentOutputDeviceId:startup.outputDeviceId},
     openSettings:{type:'openSession',outputDeviceId:startup.outputDeviceId},
     request:async settings => {
-      assert.deepEqual(settings,{type:'openSession',outputDeviceId:'default'});
+      assert.deepEqual(settings,{type:'openSession',outputDeviceId:'default',outputChannelMap:undefined});
       return {state:'open'};
     }
   });

@@ -466,7 +466,7 @@ test('a crashed VST 3 host restarts with its state until crashes repeat', async 
       engine.states.delete(1);
       await engine.send({ type: 'pluginHostSetParam', id: 1, pid: 1, value: 1, end: true });
       const expected = crash < 3 ? 'recovered' : 'crashed';
-      await engine.renderUntil(() => engine.state(1)?.state === expected, { render: block, limit: 2000 });
+      await engine.renderUntil(() => engine.state(1)?.state === expected, { render: block });
       await waitUntilGone(pid);
       // After the 20 ms fade the restored host processes at the saved gain again.
       for (let i = 0; i < 10; ++i) await block();

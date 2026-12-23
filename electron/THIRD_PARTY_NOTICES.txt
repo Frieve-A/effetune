@@ -3,6 +3,8 @@ Additional third-party notices for the EffeTune desktop app
 
 License files supplied by other dependencies are retained inside node_modules.
 
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
+
 lazy-val v1.0.5
 --------------
 Upstream author: Vladimir Krivosheev

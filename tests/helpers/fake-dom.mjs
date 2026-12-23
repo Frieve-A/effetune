@@ -61,6 +61,7 @@ export class FakeElement {
   set innerHTML(value) {
     this._innerHTML = value;
     if (this.tagName === 'SELECT') {
+      this.children = [];
       this.value = parseSelectedOptionValue(value);
     }
     this.ownerDocument.registerElementsFromHTML(value, this);
@@ -109,6 +110,19 @@ export class FakeElement {
       child.parentNode = null;
     }
     return child;
+  }
+
+  append(...children) {
+    children.forEach(child => this.appendChild(child));
+  }
+
+  replaceChildren(...children) {
+    this.children = [];
+    this.append(...children);
+  }
+
+  remove() {
+    this.parentNode?.removeChild(this);
   }
 
   addEventListener(type, listener) {
@@ -189,7 +203,7 @@ export function createFakeDocument(options = {}) {
       return (documentListeners.get(type) || []).length;
     },
     registerElementsFromHTML(html, parent) {
-      const elementPattern = /<(input|select|option|output|button|label|h2|div)\b([^>]*)>/gi;
+      const elementPattern = /<(input|select|option|output|button|label|h2|div|img|span)\b([^>]*)>/gi;
       let match;
       while ((match = elementPattern.exec(html)) !== null) {
         const tagName = match[1];

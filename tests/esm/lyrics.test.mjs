@@ -227,6 +227,12 @@ test('bounded lyrics truncate oversized payloads below the metadata worker JSON 
   assert.ok(new TextEncoder().encode(JSON.stringify({ lyrics: many })).byteLength < 512 * 1024);
 });
 
+test('LRC hiragana readings may span longer kanji compounds', () => {
+  assert.deepEqual(parseLrc('[00:01]一生懸命(いっしょうけんめい)').lines, [
+    { time: 1, text: '一生懸命', ruby: [{ start: 0, end: 4, text: 'いっしょうけんめい' }] }
+  ]);
+});
+
 test('LRC keeps long parenthetical phrases literal and still applies readings nested inside them', () => {
   assert.deepEqual(parseLrc('[00:01]世界地図(タケコプタ)\n[00:02]夢(四次元[よじげん]ポケット～)\n[00:03]瞳(め)\n[00:04]漢字（かんじ）').lines, [
     { time: 1, text: '世界地図(タケコプタ)' },

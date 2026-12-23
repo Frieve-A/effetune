@@ -7,11 +7,13 @@ import audioUtils from '../../features/measurement/audio-utils/index.js';
 import AudioProcessing, { SweepCancelledError } from '../../features/measurement/measurement-controller/audio-processing.js';
 import { MeasurementController } from '../../features/measurement/measurement-controller/index.js';
 import uiManager from '../../features/measurement/ui/ui-manager.js';
+import { inputAvailableWithOutput, inputFollowingOutput } from '../../js/electron/audio-drivers.js';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 
 test('only native desktop drivers use the native measurement devices and input channel indices', () => {
     assert.equal(getNativeMeasurementDriver({ startupDriver: () => 'standard' }), null);
     assert.equal(getNativeMeasurementDriver({ startupDriver: () => 'wasapi' }), 'wasapi');
+    assert.equal(getNativeMeasurementDriver({ startupDriver: () => 'asio' }), 'asio');
     assert.equal(getNativeMeasurementDriver({ startupDriver: () => 'miniaudio' }), 'miniaudio');
     assert.deepEqual(nativeMeasurementInputIndices('left', 2), [0]);
     assert.deepEqual(nativeMeasurementInputIndices('right', 2), [1]);
@@ -20,6 +22,49 @@ test('only native desktop drivers use the native measurement devices and input c
     assert.deepEqual(nativeMeasurementInputIndices('4', 5), [4]);
     assert.throws(() => nativeMeasurementInputIndices('right', 1));
     assert.throws(() => nativeMeasurementInputIndices('4', 4));
+});
+
+test('ASIO measurement starts with the playback driver and its own inputs', async () => {
+    const ids = ['asio:{A}', 'asio:{B}'];
+    const measurement = Object.assign(Object.create(NativeMeasurement.prototype), { driver: 'asio', bridge: {
+        list: async () => ({ ok: true, inputs: ['mic', ...ids].map(id => ({ id, name: id })), outputs: ids.map(id => ({ id, name: id })) })
+    } });
+    const electronAPI = { loadAudioPreferences: async () => ({ success: true, preferences: { outputDeviceId: ids[1] } }) };
+    await withGlobals({ window: { electronAPI } }, async () => {
+        const { inputs, outputs } = await measurement.listDevices();
+        const output = nativeMeasurementDevice(outputs);
+        assert.equal(output.id, ids[1]);
+        assert.deepEqual(inputs.filter(input => inputAvailableWithOutput(input.id, output.id)).map(input => input.id), ['mic', ids[1]]);
+        assert.equal(inputFollowingOutput(ids[0], output.id), ids[1]);
+    });
+});
+
+test('measurement plays through the output channels chosen for the device', async t => {
+    t.mock.method(console, 'error', () => {});
+    const requests = [];
+    let reply = { state: 'open' };
+    const native = new NativeMeasurement('asio', {});
+    native.client = { lifetime: new AbortController(), request: async command => { requests.push(command); return reply; } };
+    const preferences = { deviceChannelMaps: JSON.stringify({ output: { out: [4, 5, 6] } }) };
+    const electronAPI = { loadAudioPreferences: async () => ({ success: true, preferences }) };
+    const { signal } = new AbortController();
+    await withGlobals({ window: { electronAPI } }, async () => {
+        await native.open({ outputDeviceId: 'out', outputChannels: 2 }, signal);
+        await native.open({ outputDeviceId: 'other', outputChannels: 2 }, signal);
+        assert.deepEqual(requests.map(request => request.outputChannelMap), [[4, 5], undefined]);
+        // Playback through the default output uses its first channels, even if that device has a saved map.
+        native.defaultOutputDeviceId = 'out';
+        for (const outputDeviceId of ['default', 'out']) {
+            preferences.outputDeviceId = outputDeviceId;
+            await native.open({ outputDeviceId: 'out', outputChannels: 2 }, signal);
+        }
+        assert.deepEqual(requests.splice(2).map(request => request.outputChannelMap), [undefined, [4, 5]]);
+        // Too few assigned channels never plays a part of the measurement.
+        await assert.rejects(native.open({ outputDeviceId: 'out', outputChannels: 4 }, signal), { name: 'Error' });
+        assert.equal(requests.length, 2);
+        reply = { state: 'failed', reason: 'channelsUnavailable' };
+        await assert.rejects(native.open({ outputDeviceId: 'out', outputChannels: 2 }, signal));
+    });
 });
 
 test('measurement device lookup matches Android numeric IDs to select values', () => {

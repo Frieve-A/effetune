@@ -171,7 +171,11 @@ For live input, reduce the buffer to hear changes sooner. If playback crackles o
 
 On Windows, choose WASAPI and enable **Exclusive mode** under **Output Device** to send WASAPI output directly to the device, bypassing the Windows mixer and sample rate conversion. This option is off by default. EffeTune uses the processing sample rate if the device supports it. Otherwise, EffeTune converts to the nearest supported higher rate or, if all supported rates are lower, the highest supported rate. EffeTune holds the device exclusively even when playback is idle, so other apps and system sounds cannot play through it. Windows volume may have no effect. If the device won't open, close other apps using it and check **Allow applications to take exclusive control of this device** in the Windows sound settings for that device.
 
-EffeTune uses the channels that the operating system reports for the selected input device. To capture up to 16 channels together, choose an interface that your operating system lists as a single multichannel device. Enable **Audio input even when using Player** to mix the input with the music player. On Windows, **System Audio (sound from other apps)** requires an output device different from the Windows default.
+If a 64-bit ASIO® driver for your audio interface or DAC is installed on Windows, you can choose **ASIO** under **Driver** and select it under **Output Device**. For input, choose the same ASIO device, another Windows input such as a USB microphone, or **System Audio (sound from other apps)**. The buffer size follows the setting in the ASIO driver. To change it, apply your ASIO selection, reopen **Audio Configuration**, and choose **ASIO Control Panel**.
+
+EffeTune uses the channels that the operating system reports for the selected input device. To capture up to 16 channels together, choose an interface that your operating system lists as a single multichannel device. Enable **Audio input even when using Player** to mix the input with the music player. On Windows, **System Audio (sound from other apps)** requires an output device different from the Windows default, except with ASIO.
+
+To use channels other than the first ones, such as outputs 3 and 4 of an audio interface, choose **Choose Channels** under **Input Device** or **Output Channels**. This is available with every driver except **Standard**, after you select a specific device and apply it. EffeTune remembers the choice for each device. If a chosen channel is no longer available, that input or output stays silent until you choose the channels again.
 
 On macOS 15 or later, if **App Audio** appears under **Input Device** with **Core Audio** selected, you can listen to one app through EffeTune. Start playback in that app and select the same stereo output device in EffeTune. If you change the driver or output, choose **Apply** and reopen **Audio Configuration** first. Choose **App Audio**, select the **Target app**, and choose **Apply**. Allow system audio recording if macOS asks. Other apps keep playing normally.
 
@@ -180,6 +184,8 @@ EffeTune remembers the selected app after a reload or restart. It waits if the a
 If you change your mind while connecting, choose **Cancel connection**. To hear the original sound and clear the saved selection, choose **Stop capture** or switch to a different **Input Device**.
 
 If audio does not start, choose **Reset Audio** or return to **Standard**. On macOS, allow microphone access for EffeTune when prompted if you want to use a hardware input.
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 ### VST 3 and Audio Unit plug-ins
 

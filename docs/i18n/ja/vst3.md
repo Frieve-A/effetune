@@ -13,7 +13,7 @@ macOS で Audio Unit 形式のエフェクトやインストゥルメントを�
 ## 必要なもの
 
 - Windows、macOS、Linuxのデスクトップ版（Microsoft Store版を含む）。Web版とAndroid版ではVST 3 プラグインを使えません。
-- ネイティブのオーディオドライバー。**設定 > オーディオ設定**の**ドライバー**で、**WASAPI**、**Core Audio**、**PulseAudio**など**標準**以外を選んでください。**標準**のままだと、VST 3 のノードはパイプラインに残りますが音声を処理しません。
+- ネイティブのオーディオドライバー。**設定 > オーディオ設定**の**ドライバー**で、**WASAPI**、**ASIO®**、**Core Audio**、**PulseAudio**など**標準**以外を選んでください。**標準**のままだと、VST 3 のノードはパイプラインに残りますが音声を処理しません。
 - お使いのOSとプロセッサーに対応したプラグイン。VST 2 プラグインには対応していません。
 
 VST 3 プラグインは、それぞれの開発元が作ったプログラムです。信頼できる入手元のプラグインだけをインストールしてください。
@@ -99,4 +99,4 @@ Microsoft Store版でも、同じフォルダーのプラグインを見つけ�
 
 ## 商標
 
-VST is a registered trademark of Steinberg Media Technologies GmbH.
+VST is a registered trademark of Steinberg Media Technologies GmbH. ASIO is a registered trademark of Steinberg Media Technologies GmbH.

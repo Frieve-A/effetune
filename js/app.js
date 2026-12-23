@@ -390,7 +390,7 @@ class App {
         const PluginManagerClass = dependencies.PluginManagerClass || PluginManager;
         const AudioManagerClass = dependencies.AudioManagerClass ||
             (isAndroidHost() ? AndroidAudioManager : isIOSHost() && iosAudioDriver() === 'coreaudio' ? IOSAudioManager :
-                ['wasapi','miniaudio'].includes(window.electronAPI?.audioEngine?.startupDriver?.()) ? NativeAudioManager : AudioManager);
+                ['wasapi','asio','miniaudio'].includes(window.electronAPI?.audioEngine?.startupDriver?.()) ? NativeAudioManager : AudioManager);
         const UIManagerClass = dependencies.UIManagerClass || UIManager;
         // Freeze the launch-time query string before the pipeline starts reflecting itself into it
         captureInitialStartupSearch(window);

@@ -41,6 +41,7 @@ features:
   audio-unit: Host Audio Unit effects and instruments
   resampling-quality: Resampling quality
   exclusive: Exclusive WASAPI output
+  asio: Audio input and output through ASIO drivers
   acoustic: Measure speakers with a microphone
   room-tuning: Room Tuning
   vibration: Measure vibration with a phone
@@ -56,7 +57,7 @@ features:
 notes:
   multichannel: Set Output Channels to use up to 16 processing channels, even with a stereo device. The device receives only as many channels as it supports, starting with channel 1. In the web app and with the Standard driver on desktop or iOS, physical output generally follows the channels recognized by the browser. On Linux, Standard can use an alternative output path of up to eight channels when a wider PulseAudio output is confirmed. Browsers with audio-element-only device selection send a stereo signal to explicitly selected outputs. The extension is stereo. The DSP Library processes multichannel buffers supplied by the host application, which handles audio output.
   local-files: In the web app, folder access depends on the browser. You may need to select your folder again when you reopen the app. On iOS, choose the music folder in Files to give EffeTune access.
-  system-audio: Choose an EffeTune output device other than the Windows default output.
+  system-audio: Choose an EffeTune output device other than the Windows default output, or use the ASIO driver.
   app-audio: On macOS 15 or later, use Core Audio and select the same stereo output device as the source app.
   fir-room-eq: The extension can import a measurement. For the DSP Library, supply a prepared correction impulse response.
   visualizer: The extension shows the audio visualization without track information or cover art.
@@ -88,6 +89,8 @@ Choose the editions and audio engines you want to compare. The first tables cove
 
 On iPhone or iPad, select **Web / PWA** for the app you can use in Safari. **iOS (development)** shows the [native app you can build from source](../BUILD.md#ios-builds) for iOS or iPadOS 17 and later.
 
-On the web and with the desktop **Standard** audio driver, you can choose JavaScript or WebAssembly (WASM). Desktop native audio uses **WASAPI** on Windows, **Core Audio** on macOS and **PulseAudio or ALSA** on Linux. The browser extension uses WASM for stereo tab audio. Android uses native processing for live playback and WASM for offline processing.
+On the web and with the desktop **Standard** audio driver, you can choose JavaScript or WebAssembly (WASM). Desktop native audio uses **WASAPI or ASIO®** on Windows, **Core Audio** on macOS and **PulseAudio or ALSA** on Linux. The browser extension uses WASM for stereo tab audio. Android uses native processing for live playback and WASM for offline processing.
 
 The **DSP Library** is for developers adding effects to their own applications. Python uses the native engine and JavaScript uses WASM. The host application supplies the audio devices and user interface.
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.

@@ -13,7 +13,7 @@ On macOS, see [Audio Unit Plug-ins](au.md) for effects and instruments in Audio 
 ## Requirements
 
 - The desktop app on Windows, macOS, or Linux, including the Microsoft Store edition. VST 3 plug-ins are not available in the web app or the Android app.
-- A native audio driver. Open **Settings > Audio Configuration** and choose a **Driver** other than **Standard**, such as **WASAPI**, **Core Audio**, or **PulseAudio**. With **Standard**, VST 3 nodes stay in the pipeline but do not process audio.
+- A native audio driver. Open **Settings > Audio Configuration** and choose a **Driver** other than **Standard**, such as **WASAPI**, **ASIO®**, **Core Audio**, or **PulseAudio**. With **Standard**, VST 3 nodes stay in the pipeline but do not process audio.
 - A plug-in built for your operating system and processor. VST 2 plug-ins are not supported.
 
 A VST 3 plug-in is a program from its own developer. Install plug-ins only from sources you trust.
@@ -99,4 +99,4 @@ The Microsoft Store edition finds and runs plug-ins in the same folders. Windows
 
 ## Trademark
 
-VST is a registered trademark of Steinberg Media Technologies GmbH.
+VST is a registered trademark of Steinberg Media Technologies GmbH. ASIO is a registered trademark of Steinberg Media Technologies GmbH.

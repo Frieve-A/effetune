@@ -707,6 +707,7 @@
   "error:measurementDevicesUnavailable": "Não foi possível abrir os dispositivos de áudio selecionados para a medição. Verifique se estão conectados e disponíveis e tente novamente.",
   "error:measurementRateUnavailable": "Os dispositivos de áudio selecionados não aceitam esta frequência de amostragem. Escolha outra frequência ou outro dispositivo.",
   "error:measurementInputChannelUnavailable": "O canal de entrada selecionado não está disponível. Escolha um canal compatível com o microfone ou a interface de áudio.",
+  "error:measurementOutputChannelsUnavailable": "Alguns dos canais de saída escolhidos para este dispositivo não estão disponíveis. Escolha-os novamente em Configuração de Áudio do EffeTune e tente outra vez.",
   "error:levelAdjustmentFailed": "Não foi possível preparar a entrada de áudio. Verifique o dispositivo de entrada e tente novamente.",
   "error:audioUnsupported": "Este navegador não permite medições de áudio. Use a versão mais recente do Chrome ou Edge.",
   "error:audioInitFailed": "Não foi possível preparar os dispositivos de áudio. Verifique as permissões do navegador e tente novamente.",

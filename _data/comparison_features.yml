@@ -36,6 +36,8 @@ effects:
     'yes': [desktop-native]
   exclusive:
     'yes': [win-native]
+  asio:
+    'yes': [win-native]
 tools:
   acoustic:
     'yes': [web, desktop, android, ios]

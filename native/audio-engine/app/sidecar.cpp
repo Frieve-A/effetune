@@ -2,6 +2,9 @@
 #ifdef ET_AUDIO_ENGINE_EMBEDDED
 #include "EmbeddedEngine.h"
 #endif
+#if defined(ET_AUDIO_ENGINE_ASIO)
+#include "device/asio/asio_registry.h"
+#endif
 #include "device/null/null_device.h"
 #include "device_host.h"
 #include "effetune/abi.h"
@@ -618,6 +621,21 @@ bool handleAudioIo(DeviceHost &device, Session &session, Frame &frame, std::stri
   return true;
 }
 
+void addPhysicalChannels(Object &state, const char *key,
+                         const DeviceHost::PhysicalChannels &channels) {
+  state.emplace(key, Object{{"count", double(channels.count)},
+                            {"names", Array(channels.names.begin(), channels.names.end())}});
+}
+
+void sendOpenFailure(DeviceHost &device, DeviceError error) {
+  Object state{{"type", "sessionState"},
+               {"state", "failed"},
+               {"reason", std::string(deviceErrorName(error))}};
+  if (error == DeviceError::ChannelsUnavailable)
+    addPhysicalChannels(state, "physicalOutputs", device.physicalOutputs());
+  send(std::move(state));
+}
+
 void sendInputState(DeviceHost &device, unsigned requestId = 0, bool reopened = false) {
   const auto &input = device.inputFormat();
   const auto error = device.inputError();
@@ -631,6 +649,7 @@ void sendInputState(DeviceHost &device, unsigned requestId = 0, bool reopened = 
                {"state", error == DeviceError::None ? (channels ? "acquired" : "none") : "failed"}};
   if (error != DeviceError::None)
     state.emplace("reason", std::string(deviceErrorName(error)));
+  addPhysicalChannels(state, "physicalInputs", device.physicalInputs());
   send(std::move(state));
 }
 
@@ -645,22 +664,27 @@ void sendOpenState(DeviceHost &device, bool reportInput = false) {
   const auto &format = device.session.format();
   const auto inputFailed = device.inputError() != DeviceError::None;
   const auto inputChannels = inputFailed ? 0 : format.inputChannels;
-  send({{"type", "sessionState"},
-        {"state", "open"},
-        {"outputGeneration", double(device.outputGeneration())},
-        {"recoveryId", double(device.recoveryId())},
-        {"sampleRate", double(format.sampleRate)},
-        {"deviceRate", double(format.deviceRate)},
-        {"captureRate", double(inputChannels ? format.captureRate : 0)},
-        {"inputChannels", double(inputChannels)},
-        {"inputFailed", inputFailed},
-        {"outputChannels", double(format.outputChannels)},
-        {"periodFrames", double(format.periodFrames)},
-        {"backend", device.backend()},
-        {"outputBufferFrames", double(device.outputFormat().bufferFrames)},
-        {"width", double(format.width())},
-        {"outputLatencyFrames", double(device.outputFormat().latencyFrames)},
-        {"inputLatencyFrames", double(inputChannels ? device.inputFormat().latencyFrames : 0)}});
+  Object state{
+      {"type", "sessionState"},
+      {"state", "open"},
+      {"outputGeneration", double(device.outputGeneration())},
+      {"recoveryId", double(device.recoveryId())},
+      {"sampleRate", double(format.sampleRate)},
+      {"deviceRate", double(format.deviceRate)},
+      {"captureRate", double(inputChannels ? format.captureRate : 0)},
+      {"inputChannels", double(inputChannels)},
+      {"inputFailed", inputFailed},
+      {"outputChannels", double(format.outputChannels)},
+      {"periodFrames", double(format.periodFrames)},
+      {"backend", device.backend()},
+      {"outputBufferFrames", double(device.outputFormat().bufferFrames)},
+      {"width", double(format.width())},
+      {"outputLatencyFrames", double(device.outputFormat().latencyFrames)},
+      {"inputLatencyFrames", double(inputChannels ? device.inputFormat().latencyFrames : 0)}};
+  if (inputFailed)
+    state.emplace("inputReason", std::string(deviceErrorName(device.inputError())));
+  addPhysicalChannels(state, "physicalOutputs", device.physicalOutputs());
+  send(std::move(state));
   if (reportInput)
     sendInputState(device, 0, true);
   if (device.rebuilt()) {
@@ -683,9 +707,7 @@ void sendOpenState(DeviceHost &device, bool reportInput = false) {
 void sendInputChange(DeviceHost &device, bool wasOpen, DeviceError result, unsigned requestId = 0) {
   if (wasOpen && !device.session.isOpen()) {
     send({{"type", "deviceReset"}, {"direction", "output"}, {"reasons", 0.}});
-    send({{"type", "sessionState"},
-          {"state", "failed"},
-          {"reason", std::string(deviceErrorName(result))}});
+    sendOpenFailure(device, result);
   } else if (device.rebuilt() && device.session.isOpen()) {
     sendOpenState(device);
   }
@@ -760,11 +782,11 @@ void handleControl(DeviceHost &device, Frame &frame) {
         format, std::string(frame.message.GetString("outputDeviceId").value_or("default")),
         std::string(frame.message.GetString("inputDeviceId").value_or("")),
         deviceBufferSettings(frame.message),
-        std::string(frame.message.GetString("loopbackEndpointId").value_or("")));
+        std::string(frame.message.GetString("loopbackEndpointId").value_or("")),
+        channelList(frame.message, "outputChannelMap").value(),
+        channelList(frame.message, "inputChannelMap").value());
     if (error != DeviceError::None) {
-      send({{"type", "sessionState"},
-            {"state", "failed"},
-            {"reason", std::string(deviceErrorName(error))}});
+      sendOpenFailure(device, error);
       return;
     }
     sendOpenState(device, true);
@@ -793,9 +815,10 @@ void handleControl(DeviceHost &device, Frame &frame) {
       send({{"type", "commandRejected"}, {"command", "testDeviceReset"}});
   } else if (type == "replaceInput") {
     const bool wasOpen = device.session.isOpen();
-    const auto result = device.replaceInput(
-        std::string(frame.message.GetString("inputDeviceId").value_or("")),
-        std::string(frame.message.GetString("loopbackEndpointId").value_or("")));
+    const auto result =
+        device.replaceInput(std::string(frame.message.GetString("inputDeviceId").value_or("")),
+                            std::string(frame.message.GetString("loopbackEndpointId").value_or("")),
+                            channelList(frame.message, "inputChannelMap").value());
     sendInputChange(device, wasOpen, result, readNumber(frame.message, "requestId", 0));
   } else if (type == "startStream" || type == "stopStream") {
     if (type == "stopStream") {
@@ -823,6 +846,12 @@ void handleControl(DeviceHost &device, Frame &frame) {
     clearMidiRequests(0);
     clearMidiRequests(1);
     send({{"type", "sessionState"}, {"state", "closed"}});
+  } else if (type == "asioControlPanel") {
+    if (frame.message.GetBool("open").value_or(false)) {
+      const std::string owner(frame.message.GetString("owner").value_or(""));
+      device.openControlPanel(reinterpret_cast<void *>(
+          static_cast<std::uintptr_t>(std::strtoull(owner.c_str(), nullptr, 10))));
+    }
   } else if (type == "startParallel") {
     if (!device.startParallel(frame.message.GetString("selection") == "B"))
       throw std::runtime_error("cannot start parallel pipeline");
@@ -957,6 +986,22 @@ void handleControl(DeviceHost &device, Frame &frame) {
   device.finishCommands();
 }
 
+// The device backends this computer can use, whichever backend this process runs.
+Array availableBackends() {
+#if defined(ET_AUDIO_ENGINE_EMBEDDED)
+  return {"coreaudio"};
+#elif defined(ET_AUDIO_ENGINE_WASAPI)
+  Array backends{"wasapi"};
+#if defined(ET_AUDIO_ENGINE_ASIO)
+  if (asioDriversRegistered())
+    backends.emplace_back("asio");
+#endif
+  return backends;
+#else
+  return {"miniaudio"};
+#endif
+}
+
 int run(int argc, char **argv) {
   bool list = false;
   bool muteOutput = false;
@@ -990,6 +1035,7 @@ int run(int argc, char **argv) {
     };
     const auto result = device.list();
     std::cout << JsonValue(Object{{"backend", result.backend},
+                                  {"backends", availableBackends()},
                                   {"outputs", devices(result.outputs)},
                                   {"inputs", devices(result.inputs)}})
                      .Serialize()
@@ -1187,9 +1233,7 @@ int run(int argc, char **argv) {
           } else if (result == DeviceError::None) {
             sendOpenState(device, true);
           } else {
-            send({{"type", "sessionState"},
-                  {"state", "failed"},
-                  {"reason", std::string(deviceErrorName(result))}});
+            sendOpenFailure(device, result);
           }
           resetReasons = 0;
         }
@@ -1279,7 +1323,7 @@ int run(int argc, char **argv) {
            type != "dspTelemetryReturn" && type != "replaceInput" && type != "frequencyPreview" &&
            type != "testDeviceReset" && type != "testReadOutput" && type != "testSetInput" &&
            type != "releaseRecovery" && type != "setPluginAsset" && type != "clearPluginAsset" &&
-           type != "resetPluginState" && type != "setVisualSync" &&
+           type != "resetPluginState" && type != "setVisualSync" && type != "asioControlPanel" &&
            type != "setNetworkOutputLocalDelay" &&
            (!type || (!isOutputControl(*type) && !isPowerControl(*type) && !isMidiControl(*type) &&
                       !isPluginHostControl(*type))));

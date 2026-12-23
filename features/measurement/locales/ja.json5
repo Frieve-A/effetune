@@ -707,6 +707,7 @@
   "error:measurementDevicesUnavailable": "選択したオーディオデバイスを測定に使用できませんでした。接続と使用状況を確認して、もう一度お試しください。",
   "error:measurementRateUnavailable": "選んだオーディオ機器では、このサンプリング周波数を使用できません。別の周波数または機器を選んでください。",
   "error:measurementInputChannelUnavailable": "選択した入力チャンネルは使用できません。マイクやオーディオインターフェースで使用できるチャンネルを選択してください。",
+  "error:measurementOutputChannelsUnavailable": "このデバイスに設定した出力チャンネルの一部が使えません。EffeTune のオーディオ設定で出力チャンネルを選び直してから、もう一度お試しください。",
   "error:levelAdjustmentFailed": "音声入力の準備ができませんでした。入力デバイスを確認して、もう一度お試しください。",
   "error:audioUnsupported": "このブラウザーでは音声測定を実行できません。最新版のChromeまたはEdgeを使用してください。",
   "error:audioInitFailed": "オーディオデバイスを準備できませんでした。ブラウザーの権限を確認して、もう一度お試しください。",

@@ -169,7 +169,11 @@ Para escuchar antes la entrada en directo, reduce el búfer. Si oyes chasquidos 
 
 En Windows, selecciona WASAPI y activa **Modo exclusivo** debajo de **Dispositivo de salida** para enviar el audio directamente al dispositivo sin pasar por el mezclador ni por la conversión de frecuencia de muestreo de Windows. La opción está desactivada de forma predeterminada. EffeTune usa la frecuencia de muestreo de procesamiento si el dispositivo la admite. Si no, convierte el audio a la frecuencia compatible inmediatamente superior o, si todas son inferiores, a la más alta. EffeTune mantiene el control del dispositivo incluso cuando no hay reproducción, por lo que no se oirán por él otras aplicaciones ni los sonidos del sistema. Puede que el volumen de Windows no tenga efecto. Si el dispositivo no se puede abrir, cierra las demás aplicaciones que lo usen y comprueba la opción **Permitir que las aplicaciones tomen el control exclusivo de este dispositivo** en las opciones de sonido de Windows para ese dispositivo.
 
-EffeTune utiliza los canales que el sistema operativo detecta en el dispositivo de entrada seleccionado. Para capturar hasta 16 canales a la vez, elige una interfaz que el sistema muestre como un único dispositivo multicanal. Activa **Entrada de audio incluso cuando se usa el reproductor** para mezclar la entrada con el reproductor. En Windows, **System Audio (sonido de otras aplicaciones)** requiere un dispositivo de salida distinto al predeterminado de Windows.
+Si en Windows tienes instalado un controlador ASIO® de 64 bits para tu interfaz de audio o DAC, puedes elegir **ASIO** en **Controlador** y seleccionar el equipo en **Dispositivo de salida**. Como entrada, elige el mismo dispositivo ASIO, otra entrada de Windows, como un micrófono USB, o **System Audio (sonido de otras aplicaciones)**. El tamaño del búfer es el que esté configurado en el controlador ASIO. Para cambiarlo, aplica la selección de ASIO, vuelve a abrir **Configuración de audio** y pulsa **Panel de control de ASIO**.
+
+EffeTune utiliza los canales que el sistema operativo detecta en el dispositivo de entrada seleccionado. Para capturar hasta 16 canales a la vez, elige una interfaz que el sistema muestre como un único dispositivo multicanal. Activa **Entrada de audio incluso cuando se usa el reproductor** para mezclar la entrada con el reproductor. En Windows, **System Audio (sonido de otras aplicaciones)** requiere un dispositivo de salida distinto al predeterminado de Windows, salvo si usas ASIO.
+
+Para usar canales distintos de los primeros, como las salidas 3 y 4 de una interfaz de audio, pulsa **Elegir canales** debajo de **Dispositivo de entrada** o **Canales de salida**. Está disponible con todos los controladores excepto **Estándar**, después de seleccionar un dispositivo concreto y aplicarlo. EffeTune recuerda la elección para cada dispositivo. Si un canal elegido deja de estar disponible, esa entrada o salida queda en silencio hasta que vuelvas a elegir los canales.
 
 En macOS 15 o posterior, si al usar **Core Audio** aparece **Audio de una aplicación** en **Dispositivo de entrada**, puedes escuchar una sola aplicación a través de EffeTune. Inicia la reproducción en esa aplicación y elige la misma salida estéreo en EffeTune. Si cambias de controlador o de salida, pulsa primero **Aplicar** y vuelve a abrir **Configuración de audio**. Selecciona **Audio de una aplicación**, elige la **Aplicación de origen** y pulsa **Aplicar**. Si macOS te lo pide, permite la grabación del audio del sistema. Las demás aplicaciones siguen sonando como antes.
 
@@ -178,6 +182,8 @@ EffeTune recuerda la aplicación elegida aunque lo recargues o reinicies. Si la 
 Si cambias de idea mientras se establece la conexión, pulsa **Cancelar conexión**. Para volver a escuchar el sonido original y borrar la selección, pulsa **Detener captura** o cambia el **Dispositivo de entrada**.
 
 Si el audio no se inicia, elige **Reiniciar audio** o vuelve al controlador **Estándar**. En macOS, si quieres usar una entrada física, permite que EffeTune acceda al micrófono cuando se te solicite.
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 ### Plugins VST 3 y Audio Unit
 

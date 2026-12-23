@@ -331,6 +331,11 @@ test('the readable summary reports the native driver, sample rate conversion and
     native.session.captureRate = 96000;
     native.captureRatio = 1;
     assert.ok((await lines()).includes('Input sample rate conversion: Fine adjustment only, to follow the output device clock (current input rate adjustment: 0.0 ppm)'));
+    native.session.backend = 'asio';
+    native.captureRatio = 0;
+    const asio = await lines();
+    assert.ok(asio.includes('Driver: ASIO®'));
+    assert.ok(!asio.some(line => /^(Output mode|Input sample rate conversion):/.test(line)));
     native.session = native.latency = null;
     delete native.openSettings;
     const stopped = await lines();

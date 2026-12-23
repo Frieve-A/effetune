@@ -36,7 +36,7 @@ EffeTune 是一款面向音频爱好者的实时 DSP 应用程序，提供网页
 
 ## 1. 流媒体初始设置
 
-在 macOS 15 或更高版本上，如果 **Core Audio** 提供**应用音频**输入，就可以处理单个应用正在播放的声音，并通过同一个立体声输出设备收听。在 Windows 桌面版中，如果有两台输出设备，可以选择 **System Audio**。也可以使用 VB-CABLE 等虚拟音频设备。
+在 macOS 15 或更高版本上，如果 **Core Audio** 提供**应用音频**输入，就可以处理单个应用正在播放的声音，并通过同一个立体声输出设备收听。在 Windows 桌面版中，如果有两台输出设备，可以选择 **System Audio**；使用 **ASIO®** 时，一台设备即可。也可以使用 VB-CABLE 等虚拟音频设备。
 
 **Mac 上找不到目标应用，或听不到它的声音？** 先在目标应用中播放音频。如果是第一次选择该应用，请点**刷新应用列表**。检查目标应用与 EffeTune 是否使用同一个立体声输出设备，以及**网络输出**中的**本设备**是否已开启。如果 EffeTune 正在等待，目标应用的音频可以采集时就会自动重新连接。若之前拒绝了录制权限，请在 macOS 的**系统设置 > 隐私与安全性**中允许 EffeTune 录制系统音频，然后重新选择目标应用。
 
@@ -44,16 +44,16 @@ EffeTune 是一款面向音频爱好者的实时 DSP 应用程序，提供网页
 
 **System Audio** 会捕获其他应用通过 Windows 默认输出播放的声音，无需虚拟音频设备。
 
-EffeTune 的输出必须使用与 Windows 默认输出不同的设备。例如，Windows 默认输出保持为内置扬声器或 HDMI，EffeTune 的输出则选择 USB DAC。
+除非在**驱动程序**中选择了 **ASIO**，否则 EffeTune 的输出必须使用与 Windows 默认输出不同的设备。例如，Windows 默认输出保持为内置扬声器或 HDMI，EffeTune 的输出则选择 USB DAC。使用 ASIO 时，即使 USB DAC 是 Windows 默认输出，也可以使用 System Audio。
 
 1. 从 **设置** 菜单中打开 **音频设置**。
-2. **输出设备：** 选择你的 DAC 或扬声器，不要选择 Windows 默认输出。
+2. **输出设备：** 选择你的 DAC 或扬声器。除非使用 ASIO，否则不要选择 Windows 默认输出。
 3. **输入设备：** 选择 **System Audio（其他应用的声音）**。
 4. 在流媒体应用中播放音乐，切换 EffeTune 中的主 **ON/OFF**，确认声音发生变化。
 
 EffeTune 使用 System Audio 期间，Windows 默认输出会被静音，因此其他应用的声音只会经过 EffeTune 播放。选择其他输入或退出 EffeTune 后，静音会解除。
 
-如果 **输出设备** 是 Windows 默认输出或与其相同的设备，就无法选择 System Audio，**音频设置** 中会显示原因。使用过程中，如果 Windows 默认输出变成了与 EffeTune 输出相同的设备，或者捕获停止，EffeTune 会把输入切换为静音并显示提示。请选择 Windows 默认输出以外的输出设备，然后在 **音频设置** 中重新选择 System Audio。
+使用 ASIO 以外的驱动程序时，如果 **输出设备** 是 Windows 默认输出或与其相同的设备，就无法选择 System Audio，**音频设置** 中会显示原因。使用过程中，如果 Windows 默认输出变成了与 EffeTune 输出相同的设备，EffeTune 同样会把输入切换为静音并显示提示。这时请选择 Windows 默认输出以外的输出设备，然后在 **音频设置** 中重新选择 System Audio。如果捕获停止，EffeTune 也会把输入切换为静音并显示提示，请重新选择 System Audio。
 
 ### 1.2. 虚拟音频设备（VB-CABLE）
 
@@ -135,6 +135,7 @@ EffeTune 最多支持 16 个处理通道。连接多声道扬声器时，请将*
 
 ### 3.2. 无多通道驱动的接口（例如 MOTU M4）
 Out 1‑2 和 Out 3‑4 显示为独立设备，无法实现 4 通道输出。解决方法：
+- 在 Windows 桌面版中，如果厂商提供 ASIO 驱动程序，请在**音频设置**的**驱动程序**中选择 **ASIO**。驱动程序统一提供的输出（最多 16 个通道）可作为一个设备使用。
 - 使用 **Voicemeeter** 通过 ASIO 合并通道。
 - 使用 **ASIO Link Pro** 创建一个虚拟 4 通道设备（高级）。
 
@@ -217,5 +218,7 @@ EffeTune 目前最多支持 16 个输出通道。
 * VB-CABLE：<https://vb-audio.com/Cable/>
 * Voicemeeter：<https://vb-audio.com/Voicemeeter/>
 * ASIO Link Pro（非官方修复版）：搜索 "ASIO Link Pro 2.4.1"
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 [← 返回 README](README.md)

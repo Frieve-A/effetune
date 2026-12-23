@@ -41,6 +41,7 @@ features:
   audio-unit: Utiliser des effets et instruments Audio Unit
   resampling-quality: Qualité du rééchantillonnage
   exclusive: Sortie WASAPI en mode exclusif
+  asio: Entrée et sortie audio avec les pilotes ASIO
   acoustic: Mesurer la réponse des enceintes avec un microphone
   room-tuning: Réglage acoustique de la pièce
   vibration: Mesurer les vibrations avec un téléphone
@@ -70,7 +71,7 @@ effect_notes:
 notes:
   multichannel: Vous pouvez choisir jusqu’à 16 canaux de traitement dans Canaux de sortie, même avec un périphérique stéréo. Le périphérique reçoit autant de canaux qu’il accepte, dans l’ordre à partir du canal 1. En ligne et avec le pilote Standard sur ordinateur ou iOS, la sortie physique dépend généralement des canaux reconnus par le navigateur. Sous Linux, Standard peut emprunter une autre voie de sortie avec jusqu’à huit canaux lorsqu’un périphérique PulseAudio comportant plus de canaux est confirmé. Les navigateurs qui permettent de choisir la sortie uniquement via un élément audio envoient un signal stéréo au périphérique sélectionné. L’extension fonctionne en stéréo. La bibliothèque DSP traite les tampons audio multicanaux fournis par l’application hôte, qui gère la sortie audio.
   local-files: Dans l’application web, l’accès aux dossiers dépend du navigateur. Vous devrez parfois sélectionner à nouveau votre dossier à la prochaine ouverture. Sur iOS, sélectionnez le dossier de musique dans Fichiers pour autoriser EffeTune à y accéder.
-  system-audio: Dans EffeTune, choisissez une sortie différente du périphérique de sortie par défaut de Windows.
+  system-audio: Dans EffeTune, choisissez une sortie différente du périphérique de sortie par défaut de Windows ou utilisez le pilote ASIO.
   app-audio: Sous macOS 15 ou version ultérieure, utilisez Core Audio et sélectionnez la même sortie stéréo que l’application source.
   fir-room-eq: L’extension peut importer une mesure. Avec la bibliothèque DSP, fournissez une réponse impulsionnelle de correction préparée au préalable.
   visualizer: L’extension visualise le son sans afficher les informations du morceau ni la pochette.
@@ -88,6 +89,8 @@ Sélectionnez les éditions et les moteurs audio à comparer. Les premiers table
 
 Sur iPhone ou iPad, choisissez **Web / PWA** pour utiliser l’application dans Safari. La colonne **iOS (en développement)** présente [l’application native à compiler à partir du code source](../../../BUILD.md#ios-builds) pour les appareils sous iOS 17, iPadOS 17 ou une version ultérieure.
 
-Dans la version web et dans l’application de bureau avec le pilote **Standard**, vous pouvez choisir entre JavaScript et WebAssembly (WASM). Sur ordinateur, le traitement natif utilise **WASAPI** sous Windows, **Core Audio** sous macOS et **PulseAudio ou ALSA** sous Linux. L’extension de navigateur traite le son stéréo des onglets avec WASM. Sur Android, la lecture en temps réel utilise le moteur natif et le traitement hors ligne utilise WASM.
+Dans la version web et dans l’application de bureau avec le pilote **Standard**, vous pouvez choisir entre JavaScript et WebAssembly (WASM). Sur ordinateur, le traitement natif utilise **WASAPI ou ASIO®** sous Windows, **Core Audio** sous macOS et **PulseAudio ou ALSA** sous Linux. L’extension de navigateur traite le son stéréo des onglets avec WASM. Sur Android, la lecture en temps réel utilise le moteur natif et le traitement hors ligne utilise WASM.
 
 La **bibliothèque DSP** permet aux développeurs d’intégrer des effets à leurs applications. Python utilise le moteur natif et JavaScript utilise WASM. L’application hôte gère les entrées et sorties audio ainsi que l’interface utilisateur.
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.

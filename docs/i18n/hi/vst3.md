@@ -13,7 +13,7 @@ macOS पर इस फ़ॉर्मेट के इफ़ेक्ट और
 ## ज़रूरतें
 
 - Windows, macOS या Linux पर डेस्कटॉप ऐप, जिसमें Microsoft Store संस्करण भी शामिल है। वेब ऐप और Android ऐप में VST 3 प्लग-इन उपलब्ध नहीं हैं।
-- नेटिव ऑडियो ड्राइवर। **सेटिंग्स > ऑडियो विन्यास** खोलें और **ड्राइवर** में **मानक** के अलावा कोई विकल्प चुनें, जैसे **WASAPI**, **Core Audio** या **PulseAudio**। **मानक** पर VST 3 नोड चेन में बने रहते हैं, लेकिन ऑडियो प्रोसेस नहीं करते।
+- नेटिव ऑडियो ड्राइवर। **सेटिंग्स > ऑडियो विन्यास** खोलें और **ड्राइवर** में **मानक** के अलावा कोई विकल्प चुनें, जैसे **WASAPI**, **ASIO®**, **Core Audio** या **PulseAudio**। **मानक** पर VST 3 नोड चेन में बने रहते हैं, लेकिन ऑडियो प्रोसेस नहीं करते।
 - आपके ऑपरेटिंग सिस्टम और प्रोसेसर के लिए बना प्लग-इन। VST 2 प्लग-इन समर्थित नहीं हैं।
 
 VST 3 प्लग-इन उसके अपने डेवलपर का बनाया प्रोग्राम होता है। केवल भरोसेमंद स्रोतों से ही प्लग-इन इंस्टॉल करें।
@@ -99,4 +99,4 @@ Microsoft Store संस्करण भी उन्हीं फ़ोल्�
 
 ## ट्रेडमार्क
 
-VST is a registered trademark of Steinberg Media Technologies GmbH.
+VST is a registered trademark of Steinberg Media Technologies GmbH. ASIO is a registered trademark of Steinberg Media Technologies GmbH.

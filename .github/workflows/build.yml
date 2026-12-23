@@ -327,10 +327,10 @@ jobs:
           if (-not (Test-Path -LiteralPath $bash)) { throw 'Git for Windows Bash is required.' }
 
       - name: Build native audio engine
-        run: npm run build:audio-engine
+        run: npm run build:audio-engine -- --asio
 
       - name: Build and verify native audio test plug-ins
-        run: npm run test:audio-engine
+        run: npm run test:audio-engine -- --asio
 
       - name: Run rolling PCM Electron tests
         run: npm run test:rolling-pcm:electron
@@ -426,7 +426,7 @@ jobs:
         run: npm run smoke:airplay-package
 
       - name: Verify packaged native audio engine
-        run: npm run smoke:audio-engine-package
+        run: npm run smoke:audio-engine-package -- --require-asio
 
       - name: Run rolling PCM distribution smoke
         run: npm run smoke:rolling-pcm-distribution

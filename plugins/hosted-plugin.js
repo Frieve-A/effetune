@@ -87,8 +87,7 @@ class HostedPlugin extends PluginBase {
         if (HostedPlugin._startupDriver === undefined) {
             HostedPlugin._startupDriver = window.electronAPI.audioEngine?.startupDriver?.() ?? null;
         }
-        return HostedPlugin._startupDriver === 'wasapi' || HostedPlugin._startupDriver === 'miniaudio'
-            ? null : 'standard';
+        return ['wasapi', 'asio', 'miniaudio'].includes(HostedPlugin._startupDriver) ? null : 'standard';
     }
     constructor(name) {
         super(name, `${name} plug-in`);

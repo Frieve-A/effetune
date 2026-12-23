@@ -34,24 +34,15 @@ bool handleMeasurement(DeviceHost &host, Frame &frame) {
   const auto type = m.GetString("type").value_or("");
   auto &measurement = host.measurement;
   if (type == "openMeasurement") {
-    std::vector<unsigned> indices;
-    const auto *list = m.Find("inputChannelIndices");
-    if (list && list->IsArray() && list->AsArray().size() <= 2)
-      for (const auto &item : list->AsArray()) {
-        if (!item.IsNumber() || item.AsNumber() < 0 || item.AsNumber() > UINT32_MAX ||
-            std::floor(item.AsNumber()) != item.AsNumber()) {
-          indices.clear();
-          break;
-        }
-        indices.push_back(static_cast<unsigned>(item.AsNumber()));
-      }
     const auto rate = m.GetUInt32("sampleRate").value_or(48000);
     const auto error = host.openMeasurement(
         rate, std::string(m.GetString("outputDeviceId").value_or("default")),
         m.GetUInt32("outputChannels").value_or(2),
-        std::string(m.GetString("inputDeviceId").value_or("default")), std::move(indices),
+        std::string(m.GetString("inputDeviceId").value_or("default")),
+        channelList(m, "inputChannelIndices").value_or(std::vector<unsigned>{}),
         m.GetUInt32("deviceRate").value_or(rate), m.GetUInt32("captureRate").value_or(rate),
-        m.GetBool("synchronousInput").value_or(false), deviceBufferSettings(m));
+        m.GetBool("synchronousInput").value_or(false), deviceBufferSettings(m),
+        channelList(m, "outputChannelMap").value());
     if (error == DeviceError::Busy)
       reject(type, "busy");
     else if (error != DeviceError::None)

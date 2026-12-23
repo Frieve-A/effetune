@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { builtExecutableDirectory, executableNames, protocolVersion, withAudioEngine } from './audio-engine-session.mjs';
 
 const { platform, arch } = process;
-const backend = platform === 'win32' ? 'wasapi' : 'miniaudio';
+const { values: options } = parseArgs({ options: {
+  backend: { type: 'string', default: platform === 'win32' ? 'wasapi' : 'miniaudio' },
+  'list-only': { type: 'boolean', default: false },
+} });
+const { backend } = options;
 const { baseline, v3 } = executableNames(platform, arch);
 const directory = builtExecutableDirectory();
 const probe = spawnSync(join(directory, baseline), ['--list-devices', '--backend', backend], {
@@ -18,12 +23,45 @@ assert.ok(typeof listing.backend === 'string' && Array.isArray(listing.outputs) 
 
 const output = listing.outputs.find(device => device.isDefault) ?? listing.outputs[0];
 const input = listing.inputs.find(device => device.isDefault);
-if (process.argv[2] === '--list-only') {
+if (options['list-only']) {
   console.log(`${listing.backend || backend}: ${listing.outputs.length} playback and ${listing.inputs.length} capture devices.`);
 } else if (!output || (platform === 'linux' && listing.backend !== 'PulseAudio')) {
   console.log(`Skipped native audio device smoke. ${platform === 'linux' ? 'WSLg PulseAudio is unavailable.' : 'No playback device is available.'}`);
+} else if (backend === 'asio') {
+  for (const driver of listing.outputs) await smokeAsioDriver(join(directory, baseline), driver);
 } else {
   for (const name of [baseline, v3].filter(Boolean)) await smokeDevice(join(directory, name));
+}
+
+// ASIO has no default driver, and a registered driver may have no device connected,
+// so every driver is tried and one that cannot be opened is only reported.
+async function smokeAsioDriver(executable, driver) {
+  await withAudioEngine(executable, ['--backend', backend, '--mute-device-output'], async session => {
+    await session.receive('hello');
+    await session.send({ type: 'hello', version: protocolVersion });
+    await session.send({
+      type: 'openSession', outputDeviceId: driver.id, inputDeviceId: '', sampleRate: 48000, outputChannels: 2,
+    });
+    const { message: opened } = await session.receive('sessionState');
+    let last;
+    if (opened.state === 'open') {
+      const state = async (type, expected) => {
+        await session.send({ type });
+        const { message } = await session.receive('sessionState');
+        assert.equal(message.state, expected, JSON.stringify(message));
+      };
+      await session.receive('dspReady');
+      await state('startStream', 'running');
+      ({ message: last } = await session.receive('clock', message => message.pipelineFrame >= opened.sampleRate));
+      await state('stopStream', 'stopped');
+      await state('closeSession', 'closed');
+    }
+    const { code, signal, diagnostics } = await session.finish();
+    assert.equal(signal, null, diagnostics);
+    assert.equal(code, 0, diagnostics);
+    console.log(JSON.stringify({ backend, driver: driver.name, session: opened, counters: last }));
+    if (diagnostics) console.log(diagnostics);
+  });
 }
 
 async function smokeDevice(executable) {

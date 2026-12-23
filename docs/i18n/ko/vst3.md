@@ -13,7 +13,7 @@ macOS에서 이 형식의 이펙트와 악기를 사용하는 방법은 [Audio U
 ## 필요한 환경
 
 - Windows, macOS, Linux용 데스크톱 앱(Microsoft Store 버전 포함). 웹 앱과 Android 앱에서는 VST 3 플러그인을 사용할 수 없습니다.
-- 네이티브 오디오 드라이버. **설정 > 오디오 설정**의 **드라이버**에서 **WASAPI**, **Core Audio**, **PulseAudio** 등 **표준** 이외의 드라이버를 선택하세요. **표준**에서는 VST 3 노드가 체인에 남아 있지만 오디오를 처리하지 않습니다.
+- 네이티브 오디오 드라이버. **설정 > 오디오 설정**의 **드라이버**에서 **WASAPI**, **ASIO®**, **Core Audio**, **PulseAudio** 등 **표준** 이외의 드라이버를 선택하세요. **표준**에서는 VST 3 노드가 체인에 남아 있지만 오디오를 처리하지 않습니다.
 - 사용 중인 운영체제와 프로세서에 맞게 만들어진 플러그인. VST 2 플러그인은 지원하지 않습니다.
 
 VST 3 플러그인은 각 개발사가 만든 프로그램입니다. 신뢰할 수 있는 출처의 플러그인만 설치하세요.
@@ -99,4 +99,4 @@ Microsoft Store 버전도 같은 폴더의 플러그인을 찾아 실행합니�
 
 ## 상표
 
-VST is a registered trademark of Steinberg Media Technologies GmbH.
+VST is a registered trademark of Steinberg Media Technologies GmbH. ASIO is a registered trademark of Steinberg Media Technologies GmbH.

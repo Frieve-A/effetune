@@ -36,7 +36,7 @@ For audio from a Chrome or Edge tab, see the [Browser Extension guide](browser-e
 
 ## 1. Initial Setup for Streaming
 
-On macOS 15 or later, builds that show **App Audio** under **Core Audio** can process one playing app on the same stereo output. Windows desktop users with two output devices can choose **System Audio**. A virtual audio device such as VB-CABLE is another option.
+On macOS 15 or later, builds that show **App Audio** under **Core Audio** can process one playing app on the same stereo output. Windows desktop users can choose **System Audio** with two output devices, or with just one if they use **ASIO®**. A virtual audio device such as VB-CABLE is another option.
 
 **Why is my Mac app missing or silent?** Start playback in the target app. If you’re choosing the app for the first time, choose **Refresh apps**. Check that the app and EffeTune use the same stereo output and that **This device** is on in **Network Output**. EffeTune reconnects automatically when an app it was waiting for is ready. If access was denied, allow EffeTune to record system audio in **System Settings > Privacy & Security**, then select the app again.
 
@@ -44,16 +44,16 @@ On macOS 15 or later, builds that show **App Audio** under **Core Audio** can pr
 
 **System Audio** captures the sound that other apps play through the Windows default output, so no virtual audio device is needed.
 
-It requires EffeTune's output to be a different device from the Windows default output. For example, keep the Windows default output on your built-in speakers or HDMI, and use your USB DAC as EffeTune's output.
+Unless **ASIO** is selected under **Driver**, EffeTune's output must be a different device from the Windows default output. For example, keep the Windows default output on your built-in speakers or HDMI, and use your USB DAC as EffeTune's output. With ASIO, you can use System Audio even if your USB DAC is the Windows default output.
 
 1. Open **Audio Configuration** from the Settings menu.
-2. **Output Device:** Choose your DAC or speakers. Do not choose the Windows default output.
+2. **Output Device:** Choose your DAC or speakers. Unless you use ASIO, do not choose the Windows default output.
 3. **Input Device:** Choose **System Audio (sound from other apps)**.
 4. Play music in your streaming app, toggle the master **ON/OFF** in EffeTune, and confirm the sound changes.
 
 While EffeTune uses System Audio, the Windows default output is muted, so other apps are heard only through EffeTune. The mute is lifted when you choose another input or quit EffeTune.
 
-If **Output Device** is the Windows default output or the same device, System Audio cannot be selected and Audio Configuration explains why. If the Windows default output later changes to EffeTune's output device, or the capture stops, EffeTune switches the input to silence and shows a message. Choose an output device other than the Windows default output, then select System Audio again in Audio Configuration.
+With a driver other than ASIO, System Audio cannot be selected if **Output Device** is the Windows default output or the same device, and Audio Configuration explains why. EffeTune also switches the input to silence and shows a message if the Windows default output later changes to EffeTune's output device. In that case, choose an output device other than the Windows default output, then select System Audio again in Audio Configuration. If the capture stops, EffeTune likewise switches the input to silence and shows a message; select System Audio again.
 
 ### 1.2. Virtual audio device (VB-CABLE)
 
@@ -135,6 +135,7 @@ Set your PC's HDMI output to match the receiver's speaker layout and connect it 
 
 ### 3.2. Interfaces without multichannel drivers (e.g., MOTU M4)
 Out 1‑2 and Out 3‑4 appear as separate devices, preventing 4‑channel output. Workarounds:
+- In the Windows desktop app, if the manufacturer provides an ASIO driver, choose **ASIO** under **Driver** in **Audio Configuration**. Outputs that the driver offers together, up to 16 channels, work as one device.
 - Use **Voicemeeter** to merge channels via ASIO.
 - Use **ASIO Link Pro** to expose one virtual 4‑channel device (advanced).
 
@@ -217,5 +218,7 @@ Use **Copy Channel PEQ Settings** when you want to paste a static frequency-resp
 * VB-CABLE: <https://vb-audio.com/Cable/>
 * Voicemeeter: <https://vb-audio.com/Voicemeeter/>
 * ASIO Link Pro (unofficial fixed version): search for "ASIO Link Pro 2.4.1"
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 [← Back to README](../README.md)

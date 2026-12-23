@@ -113,6 +113,7 @@
       "manifest.json",
       "package.json",
       "LICENSE",
+      "out/native/audio-engine/win32-x64/asio-compatible-logo.png",
       "!plugins/dsp/effetune-dsp.debug.wasm",
       "!images/{icon.png,icon_128x128.png,icon_512x512.png,icon_512x512_maskable.png,bus_function.png,screenshot.png,screenshot-narrow.png,ogp.jpg,video_thumbnail.jpg}",
       "!js/vendor/sqlite/sqlite3.wasm",
