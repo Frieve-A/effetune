@@ -1,4 +1,4 @@
-self.EFFECTUNE_CACHE_VERSION = "effetune-v2.23.0-30cf5b116a66858e";
+self.EFFECTUNE_CACHE_VERSION = "effetune-v2.23.0-0ecc8a64b43bb38d";
 self.EFFECTUNE_PRECACHE_URLS = [
   "./LICENSE",
   "./css/asset-library.css",
@@ -1108,7 +1108,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/library/loudness/worker-entry.js": "sha256-8lWgpbM2EDFn6aEcqXS9M1H9V/jGvbzAGyD7VX7AmMo=",
   "./js/library/metadata/cue-cover.js": "sha256-9VjH3HJe6m80J7+gaOdyTFJPo4Fe8lMP5GIEl/YddCU=",
   "./js/library/metadata/cue-sheet.js": "sha256-qTQTwqr7R4VxDOdyW6ALpBhTHOwRt0XlQxjK3waH+50=",
-  "./js/library/metadata/lyrics.js": "sha256-M4pkbu0L67Mo63VfzsemjlmYf0Cy1muJm8xO0FOKGU8=",
+  "./js/library/metadata/lyrics.js": "sha256-Aa+9Rge2BUVg4aGCDn9PRUG+4IxXLMPoLncwBsPwW+g=",
   "./js/library/metadata/metadata-mapper.js": "sha256-uipGmUPamRi4691avNw2kYbR1MAaCkeRkk7uBpSxvo4=",
   "./js/library/metadata/midi-metadata.js": "sha256-lHpKbK3sVnU+6ny+xjo1xRBHVZIAyiRpPmeUdP/ZR7Q=",
   "./js/library/metadata/riff-info.js": "sha256-VPGpsc3DUCx7VpbgZIp7QRTVs7hQ+nZn/SRnM1mbECc=",
@@ -1172,7 +1172,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/midi/event-list.js": "sha256-3NtCo/HiQM4AV6cUPOcg5fczB5nA+9N0zK346enxINs=",
   "./js/midi/live-input.js": "sha256-ZzmIc68jc/RTUSJYTtGogBfRFCilPEG+YmyWDjG6GAw=",
   "./js/midi/local-input-sources.js": "sha256-zJrbx2A3uz99vjXTRfUaDMWhzu3xeoVB9g5tMlpCU30=",
-  "./js/midi/lyrics-timeline.js": "sha256-vKlFX6OrVmb0l3bPf5WIs0RtlBQKf+zqoruQrHkbexk=",
+  "./js/midi/lyrics-timeline.js": "sha256-gL5Xfyoa9OdTT+I+FUkhr+O6H+a/wHls1dUvqYuW4gk=",
   "./js/midi/mcu-protocol.js": "sha256-KDjqpWkARyDbvcZR5juk112Ri/Y5ABuHpaKTDutbBQM=",
   "./js/midi/midi-controller-manager.js": "sha256-MWB3JO1j46Ppbv9wItwfF+AbUs8zgloB6IFlDQWOlwc=",
   "./js/midi/midi-file-output.js": "sha256-AeAmE+e3Ie2IjDJuzPVCa6WIDJeN7pvRGpgifYKj/z4=",

@@ -54,7 +54,12 @@ function parseLrcRuby(text) {
       const end = text.indexOf(close, index + 1);
       const reading = end > index + 1 ? text.slice(index + 1, end) : '';
       const match = LRC_RUBY_BASE.exec(base.slice(ruby.at(-1)?.end ?? 0));
-      if (match && LRC_HAN.test(match[1]) && isLrcReading(reading, character === '《')) {
+      // "(...)" follows XF's 1-or-2 character reading base, so a long
+      // parenthetical phrase after a word remains lyric text. "[...]" and
+      // "《...》" explicitly mark readings and may span a longer compound.
+      const baseLength = match ? [...match[1]].length : 0;
+      if (match && LRC_HAN.test(match[1]) && (character !== '(' || baseLength <= 2) &&
+          isLrcReading(reading, character === '《')) {
         ruby.push({ start: base.length - match[1].length, end: base.length, text: reading });
         index = end + 1;
         continue;
