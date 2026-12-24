@@ -1,6 +1,6 @@
 {
   "abiVersion": 1,
-  "sourceDigest": "sha256:877ef82c1c496c3b116e7e9858ae10bcd697808d5533487de244b2a00a8da682",
+  "sourceDigest": "sha256:f7ff71217bfdaee25710db15971b9f2eac61b931d185b190e79dd8bc9e3ca899",
   "emsdkVersion": "6.0.13",
   "g726PerformanceInput": {
     "contract": "g726-production-performance-input-sha256-v2",
@@ -1247,7 +1247,7 @@
     }
   ],
   "sizes": {
-    "baseline": 5667496,
-    "simd": 5950033
+    "baseline": 5667507,
+    "simd": 5950044
   }
 }

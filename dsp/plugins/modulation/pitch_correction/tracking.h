@@ -325,7 +325,10 @@ class Tracker {
       const auto distance = target - 69 - 12 * std::log2(v.f[j] / settings.reference);
       filtered = distance + (filtered - previous) * alpha - (distance - previous) * slope;
       previous = distance;
-      t.correction[j] = v.f[j] * (std::exp2(settings.amount * filtered / 12) - 1);
+      // A one-ulp difference in the pitch ratio accumulates as phase drift.
+      // Round only after converting the ratio to a frequency shift.
+      const double octaves = settings.amount * filtered / 12.0;
+      t.correction[j] = static_cast<float>(v.f[j] * (std::exp2(octaves) - 1));
       if (j == kHalf) {
         t.filtered = filtered;
         t.previous = previous;

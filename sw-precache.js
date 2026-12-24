@@ -1,4 +1,4 @@
-self.EFFECTUNE_CACHE_VERSION = "effetune-v2.24.0-82dba8736009b076";
+self.EFFECTUNE_CACHE_VERSION = "effetune-v2.24.0-2a1e78a66443f0f0";
 self.EFFECTUNE_PRECACHE_URLS = [
   "./LICENSE",
   "./css/asset-library.css",
@@ -1565,9 +1565,9 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./plugins/delay/delay.js": "sha256-UPk1EK3eLjd3xHjfZCJGRtVzisZHj+xOLZ4EOwO1JT0=",
   "./plugins/delay/time_alignment.js": "sha256-rK+j4Kh33SD5hNZOhZIKyw6V0xp5y0EKyK7hcfXpKiE=",
   "./plugins/dsp/NOTICE.txt": "sha256-OmBuU9te3J7wcn/C4afkZScKBKY1Ho3+TVTE95LT+Jc=",
-  "./plugins/dsp/effetune-dsp.meta.json": "sha256-0238JKEQrvV185uLpvAfVfEEqNwN7ojEL2bGoI5XqOs=",
-  "./plugins/dsp/effetune-dsp.simd.wasm": "sha256-xm86aH+QAywchbHrwVyQYTU6IufoMmCH9fI4qzksBHI=",
-  "./plugins/dsp/effetune-dsp.wasm": "sha256-h7WQXy6uI3RqMS9GwKxx188kTv/ARkGpj7IG4eAv96A=",
+  "./plugins/dsp/effetune-dsp.meta.json": "sha256-ZGSVIlc4dAWMG63Jq7sjI9MNkmmihWt5z2hn9FeDQOY=",
+  "./plugins/dsp/effetune-dsp.simd.wasm": "sha256-bG2Q0ZHsJTr8R2feeaA2YucTcx4AkR+Iy2L8h3J9t+U=",
+  "./plugins/dsp/effetune-dsp.wasm": "sha256-KOd9bhWW9txtlYzl8SuEsOdcOL4jMq4Ab+h0dnJuOEg=",
   "./plugins/dynamics/attack_tonal_balance.js": "sha256-WcU6H57lF5AVkHNfI7F4S7O7LVmKwIsSe0SLFPJ0t9o=",
   "./plugins/dynamics/auto_leveler.css": "sha256-nRKAUSEGOsEhpVR9t4QjUVwORaKARg6V714wMJcwlVY=",
   "./plugins/dynamics/auto_leveler.js": "sha256-7Nu1SGJJOgkdjRYkSrLc/OERwUDt7jpQFi/a649344Q=",

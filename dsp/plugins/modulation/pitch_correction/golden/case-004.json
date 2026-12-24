@@ -26,7 +26,7 @@
     "policy": "per-sample"
   },
   "referenceEngine": "production-native-promoted-v1",
-  "referenceHash": "sha256:daf7e88649ff51a77d0ebd9f8cccc23ab3bcf2ff546aa25e64e525d6904fe007",
+  "referenceHash": "sha256:2efd2f6ce7aa99124b1acdc01e47d891fab174da2ee9bb14a56ae8ae48467987",
   "generationCommand": "node tools/dsp-parity/generate.mjs --type PitchCorrectionPlugin --promote-production-native",
   "outputFloats": 176401,
   "byteLength": 705604,
