@@ -1382,11 +1382,20 @@ export class OfflineProcessor {
         try {
             const packed = entry.packer.pack(parameters);
             const values = packed instanceof Float32Array ? packed : Float32Array.from(packed || []);
-            const status = session.binding.instanceSetParams(
-                entry.instanceId,
-                values,
-                entry.packer.hash >>> 0
-            );
+            let status;
+            try {
+                status = session.binding.instanceSetParams(
+                    entry.instanceId,
+                    values,
+                    entry.packer.hash >>> 0
+                );
+            } finally {
+                // Resizable parameters may grow WASM memory and detach the adopted arena.
+                const currentMemory = session.binding.memory?.buffer;
+                if (currentMemory && session.arena.combined.buffer !== currentMemory) {
+                    session.arena = session.binding.getArenaViews();
+                }
+            }
             if (status !== 0) throw new Error(`parameter update failed with status ${status}`);
             if (typeof entry.packer.packBytes === 'function') {
                 const packedBytes = entry.packer.packBytes(parameters);

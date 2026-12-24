@@ -6,10 +6,25 @@
 namespace effetune::plugins::modulation::pitch_correction {
 
 class PitchCorrectionKernel final : public PluginKernel {
-  EFFETUNE_PARAMS(generated::PitchCorrectionPluginParams)
-
 public:
-  PitchCorrectionKernel() { params_ = {100, 250, 0, 0, 440}; }
+  using Params = generated::PitchCorrectionPluginParams;
+  std::uint32_t parameterHash() const noexcept override { return Params::kHash; }
+  std::uint32_t parameterFloatCount() const noexcept override { return Params::kFloatCount; }
+  et_status stageParameters(const float *packed, std::uint32_t count,
+                            std::uint32_t hash) noexcept override {
+    if (hash != Params::kHash)
+      return ET_ERR_HASH;
+    if (!packed || count != Params::kFloatCount)
+      return ET_ERR_ARGS;
+    Params next;
+    std::memcpy(&next, packed, sizeof(next));
+    if (transport_ && !configure(next))
+      return ET_ERR_OOM;
+    pending_ = next;
+    return ET_OK;
+  }
+  void applyPendingParameters() noexcept override { params_ = pending_; }
+
   void setInstanceSalt(std::uint32_t salt) noexcept override { salt_ = salt; }
   void prepare(const PrepareInfo &info) override {
     transport_.reset();
@@ -25,7 +40,8 @@ public:
     rate_ = info.sampleRate;
     tracker_ = std::make_unique<Tracker>(coreRate);
     transport_ = std::make_unique<Transport>(coreRate, stages, salt_, *tracker_);
-    reset();
+    if (configure(pending_))
+      reset();
   }
   bool preparedSuccessfully() const noexcept override {
     return transport_ && transport_->ready() && tracker_->ready();
@@ -66,6 +82,11 @@ public:
   }
 
 private:
+  Params params_{100, 250, 0, 0, 440, 8, 2}, pending_ = params_;
+  bool configure(const Params &p) noexcept {
+    return transport_->configure(1 + int(bounded(p.maxVoices - 1, kMaxVoices - 1, 7) + .5f),
+                                 int(bounded(p.maxWarps, kMaxWarps, 2) + .5f));
+  }
   static float bounded(float value, float maximum, float fallback) noexcept {
     return std::isfinite(value) ? std::clamp(value, 0.f, maximum) : fallback;
   }

@@ -1,4 +1,5 @@
 import { DrumsRenderer } from './visualizer-drums-renderer.js';
+import { drawUnavailable } from './visualizer-gl.js';
 
 const FADE_MS = 300;
 const MAX_IDENTITIES = 2048;
@@ -10,7 +11,7 @@ const isNewer = (candidate, current) => {
 // A display-only consumer of Rhythm Analyzer telemetry, including the tom lane.
 export class DrumsDisplay {
     initializeDisplayState() {
-        this.renderer = null;
+        this.disposeDisplay();
         this.params = {};
         this.clearDetections();
     }
@@ -95,20 +96,14 @@ export class DrumsDisplay {
     drawGraph(now) {
         const context = this.ctx, width = this.canvas.width, height = this.canvas.height;
         context.clearRect(0, 0, width, height);
-        this.renderer ||= new DrumsRenderer();
+        const stage = this.getStage();
+        this.renderer ||= new DrumsRenderer(stage);
         const image = this.renderer.render(width, height, this.params, this.stepLevels(now), this.displayOptions.glowColor);
         if (image) {
-            this.displayOptions.drawSignal(context, target => target.drawImage(image, 0, 0, width, height));
-        } else {
-            const key = 'visualizer.drumsUnavailable';
-            const translated = window.uiManager?.t?.(key);
-            const message = translated && translated !== key ? translated
-                : '3D view is unavailable. Enable hardware acceleration in your browser and reopen this view.';
-            context.fillStyle = this.displayOptions.themePalette.get('text-primary');
-            context.font = `${Math.max(10, 13 * (this.graphDpr || 1))}px sans-serif`;
-            context.textAlign = 'center';
-            context.textBaseline = 'middle';
-            context.fillText(message, width / 2, height / 2, width * .92);
+            this.displayOptions.drawSignal(context, target => target.drawImage(image.canvas,
+                image.x, image.y, image.width, image.height, 0, 0, width, height));
+        } else if (!stage.lost) {
+            drawUnavailable(context, this.displayOptions.themePalette.get('text-primary'), this.graphDpr || 1);
         }
     }
 

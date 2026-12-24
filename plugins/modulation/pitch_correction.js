@@ -4,7 +4,7 @@ class PitchCorrectionPlugin extends KeyModePlugin {
         'Locrian', 'Harmonic Minor', 'Melodic Minor (Ascending)'
     ]);
 
-    static DEFAULTS = Object.freeze({ am: 100, sp: 250, sc: 'Chromatic', ky: 'C', rf: 440 });
+    static DEFAULTS = Object.freeze({ am: 100, sp: 250, sc: 'Chromatic', ky: 'C', rf: 440, mv: 8, mw: 2 });
 
     static executionCapabilities = Object.freeze({
         requiresWasm: true,
@@ -30,13 +30,15 @@ class PitchCorrectionPlugin extends KeyModePlugin {
     }
 
     getParameters() {
-        return { ...super.getParameters(), am: this.am, sp: this.sp, rf: this.rf };
+        return { ...super.getParameters(), am: this.am, sp: this.sp, rf: this.rf, mv: this.mv, mw: this.mw };
     }
 
     setParameters(params) {
         this.am = this.parseFiniteNumber(params.am, 0, 100, this.am);
         this.sp = this.parseFiniteNumber(params.sp, 0, 500, this.sp);
         this.rf = this.parseFiniteNumber(params.rf, 400, 480, this.rf);
+        this.mv = Math.round(this.parseFiniteNumber(params.mv, 1, 32, this.mv));
+        this.mw = Math.round(this.parseFiniteNumber(params.mw, 0, 7, this.mw));
         super.setParameters(params);
     }
 
@@ -51,8 +53,12 @@ class PitchCorrectionPlugin extends KeyModePlugin {
             value => this.setParameters({ am: value }), '%', 'am'), scale);
         container.insertBefore(this.createParameterControl('Speed', 0, 500, 1, this.sp,
             value => this.setParameters({ sp: value }), 'ms', 'sp'), scale);
-        container.insertBefore(this.createParameterControl('Reference', 400, 480, 1, this.rf,
+        container.insertBefore(this.createParameterControl('Reference', 400, 480, 0.1, this.rf,
             value => this.setParameters({ rf: value }), 'Hz', 'rf'), this._status);
+        container.insertBefore(this.createParameterControl('Max Voices', 1, 32, 1, this.mv,
+            value => this.setParameters({ mv: value }), '', 'mv'), this._status);
+        container.insertBefore(this.createParameterControl('Max Warps', 0, 7, 1, this.mw,
+            value => this.setParameters({ mw: value }), '', 'mw'), this._status);
         return container;
     }
 

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 import { parseSmf } from '../../js/midi/smf-parser.js';
 
 // Execute production modules in the blank page without running an application server.
@@ -32,6 +33,7 @@ test('MIDI Lyrics paint current WRD pages and MusicXML parts through the real ca
     try {
         const page = await browser.newPage();
         await page.setContent('<!doctype html><body><div id="inspector"></div><canvas width="1280" height="720"></canvas></body>');
+        await page.addScriptTag({ content: visualizer3dDependencies });
         for (const path of ['../../js/visualizer/visualizer-model.js', '../../js/ui/range-fill.js',
             '../../js/library/metadata/lyrics.js', '../../js/midi/lyrics-timeline.js', '../../js/midi/wrd-parser.js',
             '../../js/visualizer/visualizer-text.js', '../../js/visualizer/visualizer-lyrics.js',

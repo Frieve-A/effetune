@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const script = path => read(path).replace(/^import .*;\r?\n/gm, '').replace(/\bexport /g, '');
+const script = path => (path.endsWith('/visualizer-model.js') ? visualizer3dDependencies : '')
+    + read(path).replace(/^import .*;\r?\n/gm, '').replace(/\bexport /g, '');
 
 test('MIDI item draws all 16 channels at two sizes and exposes working inspector controls', async () => {
     const installed = chromium.executablePath();

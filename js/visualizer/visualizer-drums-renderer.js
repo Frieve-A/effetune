@@ -310,50 +310,7 @@ void main() {
     color=mix(color,uGlow*.72+vec3(.28),min(.85,level*surface*.8));
     outColor=vec4(color,1.);
 }`;
-const SCREEN_VERTEX = `#version 300 es
-precision highp float;
-out vec2 vUV;
-void main() {
-    vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
-    vUV=p; gl_Position=vec4(p*2.-1.,0.,1.);
-}`;
-const SCREEN_FRAGMENT = `#version 300 es
-precision highp float;
-in vec2 vUV;
-uniform sampler2D uImage;
-uniform sampler2D uGlow;
-uniform vec2 uDirection;
-uniform bool uComposite;
-out vec4 outColor;
-void main() {
-    if(uComposite) {
-        vec4 scene=texture(uImage,vUV), glow=texture(uGlow,vUV);
-        float alpha=scene.a+(1.-scene.a)*glow.a*.7;
-        // The drawing buffer is premultiplied when Canvas2D composites it.
-        outColor=vec4(scene.rgb+glow.rgb*.55,alpha);
-    } else {
-        vec4 color=texture(uImage,vUV)*.227027;
-        color+=(texture(uImage,vUV+uDirection*1.384615)+texture(uImage,vUV-uDirection*1.384615))*.316216;
-        color+=(texture(uImage,vUV+uDirection*3.230769)+texture(uImage,vUV-uDirection*3.230769))*.070270;
-        outColor=color;
-    }
-}`;
-
-function program(gl, vertex, fragment) {
-    const result = gl.createProgram(), shaders = [];
-    try {
-        for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
-            const shader = gl.createShader(type); shaders.push(shader);
-            gl.shaderSource(shader, source); gl.compileShader(shader);
-            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-            gl.attachShader(result, shader);
-        }
-        gl.linkProgram(result);
-        if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result));
-        return result;
-    } catch (error) { gl.deleteProgram(result); throw error; }
-    finally { for (const shader of shaders) gl.deleteShader(shader); }
-}
+const SHADOW_FRAGMENT = '#version 300 es\nprecision highp float; void main() {}';
 
 function camera(yaw, elevation, aspect) {
     const angle = yaw * Math.PI / 180, pitch = elevation * Math.PI / 180;
@@ -381,168 +338,76 @@ function camera(yaw, elevation, aspect) {
 }
 
 export class DrumsRenderer {
-    constructor() {
-        this.canvas = document.createElement('canvas');
-        this.gl = this.canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
-        this.failed = !this.gl;
-        this.targets = [];
-        this.onLost = event => { event.preventDefault(); this.lost = true; };
-        this.onRestored = () => { this.lost = false; this.failed = false; this.targets = []; this.initialize(); };
-        this.canvas.addEventListener('webglcontextlost', this.onLost);
-        this.canvas.addEventListener('webglcontextrestored', this.onRestored);
-        if (this.gl) this.initialize();
+    constructor(stage) {
+        this.stage = stage;
     }
 
-    initialize() {
-        const gl = this.gl;
-        try {
-            this.sceneProgram = program(gl, VERTEX, FRAGMENT);
-            this.screenProgram = program(gl, SCREEN_VERTEX, SCREEN_FRAGMENT);
-            const locations = (p, names) => Object.fromEntries(names.map(name => [name, gl.getUniformLocation(p, name)]));
-            this.sceneUniforms = locations(this.sceneProgram, ['uMatrix', 'uEye', 'uColors', 'uGlow', 'uLevels', 'uEmission', 'uShadow', 'uShadowMatrix']);
-            this.screenUniforms = locations(this.screenProgram, ['uImage', 'uGlow', 'uDirection', 'uComposite']);
-            const mesh = buildKit(); this.vertexCount = mesh.length / 10;
-            this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
-            this.buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-            gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
-            let offset = 0;
-            [3, 3, 2, 1, 1].forEach((size, location) => {
-                gl.enableVertexAttribArray(location); gl.vertexAttribPointer(location, size, gl.FLOAT, false, 40, offset * 4); offset += size;
-            });
-            gl.bindVertexArray(null);
-            this.createShadow();
-        } catch (error) {
-            console.warn('Drums 3D renderer could not initialize:', error);
-            this.failed = true; this.releaseResources();
-        }
+    prepare() {
+        const stage = this.stage, gl = stage.gl;
+        if (this.generation === stage.generation) return;
+        this.scene = stage.program('drums', VERTEX, FRAGMENT);
+        const shadow = stage.program('drums-shadow', VERTEX, SHADOW_FRAGMENT);
+        if (stage.pending) return;
+        const scope = this.scope = stage.createScope();
+        const mesh = buildKit();
+        this.vertexCount = mesh.length / 10;
+        this.vao = scope.create('VertexArray');
+        gl.bindVertexArray(this.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, scope.create('Buffer'));
+        gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
+        let offset = 0;
+        [3, 3, 2, 1, 1].forEach((size, location) => {
+            gl.enableVertexAttribArray(location);
+            gl.vertexAttribPointer(location, size, gl.FLOAT, false, 40, offset * 4);
+            offset += size;
+        });
+        this.drawShadow(shadow, scope);
+        gl.bindVertexArray(null);
+        this.generation = stage.generation;
     }
 
-    createShadow() {
-        const gl = this.gl;
-        this.shadowTexture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.shadowTexture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, 1024, 1024, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
-        for (const parameter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, parameter, gl.NEAREST);
-        for (const parameter of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, parameter, gl.CLAMP_TO_EDGE);
-        const framebuffer = gl.createFramebuffer(), shadowProgram = program(gl, VERTEX,
-            '#version 300 es\nprecision highp float; void main() {}');
-        try {
-            gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowTexture, 0);
-            gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
-            gl.viewport(0, 0, 1024, 1024); gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
-            this.shadowMatrix = camera(-36.87, 50.194, 1).matrix;
-            gl.useProgram(shadowProgram); gl.uniformMatrix4fv(gl.getUniformLocation(shadowProgram, 'uMatrix'), false, this.shadowMatrix);
-            gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount); gl.bindVertexArray(null);
-        } finally {
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(framebuffer); gl.deleteProgram(shadowProgram);
-        }
-    }
-
-    resize(width, height) {
-        const gl = this.gl;
-        if (this.canvas.width === width && this.canvas.height === height && this.targets.length) return;
-        this.canvas.width = width; this.canvas.height = height;
-        this.releaseTargets();
-        const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
-        this.multisample = { framebuffer: gl.createFramebuffer(), color: gl.createRenderbuffer(), depth: gl.createRenderbuffer() };
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.multisample.framebuffer);
-        gl.bindRenderbuffer(gl.RENDERBUFFER, this.multisample.color);
-        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, width, height);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, this.multisample.color);
-        gl.bindRenderbuffer(gl.RENDERBUFFER, this.multisample.depth);
-        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT16, width, height);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.multisample.depth);
-        // Small bloom buffers keep the animated frame cheap, even in a large clean feed.
-        for (let index = 0; index < 3; index++) {
-            const w = index ? Math.max(1, width >> 1) : width, h = index ? Math.max(1, height >> 1) : height;
-            const texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-            const framebuffer = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-            const depth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-            gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
-            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-            this.targets.push({ framebuffer, texture, depth, width: w, height: h });
-        }
+    drawShadow({ program, uniforms }, scope) {
+        const stage = this.stage, gl = stage.gl;
+        this.shadowTexture = scope.texture('DEPTH_COMPONENT24', 1024, 1024, 'NEAREST');
+        gl.bindFramebuffer(gl.FRAMEBUFFER, scope.create('Framebuffer'));
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowTexture, 0);
+        gl.drawBuffers([gl.NONE]);
+        gl.readBuffer(gl.NONE);
+        gl.viewport(0, 0, 1024, 1024);
+        stage.setState('depth');
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        this.shadowMatrix = camera(-36.87, 50.194, 1).matrix;
+        gl.useProgram(program);
+        gl.uniformMatrix4fv(uniforms.uMatrix, false, this.shadowMatrix);
+        gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount);
     }
 
     render(width, height, params = {}, levels = [0, 0, 0, 0, 0], glowColor = [90, 190, 255]) {
-        if (this.failed || this.lost) return null;
-        const gl = this.gl;
-        // Cap rasterization cost; Canvas2D still places the result at the requested size.
-        const scale = Math.min(1, 1600 / Math.max(width, height));
-        this.resize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
-        const view = camera(params.yaw ?? 0, params.elevation ?? 25, this.canvas.width / this.canvas.height);
-        gl.useProgram(this.sceneProgram); gl.bindVertexArray(this.vao);
-        const u = this.sceneUniforms;
+        // A fixed look, independent of the quality steps and bloom of the other 3D items.
+        return this.stage.render({
+            width, height, maxSize: 1600, bloom: .55, bloomAlpha: .7, levels: 1, blurStep: 3,
+            prepare: () => this.prepare(),
+            draw: (pass, w, h) => this.draw(pass, camera(params.yaw ?? 0, params.elevation ?? 25, w / h), params, levels, glowColor)
+        });
+    }
+
+    draw(pass, view, params, levels, glowColor) {
+        const gl = this.stage.gl, { program, uniforms: u } = this.scene;
+        this.stage.setState('opaque');
+        gl.useProgram(program); gl.bindVertexArray(this.vao);
         gl.uniformMatrix4fv(u.uMatrix, false, view.matrix); gl.uniform3fv(u.uEye, view.eye);
-        gl.uniformMatrix4fv(u.uShadowMatrix, false, this.shadowMatrix); gl.uniform1i(u.uShadow, 2);
-        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.shadowTexture);
+        gl.uniformMatrix4fv(u.uShadowMatrix, false, this.shadowMatrix); gl.uniform1i(u.uShadow, 0);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTexture);
         gl.uniform3fv(u.uColors, [...rgb(params.shellColor, [.45, .18, .065]), ...rgb(params.cymbalColor, [.78, .55, .24]), // theme-allow: rgb parses saved scene colors into numeric shader channels, not CSS colors.
             ...rgb(params.hardwareColor, [.72, .77, .82]), ...rgb(params.headColor, [.9, .87, .8])]); // theme-allow: numeric scene material colors are independent of the application theme.
         gl.uniform3fv(u.uGlow, glowColor.map(value => Math.max(0, Math.min(1, value / 255))));
         gl.uniform1fv(u.uLevels, [0, 1, 2, 3, 4].map(index => Math.max(0, Math.min(1, levels[index] || 0))));
-        gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-        for (let index = 0; index < 2; index++) {
-            const target = this.targets[index];
-            gl.bindFramebuffer(gl.FRAMEBUFFER, index ? target.framebuffer : this.multisample.framebuffer);
-            gl.viewport(0, 0, target.width, target.height);
-            gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-            gl.uniform1i(u.uEmission, index); gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount);
-            if (!index) {
-                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.multisample.framebuffer);
-                gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.framebuffer);
-                gl.blitFramebuffer(0, 0, target.width, target.height, 0, 0, target.width, target.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-            }
-        }
-        gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.useProgram(this.screenProgram);
-        const s = this.screenUniforms;
-        gl.uniform1i(s.uImage, 0); gl.uniform1i(s.uGlow, 1); gl.uniform1i(s.uComposite, 0);
-        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
-        gl.activeTexture(gl.TEXTURE0);
-        for (const [source, destination, x, y] of [[1, 2, 1, 0], [2, 1, 0, 1]]) {
-            const target = this.targets[destination];
-            gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer); gl.viewport(0, 0, target.width, target.height);
-            gl.bindTexture(gl.TEXTURE_2D, this.targets[source].texture);
-            gl.uniform2f(s.uDirection, x * 3 / target.width, y * 3 / target.height);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-        }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-        gl.bindTexture(gl.TEXTURE_2D, this.targets[0].texture);
-        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.targets[1].texture);
-        gl.uniform1i(s.uComposite, 1); gl.drawArrays(gl.TRIANGLES, 0, 3);
-        return this.canvas;
-    }
-
-    releaseTargets() {
-        if (this.multisample) {
-            this.gl.deleteFramebuffer(this.multisample.framebuffer);
-            this.gl.deleteRenderbuffer(this.multisample.color); this.gl.deleteRenderbuffer(this.multisample.depth);
-            this.multisample = null;
-        }
-        for (const target of this.targets) {
-            this.gl.deleteTexture(target.texture); this.gl.deleteFramebuffer(target.framebuffer); this.gl.deleteRenderbuffer(target.depth);
-        }
-        this.targets = [];
-    }
-
-    releaseResources() {
-        if (!this.gl) return;
-        this.releaseTargets();
-        this.gl.deleteBuffer(this.buffer); this.gl.deleteVertexArray(this.vao);
-        this.gl.deleteTexture(this.shadowTexture);
-        this.gl.deleteProgram(this.sceneProgram); this.gl.deleteProgram(this.screenProgram);
+        gl.uniform1i(u.uEmission, pass === 'emission');
+        gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount);
+        gl.bindVertexArray(null);
     }
 
     dispose() {
-        this.releaseResources();
-        this.canvas.removeEventListener('webglcontextlost', this.onLost);
-        this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
-        this.gl?.getExtension('WEBGL_lose_context')?.loseContext();
-        this.failed = true;
+        this.scope?.dispose();
     }
 }

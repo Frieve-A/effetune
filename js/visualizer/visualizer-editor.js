@@ -1,6 +1,8 @@
 import { getSettingsStorage } from '../settings-storage.js';
 import { ASPECTS, MOD_SOURCES, ITEM_TYPES, VISUAL_TYPES, TEXT_STYLE_TYPES, GRADIENT_DIRECTION_TYPES, MAX_ITEMS, MAX_EFFECTS, MAX_TEXT_LENGTH, MIN_ITEM_SIZE, MAX_ITEM_SIZE, REFERENCE_WIDTH, SHAPES, RHYTHM_SPANS, EFFECT_CATALOG, TRANSFORM_PARAMETERS, COLOR_ADJUST_PARAMETERS, FONT_FAMILIES, COUNTER_FONT_FAMILIES, COUNTER_APPEARANCES, applyCounterAppearance, TEXT_DECORATION_DEFAULTS, RHYTHM_BEAT_STYLE_DEFAULTS, THEME_COLOR_ROLES, DEFAULT_THEME_COLORS, DEFAULT_TRACE_COLOR, GUITAR_TUNINGS, GUITAR_SCALES, PICTURE_TYPES, VIDEO_FITS, createItem, isRecord, normalizeEffect, normalizeLayout, paletteModesForType } from './visualizer-model.js';
 import { GRADIENT_PRESETS } from './visualizer-palette-presets.js';
+import { normalizeView } from './visualizer-3d-math.js';
+import { TYPES_3D, VIEW_BUTTONS, VIEW_PARAMS, baseType, naturalView, paramsOf } from './visualizer-3d-types.js';
 import { PLAYBACK_ACTIONS, PLAYBACK_APPEARANCES, SEEK_APPEARANCES, NOTE_TEXT_TYPES } from './visualizer-model.js';
 import { copyTextToClipboard } from '../utils/clipboard-utils.js';
 import { clampMenuToViewport } from '../ui/library/library-view-shared.js';
@@ -23,7 +25,8 @@ const ACTION_ICONS = {
     right: ['header-button align-right-button', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="M20 3v18"/><rect x="5" y="6" width="12" height="4" rx="1"/><rect x="10" y="14" width="7" height="4" rx="1"/></svg>'],
     top: ['header-button align-top-button', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="M3 4h18"/><rect x="6" y="7" width="4" height="12" rx="1"/><rect x="14" y="7" width="4" height="7" rx="1"/></svg>'],
     vcenter: ['header-button align-vcenter-button', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="M3 12h18"/><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="8" width="4" height="8" rx="1"/></svg>'],
-    bottom: ['header-button align-bottom-button', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="M3 20h18"/><rect x="6" y="5" width="4" height="12" rx="1"/><rect x="14" y="10" width="4" height="7" rx="1"/></svg>']
+    bottom: ['header-button align-bottom-button', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="M3 20h18"/><rect x="6" y="5" width="4" height="12" rx="1"/><rect x="14" y="10" width="4" height="7" rx="1"/></svg>'],
+    rotateView: ['header-button', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" draggable="false" aria-hidden="true"><path d="M21 9.5C19.8 7.4 16.2 6 12 6 6.5 6 2 8.7 2 12s4.5 6 10 6h1"/><path d="m10 15 3 3-3 3"/><path d="M9.5 21C7.4 19.8 6 16.2 6 12c0-5.5 2.7-10 6-10s6 4.5 6 10v1"/><path d="m15 10 3 3 3-3"/></svg>']
 };
 const STYLE_ICONS = {
     flipX: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M8 6 2 12l6 6V6zm8 0 6 6-6 6V6z"/></svg>',
@@ -40,6 +43,13 @@ const THEME_COLOR_LABELS = {
 const GRID_DIVISIONS = [4, 8, 20, 40, 80];
 const MIN_ZOOM = .1, MAX_ZOOM = 4, FIT_MARGIN = 32;
 const DRAG_THRESHOLD = 4;
+const DISTANCE_LIMITS = VIEW_PARAMS.find(({ key }) => key === 'distance');
+const DISTANCE_STEP = 10, ROTATE_STEP = 5, ROTATE_DEGREES_PER_PIXEL = .5;
+// Wheel input has no end event, so a pause of this length closes its Undo step.
+const WHEEL_COMMIT_DELAY = 300;
+const is3d = type => Object.hasOwn(TYPES_3D, type);
+// Settings that decide which other settings of a 3D item are shown.
+const REBUILD_KEYS_3D = ['preferMidi', 'shape', 'layout', 'motion'];
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const midiNoteName = midi => `${NOTE_NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;
 // Note names such as E2, F#3, or Bb1; NaN for anything else.
@@ -70,7 +80,8 @@ const copyChanges = (source, base, target, skip = []) => {
         else if (JSON.stringify(value) !== JSON.stringify(base?.[key])) target[key] = structuredClone(value);
     }
 };
-const RANGE_ENDPOINTS = { notes: ['mn', 'mx'], 'live-staff': ['mn', 'mx'], guitar: ['fm', 'fx'], chroma: ['lo', 'hi'], 'rhythm-analyzer': ['mn', 'mx'] };
+const RANGE_ENDPOINTS = { notes: ['mn', 'mx'], 'live-staff': ['mn', 'mx'], guitar: ['fm', 'fx'], chroma: ['lo', 'hi'], 'rhythm-analyzer': ['mn', 'mx'],
+    ...Object.fromEntries(Object.entries(TYPES_3D).flatMap(([type, { ranges }]) => ranges.map(pair => [type, pair]))) };
 // The Rhythm Analyzer keeps Max BPM >= 1.25 x Min BPM so the tempo search range stays
 // non-degenerate (see normalizeParams).
 const RANGE_MIN_RATIO = { 'rhythm-analyzer': 1.25 };
@@ -90,6 +101,16 @@ const itemsBox = items => ({
     x0: Math.min(...items.map(({ rect }) => rect.x)), y0: Math.min(...items.map(({ rect }) => rect.y)),
     x1: Math.max(...items.map(({ rect }) => rect.x + rect.w)), y1: Math.max(...items.map(({ rect }) => rect.y + rect.h))
 });
+const CONTROLS = 'button, input, select, textarea, summary';
+// Describes a control by its name and the titles around it, because its id changes whenever the panels are rebuilt.
+const controlKey = control => {
+    const names = [control.getAttribute('aria-label') ?? (control.labels?.[0] ?? control).textContent];
+    for (let part = control.parentElement; part; part = part.parentElement) {
+        names.push(part.classList.contains('visualizer-section')
+            ? part.querySelector('.visualizer-section-title').textContent : part.getAttribute('aria-label'));
+    }
+    return JSON.stringify([control.type, control.type === 'radio' && control.value, ...names]);
+};
 
 export class VisualizerEditor {
     constructor(view) {
@@ -134,14 +155,21 @@ export class VisualizerEditor {
         this.viewportControls.className = 'visualizer-viewport-controls';
         this.viewportControls.hidden = true;
         this.viewportControls.setAttribute('role', 'group');
-        this.zoomOutButton = this.button(this.viewportControls, '−', () => this.zoomAt(this.zoom / 1.25));
+        this.zoomOutButton = this.button(this.viewportControls, '−', () => this.stepZoom(-1));
         this.zoomOutput = document.createElement('output');
         this.viewportControls.appendChild(this.zoomOutput);
-        this.zoomInButton = this.button(this.viewportControls, '+', () => this.zoomAt(this.zoom * 1.25));
+        this.zoomInButton = this.button(this.viewportControls, '+', () => this.stepZoom(1));
         this.fitButton = this.button(this.viewportControls, '', () => this.fitViewport());
         this.handButton = this.button(this.viewportControls, '✋', () => this.setHandTool(!this.handTool));
         this.handButton.setAttribute('aria-pressed', 'false');
         for (const button of [this.zoomOutButton, this.zoomInButton, this.fitButton, this.handButton]) button.className = 'header-button';
+        this.rotateButton = this.iconButton(this.viewportControls, 'rotateView', '', () => {
+            this.setRotateTool(!this.rotateItemId);
+            // The arrow keys turn the view from the stage.
+            if (this.rotateItemId) this.view.stage.focus({ preventScroll: true });
+        });
+        this.rotateButton.setAttribute('aria-pressed', 'false');
+        this.rotateButton.hidden = true;
         this.updateUITexts();
         host.appendChild(this.viewportControls);
         host.addEventListener('pointerdown', event => this.startDrag(event));
@@ -155,7 +183,7 @@ export class VisualizerEditor {
         view.stage.addEventListener('keydown', event => this.onStageKeyDown(event));
         document.addEventListener?.('keyup', event => {
             if (event.code === 'Space' || event.key === ' ') this.setHandTool(false);
-            if (this.open && !this.dragging && event.key.startsWith('Arrow') &&
+            if (this.open && !this.dragging && (event.key.startsWith('Arrow') || ['+', '=', '-'].includes(event.key)) &&
                 !event.target?.matches?.('.visualizer-field input')) this.view.commitPending();
         });
         globalThis.addEventListener?.('blur', () => { this.setHandTool(false); this.endDrag(); });
@@ -171,7 +199,8 @@ export class VisualizerEditor {
             [this.zoomOutButton, 'zoomOut', 'Zoom out'],
             [this.zoomInButton, 'zoomIn', 'Zoom in'],
             [this.fitButton, 'fitView', 'Fit'],
-            [this.handButton, 'handTool', 'Hand tool']
+            [this.handButton, 'handTool', 'Hand tool'],
+            [this.rotateButton, 'rotateView', 'Rotate view']
         ]) {
             button.title = this.t(`visualizer.${key}`, fallback);
             button.setAttribute('aria-label', button.title);
@@ -262,6 +291,17 @@ export class VisualizerEditor {
         event.stopPropagation();
         if (this.dragging || this.marqueeStart || this.panning) return;
         const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.viewport?.height || 1 : 1;
+        const rotating = this.rotateItem();
+        if (rotating) {
+            const { distance } = rotating.params;
+            // Continue from the unrounded value so small trackpad steps add up.
+            const start = Math.round(this.wheelDistance) === distance ? this.wheelDistance : distance;
+            this.wheelDistance = start * Math.exp(event.deltaY * unit * .002);
+            this.setDistance(this.wheelDistance, true);
+            clearTimeout(this.wheelTimer);
+            this.wheelTimer = setTimeout(() => this.view.commitPending(), WHEEL_COMMIT_DELAY);
+            return;
+        }
         if (event.ctrlKey || event.metaKey) this.zoomAt(this.zoom * Math.exp(-event.deltaY * unit * .002), event.clientX, event.clientY);
         else {
             const dx = event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX;
@@ -272,13 +312,47 @@ export class VisualizerEditor {
     updateZoomControls() {
         const label = `${Math.round(this.zoom * 100)}%`;
         if (this.zoomOutput.textContent !== label) this.zoomOutput.textContent = label;
-        this.zoomOutButton.disabled = this.zoom <= MIN_ZOOM;
-        this.zoomInButton.disabled = this.zoom >= MAX_ZOOM;
+        this.zoomOutButton.disabled = !this.rotateItemId && this.zoom <= MIN_ZOOM;
+        this.zoomInButton.disabled = !this.rotateItemId && this.zoom >= MAX_ZOOM;
     }
     setHandTool(active) {
+        if (active && this.rotateItemId) this.setRotateTool(false);
         this.handTool = active;
         this.handButton.setAttribute('aria-pressed', String(active));
         this.view.stageHost?.classList.toggle('hand-tool', active);
+    }
+    // While on, gestures over the selected 3D item change its saved view and the renderer holds the camera still.
+    setRotateTool(active) {
+        if (active) this.setHandTool(false);
+        this.rotateItemId = active ? this.selectedItems()[0].id : null;
+        this.rotateButton.setAttribute('aria-pressed', String(active));
+        this.view.stageHost?.classList.toggle('rotate-tool', active);
+        if (this.view.renderer) this.view.renderer.heldViewItemId = this.rotateItemId;
+        this.updateZoomControls();
+        if (!active && this.dragging?.view) this.endDrag();
+    }
+    rotateItem() {
+        return this.rotateItemId ? this.view.layout.items.find(item => item.id === this.rotateItemId) : null;
+    }
+    setView(view, continuing = false) {
+        Object.assign(this.rotateItem().params, view);
+        for (const [key, value] of Object.entries(view)) this.syncRangeField(this.inputs3d[key], value);
+        this.changed(false, continuing);
+    }
+    // Turns the scene from the start view by degrees toward the screen's right and bottom; a flip mirrors the picture.
+    turnView({ yaw, elevation }, right, down, continuing = false) {
+        const { flipX, flipY } = this.rotateItem();
+        this.setView(normalizeView(Math.round(yaw - (flipX ? -right : right)),
+            Math.round(elevation + (flipY ? -down : down))), continuing);
+    }
+    setDistance(distance, continuing = false) {
+        const { min, max } = DISTANCE_LIMITS;
+        this.setView({ distance: Math.round(Math.max(min, Math.min(max, distance))) }, continuing);
+    }
+    stepZoom(direction, continuing = false) {
+        const rotating = this.rotateItem();
+        if (rotating) this.setDistance(rotating.params.distance - direction * DISTANCE_STEP, continuing);
+        else this.zoomAt(direction > 0 ? this.zoom * 1.25 : this.zoom / 1.25);
     }
     // Off keeps free placement; arrow and Ctrl+D steps then use the default division.
     gridStep() { return 1 / (this.gridDivisions || 40); }
@@ -355,6 +429,8 @@ export class VisualizerEditor {
     }
     selectedItems() { return this.view.layout.items.filter(item => this.selection.has(item.id)); }
     clearSelection() { this.selection = new Set(); }
+    // Escape first ends the Rotate view tool, then clears the selection.
+    cancel() { if (this.rotateItemId) this.setRotateTool(false); else this.deselectAll(); }
     deselectAll() { this.clearSelection(); this.refresh(); }
     selectAll() { this.selection = new Set(this.view.layout.items.map(item => item.id)); this.refresh(); }
     // Items under the point, frontmost first.
@@ -456,7 +532,7 @@ export class VisualizerEditor {
             valueInput.type = 'number'; valueInput.id = `${input.id}-value`;
             valueInput.name = valueInput.id; valueInput.autocomplete = input.autocomplete = 'off';
             valueInput.min = options.min * scale; valueInput.max = options.max * scale;
-            valueInput.step = options.step * scale; valueInput.value = round(value * scale);
+            valueInput.step = options.step * scale; valueInput.value = round(Number(input.value) * scale);
             valueInput.disabled = input.disabled;
             valueInput.setAttribute('aria-label', name.textContent);
             const apply = () => {
@@ -551,7 +627,22 @@ export class VisualizerEditor {
         parent.appendChild(row);
     }
 
+    // A rebuild replaces every control, so the keyboard focus moves on to the new copy of the control that had it.
     render() {
+        const focused = document.activeElement;
+        const panel = focused && [this.navigationContent, this.root].find(part => part.contains(focused));
+        if (!panel) return this.buildPanels();
+        const key = controlKey(focused);
+        const equals = () => [...panel.querySelectorAll(CONTROLS)].filter(control => controlKey(control) === key);
+        const index = equals().indexOf(focused);
+        // Removing the focused control updates the page layout; the other panel must still be full then to keep its scroll position.
+        panel.replaceChildren();
+        this.buildPanels();
+        const copies = equals(), copy = copies[Math.min(index, copies.length - 1)];
+        // A copy that is now disabled, such as Move up on the first effect, passes the focus on to its neighbor.
+        if (copy) [copy, ...copy.parentElement.querySelectorAll(CONTROLS)].find(control => !control.disabled)?.focus({ preventScroll: true });
+    }
+    buildPanels() {
         this.navigationContent.replaceChildren();
         this.root.replaceChildren();
         const layout = this.view.layout;
@@ -590,7 +681,7 @@ export class VisualizerEditor {
         const addItem = this.button(addRow, this.t('visualizer.add', 'Add'), () => {
             if (layout.items.length >= MAX_ITEMS) return;
             const item = createItem(add.value);
-            if (!PICTURE_TYPES.includes(item.type) && !['playback-control', 'seek-bar'].includes(item.type)) item.palette.color = DEFAULT_TRACE_COLOR;
+            if (!PICTURE_TYPES.includes(item.type) && !is3d(item.type) && !['playback-control', 'seek-bar'].includes(item.type)) item.palette.color = DEFAULT_TRACE_COLOR;
             layout.items.push(item); this.selection = new Set([item.id]); this.changed(true);
         });
         addItem.disabled = layout.items.length >= MAX_ITEMS;
@@ -656,7 +747,7 @@ export class VisualizerEditor {
         const properties = this.group(this.root, this.t('visualizer.properties', 'Properties'));
         if (VISUAL_TYPES.includes(item.type) && !['midi', 'midi-event-list'].includes(item.type)) {
             const channels = [['', '1–2'], ['L', 'L'], ['R', 'R'], ...Array.from({ length: 7 }, (_, i) => [`${i * 2 + 3}${i * 2 + 4}`, `${i * 2 + 3}–${i * 2 + 4}`]), ...Array.from({ length: 16 }, (_, i) => [`${i + 1}`, `${i + 1}`])];
-            const midiMode = ['notes', 'live-staff', 'drums', 'guitar'].includes(item.type) &&
+            const midiMode = ['notes', 'live-staff', 'drums', 'guitar'].includes(baseType(item.type)) &&
                 item.params.preferMidi !== false && this.hasFileMidi();
             this.field(properties, this.t('visualizer.channel', 'Channel'), 'select', item.channel || '', value => { item.channel = value || null; this.changed(); }, { values: channels, disabled: midiMode });
         }
@@ -675,10 +766,12 @@ export class VisualizerEditor {
         this.effects(this.root, item.effects, 'item', item.type);
     }
 
-    applyControlAppearance(type, appearance) {
+    applyParams(type, params) {
         for (const item of this.selectedItems()) {
-            if (item.type === type) Object.assign(item.params, appearance);
+            if (item.type === type) Object.assign(item.params, typeof params === 'function' ? params(item.params) : params);
         }
+        // Every item is already written; keep the bulk edit from copying the first item's changes over them.
+        this.takeBaseline();
         this.changed(true);
     }
 
@@ -692,7 +785,7 @@ export class VisualizerEditor {
         }, options);
         this.field(parent, label('preset', 'Appearance'), 'select', '', value => {
             if (!Object.hasOwn(SEEK_APPEARANCES, value)) return;
-            this.applyControlAppearance(item.type, SEEK_APPEARANCES[value]);
+            this.applyParams(item.type, SEEK_APPEARANCES[value]);
         }, { values: [['', label('preset.custom', 'Choose a preset')], ...Object.keys(SEEK_APPEARANCES).map(key => [key, label(`preset.${key}`, key[0].toUpperCase() + key.slice(1))])] });
         field('trackColor', 'Track color', 'color');
         field('trackOpacity', 'Track opacity', 'range', { min: 0, max: 1, step: .01, unit: '%', scale: 100 });
@@ -718,7 +811,7 @@ export class VisualizerEditor {
         field('action', 'Action', 'select', { values: PLAYBACK_ACTIONS.map((action, index) => [action, label(`action.${action}`, actions[index])]) });
         this.field(parent, label('preset', 'Appearance'), 'select', '', value => {
             if (!Object.hasOwn(PLAYBACK_APPEARANCES, value)) return;
-            this.applyControlAppearance(item.type, PLAYBACK_APPEARANCES[value]);
+            this.applyParams(item.type, PLAYBACK_APPEARANCES[value]);
         }, { values: [['', label('preset.custom', 'Choose a preset')], ...Object.keys(PLAYBACK_APPEARANCES).map(key => [key, label(`preset.${key}`, key[0].toUpperCase() + key.slice(1))])] });
         field('display', 'Content', 'select', { values: [['icon', 'Icon'], ['icon-label', 'Icon and label'], ['label', 'Label']].map(([key, text]) => [key, label(`display.${key}`, text)]) });
         if (params.display !== 'icon') field('label', 'Custom label', 'text', { maxLength: 80 });
@@ -812,7 +905,44 @@ export class VisualizerEditor {
         return midi?.hasMidi === true && !midi.live;
     }
 
+    parameters3d(parent, item) {
+        const { type, params } = item, inputs = this.inputs3d = {};
+        const update = (key, value) => {
+            if (key === 'layout') {
+                // Judged per item: only a view still natural for its own layout follows the new one.
+                this.applyParams(type, current => {
+                    const natural = Object.entries(naturalView(type, current.layout)).every(([name, stored]) => current[name] === stored);
+                    return { layout: value, ...(natural && naturalView(type, value)) };
+                });
+                return;
+            }
+            params[key] = value;
+            const partner = adjustRangeEndpoint(item, key);
+            if (partner) this.syncRangeField(inputs[partner], params[partner]);
+            this.changed(REBUILD_KEYS_3D.includes(key), false, key);
+        };
+        let view = null;
+        for (const { key, kind, values, label, when, group, min, max, step, unit, scale } of paramsOf(type)) {
+            if (group === 'view' && !view) {
+                view = this.group(parent, this.t('visualizer.view3d', 'View'));
+                const buttons = document.createElement('div');
+                buttons.className = 'visualizer-view-buttons'; view.appendChild(buttons);
+                for (const button of VIEW_BUTTONS) this.button(buttons, this.t(button.label, button.id), () => this.applyParams(type, button.view));
+            }
+            if (when && !when(params)) continue;
+            const note = key === 'mn' || key === 'mx';
+            const [control, options] = {
+                range: ['range', { min, max, step, unit: note ? 'MIDI' : unit, scale, hint: note ? midiNoteName : null }],
+                choice: ['select', { values: values?.map(choice => [choice, this.t(`visualizer.option3d.${choice}`, choice)]) }],
+                switch: ['checkbox']
+            }[kind];
+            inputs[key] = this.field(group === 'view' ? view : parent, this.t(label, key), control, params[key],
+                value => update(key, value), options);
+        }
+    }
+
     parameters(parent, item) {
+        if (is3d(item.type)) { this.parameters3d(parent, item); return; }
         const params = item.params;
         if (item.type === 'counter') {
             this.field(parent, this.t('visualizer.counterAppearance', 'Preset'), 'select', '', value => {
@@ -1286,7 +1416,7 @@ export class VisualizerEditor {
 
     palette(parent, palette, itemType = null, disabled = false, preferMidi = true, title = this.t('visualizer.palette', 'Palette')) {
         const group = title === null ? parent : this.group(parent, title);
-        const octave = itemType === 'notes' || itemType === 'live-staff' || itemType === 'guitar' || itemType === 'chroma';
+        const octave = ['notes', 'live-staff', 'guitar', 'chroma'].includes(baseType(itemType));
         if (itemType) {
             const labels = {
                 solid: this.t('visualizer.solid', 'Solid'),
@@ -1310,7 +1440,12 @@ export class VisualizerEditor {
             }
             if (palette.mode !== 'gradient') return;
         }
-        if (itemType) {
+        if (is3d(itemType)) {
+            const { directions } = TYPES_3D[itemType];
+            this.field(group, this.t('visualizer.gradientDirection', 'Gradient direction'), 'radio', palette.direction, value => {
+                palette.direction = value; this.changed(true);
+            }, { values: directions.map(direction => [direction, this.t(`visualizer.gradientDirection.${direction}`, direction)]) });
+        } else if (itemType) {
             const frequency = GRADIENT_DIRECTION_TYPES.includes(itemType);
             this.field(group, this.t('visualizer.gradientDirection', 'Gradient direction'), 'radio', palette.direction ?? (frequency ? 'frequency' : 'linear'), value => {
                 palette.direction = value; this.changed(true);
@@ -1534,11 +1669,8 @@ export class VisualizerEditor {
     startDrag(event) {
         if (!this.open || event.target.closest('button') || this.dragging || this.marqueeStart || this.panning) return;
         if (event.button === 1 || ((event.button === 0 || event.button === undefined) && this.handTool)) {
-            event.preventDefault();
             this.closeContextMenu();
-            this.view.stage.focus({ preventScroll: true });
-            this.activePointerId = event.pointerId;
-            this.view.stage.setPointerCapture(event.pointerId);
+            this.capturePointer(event);
             this.panning = { x: event.clientX, y: event.clientY };
             this.view.stageHost?.classList.add('panning');
             return;
@@ -1546,14 +1678,18 @@ export class VisualizerEditor {
         // Secondary clicks, including Ctrl+click on Mac, are left to the context menu.
         if (event.button > 0 || (IS_MAC && event.ctrlKey)) return;
         const point = this.point(event);
+        if (this.rotateItemId && this.itemsAt(point).some(item => item.id === this.rotateItemId)) {
+            this.capturePointer(event);
+            const { yaw, elevation } = this.rotateItem().params;
+            this.dragging = { view: { yaw, elevation }, x: event.clientX, y: event.clientY, moved: false };
+            this.view.stageHost?.classList.add('panning');
+            return;
+        }
         const corner = event.target.dataset.corner;
         const hit = corner ? this.selectedItems()[0] : this.clickTarget(this.itemsAt(point), event);
         // Shift+click only toggles the selection; it never starts a drag.
         if (hit && !corner && !this.clickItem(hit.id, event)) { this.refresh(); return; }
-        this.view.stage.focus({ preventScroll: true });
-        event.preventDefault();
-        this.activePointerId = event.pointerId;
-        this.view.stage.setPointerCapture(event.pointerId);
+        this.capturePointer(event);
         if (!hit) {
             if (!event.shiftKey) this.clearSelection();
             this.marqueeStart = { point, base: new Set(this.selection) };
@@ -1576,6 +1712,13 @@ export class VisualizerEditor {
         }
         if (this.marqueeStart) { this.updateMarquee(event); return; }
         if (!this.dragging) return;
+        if (this.dragging.view) {
+            const dx = (event.clientX - this.dragging.x) / this.bodyZoom(), dy = (event.clientY - this.dragging.y) / this.bodyZoom();
+            if (!this.dragging.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+            this.dragging.moved = true;
+            this.turnView(this.dragging.view, dx * ROTATE_DEGREES_PER_PIXEL, dy * ROTATE_DEGREES_PER_PIXEL);
+            return;
+        }
         const { point, rect, corner, starts } = this.dragging;
         const current = this.point(event), dx = current.x - point.x, dy = current.y - point.y;
         if (!this.dragging.moved) {
@@ -1647,6 +1790,12 @@ export class VisualizerEditor {
             this.refresh();
         }
         this.view.commitPending();
+    }
+    capturePointer(event) {
+        event.preventDefault();
+        this.view.stage.focus({ preventScroll: true });
+        this.activePointerId = event.pointerId;
+        this.view.stage.setPointerCapture(event.pointerId);
     }
     releasePointer() {
         const pointer = this.activePointerId;
@@ -1805,7 +1954,7 @@ export class VisualizerEditor {
         if (!event.ctrlKey && !event.metaKey && !event.altKey) {
             if (event.key === '+' || event.key === '=' || event.key === '-') {
                 event.preventDefault();
-                if (!this.dragging && !this.marqueeStart && !this.panning) this.zoomAt(this.zoom * (event.key === '-' ? 1 / 1.25 : 1.25));
+                if (!this.dragging && !this.marqueeStart && !this.panning) this.stepZoom(event.key === '-' ? -1 : 1, true);
                 return;
             }
             if (event.key === '0') {
@@ -1824,6 +1973,10 @@ export class VisualizerEditor {
         const offset = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
         if (!offset) return;
         event.preventDefault();
+        if (this.rotateItemId) {
+            this.turnView(this.rotateItem().params, offset[0] * ROTATE_STEP, offset[1] * ROTATE_STEP, true);
+            return;
+        }
         const items = this.selectedItems(), step = this.gridStep();
         for (const { rect } of items) {
             rect.x = round(rect.x + offset[0] * step);
@@ -1845,6 +1998,8 @@ export class VisualizerEditor {
         }));
         this.overlay.hidden = !item;
         if (item) Object.assign(this.overlay.style, rectStyle(item.rect));
+        this.rotateButton.hidden = !item || !is3d(item.type);
+        if (this.rotateItemId && item?.id !== this.rotateItemId) this.setRotateTool(false);
         this.view.updateEditButtons();
     }
 }

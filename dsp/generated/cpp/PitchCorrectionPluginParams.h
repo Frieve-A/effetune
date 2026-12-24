@@ -12,10 +12,12 @@ struct PitchCorrectionPluginParams {
   float scale;
   float key;
   float reference;
-  static constexpr std::uint32_t kHash = 0xcc48c2abu;
-  static constexpr std::uint32_t kFloatCount = 5u;
+  float maxVoices;
+  float maxWarps;
+  static constexpr std::uint32_t kHash = 0x59326565u;
+  static constexpr std::uint32_t kFloatCount = 7u;
 };
-static_assert(5u == 0u || sizeof(PitchCorrectionPluginParams) == sizeof(float) * 5u);
+static_assert(7u == 0u || sizeof(PitchCorrectionPluginParams) == sizeof(float) * 7u);
 
 } // namespace effetune::generated
 

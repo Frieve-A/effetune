@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
-const moduleScript = file => readFileSync(new URL(`../../js/visualizer/${file}.js`, import.meta.url), 'utf8')
+const moduleScript = file => (file === 'visualizer-model' ? visualizer3dDependencies : '')
+    + readFileSync(new URL(`../../js/visualizer/${file}.js`, import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
 
 const fontCss = readFileSync(new URL('../../css/effetune.css', import.meta.url), 'utf8').match(/@font-face\s*\{[^}]*\}/g).join('\n');

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 import { parseCommentedJSON } from '../../js/utils/parse-commented-json.js';
 import { ITEM_TYPES } from '../../js/visualizer/visualizer-model.js';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const css = read('../../css/effetune-theme.css') +
@@ -18,7 +19,7 @@ const viewSource = settingsStorageSource +
     read('../../js/visualizer/visualizer-view.js')
     .replace(/^import .*;\r?\n/gm, '')
     .replace('export class VisualizerView', 'window.VisualizerView = class VisualizerView');
-const modelSource = read('../../js/visualizer/visualizer-model.js')
+const modelSource = visualizer3dDependencies + read('../../js/visualizer/visualizer-model.js')
     .replace(/^import .*;\r?\n/gm, '')
     .replace(/^export /gm, '') + '\nwindow.createDefaultLayout = createDefaultLayout; window.createItem = createItem; window.normalizeEffect = normalizeEffect;';
 const palettePresetsSource = read('../../js/visualizer/visualizer-palette-presets.js').replace(/^export /gm, '');

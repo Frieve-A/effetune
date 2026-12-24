@@ -4,6 +4,7 @@
 #include "pffft.h"
 #include "settings.h"
 #include <memory>
+#include <span>
 namespace effetune::plugins::modulation::pitch_correction {
 constexpr int kMeasure = 2 * kStep;
 struct Peak {
@@ -75,7 +76,7 @@ class Tracker {
   Analysis<4096> long_;
   std::array<float, 8192> ring_{};
   std::array<float, 88> activity_{}, cents_{}, odds_{};
-  std::array<Track, kVoices> tracks_{};
+  std::span<Track> tracks_;
   std::array<std::array<float, 88>, 32> notes_{};
   std::uint64_t tick_ = 0;
   unsigned index_ = 0;
@@ -342,13 +343,14 @@ public:
   }
   bool ready() const noexcept { return ns_.ready() && short_.setup && long_.setup; }
   int key() const noexcept { return automatic_ ? settings.autoKey(ns_.currentKey()) : 255; }
+  void setTracks(std::span<Track> tracks) noexcept { tracks_ = tracks; }
   void reset(bool boundary = false) noexcept {
     if (!boundary)
       tick_ = 0;
     index_ = 0;
     odds_.fill(0);
     activity_.fill(0);
-    tracks_ = {};
+    std::fill(tracks_.begin(), tracks_.end(), Track{});
     ring_.fill(0);
     short_.prior.fill(0);
     long_.prior.fill(0);
@@ -379,7 +381,7 @@ public:
     float alpha = tau > 0 ? std::exp(-1 / tau) : 0;
     float slope = tau * (1 - alpha);
     bool active = false;
-    for (int i = 0; i < kVoices; i++) {
+    for (std::size_t i = 0; i < tracks_.size(); i++) {
       auto &v = voices[i];
       trajectory(v, tracks_[i], age, alpha, slope);
       // Zero instantaneous shift still carries the phase accumulated so far.

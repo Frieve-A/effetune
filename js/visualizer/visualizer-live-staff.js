@@ -466,7 +466,7 @@ export class LiveStaffDisplay {
 function drawChords(ctx, display, ms, now, speed, left, right, width, height, orient) {
     const { chords, key, chordBase } = display;
     ctx.save();
-    ctx.font = `600 ${height * .62}px sans-serif`;
+    ctx.font = `600 ${height * .62}px "EffeTune Flat Sign", sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     const gap = height * .2;

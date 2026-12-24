@@ -1394,6 +1394,8 @@ export interface PitchCorrectionOptions extends CommonEffectOptions {
   readonly scale?: "Chromatic" | "Auto" | "Ionian" | "Dorian" | "Phrygian" | "Lydian" | "Mixolydian" | "Aeolian" | "Locrian" | "Harmonic Minor" | "Melodic Minor (Ascending)";
   readonly key?: "C" | "C#" | "D" | "D#" | "E" | "F" | "F#" | "G" | "G#" | "A" | "A#" | "B";
   readonly reference?: number;
+  readonly maxVoices?: number;
+  readonly maxWarps?: number;
   readonly assets?: never;
 }
 

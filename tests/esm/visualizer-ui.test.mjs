@@ -7,6 +7,7 @@ import { VisualizerRenderer } from '../../js/visualizer/visualizer-renderer.js';
 import { VisualizerHistory } from '../../js/visualizer/visualizer-history.js';
 import { VisualizerPresetStore } from '../../js/visualizer/visualizer-preset-store.js';
 import { createDefaultLayout, createItem, normalizeEffect, normalizeLayout, snapshotLayout, validateLayout, PLAYBACK_APPEARANCES, SEEK_APPEARANCES } from '../../js/visualizer/visualizer-model.js';
+import { TYPES_3D, VIEW_BUTTONS, naturalView, paramsOf } from '../../js/visualizer/visualizer-3d-types.js';
 import { UIManager } from '../../js/ui-manager.js';
 import { lyricsFrame, drawLyrics, lyricsOpacity } from '../../js/visualizer/visualizer-lyrics.js';
 import { parseLrc } from '../../js/library/metadata/lyrics.js';
@@ -181,8 +182,7 @@ test('startup restores local layouts independently of system presets and never o
 
 test('Layout shortcuts and paste belong to Visualizer controls and leave external dialog controls alone', async () => {
     const body = { classList: classes('view-visualizer') };
-    const control = (tagName, type, inRoot = false) => ({ tagName, type, inRoot,
-        matches: () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName) });
+    const control = (tagName, type, inRoot = false) => ({ tagName, type, inRoot });
     await withGlobals({ document: { body } }, () => {
         const setup = () => {
             const saved = [], actions = [];
@@ -205,7 +205,7 @@ test('Layout shortcuts and paste belong to Visualizer controls and leave externa
             };
             return { view, editor, saved, actions, press };
         };
-        for (const target of [control('INPUT', 'checkbox'), control('BUTTON')]) {
+        for (const target of [control('INPUT', 'checkbox'), control('BUTTON'), control('INPUT', 'number', true)]) {
             const { view, editor, saved, actions, press } = setup();
             const before = structuredClone(view.layout), history = structuredClone(view.history.entries);
             for (const key of ['Delete', 'Escape']) assert.equal(press(target, key), false);
@@ -236,7 +236,8 @@ test('Layout shortcuts and paste belong to Visualizer controls and leave externa
             assert.equal(press(target, 'y', { metaKey: true }), true);
             assert.deepEqual(actions, ['undo', 'redo']);
         }
-        for (const target of [control('BUTTON', undefined, true), control('DIV', undefined, true), body]) {
+        for (const target of [control('INPUT', 'radio', true), control('INPUT', 'range', true), control('SELECT', undefined, true),
+            control('BUTTON', undefined, true), control('DIV', undefined, true), body]) {
             const { view, actions, press } = setup();
             assert.equal(press(target, 'a', { ctrlKey: true }), true);
             assert.equal(press(target, 'x', { ctrlKey: true }), true);
@@ -1382,6 +1383,18 @@ test('Lyrics word fill clips the drawn width after casing, letter spacing, and l
     assert.ok(Math.abs(measured.filled - 40 / 3) < 1e-10);
 });
 
+test('Only text with a flat sign names the narrow flat sign font, behind the chosen fonts', async () => {
+    const { drawStyledText } = await import('../../js/visualizer/visualizer-text.js');
+    const ctx = { save() {}, restore() {}, fillText() {} };
+    const font = (text, fontFamily) => {
+        drawStyledText(ctx, text, { fontSize: 20, fontFamily }, 200, 50, 1, '#fff');
+        return ctx.font;
+    };
+    assert.equal(font('Bbm7', 'sans-serif'), '20px sans-serif');
+    assert.equal(font('B♭m7', 'sans-serif'), '20px "EffeTune Flat Sign", sans-serif');
+    assert.match(font('E♭/G', 'Arial, Helvetica, sans-serif'), /^20px Arial, Helvetica, *"EffeTune Flat Sign", *sans-serif$/);
+});
+
 test('Missing artwork hides its decorations after fading and returns only after an image loads', async () => {
     const composed = [], pictures = [];
     let time = 0;
@@ -2115,4 +2128,295 @@ test('Visualizer Share copies a v link and shared links replace the layout only 
     assert.deepEqual(view.layout, { ...layout, background: { ...layout.background, themeColors: view.layout.background.themeColors } });
     assert.equal(view.currentPresetName, '');
     assert.equal(view.noticeActive, false);
+});
+
+const pickView = ({ yaw, elevation, distance }) => ({ yaw, elevation, distance });
+const findButton = (root, text) => {
+    for (const child of root.children ?? []) {
+        const found = child.tagName?.toLowerCase() === 'button' && child.textContent === text ? child : findButton(child, text);
+        if (found) return found;
+    }
+    return null;
+};
+
+test('3D item settings follow the declarations and their display conditions', async () => {
+    for (const type of Object.keys(TYPES_3D)) {
+        await withPlaybackPropertyEditor(type, async ({ view, fields, change }) => {
+            const item = view.layout.items[0];
+            const shown = () => [...fields.keys()].filter(label => paramsOf(type).some(({ key }) => key === label));
+            const expected = () => paramsOf(type).filter(({ when }) => !when || when(item.params)).map(({ key }) => key);
+            assert.deepEqual(shown(), expected(), type);
+            for (const { key, values } of paramsOf(type).filter(({ kind }) => kind === 'choice')) for (const value of values) {
+                await change(key, value);
+                assert.equal(item.params[key], value);
+                assert.deepEqual(shown(), expected(), `${type} ${key}=${value}`);
+            }
+        }, { fullRender: true });
+    }
+});
+
+test('3D gradient colors offer only the declared directions', async () => {
+    await withPlaybackPropertyEditor('oscilloscope-3d', ({ view, document }) => {
+        const labels = [];
+        view.editor.field = (_parent, label, _kind, _value, _action, options) => {
+            labels.push(label);
+            if (label === 'Gradient direction') assert.deepEqual(options.values.map(([value]) => value), ['linear', 'intensity']);
+            return document.createElement('input');
+        };
+        const { palette, type } = view.layout.items[0];
+        view.editor.palette(view.editor.root, palette, type);
+        assert.ok(labels.includes('Gradient direction'));
+        assert.ok(!labels.some(label => label.startsWith('Gradient angle')));
+    }, { fullRender: true });
+});
+
+test('3D view buttons set the three view values of every selected item in one undo step', async () => {
+    const items = ['a', 'b'].map(id => createItem('stereo-3d', id));
+    items[1].params.yaw = 75;
+    items[1].params.height = 40;
+    await withPlaybackPropertyEditor('stereo-3d', async ({ view }) => {
+        const count = view.history.entries.length;
+        for (const [index, { id, view: target }] of VIEW_BUTTONS.entries()) {
+            await findButton(view.editor.root, id).dispatchEvent('click');
+            for (const { params } of view.layout.items) assert.deepEqual(pickView(params), target, id);
+            assert.equal(view.history.entries.length, count + index + 1);
+        }
+        assert.equal(view.layout.items[1].params.height, 40);
+    }, { items, fullRender: true });
+});
+
+test('A 3D layout change brings its natural view only to the items whose view is still natural', async () => {
+    for (const changed of [0, 1]) {
+        const items = ['a', 'b'].map(id => createItem('spectrum-3d', id));
+        items[changed].params.yaw = 12;
+        const own = pickView(items[changed].params);
+        await withPlaybackPropertyEditor('spectrum-3d', async ({ view, change }) => {
+            const count = view.history.entries.length, before = snapshotLayout(view.layout);
+            await change('layout', 'tunnel');
+            for (const [index, { params }] of view.layout.items.entries()) {
+                assert.equal(params.layout, 'tunnel');
+                assert.deepEqual(pickView(params), index === changed ? own : naturalView('spectrum-3d', 'tunnel'), `item ${index}, changed ${changed}`);
+            }
+            assert.equal(view.history.entries.length, count + 1);
+            view.stepHistory('undo');
+            assert.deepEqual(view.layout.items, before.items);
+        }, { items, fullRender: true });
+    }
+});
+
+async function withRotateTool(callback) {
+    const items = [createItem('spectrum-3d', 'scene'), createItem('shape', 'plain')];
+    items[0].rect = { x: 0, y: 0, w: .5, h: 1 };
+    items[1].rect = { x: .6, y: .1, w: .2, h: .2 };
+    await withPlaybackPropertyEditor('spectrum-3d', async context => {
+        const { view, document } = context, { editor } = view;
+        const stage = Object.assign(document.createElement('div'), { focus() {}, setPointerCapture() {}, hasPointerCapture: () => false });
+        stage.closest = () => null;
+        Object.assign(view, { stage, stageHost: document.createElement('div'), renderer: {}, updateEditButtons() {},
+            canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 500 }) } });
+        for (const name of ['itemBounds', 'overlay', 'marquee', 'zoomOutput', 'zoomOutButton', 'zoomInButton', 'handButton', 'rotateButton'])
+            editor[name] = document.createElement('div');
+        editor.zoom = 1;
+        editor.updateSelection = VisualizerEditor.prototype.updateSelection;
+        editor.selection = new Set(['scene']);
+        editor.refresh();
+        const event = (extra = {}) => ({ target: stage, clientX: 250, clientY: 250, pointerId: 1, button: 0, deltaMode: 0,
+            preventDefault() {}, stopPropagation() {}, ...extra });
+        await callback({ ...context, editor, event, scene: () => view.layout.items[0] });
+    }, { items, fullRender: true });
+}
+
+test('Rotate view is offered for one selected 3D item and ends on Escape, another tool, or a selection change', async () => {
+    await withRotateTool(({ view, editor, event }) => {
+        const state = () => [editor.rotateButton.getAttribute('aria-pressed'), view.renderer.heldViewItemId];
+        const select = (...ids) => { editor.selection = new Set(ids); editor.refresh(); };
+        assert.equal(editor.rotateButton.hidden, false);
+        for (const end of [() => editor.setRotateTool(false), () => editor.cancel(), () => editor.setHandTool(true),
+            () => select('plain'), () => select('scene', 'plain'), () => editor.startDrag(event({ clientX: 650, clientY: 100 }))]) {
+            select('scene');
+            editor.setRotateTool(true);
+            assert.deepEqual(state(), ['true', 'scene']);
+            assert.equal(editor.handTool, false);
+            end();
+            assert.deepEqual(state(), ['false', null]);
+            editor.endDrag();
+        }
+        assert.equal(editor.rotateButton.hidden, true);
+        select('scene');
+        editor.setRotateTool(true);
+        editor.cancel();
+        assert.deepEqual([...editor.selection], ['scene']);
+        editor.cancel();
+        assert.equal(editor.selection.size, 0);
+    });
+});
+
+test('Rotate view turns and dollies the scene with one undo step per gesture', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    await withRotateTool(async ({ view, editor, fields, event, scene }) => {
+        const rect = structuredClone(scene().rect);
+        const { yaw, elevation, distance } = pickView(scene().params);
+        let count = view.history.entries.length;
+        const recorded = message => assert.equal(view.history.entries.length, ++count, message);
+        editor.setRotateTool(true);
+
+        editor.startDrag(event());
+        editor.drag(event({ clientX: 210, clientY: 270 }));
+        assert.deepEqual(pickView(scene().params), { yaw: yaw + 20, elevation: elevation + 10, distance });
+        assert.equal(Number(fields.get('yaw').value), yaw + 20);
+        editor.drag(event({ clientX: 670, clientY: 650 }));
+        assert.deepEqual(pickView(scene().params), { yaw: yaw + 150, elevation: 90, distance });
+        assert.equal(view.history.entries.length, count);
+        editor.endDrag(event());
+        recorded('drag');
+
+        for (let press = 0; press < 3; press++) editor.onStageKeyDown(event({ key: 'ArrowLeft' }));
+        editor.onStageKeyDown(event({ key: 'ArrowUp' }));
+        assert.deepEqual(pickView(scene().params), { yaw: yaw + 165, elevation: 85, distance });
+        assert.equal(view.history.entries.length, count);
+        view.commitPending();
+        recorded('arrow keys');
+
+        editor.onStageKeyDown(event({ key: '+' }));
+        assert.equal(scene().params.distance, 90);
+        view.commitPending();
+        recorded('zoom key');
+        editor.stepZoom(-1);
+        assert.equal(scene().params.distance, 100);
+        recorded('zoom button');
+
+        for (let step = 0; step < 100; step++) editor.onViewportWheel(event({ deltaY: 1 }));
+        assert.equal(scene().params.distance, 122);
+        assert.equal(view.history.entries.length, count);
+        t.mock.timers.tick(1000);
+        recorded('wheel');
+        assert.equal(editor.zoom, 1);
+        assert.deepEqual(scene().rect, rect);
+
+        view.stepHistory('undo');
+        assert.equal(scene().params.distance, 100);
+        assert.equal(editor.rotateItemId, 'scene');
+    });
+});
+
+test('Rotate view keeps the drag and arrow key directions of a flipped item on screen', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    await withRotateTool(({ editor, event, scene }) => {
+        const { yaw, elevation } = pickView(scene().params);
+        const turned = () => [scene().params.yaw - yaw, scene().params.elevation - elevation];
+        editor.setRotateTool(true);
+        for (const [flipX, flipY, across, along] of [[true, false, -1, 1], [false, true, 1, -1]]) {
+            Object.assign(scene(), { flipX, flipY });
+            Object.assign(scene().params, { yaw, elevation });
+            editor.startDrag(event());
+            editor.drag(event({ clientX: 210, clientY: 270 }));
+            assert.deepEqual(turned(), [20 * across, 10 * along], `drag, flipX ${flipX}`);
+            editor.endDrag(event());
+            editor.onStageKeyDown(event({ key: 'ArrowLeft' }));
+            editor.onStageKeyDown(event({ key: 'ArrowUp' }));
+            assert.deepEqual(turned(), [25 * across, 5 * along], `arrow keys, flipX ${flipX}`);
+        }
+    });
+});
+
+test('3D items still move and resize while Rotate view is off', async () => {
+    await withRotateTool(({ editor, event, scene }) => {
+        const before = pickView(scene().params);
+        editor.startDrag(event());
+        editor.drag(event({ clientX: 350 }));
+        editor.endDrag(event());
+        assert.ok(Math.abs(scene().rect.x - .1) < 1e-9);
+        const handle = { dataset: { corner: 'e' }, closest: () => null };
+        editor.startDrag(event({ target: handle, clientX: 600 }));
+        editor.drag(event({ target: handle, clientX: 700 }));
+        editor.endDrag(event());
+        assert.ok(Math.abs(scene().rect.w - .6) < 1e-9);
+        assert.deepEqual(pickView(scene().params), before);
+    });
+});
+
+// Adds what the settings need to find a control again after a rebuild.
+const addLookups = element => {
+    const descendants = () => element.children.flatMap(child => [child, ...child.descendants?.() ?? []]);
+    const hasClass = name => element.className.split(' ').includes(name);
+    element.descendants = descendants;
+    element.classList.contains = hasClass;
+    element.querySelector = selector => descendants().find(child => `.${child.className}` === selector) ?? null;
+    element.querySelectorAll = selector => descendants().filter(child => selector.split(', ').includes(child.tagName.toLowerCase()));
+    Object.defineProperties(element, {
+        parentElement: { get: () => element.parentNode },
+        labels: { get: () => element.parentNode.children.filter(label => element.id && label.htmlFor === element.id) }
+    });
+    return element;
+};
+
+test('Rebuilding the settings keeps the focus on the same control', async () => {
+    const items = ['shape', 'spectrum-3d'].map(type => {
+        const item = createItem(type, type);
+        item.palette.mode = 'gradient';
+        item.palette.stops = [0, .5, 1].map(pos => ({ pos, color: '#ffffff' }));
+        return item;
+    });
+    await withPlaybackPropertyEditor('shape', ({ view, document }) => {
+        const { editor } = view, panels = [editor.navigationContent, editor.root].map(addLookups);
+        const createElement = document.createElement;
+        document.createElement = tag => addLookups(createElement(tag));
+        const controls = () => panels.flatMap(panel => panel.querySelectorAll('button, input, select, textarea, summary'));
+        const focusedStop = () => editor.root.descendants().filter(({ className }) => className === 'visualizer-stop')
+            .findIndex(row => row.contains(document.activeElement));
+        const press = (name, index) => {
+            const button = controls().filter(control => control.getAttribute('aria-label') === name)[index];
+            button.focus();
+            button.dispatchEvent('click');
+        };
+        for (const item of items) {
+            editor.selection = new Set([item.id]);
+            editor.render();
+            const { length } = controls();
+            for (let index = 0; index < length; index++) {
+                const control = controls()[index];
+                if (control.disabled) continue;
+                control.focus();
+                editor.render();
+                assert.notEqual(document.activeElement, control);
+                assert.equal(controls().indexOf(document.activeElement), index, `${item.type}, control ${index} of ${length}`);
+            }
+            press('Remove color stop', 2);
+            assert.equal(document.activeElement.getAttribute('aria-label'), 'Remove color stop');
+            assert.equal(focusedStop(), 1);
+            press('Remove color stop', 1);
+            assert.equal(document.activeElement.type, 'color', 'the last stop cannot be removed');
+            assert.equal(focusedStop(), 0);
+        }
+        const outside = document.createElement('button');
+        outside.focus();
+        editor.render();
+        assert.equal(document.activeElement, outside);
+    }, { items, fullRender: true });
+});
+
+test('A color stop shows the position its slider took over without changing the stored one', async () => {
+    const item = createItem('shape', 'stops');
+    item.palette.mode = 'gradient';
+    item.palette.stops = [0, .333333, 1].map(pos => ({ pos, color: '#ffffff' }));
+    await withPlaybackPropertyEditor('shape', async ({ view, document }) => {
+        const { editor } = view, createElement = document.createElement;
+        // A browser rounds the value of a slider to its step.
+        document.createElement = tag => {
+            const element = createElement(tag);
+            let current = '';
+            Object.defineProperty(element, 'value', {
+                get: () => element.type === 'range' ? String(Number((Math.round(current / element.step) * element.step).toFixed(6))) : current,
+                set: value => { current = value; }
+            });
+            return element;
+        };
+        editor.render();
+        const row = editor.root.children.flatMap(section => section.children).filter(({ className }) => className === 'visualizer-stop')[1];
+        const position = row.children[1].children[2];
+        assert.equal(Number(position.value), .33);
+        await position.dispatchEvent('blur');
+        assert.equal(Number(position.value), .33);
+        assert.equal(item.palette.stops[1].pos, .333333);
+    }, { items: [item], fullRender: true });
 });

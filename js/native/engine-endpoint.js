@@ -251,6 +251,7 @@ export class EnginePort extends EventTarget {
   routeKey(p, skip) {
     return JSON.stringify([p.enabled,skip,p.parameters?.inputBus ?? p.inputBus,p.parameters?.outputBus ?? p.outputBus,
       p.parameters?.channel ?? p.channel,p.parameters?.ck,p.parameters?.mn,p.parameters?.mx,
+      ...(p.type === 'PitchCorrectionPlugin' ? [p.parameters?.mv,p.parameters?.mw] : []),
       ...(isSampler(p.type) ? [p.parameters?.sf || '',p.parameters?.mco || 0] : []),
       ...(isPluginHostType(p.type) ? [p.parameters?.cid,p.parameters?.kd,p.parameters?.mco || 0,p.unavailable === true] : [])]);
   }
@@ -297,6 +298,9 @@ export class EnginePort extends EventTarget {
       return false;
     }
     const {records, ...binary} = packRecords(items,encodeDspPipelineDescriptor(nodes,m.getOutputChannelCount()));
+    // Resize Pitch Correction buffers on the control thread while the stream is gated.
+    gate ||= items.some(({id,type}) => type === 'PitchCorrectionPlugin' &&
+      this.types?.get(id) === type && this.routing.get(id) !== routing.get(id));
     this.types = types;
     this.routing = routing;
     this.pluginHostNodes = items.filter(item => isPluginHostType(item.type) && !item.skip).map(item => item.id);

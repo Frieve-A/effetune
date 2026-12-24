@@ -1,6 +1,7 @@
 import { TelemetryFrameType } from '../audio/telemetry-hub.js';
 import { isWasmDspEnabled } from '../audio/dsp-rollout.js';
-import { guitarAnalysis, NOTE_TEXT_TYPES } from './visualizer-model.js';
+import { TYPES_3D, baseType } from './visualizer-3d-types.js';
+import { guitarAnalysis, normalizeParams, NOTE_TEXT_TYPES } from './visualizer-model.js';
 import { MIDI_VISUALIZER_TYPES, MidiVisualizerAdapter, hasMidiPerformance } from './visualizer-midi.js';
 import { getMidiEventList } from '../midi/event-list.js';
 import { midiBeatAt } from '../midi/smf-timeline.js';
@@ -120,6 +121,10 @@ function analysisSettings(type, input = {}) {
             : NOTE_TEXT_TYPES.includes(type) || input.ck === true }, gainDb: 0 };
 }
 
+// A 3D item stores only its own controls, so its 2D base supplies the other analysis settings.
+const analysisParams = item => TYPES_3D[item.type]
+    ? { ...normalizeParams(baseType(item.type)), ...TYPES_3D[item.type].analysis, ...item.params } : item.params;
+
 const sourceKey = (type, channel, params, gainDb) =>
     JSON.stringify([SOURCE_TYPES[type].type, channel, params, gainDb]);
 
@@ -175,27 +180,29 @@ export class VisualizerSources {
                 if (this.midiMode) this.midiItems.set(item.id, item);
                 continue;
             }
-            const definition = SOURCE_TYPES[item?.type];
+            const type = baseType(item?.type);
+            const definition = SOURCE_TYPES[type];
             if (!definition) continue;
             let midiStaff = false;
-            if (this.midiPerformance && MIDI_VISUALIZER_TYPES.includes(item.type) && item.params?.preferMidi !== false) {
+            if (this.midiPerformance && MIDI_VISUALIZER_TYPES.includes(type) && item.params?.preferMidi !== false) {
                 this.midiItems.set(item.id, item);
                 // MIDI supplies the notes or clock, but the local key and rhythm still come from audio.
-                midiStaff = item.type === 'live-staff';
-                if (!midiStaff && item.type !== 'rhythm-analyzer') continue;
+                midiStaff = type === 'live-staff';
+                if (!midiStaff && type !== 'rhythm-analyzer') continue;
             }
             const channel = item.channel ?? null;
-            const { params, gainDb } = analysisSettings(item.type, item.params);
+            const input = analysisParams(item);
+            const { params, gainDb } = analysisSettings(type, input);
             if (midiStaff && !params.ck) continue;
-            const key = sourceKey(item.type, channel, params, gainDb);
+            const key = sourceKey(type, channel, params, gainDb);
             // Automatic spelling can follow a matching detector without starting one for MIDI alone.
             if (!midiStaff || item.params.chordLane || item.params.spelling === 'signature') {
                 // Display-only options follow the union of consumers, not the detector identity.
                 if (definition.type === 'NoteSpectrogramPlugin') {
                     const shared = wanted.get(key)?.params;
-                    if (shared?.pd || (!midiStaff && !NOTE_TEXT_TYPES.includes(item.type) &&
-                        !(item.type === 'guitar' && item.params?.pm === 'chord'))) params.pd = true;
-                    if (shared?.hp || (item.type === 'notes' && item.params?.pr === 'High')) params.hp = true;
+                    if (shared?.pd || (!midiStaff && !NOTE_TEXT_TYPES.includes(type) &&
+                        !(type === 'guitar' && item.params?.pm === 'chord'))) params.pd = true;
+                    if (shared?.hp || (type === 'notes' && input?.pr === 'High')) params.hp = true;
                 }
                 wanted.set(key, { definition, channel, params, gainDb });
             }

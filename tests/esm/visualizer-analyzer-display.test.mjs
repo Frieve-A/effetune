@@ -3,10 +3,13 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import '../../plugins/multires-spectrum.js';
-import { createAnalyzerDisplay, createSpectrumSmoother } from '../../js/visualizer/visualizer-analyzer-display.js';
+import { createAnalyzerDisplay, createAnalyzerState, createSpectrumSmoother } from '../../js/visualizer/visualizer-analyzer-display.js';
 import { createBallistics, stepBallistics } from '../../js/visualizer/visualizer-ballistics.js';
 import { VisualizerRenderer } from '../../js/visualizer/visualizer-renderer.js';
 import { createDefaultLayout, createItem } from '../../js/visualizer/visualizer-model.js';
+import { OscilloscopeFeed } from '../../js/visualizer/visualizer-3d-feeds.js';
+import { TYPES_3D } from '../../js/visualizer/visualizer-3d-types.js';
+import { HistoryTexture } from '../../js/visualizer/visualizer-gl-parts.js';
 import { VisualizerSources } from '../../js/visualizer/visualizer-sources.js';
 import { MidiVisualizerAdapter, midiChannelRgb } from '../../js/visualizer/visualizer-midi.js';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
@@ -1240,6 +1243,33 @@ test('Oscilloscope displays telemetry through the native trace with Visualizer p
         env.subscribers.get('scope')({ frameType: 3, formatVersion: 2, payload, source: {} }, {});
         assert.notEqual(display.plugin.scopeSnapshot, oldSnapshot);
         display.dispose();
+    });
+});
+
+test('Oscilloscope 3D notices each capture although the plugin keeps its snapshot for the same content', async () => {
+    const env = runtime();
+    await withGlobals(env, () => {
+        const item = createItem('oscilloscope-3d', 'scope'), state = createAnalyzerState(item, env.sources);
+        const feed = new OscilloscopeFeed(), content = { history: new HistoryTexture() }, source = {};
+        const count = 480, payload = new DataView(new ArrayBuffer(16 + count * 4));
+        payload.setFloat32(0, 48000, true);
+        payload.setUint32(4, count, true);
+        for (let i = 0; i < count; i++) payload.setFloat32(16 + i * 4, .25 * Math.sin(i * Math.PI / 24), true);
+        // Two seconds at 60 frames per second. A capture comes with every other frame, until the last second.
+        const heights = [];
+        let snapshot;
+        for (let i = 0; i < 120; i++) {
+            if (i < 60 && i % 2 === 0) env.subscribers.get('scope')({ frameType: 3, formatVersion: 2, payload, source }, {});
+            snapshot ??= state.plugin.scopeSnapshot;
+            assert.equal(state.plugin.scopeSnapshot, snapshot);
+            state.sync(item);
+            feed.advance(content, item, state, 1 + i / 60);
+            heights.push(Math.max(...content.history.live));
+        }
+        assert.ok(heights[0] > .1);
+        for (let i = 1; i < 60; i++) assert.ok(Math.abs(heights[i] - heights[0]) < .01, `${heights[i]} at frame ${i}`);
+        assert.equal(heights.at(-1), 0);
+        state.dispose();
     });
 });
 
@@ -2876,8 +2906,8 @@ test('Drums consumes real telemetry, composites its 3D image, and releases graph
         const item = createItem('drums', 'kit');
         item.palette.color = '#123456';
         const surface = canvas();
-        const display = createAnalyzerDisplay(item, surface, env.sources);
-        const image = canvas(), renders = [];
+        const display = createAnalyzerDisplay(item, surface, env.sources, () => ({ lost: false }));
+        const image = { canvas: canvas(), x: 0, y: 0, width: 400, height: 200 }, renders = [];
         let disposed = false;
         display.plugin.renderer = {
             render(...args) { renders.push(args); return image; },
@@ -2900,7 +2930,7 @@ test('Drums consumes real telemetry, composites its 3D image, and releases graph
         display.draw(item, 1, 400);
         assert.deepEqual([...renders.at(-1)[3]], [.5, .5, .5, .5, .5]);
         assert.deepEqual(renders.at(-1)[4], [18, 52, 86]);
-        assert.ok(surface.context.calls.some(([method, source]) => method === 'drawImage' && source === image));
+        assert.ok(surface.context.calls.some(([method, source]) => method === 'drawImage' && source === image.canvas));
         item.params.yaw = 100;
         display.draw(item, 1.1, 400);
         assert.equal(renders.at(-1)[2].yaw, 100);
@@ -2910,5 +2940,52 @@ test('Drums consumes real telemetry, composites its 3D image, and releases graph
         display.dispose();
         assert.equal(disposed, true);
         assert.equal(env.subscribers.size, 0);
+    });
+});
+
+test('3D items follow audio and MIDI through the analyzer state without a canvas', async () => {
+    const env = runtime();
+    env.document.createElement = () => assert.fail('The analyzer state must not create a canvas');
+    await withGlobals(env, () => {
+        const midi = { sourceKind: 'midi', source: {}, position: 1, speed: 1,
+            notes: [{ pitch: 60, velocity: 100, start: .5 }], history: [], chord: null };
+        for (const type of Object.keys(TYPES_3D)) {
+            const item = createItem(type, type), state = createAnalyzerState(item, env.sources);
+            state.plugin.setParameters(item.params);
+            state.sync(item);
+            assert.ok(env.subscribers.has(item.id), type);
+            state.dispose();
+            assert.ok(!env.subscribers.has(item.id), type);
+            assert.equal(createAnalyzerDisplay(item, null, env.sources), null, `${type} has no 2D display`);
+        }
+        for (const type of ['notes-3d', 'tonnetz-3d']) {
+            const item = createItem(type, type), state = createAnalyzerState(item, env.sources), { plugin } = state;
+            env.subscribers.get(item.id)(noteFrame(1), {});
+            state.sync(item);
+            assert.equal(plugin.lastFrameIndex, 1);
+            assert.ok(plugin.history.some(level => level > 0));
+            env.sources.getFrame = () => midi;
+            let applied = 0;
+            state.sync(item, () => { applied++; });
+            assert.equal(applied, 1);
+            assert.equal(plugin.midiPosition, 1);
+            env.sources.getFrame = () => null;
+            state.sync(item);
+            assert.ok(plugin.history.every(level => level === 0), 'returning to audio clears the MIDI notes');
+            env.subscribers.get(item.id)(noteFrame(2), {});
+            item.channel = 'R';
+            state.sync(item);
+            assert.ok(plugin.history.every(level => level === 0), 'a channel change clears the retired source');
+            state.dispose();
+        }
+    });
+});
+
+test('Drums receives the shared stage getter', async () => {
+    const env = runtime(), getStage = () => null;
+    await withGlobals(env, () => {
+        const display = createAnalyzerDisplay(createItem('drums', 'drums'), canvas(), env.sources, getStage);
+        assert.equal(display.plugin.getStage, getStage);
+        display.dispose();
     });
 });

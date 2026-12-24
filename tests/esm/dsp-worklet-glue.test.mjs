@@ -2679,6 +2679,37 @@ test('worklet adopts grown WASM memory when instance creation returns zero', asy
   assert.equal(output[1][0], 11);
 });
 
+test('worklet adopts grown WASM memory when a parameter update resizes an instance', async () => {
+  for (const failure of [null, 'throw']) {
+    const binding = createBinding();
+    const initialArena = binding.arena;
+    let currentArena = initialArena;
+    binding.memory = { buffer: initialArena.combined.buffer };
+    binding.getArenaViews = () => currentArena;
+    const harness = await createWorkletHarness({ binding });
+    await registerFallback(harness);
+    await harness.send({ type: 'updatePlugins', plugins: [pluginConfig()], masterBypass: false });
+    await harness.send({ type: 'dspEnableTypes', types: ['VolumePlugin'] });
+    await harness.send({ type: 'dspModule', module: { compiled: true } });
+    assert.equal(harness.processor.bufferPool.combined, initialArena.combined);
+
+    binding.instanceSetParams = () => {
+      const previousBuffer = currentArena.combined.buffer;
+      currentArena = createArena();
+      binding.memory = { buffer: currentArena.combined.buffer };
+      structuredClone(previousBuffer, { transfer: [previousBuffer] });
+      if (failure) throw new Error('parameter update failed');
+      return 0;
+    };
+    await harness.send({ type: 'updatePlugin', plugin: pluginConfig({ wasmParams: Float32Array.of(2) }) });
+
+    assert.equal(initialArena.combined.byteLength, 0);
+    assert.equal(harness.processor.bufferPool.combined, currentArena.combined);
+    // The fake pipeline is unavailable, so this block runs the per-plugin path.
+    assert.notEqual(processBlock(harness.processor)[0][0], 0);
+  }
+});
+
 test('worklet reports the active main-bus latency only when the routed value changes', async () => {
   const binding = createBinding({
     instanceLatency: 96,

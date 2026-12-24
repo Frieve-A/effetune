@@ -4,10 +4,11 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { chromium } from 'playwright';
 import { ITEM_TYPES } from '../../js/visualizer/visualizer-model.js';
-import { analyzerDisplayDependencies } from '../helpers/visualizer-analyzer-script.mjs';
+import { analyzerDisplayDependencies, visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const moduleScript = path => (path.endsWith('/visualizer-analyzer-display.js') ? analyzerDisplayDependencies : '')
+const moduleScript = path => (path.endsWith('/visualizer-model.js') ? visualizer3dDependencies
+    : path.endsWith('/visualizer-analyzer-display.js') ? analyzerDisplayDependencies : '')
     + read(path).replace(/^import .*;\r?\n/gm, '').replace(/\bexport /g, '');
 const frequencyAxisScript = read('../../plugins/frequency-axis.js');
 const { FrequencyAxis } = (() => { const window = {}; vm.runInNewContext(frequencyAxisScript, { window }); return window; })();
@@ -165,6 +166,7 @@ test('Edge Fade composites every item including analyzer underlays, axes, labels
                     }
                     return true;
                 }, dispose() {} });
+            window.Display3D = function(item, canvas) { return window.createAnalyzerDisplay(item, canvas); };
             const cover = createLayer(10, 10); cover.naturalWidth = cover.naturalHeight = 10;
             cover.getContext('2d').fillStyle = '#ffffff'; cover.getContext('2d').fillRect(0, 0, 10, 10);
             const results = [], sources = { getModulators: () => ({}), getFrame: () => null };
@@ -1273,7 +1275,7 @@ test('Analyzer layers preserve the scene below them and reflect labels without m
             const boundsLayout = { background: { color: '#000000', effects: [] }, items: [bars] };
             const editor = Object.assign(Object.create(VisualizerEditor.prototype), {
                 view: { layout: boundsLayout, updateEditButtons() {} }, open: true, selection: new Set([bars.id]), overlay,
-                itemBounds: document.createElement('div')
+                itemBounds: document.createElement('div'), rotateButton: {}
             });
             editor.updateSelection();
             const hostRect = host.getBoundingClientRect(), overlayRect = overlay.getBoundingClientRect();

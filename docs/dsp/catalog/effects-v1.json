@@ -6553,6 +6553,22 @@
           "unit": "Hz",
           "minimum": 400,
           "maximum": 480
+        },
+        {
+          "name": "maxVoices",
+          "type": "integer",
+          "count": 1,
+          "default": 8,
+          "minimum": 1,
+          "maximum": 32
+        },
+        {
+          "name": "maxWarps",
+          "type": "integer",
+          "count": 1,
+          "default": 2,
+          "minimum": 0,
+          "maximum": 7
         }
       ],
       "seeded": false,
@@ -10516,7 +10532,7 @@
     }
   ],
   "contractDigests": {
-    "publicCatalogSha256": "43d9d0c89dc2f8f6a12788263986ffa8f29f105c019edfe08b82c691f32c5c18",
-    "privateLayoutSha256": "4c13485c01cb7ad29936e8a42008e72adbaefeaa77829e83a0b0b3d647157cd8"
+    "publicCatalogSha256": "6f2623f341b48b5a2c34d341f4cb4e1c2514d994a16a29f58d79b8c8de90202c",
+    "privateLayoutSha256": "a09253c9a8f4ff6ec68fe88faa1307a84b242cce90de917b385f328057b56423"
   }
 }

@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { VisualizerSources } from '../../js/visualizer/visualizer-sources.js';
 import { createItem } from '../../js/visualizer/visualizer-model.js';
+import { TYPES_3D, baseType } from '../../js/visualizer/visualizer-3d-types.js';
 import { DSP_PARAM_PACKERS } from '../../js/audio/dsp-params.generated.js';
 import { MidiInputState } from '../../js/midi/smf-timeline.js';
 
@@ -968,6 +969,59 @@ test('Rhythm display mode edits retain the tap while simultaneous modes stay sep
         sources.setLayout({ items: [item] });
         assert.equal(published.at(-1).length, 1);
         assert.equal(published.at(-1)[0].params.dm, 'band');
+    } finally {
+        sources.dispose();
+        globalThis.window = oldWindow;
+        globalThis.document = oldDocument;
+    }
+});
+
+test('3D items share the analysis and MIDI handling of their 2D base', () => {
+    const oldWindow = globalThis.window, oldDocument = globalThis.document;
+    globalThis.window = {};
+    globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+    const live = new MidiInputState();
+    const midi = { hasMidi: true, live, position: 1, generation: 1, playing: true, paused: false, speed: 1 };
+    let published = [], presentation = null;
+    const sources = new VisualizerSources({ telemetryHub: { subscribe: () => () => {} },
+        setVisualizerSources(value) { published = value; } }, () => presentation);
+    try {
+        sources.setVisible(true);
+        for (const [type, { analysis }] of Object.entries(TYPES_3D)) {
+            presentation = null;
+            const base = createItem(baseType(type), 'base'), item = createItem(type, 'item');
+            Object.assign(base.params, analysis);
+            if (type === 'oscilloscope-3d') base.params.dt = item.params.dt;
+            sources.setLayout({ items: [base] });
+            const [source] = published;
+            sources.setLayout({ items: [base, item] });
+            assert.deepEqual(published, [source], `${type} reuses the analysis of its base`);
+            Object.assign(item.params, { height: 50, bloom: 0, yaw: 40, ts: 1 });
+            sources.setLayout({ items: [base, item] });
+            assert.deepEqual(published, [source], `${type} view settings stay local`);
+            item.channel = 'R';
+            sources.setLayout({ items: [base, item] });
+            assert.equal(published.length, 2);
+
+            presentation = midi;
+            live.apply({ status: 0x90, data1: 60, data2: 100, seconds: 1 });
+            for (const each of [type, baseType(type)]) {
+                sources.setLayout({ items: [createItem(each, 'item')] });
+                assert.equal(published.length, baseType(type) === 'notes' ? 0 : 1, `${each} analyzes audio during MIDI`);
+                assert.equal(sources.getFrame('item')?.sourceKind,
+                    ['notes', 'rhythm-analyzer'].includes(baseType(type)) ? 'midi' : undefined, `${each} follows MIDI`);
+            }
+            item.params.preferMidi = false;
+            sources.setLayout({ items: [item] });
+            assert.equal(published.length, 1, `${type} can keep the audio analysis`);
+        }
+        presentation = null;
+        for (const type of ['spectrum-3d', 'stereo-3d']) {
+            const item = createItem(type, 'item');
+            item.params.gainDb = 6;
+            sources.setLayout({ items: [item] });
+            assert.equal([...sources.sources.values()][0].gainDb, 6, `${type} applies its gain at the source`);
+        }
     } finally {
         sources.dispose();
         globalThis.window = oldWindow;

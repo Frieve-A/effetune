@@ -1319,6 +1319,8 @@ class PitchCorrection(Effect):
         scale: Literal["Chromatic", "Auto", "Ionian", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Aeolian", "Locrian", "Harmonic Minor", "Melodic Minor (Ascending)"] = ...,
         key: Literal["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] = ...,
         reference: float = ...,
+        max_voices: int = ...,
+        max_warps: int = ...,
         id: str | None = ...,
         enabled: bool = ...,
         channel: EffectChannel = ...,

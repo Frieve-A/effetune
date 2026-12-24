@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 const script = file => readFileSync(new URL(`../../js/${file}.js`, import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '').replace(/\bexport /g, '');
@@ -14,6 +15,7 @@ test('MIDI event list draws ordered columns, a central clock and past/future row
         const page = await browser.newPage();
         await page.setContent('<!doctype html><canvas width="1000" height="400"></canvas><div id="inspector"></div>');
         await page.addScriptTag({ content: `{ ${script('midi/event-list')}; window.getMidiEventList = getMidiEventList; }` });
+        await page.addScriptTag({ content: visualizer3dDependencies });
         for (const file of ['visualizer/visualizer-model', 'visualizer/visualizer-effects', 'ui/range-fill',
             'visualizer/visualizer-editor', 'visualizer/visualizer-midi-event-list', 'visualizer/visualizer-renderer']) {
             await page.addScriptTag({ content: script(file) });

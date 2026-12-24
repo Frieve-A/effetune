@@ -55,6 +55,8 @@ While EffeTune uses System Audio, the Windows default output is muted, so other 
 
 With a driver other than ASIO, System Audio cannot be selected if **Output Device** is the Windows default output or the same device, and Audio Configuration explains why. EffeTune also switches the input to silence and shows a message if the Windows default output later changes to EffeTune's output device. In that case, choose an output device other than the Windows default output, then select System Audio again in Audio Configuration. If the capture stops, EffeTune likewise switches the input to silence and shows a message; select System Audio again.
 
+If EffeTune can’t verify the output devices, check their connections and reopen **Audio Configuration**. If several outputs have the same name, select the intended device manually before choosing **System Audio**.
+
 ### 1.2. Virtual audio device (VB-CABLE)
 
 Use this method in the web app or when direct capture is unavailable. Windows example: Spotify → VB-CABLE → EffeTune → DAC/AMP. Concepts are similar for other services and OSes.
@@ -117,6 +119,8 @@ For processing multichannel audio on stereo headphones, you can select more chan
 ### 2.6. Display troubleshooting
 
 In the desktop app, **Use hardware acceleration** is on by default. If the window flickers or stops updating, turn it off in **Settings > Config...** and restart EffeTune. After repeated display failures, EffeTune turns it off and restarts automatically. To try it again, turn the setting on and restart.
+
+In a browser, 3D graphs and Drums in Visualizer need hardware acceleration. If "3D view is unavailable" appears, open your browser's settings, search for "acceleration", and turn on the hardware (graphics) acceleration setting. Then restart the browser and open Visualizer again.
 
 ### 2.7. Reporting a problem
 

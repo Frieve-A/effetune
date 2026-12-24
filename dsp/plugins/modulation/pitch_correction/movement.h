@@ -3,9 +3,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <numbers>
 namespace effetune::plugins::modulation::pitch_correction {
-constexpr int kWindow = 6144, kHop = 640, kStep = 160, kHalf = 20, kVoices = 8, kWarp = 2,
+constexpr int kWindow = 6144, kHop = 640, kStep = 160, kHalf = 20, kMaxVoices = 32, kMaxWarps = 7,
               kHarmonics = 96;
 constexpr int kMaxBins = 12800 * kWindow / 44100 + 2;
 constexpr float kTau = 2 * std::numbers::pi_v<float>;
@@ -26,7 +27,7 @@ struct Voice {
     return std::sqrt(std::max(0.f, (ss - s * s / 13) / 13));
   }
 };
-using Voices = std::array<Voice, kVoices>;
+using Voices = std::unique_ptr<Voice[]>;
 
 // Invert the source phase at each trajectory knot. The integer cycle
 // offset is fixed for the whole frame, including both stereo channels.

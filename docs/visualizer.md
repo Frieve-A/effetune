@@ -6,7 +6,7 @@ lang: en
 
 # Visualizer
 
-Visualizer turns EffeTune's processed audio into a customizable display. It can show a waveform, spectrum, scrolling spectrogram, stereo image, or note spectrogram alongside artwork, video, and track information. Changing the display does not change the sound.
+Visualizer turns EffeTune's processed audio into a customizable display. It can show a waveform, spectrum, scrolling spectrogram, stereo image, or note spectrogram alongside artwork, video, and track information, or turn the sound into a moving 3D scene. Changing the display does not change the sound.
 
 ## Open and display
 
@@ -27,7 +27,7 @@ Every proportion offers eleven shared presets:
 - **Chroma Mandala**: The chroma spiral rendered as a kaleidoscope.
 - **Groove Lounge**: Album art and track details with detected chords, key, and a drum kit that lights up with the music. A subtle spectrum, playback controls, seek bar, and elapsed time complete the teal and gold layout.
 
-Ten additional presets appear in the proportions they suit best:
+Twelve more presets appear in the proportions they suit best:
 - **Nocturne** (16:9, 9:16) — Follow the melody and bass on **Live Staff** alongside the chord and key. The portrait layout adds album art.
 - **Nocturne Paper** (16:9, 9:16) — The Nocturne layout with black notation and text on white, like printed sheet music.
 - **Fretboard** (21:9, 9:16): Detected notes on a guitar neck with a beat indicator; the 21:9 layout adds a piano-roll view above the neck.
@@ -40,6 +40,19 @@ Ten additional presets appear in the proportions they suit best:
 - **Counter Gallery** (16:9): Eight live counters demonstrate mechanical, LED, VFD, LCD, dot-matrix, flip, and Nixie looks, including a calculated 30 fps display. Compare them, enjoy the display, or copy an individual Counter into your own layout.
 - **Listening Room** (16:9): Large album artwork and track details with playback buttons, a seek bar, elapsed time, and a subtle spectrum strip, in warm tones on graphite.
 - **MIDI Monitor** (21:9, 9:16): A 16-channel MIDI mixer and event list with track details, playback controls, elapsed time, and a seek bar for everyday MIDI listening. The 21:9 layout also includes a single lyrics line.
+
+Eleven presets are built around [3D graphs](#3d-graphs):
+- **Aurora Ridges** (16:9): The spectrum as glowing ridgelines that recede into the distance.
+- **Note Valley** (16:9): Detected notes flowing as ribbons of light through a valley.
+- **Light Piano** (16:9): Notes streaming away from a glowing keyboard, seen from above.
+- **Reactor** (16:9): A turning sphere whose surface swells with the spectrum.
+- **Harmony Lattice** (16:9): A lattice of notes that lights up as harmonies form, with the chord name.
+- **Neon Skyline** (21:9): Spectrum bars seen from the front like a city at night, reflected in the floor.
+- **Night Runway** (21:9): Beats and hits rushing along a dark runway.
+- **Helix** (1:1): Pitches climbing a turning spiral, one turn per octave.
+- **Halo** (1:1): A ring of spectrum bars seen from directly above.
+- **Warp Tunnel** (9:16): Spectrum outlines receding through a tunnel.
+- **Silk Waves** (9:16): Layered waveforms with a 3D stereo display.
 
 Hover over or tap the display to reveal **⛶**. Select it to fill the app window while preserving the chosen proportions (edges may be cropped). Select **⛶** again, press **Esc**, or use mobile Back to return. In the desktop app, switching to Mini Player while Visualizer is open places the display above the playback controls.
 
@@ -59,9 +72,9 @@ Under **Level meter**, adjust the channel meters with the same scale, orientatio
 
 Use **Font** (Monospace by default), **Text size** (8–32 px, default 14 px), and **Row spacing** (100–300%, default 150%) to make the table readable. Make the item wider to give **Contents** more room. **Scroll mode** selects **Row** (default), which advances one row at a time, or **Smooth** for continuous scrolling. The item palette colors all text and starts white.
 
-**Notes**, **Live Staff**, **Drums**, **Guitar**, and **Rhythm Analyzer** have **Prefer MIDI**, enabled by default and saved with the layout. For a MIDI song, they use note and timing information from the file, even during rests or without a loaded instrument. Turn it off to use normal audio analysis. Other items that analyze audio keep their audio displays.
+**Notes**, **Live Staff**, **Drums**, **Guitar**, **Rhythm Analyzer**, **Notes 3D**, **Rhythm Analyzer 3D**, and **Tonnetz 3D** have **Prefer MIDI**, enabled by default and saved with the layout. For a MIDI song, they use note and timing information from the file, even during rests or without a loaded instrument. Turn it off to use normal audio analysis. Other items that analyze audio keep their audio displays.
 
-Notes shows non-drum notes with sustain and pitch bend; intensity represents MIDI velocity, not measured audio level. Guitar maps the pitches to the selected tuning, capo, and fret range. Fingering and chord names are interpretations, not the original performance instructions. Drums follows standard GM percussion notes on drum channels, including channels assigned by GS/XG drum-part messages; custom mappings may differ. Rhythm Analyzer's tempo, beat indicator, and beat grid follow the file's timing, with playback speed applied. Onset detection, drum detection, and **Beat lens** continue to use audio analysis.
+Notes shows non-drum notes with sustain and pitch bend; intensity represents MIDI velocity, not measured audio level. Guitar maps the pitches to the selected tuning, capo, and fret range. Fingering and chord names are interpretations, not the original performance instructions. Drums follows standard GM percussion notes on drum channels, including channels assigned by GS/XG drum-part messages; custom mappings may differ. Rhythm Analyzer's tempo, beat indicator, and beat grid follow the file's timing, with playback speed applied. Onset detection, drum detection, and **Beat lens** continue to use audio analysis. Notes 3D and Tonnetz 3D treat MIDI notes the same way as Notes, and Rhythm Analyzer 3D takes only its beats from the file.
 
 ## Edit a layout
 
@@ -75,7 +88,7 @@ Moving or resizing an item beyond the frame crops it at the edge in both Edit an
 
 - Choose display proportions, background color, or a background image (large images are resized automatically). **Theme colors** lets you customize the graph base, soft graph fill, fine and major grid lines, graph labels, axis titles, and meter ticks for the layout without changing the trace palette. Untouched colors use the default dark theme regardless of EffeTune's UI theme. Click **Use default colors** to reset.
 - **Graph scale** (×0.50 to ×3.00, default ×1.00): Graphs scale proportionally from small windows up to 4K. **Graph scale** enlarges or shrinks lines, ticks, peak marks, and graph labels across the layout, while Title, Album, Artist, and Text keep their own font sizes.
-- Add an **Oscilloscope**, **Spectrum**, **Spectrogram**, **Stereo**, **Level Meter**, **Analog Meter**, **Notes**, **Live Staff**, **MIDI**, **MIDI Event List**, **Drums**, **Guitar**, **Chroma Spiral**, **Phase Map**, **Rhythm Analyzer**, or **Tuning Meter** graph, or add **Lyrics**, **Artwork**, **Video**, **Title**, **Album**, **Artist**, **Track information**, **Playback Control**, **Seek Bar**, **Counter**, **Key**, **Chord**, **Text**, or **Shape**. Drag an item to move it and drag its handles to resize (**Shift** preserves aspect ratio, **Ctrl**/**Cmd** resizes from center). Use **Snap to grid** for alignment, or hold **Alt** while dragging to bypass snapping. **Move up**, **Move down**, **Bring to front**, and **Send to back** control layering (items lower in the list appear in front). Press **Ctrl+D** (**Cmd+D** on Mac) or **Alt-drag** to duplicate selected items.
+- Add an **Oscilloscope**, **Spectrum**, **Spectrogram**, **Stereo**, **Level Meter**, **Analog Meter**, **Notes**, **Live Staff**, **MIDI**, **MIDI Event List**, **Drums**, **Guitar**, **Chroma Spiral**, **Phase Map**, **Rhythm Analyzer**, or **Tuning Meter** graph, a [3D graph](#3d-graphs) (**Spectrum 3D**, **Notes 3D**, **Oscilloscope 3D**, **Stereo 3D**, **Chroma Spiral 3D**, **Rhythm Analyzer 3D**, or **Tonnetz 3D**), or add **Lyrics**, **Artwork**, **Video**, **Title**, **Album**, **Artist**, **Track information**, **Playback Control**, **Seek Bar**, **Counter**, **Key**, **Chord**, **Text**, or **Shape**. Drag an item to move it and drag its handles to resize (**Shift** preserves aspect ratio, **Ctrl**/**Cmd** resizes from center). Use **Snap to grid** for alignment, or hold **Alt** while dragging to bypass snapping. **Move up**, **Move down**, **Bring to front**, and **Send to back** control layering (items lower in the list appear in front). Press **Ctrl+D** (**Cmd+D** on Mac) or **Alt-drag** to duplicate selected items.
 - **Shift+click** items on the canvas or list (or **Ctrl/Cmd+click** in the list) to select multiple items, or drag a selection box on empty canvas (**Shift+drag** adds to selection). Where items overlap, **Ctrl+click** (**Cmd+click** on Mac) cycles through items behind the pointer. **Ctrl+A** (**Cmd+A**) selects all; **Esc** clears the selection. Moving, deleting, duplicating, cutting, copying, and pasting apply to all selected items. When all selected items are the same type, edits in the right pane apply to all of them, along with edge and center alignment buttons.
 - **Undo** and **Redo** (**Ctrl+Z** / **Ctrl+Y**; **Cmd** on Mac) step through layout edits, preset loads, and link imports during the current session. **Cut items**, **Copy items**, and **Paste items** (**Ctrl+X**, **Ctrl+C**, **Ctrl+V**) move items through the clipboard, and **Paste items** also imports a Visualizer share link on the clipboard. Press **Delete** to remove selected items. Right-click (or long-press) the canvas for quick access to these commands.
 - Each graph defaults to output channels 1–2. Selecting a single channel displays it across the graph (or as a single bar/meter in Level Meter and Analog Meter). Either axis can be flipped.
@@ -176,11 +189,76 @@ In **Nocturne**, **Key signature** uses the detected key for all visible notes. 
 
 **Tuning Meter** shows the tuning of the playing music as the A4 frequency, using the same analysis as the [Tuning Meter](plugins/analyzer.md#tuning-meter) effect. **Reference A4** (400–480 Hz, default 440 Hz) sets the center of the graph, and **Averaging Time** (2–60 s, default 10 s) sets how much recent music the estimate reflects. **Numeric reading** shows or hides the numbers above the graph.
 
-For Spectrum, Spectrogram, and Stereo, **Input gain** (−24 to +24 dB) scales only the graph display without affecting audio playback. Spectrum, Level Meter, and Chroma Spiral provide **Fall Time** (0–5 s per 20 dB), and Spectrum, Level Meter, and Stereo provide **Peak**, **Peak Hold** (0–10 s), and **Peak Fall Time** (0.1–10 s per 20 dB; 1–10 s for Stereo).
+For Spectrum, Spectrogram, Stereo, Spectrum 3D, and Stereo 3D, **Input gain** (−24 to +24 dB) scales only the graph display without affecting audio playback. Spectrum, Level Meter, Chroma Spiral, and Spectrum 3D provide **Fall Time** (0–5 s per 20 dB), and Spectrum, Level Meter, and Stereo provide **Peak**, **Peak Hold** (0–10 s), and **Peak Fall Time** (0.1–10 s per 20 dB; 1–10 s for Stereo).
 
-Under **Color mode**, Spectrum and Chroma Spiral also support fixed **Note Colors** and **Heatmap**; Spectrogram, Level Meter, and Phase Map support **Heatmap**; Notes, Live Staff, Guitar, Key, and Chord support **Note Colors**; apart from Drums, all other items with color settings offer only **Solid** and **Gradient**. Under **Gradient**, Spectrum, Spectrogram, Notes, Live Staff, Guitar, Chroma Spiral, and Phase Map offer **Gradient direction** (**Frequency**, **Intensity** (colors from weaker to stronger signals), or **Radial**); other items offer **Linear** and **Radial**. **Gradient angle (°)** (−180° to +180°, default 0°) rotates any non-radial gradient clockwise for positive values. With **Frequency**, Notes, Live Staff, Guitar, and Chroma Spiral also offer **Full range** or **One octave** color mapping.
+Under **Color mode**, Spectrum, Chroma Spiral, and their 3D versions also support fixed **Note Colors** and **Heatmap**; Spectrogram, Level Meter, and Phase Map support **Heatmap**; Notes, Live Staff, Guitar, Key, Chord, Notes 3D, and Tonnetz 3D support **Note Colors**; apart from Drums, all other items with color settings offer only **Solid** and **Gradient**. Under **Gradient**, Spectrum, Spectrogram, Notes, Live Staff, Guitar, Chroma Spiral, and Phase Map offer **Gradient direction** (**Frequency**, **Intensity** (colors from weaker to stronger signals), or **Radial**); other 2D items offer **Linear** and **Radial**. For 3D graphs, choose **Frequency** or **Intensity** in Spectrum 3D, Notes 3D, Chroma Spiral 3D, and Tonnetz 3D, and **Linear** or **Intensity** in the others. **Gradient angle (°)** (−180° to +180°, default 0°) rotates any non-radial gradient in 2D items clockwise for positive values. With **Frequency**, Notes, Live Staff, Guitar, Chroma Spiral, Notes 3D, Chroma Spiral 3D, and Tonnetz 3D also offer **Full range** or **One octave** color mapping.
 
-With **Prefer MIDI** enabled, **Notes**, **Live Staff** and **Guitar** also offer **Channel Colors** under **Color mode**. This uses the same colors as the MIDI keyboard’s Channel mode, with colors arranged to distinguish neighboring channels. Set **Color** for the single color used when no MIDI data is available or Prefer MIDI is off.
+With **Prefer MIDI** enabled, **Notes**, **Live Staff**, **Guitar**, and **Notes 3D** also offer **Channel Colors** under **Color mode**. This uses the same colors as the MIDI keyboard’s Channel mode, with colors arranged to distinguish neighboring channels. Set **Color** for the single color used when no MIDI data is available or Prefer MIDI is off.
+
+## 3D graphs
+
+3D graphs turn the sound into a scene with depth. In most of them, the newest sound is at the front and earlier sound flows into the distance, so you can watch a phrase or rhythm take shape. Use the 2D graphs when you want to read exact values. During silence, only the resting scene remains, such as the floor, keyboard, sphere, or lattice.
+
+3D graphs and Drums need hardware acceleration. If "3D view is unavailable" appears in a browser, enable the browser's hardware acceleration and reopen Visualizer. In the desktop app, turn on **Use hardware acceleration** in **Settings > Config...** and restart EffeTune. See [Display troubleshooting](faq.md#26-display-troubleshooting).
+
+### Choose the look
+
+Start with **Layout** and **Shape**, then adjust depth and height. Each graph shows only the choices that apply to it.
+
+- **Layout** sets where the sound is placed:
+  - **Flat**: Position runs from left to right, and time runs from front to back.
+  - **Valley**: Like Flat, with both sides rising around you.
+  - **Ring**: A circle lying on the floor. The newest sound is on the outside, and earlier sound moves toward the center.
+  - **Tunnel**: An upright loop that follows the proportions of the item. The newest sound is at the entrance, and earlier sound recedes inside. Strong sounds rise toward the middle of the tunnel.
+  - **Sphere**: The newest sound circles the equator, and earlier sound moves toward the poles.
+  - **Helix** (Chroma Spiral 3D only): A spiral that rises one turn per octave.
+- **Shape** sets how the values are drawn:
+  - **Bars**: Separate bars, best for seeing each level.
+  - **Lines**: A ridgeline for each moment. Nearer ridges hide those behind them.
+  - **Surface**: One continuous, rolling surface.
+  - **Ribbons**: Bands that follow each position through time, wider and brighter where the sound is stronger.
+- **Time Span** (0–10 s) sets how much of the past fills the depth. Increase it to see longer passages. Set it to 0 to show only the present; a Sphere then pulses as a whole.
+- **Height** (0–200%) sets how far strong sounds rise. Lower it if peaks hide what is behind them. At 0% the graph becomes a flat pattern of light, much like a spectrogram when viewed from above.
+- **Bloom** (0–200%, default 100%) sets how far bright parts glow. Lower it for crisper edges.
+- **Floor** selects **Off**, **Grid**, or **Mirror**, which reflects the scene.
+- **Keyboard** (Spectrum 3D and Notes 3D, in Flat and Valley) adds a piano keyboard along the front. **Axis labels and numbers** (on by default) shows labels such as frequencies, note names, or L and R.
+
+### Set the viewpoint
+
+Under **View**, select **Front**, **Angled**, **Low**, or **Top** for a starting point, then fine-tune it:
+
+- **Viewing angle** (−180° to 180°) moves the viewpoint around the scene.
+- **Elevation** (0°–90°) raises it, from level with the scene to directly above.
+- **Distance** (30–200%) moves closer at lower values. At 100% the main part of the scene fills the item; lower values can take you inside a tunnel or ring.
+- **Camera motion** selects **Still**, **Sway** (a gentle movement from side to side), or **Rotate** (continuous turning). **Motion speed** (25–400%, default 100%) sets its pace.
+
+You can also turn the scene directly. In **Edit**, select one 3D graph and choose **Rotate view** in the canvas toolbar. Drag left or right to change the viewing angle and up or down to change the elevation. Use the mouse wheel, **−** and **+** to change the distance, or the arrow keys to turn in small steps. Camera motion pauses while you adjust. Select **Rotate view** again or press **Esc** to finish.
+
+If you change **Layout** before adjusting the viewpoint, the view changes to suit the new layout. A viewpoint you have set yourself is kept.
+
+### Combinations to try
+
+| Look | Graph | Settings |
+|---|---|---|
+| City skyline on a mirror floor | Spectrum 3D | Bars, Flat, Time Span 0, Front, Mirror, Keyboard off |
+| Glowing terrain from a low viewpoint | Spectrum 3D | Surface, Flat, Time Span 4, Low |
+| Journey through a tunnel | Spectrum 3D | Surface or Lines, Tunnel, Time Span 4 |
+| Ripples toward the center | Spectrum 3D | Lines, Ring, Time Span 3, Top |
+| Pulsing sphere | Spectrum 3D | Surface, Sphere, Time Span 0, Rotate |
+| Glowing spectrogram | Spectrum 3D | Surface, Flat, Time Span 8, Height 0, Top |
+| Columns of light on a keyboard | Notes 3D | Bars, Flat, Time Span 0, Low, Mirror, Keyboard on |
+| Tunnel of notes | Notes 3D | Ribbons, Tunnel, Time Span 6 |
+| Circular waveform | Oscilloscope 3D | Lines, Ring, Time Span 0, Top |
+
+### Read each 3D graph
+
+- **Spectrum 3D**: Low frequencies are on the left and high frequencies on the right; height and brightness show level. Ring and Tunnel mirror the spectrum so that both halves match: low frequencies are at the front of the ring or the bottom of the tunnel, and high frequencies are opposite. Sphere repeats this mirrored pattern around the equator. **Max Frequency** (1–40 kHz, default 20 kHz) sets the upper limit, and **Bands** (8–128, default 64) sets the number of Bars or Ribbons. Sphere shows up to 32 from low to high.
+- **Notes 3D**: Pitch rises from left to right, and detected notes flow away as they sound. Ribbons draws notes as bands of light that are brighter and wider for stronger notes; the other shapes become brighter and taller. Notes flash when they start, and their keys light and sink while they sound. Narrow **Lowest Note** and **Highest Note** to spread out the range you want to watch.
+- **Oscilloscope 3D**: The current waveform is at the front, with earlier waveforms lined up behind it. **Display Time** (1–10000 ms, default 20 ms) sets the length of each waveform, while **Time Span** sets how far back the rows go. Lower **Display Level** (−96 to 0 dB, default −6 dB) to enlarge quiet waveforms.
+- **Stereo 3D**: Height shows how strong the sound is in each direction. In Flat and Valley, the center is sound shared equally by both channels, and the outer edges are sound with opposite polarity. In Ring and Sphere, shared sound is at the front, left and right are at the sides, and opposite polarity is at the back. Tunnel is the same except that shared sound is at the bottom and opposite polarity at the top. A mono signal rises only where shared sound is shown. With the default Surface and Sphere, a translucent film swells and brightens where the sound is strong, and rings move from the equator toward the poles to show how the past flows.
+- **Chroma Spiral 3D**: Height shows the current strength of each pitch. The same note always lies in the same direction, one turn farther along for each octave, so octaves line up. In Flat, the spiral lies on the floor with lower octaves nearer the center; in Helix, higher octaves are higher up, and the vertical line that joins the octaves of a note lights while it sounds. Set the range with **Lowest Octave** and **Highest Octave**. This graph shows only the present.
+- **Rhythm Analyzer 3D**: Each lane shows one part of the rhythm. Hits rise at the front as curtains of light across the lane, then sink and flow away as lines. Stronger hits are taller and brighter. The thin lines across all lanes mark beats once the timing is known; until then, they are only evenly spaced guides. **Display** selects three **Frequency bands** (default) or **Drums** (Kick, Snare, Hi-hat, and Cymbals), with the same detection limits as [Rhythm Analyzer](#tune-and-read-the-graphs).
+- **Tonnetz 3D**: Shows harmony as shapes on a lattice of notes. Horizontal neighbors are a perfect fifth apart, and diagonal neighbors a major or minor third apart. Notes rise and glow with their strength, lines light when both of their notes sound, and a triangle lights when its three notes form a major or minor triad. As the chords change, the lattice glides to keep the sounding notes near the middle. The same notes repeat across the lattice, and the repeats farther away light only faintly.
 
 ## Add motion and effects
 
@@ -191,6 +269,8 @@ Attach visual effects to any item or the background and reorder them to shape th
 - **Trail Feedback**: Resizes (**Zoom**, −2% to +2%, default +2%; positive expands), rotates (**Rotation angle (°)**, −3° to +3°, default 1.15°; positive turns clockwise), and drifts (**Horizontal flow** / **Vertical flow**, −1% to +1%, default 0%; positive moves right or down) repeated trail echoes.
 
 Effects can run steadily or respond to **Time**, overall **Level**, or the strength of low, mid, and high frequencies with **Bass**, **Mid**, and **Treble**. **Beat** peaks on each beat and dips smoothly between beats, following the detected beat or, during MIDI playback, the file's beats; **Width** responds to the stereo spread. **Amount** (0–1) sets the effect strength: for **Opacity** it is the item's visibility (1 is fully visible); for **Transform** 0 leaves the item unchanged and 1 applies the settings fully; for **Trail Feedback** 0 stops the resizing, rotation, and drift and leaves only a short trail. **Depth** sets how far the selected modulation source moves the effect away from **Amount**, and **Speed** sets how fast a **Time**-driven change cycles. If animation slows down, lower **Quality** or use **Auto**.
+
+In Safari on a Mac, and in every browser and app on iPhone and iPad, **Blur**, **Color Adjust**, and **Color Map** have no effect, and **Glow** looks weaker.
 
 ### Color Adjust and Color Map
 

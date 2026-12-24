@@ -3510,6 +3510,7 @@ body.layout-mobile .view-switch-button.active:hover:not(:disabled),
 .player-speed-preset[aria-pressed="true"]:hover:not(:disabled),
 .player-speed-pitch[aria-pressed="true"]:hover:not(:disabled),
 .visualizer-toolbar .visualizer-edit[aria-pressed="true"]:hover:not(:disabled),
+.visualizer-viewport-controls button[aria-pressed="true"]:hover:not(:disabled),
 .visualizer-editor .visualizer-style-toggles button[aria-pressed="true"]:hover:not(:disabled) {
     background: linear-gradient(180deg, var(--et-accent-hover), var(--et-accent));
     border-color: var(--et-accent-hover);
@@ -5083,11 +5084,12 @@ body.view-visualizer #mobilePlayerView { display: none !important; }
 .visualizer-stage.lyrics-seekable { cursor: pointer; }
 .visualizer-stage-host.editing { overflow: clip; touch-action: none; background: var(--et-surface-12); overscroll-behavior: contain; }
 .visualizer-stage.editing { position: absolute; overflow: visible; background: #000; outline: 1px solid #ffffff80; } /* theme-allow: The artboard stays black behind transparent scene pixels, with a contrasting frame. */
-.visualizer-stage-host.hand-tool, .visualizer-stage-host.hand-tool * { cursor: grab; }
+.visualizer-stage-host:is(.hand-tool, .rotate-tool), .visualizer-stage-host:is(.hand-tool, .rotate-tool) * { cursor: grab; }
 .visualizer-stage-host.panning, .visualizer-stage-host.panning * { cursor: grabbing; }
 .visualizer-viewport-controls { position: absolute; bottom: 12px; left: 12px; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--et-border-strong); border-radius: 6px; background: var(--et-surface-12); color: var(--et-text-primary); }
 .visualizer-viewport-controls[hidden] { display: none; }
 .visualizer-viewport-controls button { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 28px; height: 28px; margin: 0; padding: 4px 8px; font: inherit; }
+.visualizer-viewport-controls button[hidden] { display: none; }
 .visualizer-viewport-controls button[aria-pressed="true"] { background: var(--et-accent); color: var(--et-on-accent); }
 .visualizer-viewport-controls output { min-width: 48px; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
 body.layout-mobile #visualizerView.is-editing .visualizer-stage-host { min-height: clamp(260px, 50dvh, 600px); }
@@ -5173,6 +5175,8 @@ body.layout-mobile .visualizer-editor .visualizer-field > input[type="number"] {
 .visualizer-editor .visualizer-field input[type="color"]::-moz-color-swatch { border: 0; border-radius: 2px; }
 .visualizer-editor-actions { display: flex; flex: none; gap: 4px; margin-left: auto; }
 .visualizer-align-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: -6px 0 14px; }
+.visualizer-view-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; }
+.visualizer-editor .visualizer-view-buttons button { margin: 0; }
 .visualizer-bulk-note { margin: 0 0 14px; font-size: 12px; color: var(--et-text-secondary); }
 .visualizer-editor button { margin: 2px; font: inherit; font-size: 12px; }
 /* Buttons without a shared control class take the shared control skin (see the shared control lists). */
@@ -5206,6 +5210,7 @@ body.layout-mobile .visualizer-editor .visualizer-field > input[type="number"] {
 .visualizer-item-bounds > div.selected { border: 1px solid #fff; } /* theme-allow: White and black selection remains visible over scene content. */
 .visualizer-marquee { position: absolute; border: 1px dashed #fff; background: #ffffff1a; box-shadow: 0 0 0 1px #0008; box-sizing: border-box; pointer-events: none; } /* theme-allow: White and black marquee remains visible over scene content. */
 .visualizer-handle { position: absolute; width: 13px; height: 13px; background: var(--et-accent); border: 1px solid #fff; pointer-events: auto; } /* theme-allow: White handle edge contrasts with its accent fill over scene content. */
+.rotate-tool .visualizer-handle { display: none; }
 .visualizer-handle.nw { left: 0; top: 0; cursor: nwse-resize; }
 .visualizer-handle.n { left: 50%; top: 0; transform: translateX(-50%); cursor: ns-resize; }
 .visualizer-handle.ne { right: 0; top: 0; cursor: nesw-resize; }

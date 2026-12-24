@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 const source = readFileSync(new URL('../../js/ui/audio-player/synchronized-video.js', import.meta.url), 'utf8')
     .replace('export class SynchronizedVideo', 'window.SynchronizedVideo = class SynchronizedVideo');
@@ -64,6 +65,7 @@ const green = ([r, g, b, a]) => r < 50 && g > 200 && b < 50 && a === 255;
 
 test('Visualizer repaints the decoded picture after a paused seek completes', async t => {
     const page = await createPage(t);
+    await page.addScriptTag({ content: visualizer3dDependencies });
     for (const file of ['visualizer-model', 'visualizer-effects', 'visualizer-text', 'visualizer-renderer']) {
         await page.addScriptTag({ content: moduleScript(file) });
     }

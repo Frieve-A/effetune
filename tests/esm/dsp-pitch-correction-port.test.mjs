@@ -47,11 +47,13 @@ test('Pitch Correction presets progress from natural to fast and hard while reta
     { id: 'hard-tune', label: 'Hard Tune', params: { am: 100, sp: 0, sc: 'Auto' } }
   ]);
   const plugin = new Plugin();
-  plugin.setParameters({ ky: 'D', rf: 442 });
+  plugin.setParameters({ ky: 'D', rf: 442, mv: 16, mw: 4 });
   for (const preset of presets) {
     plugin.setParameters(preset.params);
     assert.equal(plugin.getParameters().ky, 'D');
     assert.equal(plugin.getParameters().rf, 442);
+    assert.equal(plugin.getParameters().mv, 16);
+    assert.equal(plugin.getParameters().mw, 4);
   }
 });
 
@@ -59,9 +61,21 @@ test('Pitch Correction packs its controls and disables Key for Chromatic and Aut
   const plugin = new context.window.PitchCorrectionPlugin();
   const packer = DSP_PARAM_PACKERS.get(type);
   const ui = plugin.createUI();
-  assert.deepEqual({ ...plugin.getParameters() }, { type, am: 100, sp: 250, sc: 'Chromatic', ky: 'C', rf: 440, enabled: true });
-  assert.deepEqual(ui.children.slice(0, 5).map(row => row.children[0].textContent),
-    ['Amount (%):', 'Speed (ms):', 'Scale:', 'Key:', 'Reference (Hz):']);
+  assert.deepEqual({ ...plugin.getParameters() }, { type, am: 100, sp: 250, sc: 'Chromatic', ky: 'C', rf: 440, mv: 8, mw: 2, enabled: true });
+  assert.deepEqual(ui.children.slice(0, 7).map(row => row.children[0].textContent),
+    ['Amount (%):', 'Speed (ms):', 'Scale:', 'Key:', 'Reference (Hz):', 'Max Voices:', 'Max Warps:']);
+  const reference = ui.children[4].querySelectorAll('input');
+  assert.deepEqual(reference.map(input => Number(input.step)), [0.1, 0.1]);
+  const [slider, number] = reference;
+  slider.value = '441.9';
+  slider.dispatchEvent('input');
+  assert.equal(Number(number.value), 441.9);
+  number.value = '442.1';
+  number.dispatchEvent('input');
+  assert.equal(Number(slider.value), 442.1);
+  plugin.setSerializedParameters({ rf: plugin.getParameters().rf });
+  assert.equal(plugin.getParameters().rf, 442.1);
+  assert.equal(plugin.getWorkletPluginData().wasmParams[4], Math.fround(442.1));
   const scale = ui.children[2].lastElementChild;
   const keys = ui.children[3].querySelectorAll('input');
   assert.equal(keys.length, 12);
@@ -74,15 +88,17 @@ test('Pitch Correction packs its controls and disables Key for Chromatic and Aut
     plugin.setParameters({ am: 75, sp: 3, sc: option.value, ky: 'F#', rf: 442 });
     const payload = plugin.getWorkletPluginData();
     assert.equal(payload.wasmParamsHash, packer.hash);
-    assert.deepEqual(Array.from(payload.wasmParams), [75, 3, index, 6, 442]);
+    assert.deepEqual(Array.from(payload.wasmParams), [75, 3, index, 6, 442, 8, 2]);
     assert.equal(keys.every(key => key.disabled === (index < 2)), true);
     assert.equal(keys[6].checked, true);
     assert.equal(scale.value, option.value);
   }
-  plugin.setParameters({ am: -1, sp: 501, rf: 100, sc: 'invalid', ky: '' });
-  assert.deepEqual({ ...plugin.getParameters() }, { type, am: 0, sp: 500, sc: 'Melodic Minor (Ascending)', ky: 'F#', rf: 400, enabled: true });
+  plugin.setParameters({ am: -1, sp: 501, rf: 100, mv: 0, mw: 9, sc: 'invalid', ky: '' });
+  assert.deepEqual({ ...plugin.getParameters() }, { type, am: 0, sp: 500, sc: 'Melodic Minor (Ascending)', ky: 'F#', rf: 400, mv: 1, mw: 7, enabled: true });
+  plugin.setParameters({ mv: 40, mw: 0 });
+  assert.deepEqual(Array.from(plugin.getWorkletPluginData().wasmParams).slice(-2), [32, 0]);
   plugin.setSerializedParameters({ am: 90, ky: 'A' });
-  assert.deepEqual({ ...plugin.getParameters() }, { type, am: 90, sp: 250, sc: 'Chromatic', ky: 'A', rf: 440, enabled: true });
+  assert.deepEqual({ ...plugin.getParameters() }, { type, am: 90, sp: 250, sc: 'Chromatic', ky: 'A', rf: 440, mv: 8, mw: 2, enabled: true });
 });
 
 test('Pitch Correction reports Auto key and latency, and supports mono or stereo-pair routing', () => {

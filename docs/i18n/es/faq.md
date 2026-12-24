@@ -55,6 +55,8 @@ Mientras EffeTune usa System Audio, la salida predeterminada de Windows queda si
 
 Con un controlador distinto de ASIO, si el **Dispositivo de salida** es la salida predeterminada de Windows o el mismo dispositivo, no se puede elegir System Audio y **Configuración de audio** muestra el motivo. EffeTune también cambia la entrada a silencio y muestra un mensaje si durante el uso la salida predeterminada de Windows pasa a ser el mismo dispositivo que la salida de EffeTune. En ese caso, elige un dispositivo de salida distinto de la salida predeterminada de Windows y vuelve a seleccionar System Audio en **Configuración de audio**. Si la captura se detiene, EffeTune también cambia la entrada a silencio y muestra un mensaje; vuelve a seleccionar System Audio.
 
+Si EffeTune no puede verificar los dispositivos de salida, comprueba las conexiones y vuelve a abrir **Configuración de audio**. Si varias salidas tienen el mismo nombre, selecciona manualmente la que quieras usar antes de elegir **System Audio**.
+
 ### 1.2. Dispositivo de audio virtual (VB-CABLE)
 
 Usa este método en la aplicación web o cuando la captura directa no esté disponible. Ejemplo en Windows: Spotify → VB-CABLE → EffeTune → DAC/AMP. Los conceptos son similares para otros servicios y sistemas operativos.
@@ -116,6 +118,8 @@ Para escuchar audio multicanal con auriculares estéreo, puedes seleccionar más
 ### 2.6. Solución de problemas de visualización {#display-troubleshooting}
 
 En la aplicación de escritorio, **Usar aceleración por hardware** está activado de forma predeterminada. Si la ventana parpadea o deja de actualizarse, desactívalo en **Configuración > Configuración...** y reinicia EffeTune. Si los problemas de visualización se repiten, EffeTune lo desactiva y se reinicia automáticamente. Para volver a probarlo, activa la opción y reinicia la aplicación.
+
+En un navegador, los gráficos 3D y Drums de Visualizer necesitan aceleración por hardware. Si aparece «La vista 3D no está disponible», abre la configuración del navegador, busca «aceleración» y activa la opción de aceleración por hardware (o de gráficos). Después, reinicia el navegador y vuelve a abrir Visualizer.
 
 ### 2.7. Cómo informar de un problema
 

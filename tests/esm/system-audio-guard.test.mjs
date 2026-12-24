@@ -31,6 +31,14 @@ test('evaluateSystemAudioGuard allows an output in a different group than the de
     assert.deepEqual(evaluateSystemAudioGuard('dac', outputs), { allowed: true, reason: null });
 });
 
+test('missing group IDs cannot establish whether the outputs are different', () => {
+    for (const [defaultId, selectedId] of [[undefined, undefined], ['', ''], ['', 'dac'], ['speakers', undefined]]) {
+        assert.deepEqual(evaluateSystemAudioGuard('dac', [
+            { deviceId: 'default', groupId: defaultId }, { deviceId: 'dac', groupId: selectedId }
+        ]), { allowed: false, reason: 'output-device-unknown' });
+    }
+});
+
 test('evaluateSystemAudioGuard denies when the list has no default entry', () => {
     const withoutDefault = outputs.filter(device => device.deviceId !== 'default');
     assert.deepEqual(evaluateSystemAudioGuard('dac', withoutDefault),

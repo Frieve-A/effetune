@@ -25,7 +25,7 @@ void check(bool value, const char *message) {
   }
 }
 
-std::vector<float> render(const std::vector<float> &input, const std::array<float, 5> &params,
+std::vector<float> render(const std::vector<float> &input, const std::array<float, 7> &params,
                           unsigned rate = kRate, unsigned boundary = 0) {
   auto engine = et_engine_create();
   check(et_engine_prepare(engine, static_cast<float>(rate), 2, kBlock, 4096) == ET_OK, "prepare");
@@ -101,8 +101,8 @@ void referenceGrid() {
 }
 
 void identityAndBoundary() {
-  const std::array<float, 5> noCorrection{0, 0, 1, 0, 440};
-  const std::array<float, 5> enabled{100, 0, 1, 0, 440};
+  const std::array<float, 7> noCorrection{0, 0, 1, 0, 440, 8, 2};
+  const std::array<float, 7> enabled{100, 0, 1, 0, 440, 8, 2};
   for (unsigned rate : {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000}) {
     std::vector<float> impulse(rate / 6);
     impulse[0] = 1;
@@ -115,7 +115,7 @@ void identityAndBoundary() {
         "zero Amount preserves delayed signal across track boundary");
   // At slot 32 the left channel has been added but the right is pending.
   tone.resize(boundary + kRate / 4);
-  const auto wet = render(tone, {100, 0, 0, 0, 440}, kRate, boundary);
+  const auto wet = render(tone, {100, 0, 0, 0, 440, 8, 2}, kRate, boundary);
   check(!std::equal(wet.begin() + kRate / 2, wet.begin() + boundary, tone.begin() + kRate / 2),
         "boundary exercised active correction");
   check(std::all_of(wet.begin() + boundary, wet.end(), [](float x) { return x == 0; }),
@@ -123,7 +123,7 @@ void identityAndBoundary() {
 }
 
 void vibratoAndGlide() {
-  const std::array<float, 5> immediate{100, 0, 0, 0, 440};
+  const std::array<float, 7> immediate{100, 0, 0, 0, 440, 8, 2};
   std::vector<float> vibrato(2 * kRate);
   addVoice(vibrato,
            [](double t) { return 220. * std::exp2((30. + 35. * std::sin(kTau * 6 * t)) / 1200.); });
@@ -131,6 +131,9 @@ void vibratoAndGlide() {
   check(magnitude(corrected, 220., kRate / 2, kRate * 3 / 2) >
             magnitude(vibrato, 220., kRate / 2, kRate * 3 / 2),
         "immediate correction centers a wavering tone on A3");
+
+  check(render(vibrato, {100, 0, 0, 0, 440, 8, 0}) != corrected,
+        "disabling warps changes vibrato correction");
 
   std::vector<float> ramp(3 * kRate);
   addVoice(ramp, [](double t) { return 220. * std::exp2((20. + 30. * t) / 1200.); });
@@ -145,6 +148,7 @@ void vibratoAndGlide() {
 void broadbandAttack() {
   using namespace effetune::plugins::modulation::pitch_correction;
   auto mask = std::make_unique<Separation>();
+  mask->partials = std::make_unique<Partial[]>(1);
   mask->measured.fill(1);
   mask->measured[8] = 1000;
   mask->measureFloor(17);
@@ -166,7 +170,9 @@ void independentVoices() {
   const auto e = 330. * std::exp2(-35. / 1200.);
   addVoice(input, [a](double) { return a; });
   addVoice(input, [e](double) { return e; });
-  const auto corrected = render(input, {100, 0, 0, 0, 440});
+  const auto corrected = render(input, {100, 0, 0, 0, 440, 8, 2});
+  check(render(input, {100, 0, 0, 0, 440, 1, 2}) != corrected,
+        "limiting tracking to one voice changes the chord");
   const auto first = kRate / 2;
   const auto last = 3 * kRate / 2;
   check(magnitude(corrected, 220., first, last) > magnitude(input, 220., first, last) &&

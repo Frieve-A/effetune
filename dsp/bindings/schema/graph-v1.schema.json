@@ -7453,6 +7453,18 @@
               "maximum": 480,
               "x-effetune-unit": "Hz",
               "default": 440
+            },
+            "maxVoices": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32,
+              "default": 8
+            },
+            "maxWarps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7,
+              "default": 2
             }
           }
         }

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ASPECTS, ASPECT_FILES, FONT_FAMILIES, TEXT_DECORATION_DEFAULTS, METER_APPEARANCE_DEFAULTS, THEME_COLOR_ROLES, DEFAULT_THEME_COLORS, createDefaultLayout, createItem,
     layoutsEqual, normalizeEffect, normalizeLayout, normalizeParams, paletteModesForType, snapshotLayout, validateLayout,
     encodeLayoutShare, decodeLayoutShare, layoutShareParam, guitarAnalysis } from '../../js/visualizer/visualizer-model.js';
+import { TYPES_3D, paramsOf } from '../../js/visualizer/visualizer-3d-types.js';
 import { encodePipelineState } from '../../js/utils/pipeline-state-codec.js';
 import { withGlobals } from '../helpers/global-test-utils.mjs';
 
@@ -779,8 +780,8 @@ test('system presets retain valid layouts for every aspect ratio', () => {
     const names = ['Mastering Console', 'Spectral Studio', 'Harmony Lab', 'Phosphor Scope', 'Hi-Fi Deck', 'Vintage VU',
         'Now Playing', 'Neon Pulse', 'Phase Galaxy', 'Chroma Mandala', 'Groove Lounge'];
     // Featured designs ship only in the aspect ratios they were composed for, after the shared set.
-    const featured = { '21:9': ['Fretboard', 'MIDI Monitor', 'Power Amp', 'Cinema Strip', 'Meter Bridge'], '16:9': ['Power Amp', 'Beat Stage', 'Lyric Stage', 'Counter Gallery', 'Listening Room', 'Nocturne', 'Nocturne Paper'],
-        '4:3': ['Meter Bridge'], '1:1': ['Round Dials'], '9:16': ['Fretboard', 'MIDI Monitor', 'Round Dials', 'Beat Stage', 'Lyric Stage', 'Nocturne', 'Nocturne Paper'] };
+    const featured = { '21:9': ['Fretboard', 'MIDI Monitor', 'Power Amp', 'Cinema Strip', 'Meter Bridge', 'Neon Skyline', 'Night Runway'], '16:9': ['Power Amp', 'Beat Stage', 'Lyric Stage', 'Counter Gallery', 'Listening Room', 'Nocturne', 'Nocturne Paper', 'Aurora Ridges', 'Note Valley', 'Light Piano', 'Reactor', 'Harmony Lattice'],
+        '4:3': ['Meter Bridge'], '1:1': ['Round Dials', 'Helix', 'Halo'], '9:16': ['Fretboard', 'MIDI Monitor', 'Round Dials', 'Beat Stage', 'Lyric Stage', 'Nocturne', 'Nocturne Paper', 'Warp Tunnel', 'Silk Waves'] };
     for (const aspect of ASPECTS) {
         const presets = JSON.parse(readFileSync(new URL(`../../presets/visualizer/${ASPECT_FILES[aspect]}`, import.meta.url)));
         assert.deepEqual(Object.keys(presets), [...names, ...featured[aspect]]);
@@ -822,8 +823,9 @@ test('system presets retain valid layouts for every aspect ratio', () => {
             assert.equal(layoutsEqual(layout, edited), false);
         }
     }
-    assert.equal(count, 76);
-    for (const type of ['spectrum', 'spectrogram', 'stereo', 'level-meter', 'analog-meter', 'notes', 'live-staff', 'chord', 'key', 'drums', 'chroma', 'phase', 'guitar', 'rhythm-analyzer', 'oscilloscope', 'lyrics', 'midi', 'midi-event-list'])
+    assert.equal(count, 87);
+    for (const type of ['spectrum', 'spectrogram', 'stereo', 'level-meter', 'analog-meter', 'notes', 'live-staff', 'chord', 'key', 'drums', 'chroma', 'phase', 'guitar', 'rhythm-analyzer', 'oscilloscope', 'lyrics', 'midi', 'midi-event-list',
+        'spectrum-3d', 'notes-3d', 'oscilloscope-3d', 'stereo-3d', 'chroma-3d', 'rhythm-analyzer-3d', 'tonnetz-3d'])
         assert.equal(types.has(type), true);
 });
 
@@ -848,5 +850,44 @@ test('Visualizer level meters share a -48 dB default and preserve saved ranges',
         delete meter.dr;
         const reset = normalizeLayout({ ...createDefaultLayout(), items: [item] }).items[0];
         assert.equal((type === 'midi' ? reset.params.levelMeter : reset.params).dr, -48);
+    }
+});
+
+test('3D items take their defaults, limits and palettes from the declarations', () => {
+    for (const [type, { palette, palettes, directions, ranges }] of Object.entries(TYPES_3D)) {
+        const item = createItem(type, type), declared = paramsOf(type);
+        assert.deepEqual(item.params, Object.fromEntries(declared.map(({ key, default: value }) => [key, value])), type);
+        assert.deepEqual(normalizeParams(type, item.params), item.params, type);
+        const { mode, color, stops, direction } = item.palette;
+        assert.deepEqual({ mode, color, stops, direction }, palette, type);
+        assert.deepEqual(paletteModesForType(type), palettes);
+        assert.equal(validateLayout({ ...createDefaultLayout(), items: [item] }), true, type);
+
+        const input = value => Object.fromEntries([['unknown', 1], ...declared.map(param => [param.key, value(param)])]);
+        const upper = new Set(ranges.map(([, key]) => key));
+        for (const edge of ['min', 'max']) {
+            const params = normalizeParams(type, input(param => edge === 'min' ? -1e6 : 1e6));
+            assert.deepEqual(Object.keys(params), declared.map(({ key }) => key), type);
+            for (const param of declared) assert.equal(params[param.key],
+                param.kind === 'range' ? param[edge] : param.default, `${type} ${param.key}`);
+        }
+        const offStep = normalizeParams(type, input(({ min, step }) => min + step * 1.4));
+        for (const { key, kind, min, step } of declared) {
+            if (kind === 'range' && !upper.has(key)) assert.equal(offStep[key], Number((min + step).toFixed(6)), `${type} ${key}`);
+        }
+        for (const [low, high] of ranges) {
+            const params = normalizeParams(type, { [low]: 5000, [high]: 0 });
+            assert.equal(params[high], params[low], `${type} keeps ${low} <= ${high}`);
+        }
+
+        item.channel = 'R';
+        item.palette.mode = palettes.at(-1);
+        item.palette.direction = directions.at(-1);
+        // Values hidden by another setting are stored too.
+        for (const param of declared) item.params[param.key] = param.kind === 'range' ? param.max
+            : param.kind === 'choice' ? param.values.at(-1) : !param.default;
+        const layout = { ...createDefaultLayout(), items: [item] };
+        assert.equal(validateLayout(layout), true, type);
+        assert.deepEqual(decodeLayoutShare(encodeLayoutShare(layout)).items, [item]);
     }
 });

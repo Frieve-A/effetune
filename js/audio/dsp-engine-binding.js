@@ -258,6 +258,7 @@ export class DspEngineBinding {
         this._midiTransportPtr = 0;
         this._midiTransportPoints = null;
         this._midiTransportInstances = new Set();
+        this._resizableParameterInstances = new Set();
         this._sfzStreamPtr = 0;
         this._sfzStreaming = undefined;
 
@@ -559,6 +560,7 @@ export class DspEngineBinding {
         this._midiTransportPtr = 0;
         this._midiTransportPoints = null;
         this._midiTransportInstances.clear();
+        this._resizableParameterInstances.clear();
         if (this._midiEventsPtr) this.exports.free(this._midiEventsPtr);
         this._midiEventsPtr = 0;
         if (this._sfzStreamPtr) this.exports.free(this._sfzStreamPtr);
@@ -654,6 +656,9 @@ export class DspEngineBinding {
             this._refreshViews();
             this._preparing = false;
         }
+        if (instanceId && typeName === 'PitchCorrectionPlugin') {
+            this._resizableParameterInstances.add(instanceId);
+        }
         if (instanceId) this.getArenaViews();
         return instanceId;
     }
@@ -661,6 +666,7 @@ export class DspEngineBinding {
     destroyInstance(instanceId) {
         if (!this.engine || !instanceId) return;
         this._midiTransportInstances.delete(instanceId);
+        this._resizableParameterInstances.delete(instanceId);
         this.exports.et_instance_destroy(this.engine, instanceId);
     }
 
@@ -997,14 +1003,20 @@ export class DspEngineBinding {
         this._refreshViews();
         this._assertRange(ptr, byteLength, 'Packed parameter block');
         new Float32Array(this._memoryBuffer, ptr, values.length).set(values);
-        return this.exports.et_instance_set_params(
-            this.engine,
-            instanceId,
-            ptr,
-            values.length,
-            paramsHash >>> 0,
-            offsetFrames >>> 0
-        );
+        // Pitch Correction stages voice and warp storage before the next audio block.
+        const resize = this._resizableParameterInstances.has(instanceId);
+        const preparing = this._preparing;
+        if (resize) this._preparing = true;
+        try {
+            return this.exports.et_instance_set_params(
+                this.engine, instanceId, ptr, values.length, paramsHash >>> 0, offsetFrames >>> 0
+            );
+        } finally {
+            if (resize) {
+                this._refreshViews();
+                this._preparing = preparing;
+            }
+        }
     }
 
     instanceRuntimeEvent(instanceId, target = {}) {

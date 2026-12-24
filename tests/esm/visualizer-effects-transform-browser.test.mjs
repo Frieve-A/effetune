@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
-const source = ['visualizer-model', 'visualizer-effects', 'visualizer-renderer'].map(file =>
+const source = visualizer3dDependencies + ['visualizer-model', 'visualizer-effects', 'visualizer-renderer'].map(file =>
     read(`../../js/visualizer/${file}.js`).replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '')).join('\n');
 
 const probe = () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { analyzerDisplayDependencies } from '../helpers/visualizer-analyzer-script.mjs';
+import { analyzerDisplayDependencies, visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 const source = readFileSync(new URL('../../plugins/analyzer/oscilloscope.js', import.meta.url), 'utf8');
 const moduleSource = file => (file === 'visualizer-analyzer-display' ? analyzerDisplayDependencies : '')
@@ -128,6 +128,7 @@ test('Visualizer Oscilloscope reuses waveform rasters through palette, flip, and
     await page.setContent('<canvas width="1600" height="400"></canvas>');
     await page.addScriptTag({ content: 'window.PluginBase = class {};' });
     await page.addScriptTag({ content: source });
+    await page.addScriptTag({ content: visualizer3dDependencies });
     for (const file of ['visualizer-effects', 'visualizer-model', 'visualizer-text',
       'visualizer-ballistics', 'visualizer-guitar', 'visualizer-analyzer-display']) {
       await page.addScriptTag({ content: moduleSource(file) });

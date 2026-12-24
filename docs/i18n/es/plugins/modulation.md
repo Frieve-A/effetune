@@ -256,7 +256,9 @@ Pitch Correction acerca la afinación de las notas de una grabación a las de la
 - **Speed** (0–500 ms, predeterminado 250 ms) determina la rapidez con que la corrección sigue los cambios de altura. Los valores bajos aplanan el vibrato y los deslizamientos. Con 0 ms, la corrección sigue los cambios de inmediato y las transiciones entre notas resultan escalonadas. Valores más altos conservan gran parte del movimiento original mientras afinan el centro de las notas sostenidas.
 - **Scale** selecciona las notas de destino. **Chromatic** (predeterminado) admite las 12 notas de cada octava. **Auto** utiliza la escala mayor o menor detectada y aplica corrección cromática mientras se desconoce la tonalidad. Para elegir manualmente, usa **Ionian** (mayor), **Dorian**, **Phrygian**, **Lydian**, **Mixolydian**, **Aeolian** (menor natural), **Locrian**, **Harmonic Minor** o **Melodic Minor (Ascending)**.
 - **Key** fija la tónica entre C y B, incluidos los sostenidos. Se desactiva con **Chromatic** o **Auto**.
-- **Reference** (400–480 Hz, predeterminado 440 Hz) fija la frecuencia de A4 (la). Si una grabación se afinó a A = 442 Hz, selecciona 442 Hz para conservar su afinación.
+- **Reference** (400–480 Hz, pasos de 0,1 Hz, predeterminado 440 Hz) fija la frecuencia de A4 (la). Si una grabación se afinó a A = 442 Hz, selecciona 442 Hz para conservar su afinación.
+- **Max Voices** (1–32, por defecto 8) limita el número de notas que se corrigen a la vez. Para acordes densos, prueba con 12 o 16.
+- **Max Warps** (0–7, por defecto 2) limita cuántas de esas notas reciben un seguimiento más preciso de cambios rápidos como el vibrato. Con 0, todas usan la corrección normal. Sube el valor si varias voces oscilan a la vez. Ambos límites pueden aumentar el uso de CPU. Si el sonido se corta, bájalos.
 
 Los tres preajustes del sistema fijan **Amount** al 100 % y conservan los valores elegidos de **Key** y **Reference**.
 
@@ -268,7 +270,7 @@ Los tres preajustes del sistema fijan **Amount** al 100 % y conservan los valore
 
 - Cuando varios cantantes o instrumentos emiten la misma nota, el efecto corrige su altura conjunta y pueden persistir batimientos entre ellos. Los armónicos muy próximos, en especial si están separados por menos de unos 8 Hz, pueden corregirse juntos según la nota más intensa. Si los armónicos se superponen, la corrección puede ser incompleta o dejar rastros de la altura original.
 - Al inicio de una nota, la corrección puede ser incompleta mientras se detecta su altura. Una detección incorrecta puede desplazar la nota a otra altura y las colas de reverberación pueden conservar parte de la afinación original.
-- Con **Speed** muy bajo, los deslizamientos se vuelven escalonados a medida que disminuye el vibrato. Se corrigen hasta ocho alturas simultáneas. Si muchas oscilan a la vez, las menos destacadas pueden mantener parte de su variación incluso con **Speed** a 0 ms.
+- Con **Speed** muy bajo, los deslizamientos se vuelven escalonados a medida que disminuye el vibrato. Si muchas oscilan a la vez, las menos destacadas pueden mantener parte de su variación incluso con **Speed** a 0 ms.
 - El rango de alturas fundamentales que admite la corrección va de A0 a C8 (aproximadamente de 27,5 Hz a 4,19 kHz con la afinación estándar). Los armónicos por encima de unos 12,8 kHz conservan su altura original.
 - Utiliza una frecuencia de procesamiento de 44,1, 48, 88,2, 96, 176,4, 192, 352,8 o 384 kHz. En **Canal**, elige **Stereo** para la salida mono o el primer par estéreo, o selecciona otro par disponible. Si el efecto no está disponible, el audio pasa sin cambios y aparece el motivo debajo de los controles.
 - Pitch Correction añade un retardo fijo de aproximadamente un cuarto de segundo. La exportación de audio termina al alcanzar la duración del archivo de entrada. Para conservar el final, añade silencio al archivo de entrada por un tiempo igual o superior al retardo total de los efectos.

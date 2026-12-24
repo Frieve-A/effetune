@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
-const script = ['visualizer-model', 'visualizer-effects', 'visualizer-hdr', 'visualizer-renderer'].map(file =>
+const script = visualizer3dDependencies + ['visualizer-model', 'visualizer-effects', 'visualizer-hdr', 'visualizer-renderer'].map(file =>
     readFileSync(new URL(`../../js/visualizer/${file}.js`, import.meta.url), 'utf8')
         .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '')).join('\n');
 // Synthetic 32x32 neutral PQ/BT.2020 VP9 profile 2 white, encoded at 10 bits.

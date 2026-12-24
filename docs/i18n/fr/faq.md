@@ -55,6 +55,8 @@ Tant qu'EffeTune utilise System Audio, la sortie par défaut de Windows est coup
 
 Avec un pilote autre qu'ASIO, si le **Périphérique de sortie** est la sortie par défaut de Windows ou le même appareil, System Audio ne peut pas être sélectionné et **Configuration audio** en indique la raison. EffeTune remplace aussi l'entrée par du silence et affiche un message si la sortie par défaut de Windows bascule ensuite sur le périphérique de sortie d'EffeTune. Dans ce cas, choisissez un périphérique de sortie autre que la sortie par défaut de Windows, puis sélectionnez de nouveau System Audio dans **Configuration audio**. Si la capture s'arrête, EffeTune remplace également l'entrée par du silence et affiche un message ; sélectionnez de nouveau System Audio.
 
+Si EffeTune ne peut pas vérifier les périphériques de sortie, vérifiez les branchements et rouvrez **Configuration audio**. Si plusieurs sorties portent le même nom, sélectionnez manuellement celle que vous souhaitez utiliser avant de choisir **System Audio**.
+
 ### 1.2. Périphérique audio virtuel (VB-CABLE)
 
 Utilisez cette méthode dans l’application web ou si la capture directe est indisponible. Exemple Windows : Spotify → VB-CABLE → EffeTune → DAC/AMP. Les concepts sont similaires pour d'autres services et systèmes d'exploitation.
@@ -116,6 +118,8 @@ Pour écouter une source multicanale au casque stéréo, vous pouvez choisir plu
 ### 2.6. Dépannage de l’affichage {#display-troubleshooting}
 
 Dans l’application de bureau, **Utiliser l’accélération matérielle** est activé par défaut. Si la fenêtre clignote ou cesse de se mettre à jour, désactivez cette option dans **Paramètres > Configuration...**, puis redémarrez EffeTune. Si les problèmes d’affichage se répètent, EffeTune la désactive et redémarre automatiquement. Pour réessayer, réactivez l’option et redémarrez l’application.
+
+Dans un navigateur, les graphiques 3D et Drums de Visualizer nécessitent l’accélération matérielle. Si le message « La vue 3D est indisponible » apparaît, ouvrez les paramètres du navigateur, recherchez « accélération » et activez l’option d’accélération matérielle (ou graphique). Redémarrez ensuite le navigateur, puis rouvrez Visualizer.
 
 ### 2.7. Signaler un problème
 

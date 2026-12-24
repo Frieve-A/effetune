@@ -1,5 +1,6 @@
 import { isLayerEffect, paletteColor, paletteGradient, scrollingPaletteStops } from './visualizer-effects.js';
 import { THEME_COLOR_ROLES, DEFAULT_THEME_COLORS, DEFAULT_TRACE_COLOR, REFERENCE_WIDTH, RHYTHM_BEAT_STYLE_DEFAULTS, NOTE_TEXT_TYPES } from './visualizer-model.js';
+import { baseType } from './visualizer-3d-types.js';
 import { createBallistics, stepBallistics } from './visualizer-ballistics.js';
 import { drawStyledText } from './visualizer-text.js';
 import { LiveStaffDisplay } from './visualizer-live-staff.js';
@@ -141,18 +142,19 @@ const heatmapColor = intensity => {
     return heatmapStyles[Math.round(Math.max(0, Math.min(1, intensity)) * 255)];
 };
 
-export function createAnalyzerDisplay(item, canvas, sources) {
-    const definition = ANALYZERS[item.type];
+// Follows an item's analysis in its analyzer plugin without a canvas or any drawing.
+export function createAnalyzerState(item, sources) {
+    const type = baseType(item.type);
+    const definition = ANALYZERS[type];
     const Plugin = definition && (typeof definition[0] === 'string' ? window[definition[0]] : definition[0]);
     if (!Plugin?.prototype.initializeDisplayState) return null;
-    return new AnalyzerDisplay(Plugin, definition, item, canvas, sources);
+    return new AnalyzerState(Plugin, definition[1], type, item, sources);
 }
 
-class AnalyzerDisplay {
-    constructor(Plugin, definition, item, canvas, sources) {
+class AnalyzerState {
+    constructor(Plugin, telemetryHandler, type, item, sources) {
+        this.type = type;
         this.sources = sources;
-        this.type = item.type;
-        this.drawMethod = definition[2];
         // Share the plugin's display initialization without constructing a pipeline
         // plugin, registering DSP, or creating its worklet/DOM observers.
         this.plugin = Object.create(Plugin.prototype);
@@ -163,6 +165,80 @@ class AnalyzerDisplay {
         this.plugin.updateParameters = () => {};
         this.plugin.syncUIControls = () => {};
         this.plugin.ensureDspTelemetrySubscription = () => false;
+        // Counts deliveries, because a plugin may keep its snapshot when the same content arrives again.
+        this.arrivals = 0;
+        this.unsubscribe = sources.subscribeItem(item.id, (frame, producer) => {
+            this.arrivals++;
+            if (this.sourceKind === 'midi' && type !== 'live-staff') {
+                if (type === 'notes') this.plugin.clearHistory();
+                else this.plugin.initializeDisplayState();
+                this.sourceKind = 'audio';
+            }
+            this.plugin._dspTelemetryHub = { port: producer };
+            const handler = type === 'notes' && frame.frameType === 32
+                ? 'handleChordKeyTelemetry' : telemetryHandler;
+            this.plugin[handler](frame, producer);
+        });
+    }
+
+    // Call once per drawn frame. beforeMidi applies parameters that a MIDI snapshot is read with.
+    sync(item, beforeMidi) {
+        const { plugin } = this;
+        const frame = this.sources.getFrame(item.id);
+        const midi = frame?.sourceKind === 'midi' ? frame : null;
+        if (this.type === 'rhythm-analyzer') {
+            const clock = midi?.beat ? midi : null;
+            plugin.handleMidiSnapshot(clock, clock ? this.sources.getTelemetryLeadSeconds(item.id) : 0);
+            return;
+        }
+        const wasMidi = this.sourceKind === 'midi';
+        if (midi ? !wasMidi || this.midiIdentity !== midi.source : wasMidi) {
+            if (!midi) plugin.midiSnapshot = null;
+            plugin.clearDetections?.();
+            plugin.clearHistory?.();
+            plugin.voices = [];
+            plugin.peaks = [];
+        }
+        this.sourceKind = midi ? 'midi' : 'audio';
+        this.midiIdentity = midi?.source;
+        if (this.channel !== item.channel) {
+            this.clearChannel(item);
+            this.channel = item.channel;
+        }
+        if (midi) {
+            beforeMidi?.();
+            plugin.handleMidiSnapshot?.(midi);
+        }
+    }
+
+    clearChannel(item) {
+        const { plugin, type } = this;
+        // The new channel can deliver its first pitch and chord pair before this draw.
+        // Clear only the retired source and leave MIDI performance history intact.
+        if (type === 'drums') plugin.clearDetections();
+        else if (type === 'level-meter' || type === 'analog-meter') plugin.initializeDisplayState();
+        else if (this.sourceKind !== 'midi' && !this.sources.isCurrentSource?.(item.id, plugin.telemetrySource ?? plugin.source)) {
+            if (type === 'notes') plugin.clearHistory();
+            else if (type === 'guitar' || type === 'live-staff' || NOTE_TEXT_TYPES.includes(type)) plugin.initializeDisplayState();
+        }
+    }
+
+    dispose() { this.unsubscribe(); this.plugin.disposeDisplay?.(); }
+}
+
+export function createAnalyzerDisplay(item, canvas, sources, getStage) {
+    const definition = ANALYZERS[item.type];
+    const state = definition ? createAnalyzerState(item, sources) : null;
+    return state && new AnalyzerDisplay(state, definition[2], item, canvas, getStage);
+}
+
+class AnalyzerDisplay {
+    constructor(state, drawMethod, item, canvas, getStage) {
+        this.state = state;
+        this.type = item.type;
+        this.drawMethod = drawMethod;
+        this.plugin = state.plugin;
+        this.plugin.getStage = getStage;
         this.plugin.canvas = canvas;
         this.plugin.ctx = canvas.getContext('2d');
         this.plugin.displayOptions = {
@@ -194,7 +270,7 @@ class AnalyzerDisplay {
         if (this.type === 'spectrum') {
             this.smoothSpectrum = createSpectrumSmoother();
             // Peak off: draw the peak trace with non-finite levels, which the canvas skips.
-            const { drawSpectrumLines, drawSpectrumBars } = Plugin.prototype;
+            const { drawSpectrumLines, drawSpectrumBars } = this.plugin;
             const showPeaks = () => this.plugin.displayOptions.showPeaks !== false;
             this.plugin.drawSpectrumLines = (context, levels, ...rest) => drawSpectrumLines.call(this.plugin, context,
                 showPeaks() ? levels : levels.map(([x, [level]]) => [x, [level, -Infinity]]), ...rest);
@@ -204,34 +280,10 @@ class AnalyzerDisplay {
         this.params = {};
         this.colors = [];
         this.update(item, 0, canvas.width);
-        this.unsubscribe = sources.subscribeItem(item.id, (frame, producer) => {
-            if (this.sourceKind === 'midi' && this.type !== 'live-staff') {
-                if (this.type === 'notes') this.plugin.clearHistory();
-                else this.plugin.initializeDisplayState();
-                this.sourceKind = 'audio';
-            }
-            this.plugin._dspTelemetryHub = { port: producer };
-            const handler = this.type === 'notes' && frame.frameType === 32
-                ? 'handleChordKeyTelemetry' : definition[1];
-            this.plugin[handler](frame, producer);
-        });
     }
 
     update(item, time, cssWidth) {
         const plugin = this.plugin;
-        if (this.channel !== item.channel) {
-            // The new channel can deliver its first pitch and chord pair before this draw.
-            // Clear only the retired source and leave MIDI performance history intact.
-            if (this.type === 'drums') plugin.clearDetections();
-            else if (this.type === 'level-meter' || this.type === 'analog-meter') plugin.initializeDisplayState();
-            else if (this.sourceKind !== 'midi' && !this.sources.isCurrentSource?.(item.id, plugin.telemetrySource ?? plugin.source)) {
-                if (this.type === 'notes') plugin.clearHistory();
-                else if (this.type === 'guitar' || this.type === 'live-staff' || NOTE_TEXT_TYPES.includes(this.type)) {
-                    plugin.initializeDisplayState();
-                }
-            }
-            this.channel = item.channel;
-        }
         plugin.graphCssWidth = cssWidth;
         const graphDpr = cssWidth > 0 ? plugin.canvas.width / cssWidth : 1;
         // The note volume history is cached with the old line width.
@@ -507,29 +559,7 @@ class AnalyzerDisplay {
         }
         const options = this.plugin.displayOptions;
         options.orientChordText = this.flipX || this.flipY ? orientChordText : null;
-        const midi = this.sources.getFrame(item.id);
-        if (this.type === 'rhythm-analyzer') {
-            const clock = midi?.sourceKind === 'midi' && midi.beat ? midi : null;
-            this.plugin.handleMidiSnapshot(clock, clock ? this.sources.getTelemetryLeadSeconds(item.id) : 0);
-        } else if (midi?.sourceKind === 'midi') {
-            if (this.sourceKind !== 'midi' || this.midiIdentity !== midi.source) {
-                this.plugin.clearDetections?.();
-                this.plugin.clearHistory?.();
-                this.plugin.voices = [];
-                this.plugin.peaks = [];
-            }
-            this.sourceKind = 'midi';
-            this.midiIdentity = midi.source;
-            this.update(item, time, cssWidth);
-            this.plugin.handleMidiSnapshot?.(midi);
-        } else if (this.sourceKind === 'midi') {
-            this.sourceKind = 'audio';
-            this.plugin.midiSnapshot = null;
-            this.plugin.clearDetections?.();
-            this.plugin.clearHistory?.();
-            this.plugin.voices = [];
-            this.plugin.peaks = [];
-        }
+        this.state.sync(item, () => this.update(item, time, cssWidth));
         this.spatialPalette = usesSpatialGradient(item) ? item.palette : null;
         this.paletteTime = time;
         this.palettePending = false;
@@ -773,5 +803,5 @@ class AnalyzerDisplay {
         context.restore();
     }
 
-    dispose() { this.unsubscribe(); this.plugin.disposeDisplay?.(); }
+    dispose() { this.state.dispose(); }
 }

@@ -626,6 +626,49 @@ test('Linux Standard settings show the confirmed media capacity independently of
   }));
 });
 
+test('WASAPI resolves a changed output ID only by a unique name on open and devicechange', async () => {
+  const document = createFakeDocument();
+  const harness = createAudioHarness({saveResult:{success:false}});
+  const mediaDevices = createWindowEventTarget();
+  const speakers = {id:'speakers',name:'Speakers',isDefault:true};
+  let outputs = [speakers,{id:'dac',name:'Out One'}];
+  Object.assign(harness.window.electronAPI,{platform:'win32',audioEngine:{
+    list: async () => ({ok:!!outputs,backend:'wasapi',inputs:[],outputs})
+  }});
+  await withGlobals({window:harness.window,document,navigator:{mediaDevices}},async () => {
+    await withMutedConsole('log',async () => {
+      await showAudioConfigDialog(true,{audioDriver:'wasapi',inputDeviceId:SYSTEM_AUDIO_INPUT_DEVICE_ID,
+        outputDeviceId:'old',outputDeviceLabel:'Out One'});
+      const output = document.getElementById('output-device');
+      const input = document.getElementById('input-device');
+      const help = document.getElementById('input-device-help');
+      assert.equal(output.value,'dac');
+      assert.equal(output.children.length,3);
+      assert.equal(input.value,SYSTEM_AUDIO_INPUT_DEVICE_ID);
+
+      outputs = null;
+      await withMutedConsole('warn',() => mediaDevices.dispatchEvent('devicechange'));
+      assert.equal(input.children[1].disabled,true);
+      assert.equal(help.textContent,'label:dialog.audioConfig.inputDevice.systemAudioOutputUnknown');
+
+      outputs = [speakers,{id:'one',name:'Out One'},{id:'two',name:'Out One'}];
+      await mediaDevices.dispatchEvent('devicechange');
+      assert.equal(output.value,'dac');
+      assert.equal(input.children[1].disabled,true);
+      assert.equal(help.textContent,'label:dialog.audioConfig.inputDevice.systemAudioOutputUnknown');
+
+      outputs.pop();
+      await mediaDevices.dispatchEvent('devicechange');
+      assert.equal(output.value,'one');
+      assert.equal(output.children.length,3);
+      assert.equal(input.children[1].disabled,false);
+      assert.equal(help.textContent,'');
+      await document.getElementById('apply-button').dispatchEvent('click');
+      assert.equal(harness.calls.find(call => call[0] === 'saveAudioPreferences')[1].outputDeviceId,'one');
+    });
+  });
+});
+
 test('WASAPI settings preserve explicit output when unavailable and restore it when switching drivers', async () => {
   const document = createFakeDocument();
   const harness = createAudioHarness({saveResult:{success:false}});
@@ -648,6 +691,8 @@ test('WASAPI settings preserve explicit output when unavailable and restore it w
       const exclusiveSection = document.getElementById('wasapi-exclusive-section');
       const exclusiveCheckbox = document.getElementById('wasapi-exclusive');
       assert.equal(output.value,'native-out');
+      assert.equal(document.getElementById('input-device-help').textContent,
+        'label:dialog.audioConfig.inputDevice.systemAudioOutputUnknown');
       assert.equal(output.children.find(option => option.value === 'native-out').textContent,'Out One');
       assert.equal(exclusiveSection.hidden,false);
       assert.equal(exclusiveCheckbox.checked,false);
@@ -689,6 +734,9 @@ test('WASAPI settings preserve explicit output when unavailable and restore it w
       const [,savedAfterRefresh] = harness.calls.filter(call => call[0] === 'saveAudioPreferences').at(-1);
       assert.equal(savedAfterRefresh.outputDeviceId,'native-out');
       assert.equal(savedAfterRefresh.outputDeviceLabel,'Out One');
+      driver.value = 'standard';
+      await driver.dispatchEvent('change');
+      assert.equal(output.value,'out1');
       await document.getElementById('cancel-button').dispatchEvent('click');
     }));
   });

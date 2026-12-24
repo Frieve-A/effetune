@@ -2,16 +2,26 @@ import { TEXT_DECORATION_DEFAULTS } from './visualizer-model.js';
 
 export const TEXT_LINE_HEIGHT = 1.2;
 
+// Japanese fonts draw the flat sign as wide as a full character. Take only that sign from a
+// system symbol font; where none is installed, the chosen font still supplies it.
+// Live Staff and Guitar name this family in their own font strings.
+const FLAT_SIGN = '\u266d', FLAT_SIGN_FONT = 'EffeTune Flat Sign';
+globalThis.document?.fonts?.add(new FontFace(FLAT_SIGN_FONT,
+    'local("Segoe UI Symbol"), local("Apple Symbols"), local("Noto Sans Symbols")', { unicodeRange: 'U+266D', display: 'swap' }));
+
 const textContent = (raw, style) => style.textCase === 'upper' ? raw.toUpperCase() : style.textCase === 'lower' ? raw.toLowerCase() : raw;
-const setTextFont = (ctx, style, scale) => {
-    ctx.font = `${style.italic ? 'italic ' : ''}${style.bold ? 'bold ' : ''}${style.fontSize * scale}px ${style.fontFamily || 'sans-serif'}`;
+const setTextFont = (ctx, style, scale, text) => {
+    let family = style.fontFamily || 'sans-serif';
+    // The first named font also steers the browser's fallback choice, so stay behind it.
+    if (text.includes(FLAT_SIGN)) family = family.replace(/[^,]+$/, `"${FLAT_SIGN_FONT}", $&`);
+    ctx.font = `${style.italic ? 'italic ' : ''}${style.bold ? 'bold ' : ''}${style.fontSize * scale}px ${family}`;
     ctx.letterSpacing = `${style.letterSpacing * scale}px`;
 };
 
 export function measureStyledText(ctx, raw, inputStyle, scale) {
     const style = { ...TEXT_DECORATION_DEFAULTS, ...inputStyle };
     ctx.save();
-    setTextFont(ctx, style, scale);
+    setTextFont(ctx, style, scale, raw);
     const width = Math.max(...textContent(raw, style).split(/\r\n|\r|\n/).map(line => ctx.measureText(line).width));
     ctx.restore();
     return width;
@@ -24,7 +34,7 @@ export function drawStyledText(ctx, raw, inputStyle, w, h, scale, fillStyle, fit
     ctx.save();
     ctx.fillStyle = fillStyle;
     if (fitRadius !== undefined) {
-        setTextFont(ctx, style, scale);
+        setTextFont(ctx, style, scale, text);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const metrics = ctx.measureText(text);
@@ -38,7 +48,7 @@ export function drawStyledText(ctx, raw, inputStyle, w, h, scale, fillStyle, fit
         if (radius > fitRadius) scale *= fitRadius / radius;
     }
     const outline = style.outlineWidth * scale, spacing = style.letterSpacing * scale;
-    setTextFont(ctx, style, scale);
+    setTextFont(ctx, style, scale, text);
     ctx.textAlign = style.align;
     ctx.textBaseline = style.verticalAlign;
     // Keep the outline inside the item box; letter spacing also trails the last glyph.

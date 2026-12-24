@@ -1,4 +1,5 @@
 import { encodePipelineState, decodePipelineState } from '../utils/pipeline-state-codec.js';
+import { TYPES_3D, baseType, paramsOf } from './visualizer-3d-types.js';
 
 export const ASPECTS = ['16:9', '21:9', '4:3', '1:1', '9:16'];
 export const ASPECT_FILES = Object.freeze({
@@ -7,7 +8,7 @@ export const ASPECT_FILES = Object.freeze({
 });
 
 export const NOTE_TEXT_TYPES = ['key', 'chord'];
-export const VISUAL_TYPES = ['spectrum', 'spectrogram', 'oscilloscope', 'stereo', 'level-meter', 'notes', 'live-staff', 'midi', 'midi-event-list', ...NOTE_TEXT_TYPES, 'guitar', 'drums', 'chroma', 'phase', 'analog-meter', 'rhythm-analyzer', 'tuning-meter'];
+export const VISUAL_TYPES = ['spectrum', 'spectrogram', 'oscilloscope', 'stereo', 'level-meter', 'notes', 'live-staff', 'midi', 'midi-event-list', ...NOTE_TEXT_TYPES, 'guitar', 'drums', 'chroma', 'phase', 'analog-meter', 'rhythm-analyzer', 'tuning-meter', ...Object.keys(TYPES_3D)];
 // Analyzer graphics (ticks, lines, labels, peak marks) are drawn in these 1280-wide units,
 // so the same geometry looks identical regardless of the output canvas size or window scale.
 export const REFERENCE_WIDTH = 1280;
@@ -196,13 +197,13 @@ const METER_APPEARANCE_RULES = {
 export const METER_APPEARANCE_DEFAULTS = Object.freeze(Object.fromEntries(
     Object.entries(METER_APPEARANCE_RULES).map(([key, rule]) => [key, rule(undefined)])));
 
-export function normalizePalette(value, maxStops = 8) {
+export function normalizePalette(value, maxStops = 8, defaultStops = DEFAULT_PALETTE.stops) {
     const input = isRecord(value) ? value : {};
     const stops = Array.isArray(input.stops) ? input.stops.slice(0, maxStops).map(stop => ({
         pos: number(stop?.pos, 0, 0, 1), color: color(stop?.color, '#40dfff') // theme-allow: Editable scene palette fallback.
     })).sort((a, b) => a.pos - b.pos) : [];
     return {
-        stops: stops.length ? stops : structuredClone(DEFAULT_PALETTE.stops),
+        stops: stops.length ? stops : structuredClone(defaultStops),
         motion: {
             mode: choice(input.motion?.mode, ['none', 'hue', 'scroll'], 'none'),
             speed: number(input.motion?.speed, 0.25, 0, 4),
@@ -332,7 +333,21 @@ function normalizeStyle(type, input) {
     return {};
 }
 
+function normalizeParam({ kind, min, max, step, values, default: fallback }, value) {
+    if (kind === 'choice') return choice(value, values, fallback);
+    if (kind === 'switch') return typeof value === 'boolean' ? value : fallback;
+    // Fixed decimals drop the binary error of fractional steps.
+    return Number((Math.round(number(value, fallback, min, max) / step) * step).toFixed(6));
+}
+
+function normalizeParams3D(type, input) {
+    const params = Object.fromEntries(paramsOf(type).map(param => [param.key, normalizeParam(param, input?.[param.key])]));
+    for (const [lower, upper] of TYPES_3D[type].ranges) params[upper] = Math.max(params[lower], params[upper]);
+    return params;
+}
+
 export function normalizeParams(type, input) {
+    if (TYPES_3D[type]) return normalizeParams3D(type, input);
     if (type === 'seek-bar') {
         const params = isRecord(input) ? input : {};
         return {
@@ -643,6 +658,7 @@ export function normalizeParams(type, input) {
 }
 
 export function paletteModesForType(type) {
+    if (TYPES_3D[type]) return TYPES_3D[type].palettes;
     if (PICTURE_TYPES.includes(type)) return [];
     if (type === 'drums') return ['solid'];
     const modes = ['solid', 'gradient'];
@@ -653,13 +669,18 @@ export function paletteModesForType(type) {
 }
 
 function itemPalette(type, value) {
-    const octave = type === 'notes' || type === 'live-staff' || type === 'guitar' || type === 'chroma';
-    const palette = normalizePalette(value, octave ? 13 : 8);
+    const declared = TYPES_3D[type];
+    const octave = ['notes', 'live-staff', 'guitar', 'chroma'].includes(baseType(type));
+    const palette = normalizePalette(value, octave ? 13 : 8, declared?.palette.stops);
     if (!PICTURE_TYPES.includes(type)) {
-        palette.mode = choice(value?.mode, paletteModesForType(type), 'solid');
-        palette.color = color(value?.color, ['midi', 'midi-event-list'].includes(type) ? '#ffffff' : '#40dfff'); // theme-allow: Editable scene palette fallback.
+        palette.mode = choice(value?.mode, paletteModesForType(type), declared?.palette.mode ?? 'solid');
+        palette.color = color(value?.color, declared?.palette.color ?? (['midi', 'midi-event-list'].includes(type) ? '#ffffff' : '#40dfff')); // theme-allow: Editable scene palette fallback.
     }
     if (octave) palette.mapping = choice(value?.mapping, ['range', 'octave'], 'range');
+    if (declared) {
+        palette.direction = choice(value?.direction, declared.directions, declared.palette.direction);
+        return palette;
+    }
     // Optional keys preserve the native coloring of layouts saved without a direction or angle.
     if (!PICTURE_TYPES.includes(type)) {
         const frequency = GRADIENT_DIRECTION_TYPES.includes(type);

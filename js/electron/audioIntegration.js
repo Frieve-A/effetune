@@ -649,19 +649,20 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
     const inputSelect = document.getElementById('input-device');
     const outputSelect = document.getElementById('output-device');
 
-    let selectedOutput = audioPreferences.outputDeviceId || 'default';
-    if (isElectron && (outputSupport.supported || driver !== 'standard') && selectedOutput !== 'default') {
-      const savedOutput = driver === 'standard'
-        ? findPreferredOutputDevice(outputDevices, audioPreferences)
-        : outputDevices.find(device => device.deviceId === selectedOutput);
-      if (savedOutput) {
-        selectedOutput = savedOutput.deviceId;
-      } else {
-        // Applying other settings while this device is disconnected must keep the selection.
-        unavailableOutput = { deviceId: selectedOutput, kind: 'audiooutput',
-          label: audioPreferences.outputDeviceLabel };
-      }
-    }
+    const resolveOutput = (next, preferences) => {
+      unavailableOutput = null;
+      const { outputDeviceId: id, outputDeviceLabel: label } = preferences;
+      if (!id || id === 'default') return selectDriverDevice(outputDevices, 'default');
+      const matchByName = next === 'standard' || next === 'wasapi';
+      const match = matchByName ? findPreferredOutputDevice(outputDevices, preferences)
+        : outputDevices.find(device => device.deviceId === id);
+      if (match) return match.deviceId;
+      if (next !== driver) return selectDriverDevice(outputDevices, id, matchByName ? '' : label);
+      // Applying other settings while this device is disconnected must keep the selection.
+      unavailableOutput = { deviceId: id, kind: 'audiooutput', label };
+      return id;
+    };
+    const selectedOutput = isElectron ? resolveOutput(driver, audioPreferences) : audioPreferences.outputDeviceId || 'default';
     const renderOutputOptions = selected => replaceOptions(outputSelect, unavailableOutput ? [...outputDevices, {
       ...unavailableOutput, label: unavailableOutput.label || t('dialog.audioConfig.outputDevice')
     }] : outputDevices, selected);
@@ -940,6 +941,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       outputSelect.value = 'default';
       supportMessage.textContent = outputSupport.reasonKey ? t(outputSupport.reasonKey) : '';
     }
+    let wasapiListingFailed = driver === 'wasapi' && !initialNative;
     let updateSystemAudioAvailability = () => {};
     if (systemAudioOffered) {
       const inputHelp = document.getElementById('input-device-help');
@@ -949,9 +951,13 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         const systemAudioOption = Array.from(inputSelect.children)
           .find(option => option.value === SYSTEM_AUDIO_INPUT_DEVICE_ID);
         const outputDeviceId = outputSelect.disabled ? 'default' : outputSelect.value;
-        const allowed = driver === 'asio' || evaluateSystemAudioGuard(outputDeviceId, outputDevices).allowed;
+        const { allowed, reason } = driver === 'asio' ? { allowed: true }
+          : wasapiListingFailed ? { allowed: false, reason: 'output-device-unknown' }
+          : evaluateSystemAudioGuard(outputDeviceId, outputDevices);
         systemAudioOption.disabled = !allowed;
-        inputHelp.textContent = allowed ? '' : t('dialog.audioConfig.inputDevice.systemAudioUnavailable');
+        inputHelp.textContent = allowed ? '' : t(reason === 'output-device-unknown'
+          ? 'dialog.audioConfig.inputDevice.systemAudioOutputUnknown'
+          : 'dialog.audioConfig.inputDevice.systemAudioUnavailable');
         if (!allowed && inputSelect.value === SYSTEM_AUDIO_INPUT_DEVICE_ID) {
           inputSelect.value = NO_AUDIO_INPUT_DEVICE_ID;
         }
@@ -991,10 +997,12 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         if (!dialogClosed && listing) renderDriverOptions(listing);
       });
     }
+    const outputById = id => outputDevices.find(d => d.deviceId === id) ||
+      (unavailableOutput?.deviceId === id ? unavailableOutput : null);
     const selectedDevices = () => ({
       inputDeviceId: inputSelect.value, outputDeviceId: outputSelect.value,
       inputDeviceLabel: inputDeviceOptions.find(d => d.deviceId === inputSelect.value)?.label || '',
-      outputDeviceLabel: outputDevices.find(d => d.deviceId === outputSelect.value)?.label || ''
+      outputDeviceLabel: outputById(outputSelect.value)?.label || ''
     });
     const refreshDevices = async () => {
       if (!driverSelect) return;
@@ -1010,16 +1018,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         if (listing.backend) renderDriverOptions(listing);
         inputDevices = listing.devices.filter(device => device.kind === 'audioinput');
         outputDevices = listing.devices.filter(device => device.kind === 'audiooutput');
-        const { outputDeviceId, outputDeviceLabel } = previous;
-        let selectedOutputId = selectDriverDevice(outputDevices, outputDeviceId, outputDeviceLabel);
-        if (next === driver && outputDeviceId && outputDeviceId !== 'default' &&
-            !outputDevices.some(device => device.deviceId === outputDeviceId)) {
-          unavailableOutput = { deviceId: outputDeviceId, kind: 'audiooutput',
-            label: outputDeviceLabel || (unavailableOutput?.deviceId === outputDeviceId ? unavailableOutput.label : '') };
-          selectedOutputId = outputDeviceId;
-        } else {
-          unavailableOutput = null;
-        }
+        const selectedOutputId = resolveOutput(next, previous);
         inputDeviceOptions = inputOptionsFor(next, selectedOutputId);
         let selectedInputId = selectDriverDevice(inputDeviceOptions,
           inputFollowingOutput(previous.inputDeviceId, selectedOutputId), previous.inputDeviceLabel);
@@ -1029,6 +1028,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         replaceOptions(inputSelect, inputDeviceOptions, selectedInputId);
         renderOutputOptions(selectedOutputId);
         driver = next;
+        wasapiListingFailed = false;
         updateChannelOptions(Number(channelSelect.value));
         backend = listing.backend;
         updateBufferControls();
@@ -1039,6 +1039,10 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
         console.warn('Audio driver device enumeration failed:',error);
         if (dialogClosed || revision !== refreshRevision) return;
         driverSelect.value = driver;
+        if (next === driver && driver === 'wasapi') {
+          wasapiListingFailed = true;
+          updateSystemAudioAvailability();
+        }
         updateWasmDspAvailability(driver);
       } finally {
         if (revision === refreshRevision) {
@@ -1128,8 +1132,7 @@ export async function showAudioConfigDialog(isElectron, audioPreferences, callba
       
       const inputDevice = inputDeviceOptions.find(d => d.deviceId === inputDeviceSelect.value);
       let selectedOutputDeviceId = outputDeviceSelect.disabled ? 'default' : outputDeviceSelect.value;
-      let outputDevice = outputDevices.find(d => d.deviceId === selectedOutputDeviceId) ||
-        (unavailableOutput?.deviceId === selectedOutputDeviceId ? unavailableOutput : null);
+      let outputDevice = outputById(selectedOutputDeviceId);
       let replacedOutput = null;
       const recordReplacement = (reason, errorName) => {
         replacedOutput = { id: selectedOutputDeviceId, label: outputDevice?.label || '' };

@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 test('Seek Bar follows time, hides with absent player and maps transformed drags to track endpoints', async () => {
     const browser = await chromium.launch({ headless: true });
     try {
         const page = await browser.newPage({ viewport: { width: 1000, height: 620 } });
+        await page.addScriptTag({ content: visualizer3dDependencies });
         for (const file of ['visualizer-model', 'visualizer-effects', 'visualizer-text', 'visualizer-playback-control', 'visualizer-seek-bar', 'visualizer-renderer']) {
             await page.addScriptTag({ content: readFileSync(new URL(`../../js/visualizer/${file}.js`, import.meta.url), 'utf8')
                 .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '') });
@@ -77,6 +79,7 @@ test('Seek thumb shapes and inward borders preserve endpoints, hit geometry, and
     try {
         const page = await browser.newPage({ viewport: { width: 1000, height: 650 } });
         await page.setContent('<style>body{margin:0;background:#10161d}canvas{display:block}</style>');
+        await page.addScriptTag({ content: visualizer3dDependencies });
         for (const file of ['visualizer-model', 'visualizer-effects', 'visualizer-seek-bar']) {
             await page.addScriptTag({ content: readFileSync(new URL(`../../js/visualizer/${file}.js`, import.meta.url), 'utf8')
                 .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '') });

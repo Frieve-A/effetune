@@ -86,7 +86,7 @@ test('production schemas expose the audited automation population', async () => 
   }
   assert.equal(
     createHash('sha256').update(JSON.stringify(catalog.effects)).digest('hex'),
-    '1024fb8b0e2cecdf7e627d29c218a0b486c83180413daa6c299295c1848b4678'
+    '32a8b76b9495b2d25c133ecaddd8a8c6364576cb12b32f7eef183f92d7c12a11'
   );
   assert.deepEqual(
     catalog.effects.F0SaturationPlugin.map(parameter => parameter.key),
@@ -152,6 +152,7 @@ test('production schemas expose the audited automation population', async () => 
       OscillatorPlugin: ['waveform']
     },
     reconfiguresTemporalState: {
+      PitchCorrectionPlugin: ['maxVoices', 'maxWarps'],
       PitchShifterPlugin: ['windowSize', 'crossfadeTime'],
       SFZNotePlayerPlugin: ['minimumMidi', 'maximumMidi', 'maxVoices', 'previewMidi', 'previewVelocity', 'detection', 'preset']
     },

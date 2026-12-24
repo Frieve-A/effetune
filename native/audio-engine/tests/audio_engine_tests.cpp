@@ -1219,7 +1219,7 @@ int main() {
     return 1;
   }
   const std::vector<float> modeSwap{0.f, 0.f, 0.f, 0.f, 0.f, 14.f};
-  const std::vector<float> pitchCorrection{100.f, 0.f, 1.f, 0.f, 440.f};
+  const std::vector<float> pitchCorrection{100.f, 0.f, 1.f, 0.f, 440.f, 8.f, 2.f};
   if (!restartsAutoKeyAtFileBoundary("ModeSwapPlugin", modeSwap, 48000, 11264) ||
       !restartsAutoKeyAtFileBoundary("ModeSwapPlugin", modeSwap, 96000, 22654) ||
       !restartsAutoKeyAtFileBoundary("PitchCorrectionPlugin", pitchCorrection, 48000, 11264, 30) ||

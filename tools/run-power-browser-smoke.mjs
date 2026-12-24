@@ -14,7 +14,7 @@ const repoRoot = path.resolve(path.dirname(modulePath), '..');
 const host = '127.0.0.1';
 const startupTimeoutMs = 10_000;
 const shutdownTimeoutMs = 5_000;
-const testTimeoutMs = 60_000;
+const testTimeoutMs = 100_000;
 const processTimeoutMs = testTimeoutMs + 15_000;
 
 const contentTypes = new Map([

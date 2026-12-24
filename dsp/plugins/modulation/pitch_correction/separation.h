@@ -36,7 +36,12 @@ struct Partial {
 
 class Separation {
 public:
-  std::array<Partial, kVoices * kHarmonics> partials;
+  struct History {
+    float confidence = 0, power = 0;
+  };
+  using HarmonicHistory = std::array<History, kHarmonics>;
+  std::unique_ptr<Partial[]> partials;
+  std::unique_ptr<HarmonicHistory[]> history;
   int count = 0;
   Power measured, total;
   // The two quietest bins per band track broadband attacks without
@@ -70,7 +75,7 @@ public:
     const float tonal = std::min(1.f, (predicted + .0005f * p.power) / (2.f * noise + 1.e-25f));
     return confidence * p.power * p.weight(bin) / supported * tonal;
   }
-  std::array<float, kVoices> energy;
+  std::array<float, kMaxVoices> energy;
   void start() noexcept {
     count = 0;
     total.fill(0);
@@ -178,10 +183,6 @@ public:
 
 private:
   Power floor{};
-  struct History {
-    float confidence = 0, power = 0;
-  };
-  std::array<std::array<History, kHarmonics>, kVoices> history{};
   std::array<int, kMaxBins> nearest;
 };
 } // namespace effetune::plugins::modulation::pitch_correction

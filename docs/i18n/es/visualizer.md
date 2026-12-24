@@ -6,7 +6,7 @@ lang: es
 
 # Visualizer
 
-Visualizer convierte el audio procesado por EffeTune en una pantalla personalizable. Puede mostrar una forma de onda, un espectro, un espectrograma desplazable, la imagen estéreo o un espectrograma de notas junto con la carátula, el vídeo y los datos de la pista. Cambiar la visualización no modifica el sonido.
+Visualizer convierte el audio procesado por EffeTune en una pantalla personalizable. Puede mostrar una forma de onda, un espectro, un espectrograma desplazable, la imagen estéreo o un espectrograma de notas junto con la carátula, el vídeo y los datos de la pista, o convertir el sonido en una escena 3D en movimiento. Cambiar la visualización no modifica el sonido.
 
 ## Abrir y mostrar
 
@@ -27,7 +27,7 @@ Cada proporción ofrece once preajustes compartidos:
 - **Chroma Mandala**: La espiral cromática representada como un caleidoscopio.
 - **Groove Lounge**: Combina la portada y los datos de la pista con los acordes y la tonalidad detectados y una batería que se ilumina al ritmo de la música. Incluye un espectro discreto, controles de reproducción, una barra de progreso y el tiempo transcurrido, en tonos verde azulado y dorado.
 
-Otros diez preajustes aparecen en las proporciones que mejor les sientan:
+Otros doce preajustes aparecen en las proporciones que mejor les sientan:
 - **Nocturne** (16:9, 9:16) — Sigue la melodía y los bajos en **Live Staff** mientras consultas el acorde y la tonalidad. En vertical también se muestra la portada.
 - **Nocturne Paper** (16:9, 9:16) — La disposición de Nocturne con la partitura y el texto en negro sobre fondo blanco, como en una partitura impresa.
 - **Fretboard** (21:9, 9:16): Notas detectadas sobre un mástil de guitarra con indicador de pulso; el diseño 21:9 añade una vista tipo piano roll encima del mástil.
@@ -40,6 +40,19 @@ Otros diez preajustes aparecen en las proporciones que mejor les sientan:
 - **Counter Gallery** (16:9): Ocho contadores en vivo muestran estilos mecánico, LED, VFD, LCD, matriz de puntos, volteo y Nixie, incluido un contador calculado a 30 fps. Compáralos, disfruta de la pantalla o copia un Counter individual a tu diseño.
 - **Listening Room** (16:9): Carátula grande e información de la pista con botones de reproducción, barra de posición, tiempo transcurrido y una discreta franja de espectro, en tonos cálidos sobre un fondo grafito.
 - **MIDI Monitor** (21:9, 9:16): Un mezclador MIDI de 16 canales y una lista de eventos con información de la pista, controles de reproducción, tiempo transcurrido y barra de posición para escuchar MIDI a diario. El diseño 21:9 también incluye una línea de letra.
+
+Once preajustes giran en torno a los [gráficos 3D](#3d-graphs):
+- **Aurora Ridges** (16:9): El espectro convertido en crestas luminosas que se alejan en la distancia.
+- **Note Valley** (16:9): Las notas detectadas fluyen como cintas de luz por un valle.
+- **Light Piano** (16:9): Las notas salen de un teclado luminoso, visto desde arriba.
+- **Reactor** (16:9): Una esfera giratoria cuya superficie se hincha con el espectro.
+- **Harmony Lattice** (16:9): Una red de notas que se ilumina a medida que se forman las armonías, con el nombre del acorde.
+- **Neon Skyline** (21:9): Barras de espectro vistas de frente como una ciudad de noche, reflejadas en el suelo.
+- **Night Runway** (21:9): Pulsos y golpes que recorren a toda velocidad una pista de aterrizaje a oscuras.
+- **Helix** (1:1): Las notas ascienden por una espiral giratoria, una vuelta por octava.
+- **Halo** (1:1): Un anillo de barras de espectro visto directamente desde arriba.
+- **Warp Tunnel** (9:16): Contornos del espectro que se alejan por un túnel.
+- **Silk Waves** (9:16): Formas de onda superpuestas con una visualización estéreo en 3D.
 
 Pasa el puntero o toca la pantalla para mostrar **⛶**. Selecciónalo para ocupar la ventana de la aplicación conservando las proporciones elegidas (los bordes pueden recortarse). Vuelve a seleccionar **⛶**, pulsa **Esc** o usa Atrás en móvil para salir. En la aplicación de escritorio, pasar al Reproductor mini mientras Visualizer está abierto sitúa la pantalla encima de los controles de reproducción.
 
@@ -61,9 +74,9 @@ En **Medidor de nivel**, ajusta los medidores de canal con los mismos controles 
 
 Ajusta **Fuente** (Monospace de forma predeterminada), **Tamaño del texto** (8–32 px; valor inicial: 14 px) y **Espaciado entre filas** (100–300 %; valor inicial: 150 %) para facilitar la lectura. Amplía el elemento para dar más espacio a **Contents**. **Modo de desplazamiento** permite elegir **Por filas** (predeterminado), que avanza una fila cada vez, o **Suave**, que se desplaza de forma continua. La paleta colorea todo el texto y empieza en blanco.
 
-**Notes**, **Live Staff**, **Drums**, **Guitar** y **Rhythm Analyzer** incluyen **Preferir MIDI**, activado de forma predeterminada y guardado con el diseño. Para una canción MIDI, usan la información de notas y tiempos del archivo, incluso durante los silencios o sin un instrumento cargado. Desactívalo para usar el análisis de audio habitual. Los demás elementos de análisis siguen mostrando audio.
+**Notes**, **Live Staff**, **Drums**, **Guitar**, **Rhythm Analyzer**, **Notes 3D**, **Rhythm Analyzer 3D** y **Tonnetz 3D** incluyen **Preferir MIDI**, activado de forma predeterminada y guardado con el diseño. Para una canción MIDI, usan la información de notas y tiempos del archivo, incluso durante los silencios o sin un instrumento cargado. Desactívalo para usar el análisis de audio habitual. Los demás elementos de análisis siguen mostrando audio.
 
-Notes muestra notas no percusivas, sustain y pitch bend; la intensidad representa la velocidad MIDI, no el nivel de audio medido. Guitar adapta las notas a la afinación, la cejilla y los trastes elegidos. La digitación y los acordes son interpretaciones, no instrucciones originales de ejecución. Drums utiliza el mapa de percusión GM de los canales de percusión, incluidos los asignados mediante mensajes GS/XG; los mapas personalizados pueden diferir. El tempo, el indicador de pulso y la rejilla de pulsos de Rhythm Analyzer siguen los tiempos del archivo, ajustados a la velocidad de reproducción. La detección de ataques y de batería, junto con **Beat lens**, sigue utilizando el análisis de audio.
+Notes muestra notas no percusivas, sustain y pitch bend; la intensidad representa la velocidad MIDI, no el nivel de audio medido. Guitar adapta las notas a la afinación, la cejilla y los trastes elegidos. La digitación y los acordes son interpretaciones, no instrucciones originales de ejecución. Drums utiliza el mapa de percusión GM de los canales de percusión, incluidos los asignados mediante mensajes GS/XG; los mapas personalizados pueden diferir. El tempo, el indicador de pulso y la rejilla de pulsos de Rhythm Analyzer siguen los tiempos del archivo, ajustados a la velocidad de reproducción. La detección de ataques y de batería, junto con **Beat lens**, sigue utilizando el análisis de audio. Notes 3D y Tonnetz 3D tratan las notas MIDI igual que Notes, y Rhythm Analyzer 3D solo toma del archivo los pulsos.
 
 ## Editar el diseño
 
@@ -77,7 +90,7 @@ Mover o redimensionar un elemento más allá del marco lo recorta en el borde ta
 
 - Elige las proporciones de la pantalla, un color de fondo o una imagen de fondo (las imágenes grandes se redimensionan automáticamente). **Colores del tema** permite personalizar la base del gráfico, el relleno suave, las cuadrículas fina y principal, las etiquetas, los títulos de los ejes y las marcas del medidor de este diseño sin cambiar la paleta del trazo. Los colores que no modifiques usan el tema oscuro predeterminado con independencia del tema de interfaz de EffeTune. Haz clic en **Usar colores predeterminados** para restablecerlos.
 - **Escala del gráfico** (de ×0,50 a ×3,00; ×1,00 predeterminado): Los gráficos se escalan proporcionalmente desde ventanas pequeñas hasta 4K. **Escala del gráfico** amplía o reduce las líneas, marcas, indicadores de pico y etiquetas de todos los gráficos del diseño, mientras que Title, Album, Artist y Text conservan su propio tamaño de fuente.
-- Añade un gráfico **Oscilloscope**, **Spectrum**, **Spectrogram**, **Stereo**, **Level Meter**, **Analog Meter**, **Notes**, **Live Staff**, **MIDI**, **MIDI Event List**, **Drums**, **Guitar**, **Chroma Spiral**, **Phase Map**, **Rhythm Analyzer** o **Tuning Meter**, o añade **Lyrics**, **Artwork**, **Video**, **Title**, **Album**, **Artist**, **Información de la pista**, **Playback Control**, **Seek Bar**, **Counter**, **Key**, **Chord**, **Text** o **Shape**. Arrastra un elemento para moverlo y usa sus tiradores para cambiar el tamaño (**Shift** conserva las proporciones; **Ctrl**/**Cmd** redimensiona desde el centro). Usa **Ajustar a la cuadrícula** para alinear, o mantén **Alt** al arrastrar para ignorar el ajuste. **Subir**, **Bajar**, **Traer al frente** y **Enviar al fondo** controlan el orden de capas (los elementos situados más abajo en la lista aparecen delante). Pulsa **Ctrl+D** (**Cmd+D** en Mac) o arrastra con **Alt** para duplicar los elementos seleccionados.
+- Añade un gráfico **Oscilloscope**, **Spectrum**, **Spectrogram**, **Stereo**, **Level Meter**, **Analog Meter**, **Notes**, **Live Staff**, **MIDI**, **MIDI Event List**, **Drums**, **Guitar**, **Chroma Spiral**, **Phase Map**, **Rhythm Analyzer** o **Tuning Meter**, un [gráfico 3D](#3d-graphs) (**Spectrum 3D**, **Notes 3D**, **Oscilloscope 3D**, **Stereo 3D**, **Chroma Spiral 3D**, **Rhythm Analyzer 3D** o **Tonnetz 3D**), o añade **Lyrics**, **Artwork**, **Video**, **Title**, **Album**, **Artist**, **Información de la pista**, **Playback Control**, **Seek Bar**, **Counter**, **Key**, **Chord**, **Text** o **Shape**. Arrastra un elemento para moverlo y usa sus tiradores para cambiar el tamaño (**Shift** conserva las proporciones; **Ctrl**/**Cmd** redimensiona desde el centro). Usa **Ajustar a la cuadrícula** para alinear, o mantén **Alt** al arrastrar para ignorar el ajuste. **Subir**, **Bajar**, **Traer al frente** y **Enviar al fondo** controlan el orden de capas (los elementos situados más abajo en la lista aparecen delante). Pulsa **Ctrl+D** (**Cmd+D** en Mac) o arrastra con **Alt** para duplicar los elementos seleccionados.
 - Haz **Shift+clic** en los elementos del lienzo o de la lista (o **Ctrl/Cmd+clic** en la lista) para seleccionar varios elementos, o arrastra un cuadro de selección sobre una zona vacía del lienzo (**Shift+arrastrar** añade a la selección). Donde hay elementos superpuestos, **Ctrl+clic** (**Cmd+clic** en Mac) recorre los elementos situados detrás del puntero. **Ctrl+A** (**Cmd+A**) selecciona todo; **Esc** anula la selección. Mover, eliminar, duplicar, cortar, copiar y pegar se aplican a todos los elementos seleccionados. Cuando todos los elementos seleccionados son del mismo tipo, los cambios en el panel derecho se aplican a todos ellos, junto con los botones de alineación de bordes y centros.
 - **Deshacer** y **Rehacer** (**Ctrl+Z** / **Ctrl+Y**; **Cmd** en Mac) recorren las ediciones del diseño, la carga de preajustes y la importación de enlaces durante la sesión actual. **Cortar elementos**, **Copiar elementos** y **Pegar elementos** (**Ctrl+X**, **Ctrl+C**, **Ctrl+V**) mueven elementos a través del portapapeles, y **Pegar elementos** también importa un enlace compartido de Visualizer copiado en el portapapeles. Pulsa **Delete** para eliminar los elementos seleccionados. Haz clic derecho (o mantén pulsado) en el lienzo para acceder rápidamente a estos comandos.
 - Cada gráfico usa de forma predeterminada los canales de salida 1–2. Si seleccionas un solo canal, se muestra en todo el gráfico (o como una sola barra/medidor en Level Meter y Analog Meter). Cualquiera de los dos ejes puede invertirse.
@@ -128,7 +141,7 @@ Añade **Video** para mostrar la pista de vídeo de un archivo reproducido en el
 
 Añade **Shape** (**Rectángulo**, **Elipse**, **Triángulo** o **Línea** horizontal) para crear paneles, marcos o separadores con **Opacidad del relleno**, **Color del borde**, **Grosor del borde**, **Opacidad del borde** y **Radio de las esquinas** ajustables. Da a una **Elipse** el mismo ancho y alto para obtener un círculo, pon **Opacidad del relleno** en 0% para dejar solo el marco o **Grosor del borde** en 0 para quitar el borde.
 
-## Leer y ajustar los gráficos
+## Leer y ajustar los gráficos {#tune-and-read-the-graphs}
 
 **Spectrum** muestra el nivel por frecuencia con marcas de pico descendentes. **Orientación** alterna entre **Horizontal** (predeterminado) y **Vertical**. **Visualización** elige **Línea** o **Barra**. En **Barra**, **Bandas** (8–128; 48 predeterminado) fija el número de barras, **dB por segmento** (0,5–12 dB; 1 dB predeterminado, o 0 para **Continuo**) fija el tamaño de cada bloque (los valores pequeños dan escalones más finos) y **Cuantizar** (activado de forma predeterminada) redondea las barras y los picos a bloques enteros sin cambiar los niveles medidos. **Puntos** fija el tamaño del análisis: con más puntos se separan mejor las frecuencias cercanas, pero la respuesta es más lenta. **Escala de frecuencia** selecciona **Log (HQ)** (predeterminado), **Log** o **Lineal**, **Frecuencia máxima** define el límite superior (1–40 kHz; 40 kHz predeterminado), **Suavizado** promedia hasta 1 octava para obtener una curva más tranquila (0 predeterminado) y **Rango en dB** define el nivel más bajo que se muestra (−96 dB predeterminado; los valores más negativos revelan el contenido más débil). **Teclado** añade una referencia de piano y **Longitud del teclado** fija la longitud de las teclas (el 100% predeterminado equivale a media tecla de un piano real; el 200%, a una tecla real). **Teclado**, **Ejes y cuadrícula** y **Etiquetas y valores de los ejes** están desactivados de forma predeterminada.
 
@@ -178,11 +191,76 @@ En **Nocturne**, la opción **Armadura** aplica la tonalidad detectada a todas l
 
 **Tuning Meter** muestra la afinación de la música en reproducción como la frecuencia de A4, con el mismo análisis que el efecto [Tuning Meter](plugins/analyzer.md#tuning-meter). **A4 de referencia** (400–480 Hz, predeterminado: 440 Hz) fija el centro del gráfico y **Tiempo de promediado** (2–60 s, predeterminado: 10 s), cuánta música reciente refleja la estimación. **Lectura numérica** muestra u oculta los números sobre el gráfico.
 
-En Spectrum, Spectrogram y Stereo, **Ganancia de entrada** (−24 a +24 dB) escala únicamente la visualización del gráfico sin alterar la reproducción de audio. Spectrum, Level Meter y Chroma Spiral ofrecen **Tiempo de caída** (0–5 s por cada 20 dB), y Spectrum, Level Meter y Stereo ofrecen **Pico**, **Retención de pico** (0–10 s) y **Tiempo de caída del pico** (0,1–10 s por cada 20 dB; 1–10 s en Stereo).
+En Spectrum, Spectrogram, Stereo, Spectrum 3D y Stereo 3D, **Ganancia de entrada** (−24 a +24 dB) escala únicamente la visualización del gráfico sin alterar la reproducción de audio. Spectrum, Level Meter, Chroma Spiral y Spectrum 3D ofrecen **Tiempo de caída** (0–5 s por cada 20 dB), y Spectrum, Level Meter y Stereo ofrecen **Pico**, **Retención de pico** (0–10 s) y **Tiempo de caída del pico** (0,1–10 s por cada 20 dB; 1–10 s en Stereo).
 
-En **Modo de color**, Spectrum y Chroma Spiral también admiten **Colores de las notas** fijos y **Mapa de calor**; Spectrogram, Level Meter y Phase Map admiten **Mapa de calor**; Notes, Live Staff, Guitar, Key y Chord admiten **Colores de las notas**; salvo Drums, el resto de elementos con ajustes de color solo ofrece **Color sólido** y **Degradado**. En **Degradado**, Spectrum, Spectrogram, Notes, Live Staff, Guitar, Chroma Spiral y Phase Map ofrecen **Dirección del degradado** (**Frecuencia**, **Intensidad** (colores de las señales más débiles a las más fuertes) o **Radial**); los demás elementos ofrecen **Lineal** y **Radial**. **Ángulo del degradado (°)** (−180° a +180°; 0° predeterminado) gira cualquier degradado no radial en sentido horario con valores positivos. Con **Frecuencia**, Notes, Live Staff, Guitar y Chroma Spiral ofrecen además asignación de color en **Rango completo** o **Una octava**.
+En **Modo de color**, Spectrum, Chroma Spiral y sus versiones 3D también admiten **Colores de las notas** fijos y **Mapa de calor**; Spectrogram, Level Meter y Phase Map admiten **Mapa de calor**; Notes, Live Staff, Guitar, Key, Chord, Notes 3D y Tonnetz 3D admiten **Colores de las notas**; salvo Drums, el resto de elementos con ajustes de color solo ofrece **Color sólido** y **Degradado**. En **Degradado**, Spectrum, Spectrogram, Notes, Live Staff, Guitar, Chroma Spiral y Phase Map ofrecen **Dirección del degradado** (**Frecuencia**, **Intensidad** (colores de las señales más débiles a las más fuertes) o **Radial**); los demás elementos 2D ofrecen **Lineal** y **Radial**. En los gráficos 3D, elige **Frecuencia** o **Intensidad** en Spectrum 3D, Notes 3D, Chroma Spiral 3D y Tonnetz 3D, y **Lineal** o **Intensidad** en los demás. **Ángulo del degradado (°)** (−180° a +180°; 0° predeterminado) gira en sentido horario, con valores positivos, cualquier degradado no radial de los elementos 2D. Con **Frecuencia**, Notes, Live Staff, Guitar, Chroma Spiral, Notes 3D, Chroma Spiral 3D y Tonnetz 3D ofrecen además asignación de color en **Rango completo** o **Una octava**.
 
-Con **Preferir MIDI** activado, **Notes**, **Live Staff** y **Guitar** también ofrecen **Colores de canal** en **Modo de color**. Usan los mismos colores que el modo Canal del teclado MIDI, distribuidos para distinguir canales vecinos. Ajusta **Color** para elegir el color único que se usa cuando no hay datos MIDI o se desactiva la preferencia por MIDI.
+Con **Preferir MIDI** activado, **Notes**, **Live Staff**, **Guitar** y **Notes 3D** también ofrecen **Colores de canal** en **Modo de color**. Usan los mismos colores que el modo Canal del teclado MIDI, distribuidos para distinguir canales vecinos. Ajusta **Color** para elegir el color único que se usa cuando no hay datos MIDI o se desactiva la preferencia por MIDI.
+
+## Gráficos 3D {#3d-graphs}
+
+Los gráficos 3D convierten el sonido en una escena con profundidad. En la mayoría, el sonido más reciente está delante y el anterior fluye hacia la distancia, de modo que puedes ver cómo toma forma una frase o un ritmo. Usa los gráficos 2D cuando quieras leer valores exactos. Durante el silencio solo queda la escena en reposo, como el suelo, el teclado, la esfera o la red.
+
+Los gráficos 3D y Drums necesitan aceleración por hardware. Si aparece «La vista 3D no está disponible» en un navegador, activa la aceleración por hardware del navegador y vuelve a abrir Visualizer. En la aplicación de escritorio, activa **Usar aceleración por hardware** en **Configuración > Configuración...** y reinicia EffeTune. Consulta [Solución de problemas de visualización](faq.md#display-troubleshooting).
+
+### Elegir el aspecto
+
+Empieza por **Disposición** y **Forma** y ajusta después la profundidad y la altura. Cada gráfico solo muestra las opciones que le corresponden.
+
+- **Disposición** determina dónde se coloca el sonido:
+  - **Plano**: La posición va de izquierda a derecha y el tiempo, de delante hacia atrás.
+  - **Valle**: Como Plano, con ambos lados elevándose a tu alrededor.
+  - **Anillo**: Un círculo tendido sobre el suelo. El sonido más reciente está en el exterior y el anterior avanza hacia el centro.
+  - **Túnel**: Un aro en posición vertical que sigue las proporciones del elemento. El sonido más reciente está en la entrada y el anterior se aleja hacia el interior. Los sonidos fuertes se elevan hacia el centro del túnel.
+  - **Esfera**: El sonido más reciente rodea el ecuador y el anterior avanza hacia los polos.
+  - **Hélice** (solo en Chroma Spiral 3D): Una espiral que asciende una vuelta por octava.
+- **Forma** determina cómo se dibujan los valores:
+  - **Barras**: Barras separadas, ideales para ver cada nivel.
+  - **Líneas**: Una cresta por cada instante. Las crestas cercanas tapan las que quedan detrás.
+  - **Superficie**: Una única superficie continua y ondulante.
+  - **Cintas**: Bandas que siguen cada posición a lo largo del tiempo, más anchas y brillantes donde el sonido es más fuerte.
+- **Profundidad temporal** (0–10 s) determina cuánto pasado ocupa la profundidad. Auméntala para ver pasajes más largos. Ponla en 0 para mostrar solo el presente; en ese caso, la Esfera late en su conjunto.
+- **Altura** (0–200%) determina cuánto se elevan los sonidos fuertes. Bájala si los picos ocultan lo que hay detrás. Al 0% el gráfico se convierte en un dibujo plano de luz que, visto desde arriba, se parece mucho a un espectrograma.
+- **Resplandor** (0–200%, 100% predeterminado) determina hasta dónde se extiende el brillo de las partes luminosas. Bájalo para obtener bordes más nítidos.
+- **Suelo** permite elegir **Desactivado**, **Cuadrícula** o **Espejo**, que refleja la escena.
+- **Teclado** (Spectrum 3D y Notes 3D, en Plano y Valle) añade un teclado de piano en la parte delantera. **Etiquetas y valores de los ejes** (activado de forma predeterminada) muestra indicaciones como frecuencias, nombres de notas o L y R.
+
+### Ajustar el punto de vista
+
+En **Vista**, selecciona **Frontal**, **En ángulo**, **Baja** o **Cenital** como punto de partida y después afínala:
+
+- **Ángulo de vista** (−180° a 180°) mueve el punto de vista alrededor de la escena.
+- **Elevación** (0°–90°) lo eleva, desde la altura de la escena hasta justo encima.
+- **Distancia** (30–200%) acerca la vista con valores bajos. Al 100% la parte principal de la escena llena el elemento; los valores inferiores pueden llevarte al interior de un túnel o un anillo.
+- **Movimiento de cámara** permite elegir **Sin movimiento**, **Balanceo** (un suave vaivén de lado a lado) o **Rotación** (giro continuo). **Velocidad del movimiento** (25–400%, 100% predeterminado) marca su ritmo.
+
+También puedes girar la escena directamente. En **Edit**, selecciona un solo gráfico 3D y elige **Girar la vista** en la barra del lienzo. Arrastra a izquierda o derecha para cambiar el ángulo de vista, y arriba o abajo para cambiar la elevación. Usa la rueda del ratón o **−** y **+** para cambiar la distancia, o las teclas de flecha para girar en pasos pequeños. El movimiento de cámara se detiene mientras ajustas. Vuelve a seleccionar **Girar la vista** o pulsa **Esc** para terminar.
+
+Si cambias **Disposición** antes de ajustar el punto de vista, la vista cambia para adaptarse a la nueva disposición. Un punto de vista que hayas ajustado tú se conserva.
+
+### Combinaciones para probar
+
+| Aspecto | Gráfico | Ajustes |
+|---|---|---|
+| Horizonte urbano sobre un suelo de espejo | Spectrum 3D | Barras, Plano, Profundidad temporal 0, Frontal, Espejo, Teclado desactivado |
+| Relieve luminoso desde un punto de vista bajo | Spectrum 3D | Superficie, Plano, Profundidad temporal 4, Baja |
+| Viaje por un túnel | Spectrum 3D | Superficie o Líneas, Túnel, Profundidad temporal 4 |
+| Ondas hacia el centro | Spectrum 3D | Líneas, Anillo, Profundidad temporal 3, Cenital |
+| Esfera palpitante | Spectrum 3D | Superficie, Esfera, Profundidad temporal 0, Rotación |
+| Espectrograma luminoso | Spectrum 3D | Superficie, Plano, Profundidad temporal 8, Altura 0, Cenital |
+| Columnas de luz sobre un teclado | Notes 3D | Barras, Plano, Profundidad temporal 0, Baja, Espejo, Teclado activado |
+| Túnel de notas | Notes 3D | Cintas, Túnel, Profundidad temporal 6 |
+| Forma de onda circular | Oscilloscope 3D | Líneas, Anillo, Profundidad temporal 0, Cenital |
+
+### Leer cada gráfico 3D
+
+- **Spectrum 3D**: Las frecuencias graves quedan a la izquierda y las agudas a la derecha; la altura y el brillo indican el nivel. Anillo y Túnel reflejan el espectro de modo que las dos mitades coinciden: las frecuencias graves están en la parte delantera del anillo o en la parte inferior del túnel, y las agudas en el lado opuesto. Esfera repite este patrón reflejado alrededor del ecuador. **Frecuencia máxima** (1–40 kHz; 20 kHz predeterminado) fija el límite superior y **Bandas** (8–128; 64 predeterminado), el número de barras o cintas. Esfera muestra como máximo 32 de graves a agudos.
+- **Notes 3D**: Las notas van de graves a agudas de izquierda a derecha, y las detectadas se alejan a medida que suenan. En Cintas, las notas se dibujan como bandas de luz, más brillantes y anchas cuanto más fuertes son; en las demás formas, las más fuertes son más brillantes y altas. Las notas destellan al empezar, y sus teclas se iluminan y se hunden mientras suenan. Acota **Nota más grave** y **Nota más aguda** para desplegar el rango que quieras observar.
+- **Oscilloscope 3D**: La forma de onda actual está delante, con las anteriores alineadas detrás. **Tiempo de visualización** (1–10000 ms; 20 ms predeterminado) fija la duración de cada forma de onda, mientras que **Profundidad temporal** fija hasta dónde llegan las filas hacia atrás. Baja **Nivel de visualización** (−96 a 0 dB; −6 dB predeterminado) para ampliar las formas de onda débiles.
+- **Stereo 3D**: La altura indica la intensidad del sonido en cada dirección. En Plano y Valle, el centro es el sonido que ambos canales comparten por igual y los bordes exteriores, el sonido con polaridad opuesta. En Anillo y Esfera, el sonido compartido está delante, izquierda y derecha a los lados y la polaridad opuesta detrás. Túnel es igual, salvo que el sonido compartido está abajo y la polaridad opuesta arriba. Una señal mono solo se eleva donde se muestra el sonido compartido. Con Superficie y Esfera, las opciones predeterminadas, una película translúcida se hincha y se ilumina donde el sonido es fuerte, y unos aros de luz avanzan del ecuador hacia los polos para mostrar cómo fluye el pasado.
+- **Chroma Spiral 3D**: La altura indica la intensidad actual de cada nota. Una misma nota queda siempre en la misma dirección, una vuelta más allá por cada octava, así que las octavas se alinean. En Plano, la espiral se extiende sobre el suelo con las octavas graves más cerca del centro; en Hélice, las octavas agudas quedan más arriba, y la línea vertical que une las octavas de una nota se ilumina mientras la nota suena. Define el rango con **Octava más baja** y **Octava más alta**. Este gráfico muestra solo el presente.
+- **Rhythm Analyzer 3D**: Cada carril muestra una parte del ritmo. Los golpes se levantan delante como cortinas de luz a lo ancho del carril y después descienden y se alejan convertidos en líneas. Los más fuertes son más altos y brillantes. Las líneas finas que cruzan todos los carriles marcan los pulsos una vez identificado el ritmo; hasta entonces, son solo guías equidistantes. **Visualización** permite elegir tres **Bandas de frecuencia** (predeterminado) o **Batería** (Kick, Snare, Hi-hat y Cymbals), con las mismas limitaciones de detección que [Rhythm Analyzer](#tune-and-read-the-graphs).
+- **Tonnetz 3D**: Muestra la armonía como figuras sobre una red de notas. Las vecinas en horizontal están separadas por una quinta justa y las vecinas en diagonal, por una tercera mayor o menor. Las notas se elevan y brillan según su intensidad, las líneas se encienden cuando suenan sus dos notas y un triángulo se ilumina cuando sus tres notas forman una tríada mayor o menor. Al cambiar los acordes, la red se desliza para mantener cerca del centro las notas que suenan. Las mismas notas se repiten por toda la red, y las repeticiones más alejadas solo se iluminan tenuemente.
 
 ## Animación y efectos
 
@@ -193,6 +271,8 @@ Añade efectos visuales a cualquier elemento o al fondo y reordénalos para dar 
 - **Trail Feedback**: Cambia el tamaño (**Zoom**, −2% a +2%; +2% predeterminado; los valores positivos amplían), gira (**Ángulo de giro (°)**, −3° a +3°; 1,15° predeterminado; los valores positivos giran en sentido horario) y desplaza (**Desplazamiento horizontal** / **Desplazamiento vertical**, −1% a +1%; 0% predeterminado; los valores positivos mueven a la derecha o hacia abajo) las estelas repetidas.
 
 Los efectos pueden mantenerse constantes o responder a **Time**, al nivel general **Level** o a la intensidad de las frecuencias graves, medias y agudas mediante **Bass**, **Mid** y **Treble**. **Beat** alcanza su máximo en cada pulso y baja suavemente entre pulsos; sigue los pulsos detectados o, durante la reproducción MIDI, los del archivo. **Width** responde a la amplitud estéreo. **Intensidad** (0–1) fija la fuerza del efecto: en **Opacity** es la visibilidad del elemento (1 = totalmente visible), en **Transform** 0 deja el elemento sin cambios y 1 aplica los ajustes por completo, y en **Trail Feedback** 0 detiene el cambio de tamaño, el giro y el desplazamiento, y solo deja una estela corta. **Profundidad** fija cuánto aleja la fuente de modulación seleccionada el efecto del valor de **Intensidad**, y **Velocidad** fija la rapidez con que cicla un cambio impulsado por **Time**. Si la animación se ralentiza, baja **Calidad** o usa **Auto**.
+
+En Safari para Mac, y en cualquier navegador o aplicación en iPhone y iPad, **Blur**, **Color Adjust** y **Color Map** no tienen efecto, y **Glow** se ve más débil.
 
 ### Color Adjust y Color Map
 

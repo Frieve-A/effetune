@@ -99,7 +99,55 @@ public:
       synthesis_[i] /= sum[i % kHop];
     reset();
   }
-  bool ready() const noexcept { return forward_.fft.valid() && inverse_.fft.valid(); }
+  // Resize only at parameter staging, never from the sample processing loop.
+  bool configure(int voices, int warps) noexcept {
+    warps = std::min(voices, warps);
+    if (voices == voiceLimit_ && warps == warpLimit_)
+      return true;
+    std::unique_ptr<StereoSpectrum[]> difference;
+    std::unique_ptr<Warp[]> warp;
+    if (!difference_ || warps != warpLimit_) {
+      difference.reset(new (std::nothrow) StereoSpectrum[warps + 1]);
+      warp.reset(new (std::nothrow) Warp[warps + 1]);
+      if (!difference || !warp)
+        return false;
+    }
+    if (voices != voiceLimit_) {
+      std::unique_ptr<Partial[]> partials(new (std::nothrow) Partial[voices * kHarmonics]);
+      std::unique_ptr<Separation::HarmonicHistory[]> history(
+          new (std::nothrow) Separation::HarmonicHistory[voices]{});
+      std::unique_ptr<Track[]> tracks(new (std::nothrow) Track[voices]);
+      Voices next(new (std::nothrow) Voice[voices]);
+      std::unique_ptr<Phase[]> phase(new (std::nothrow) Phase[voices]{});
+      if (!partials || !history || !tracks || !next || !phase)
+        return false;
+      const int keep = std::min(voices, voiceLimit_);
+      if (keep) {
+        std::copy_n(tracks_.get(), keep, tracks.get());
+        std::copy_n(phase_.get(), keep, phase.get());
+        std::copy_n(separation_.history.get(), keep, history.get());
+      }
+      separation_.partials = std::move(partials);
+      separation_.history = std::move(history);
+      tracks_ = std::move(tracks);
+      tracker_.setTracks({tracks_.get(), static_cast<std::size_t>(voices)});
+      voices_ = std::move(next);
+      phase_ = std::move(phase);
+      voiceLimit_ = voices;
+    }
+    if (difference) {
+      difference_ = std::move(difference);
+      warp_ = std::move(warp);
+      warpLimit_ = warps;
+    }
+    // Discard only the unfinished frame. Preserve the dry delay and completed overlap.
+    active_ = false;
+    path_.fill(0);
+    return true;
+  }
+  bool ready() const noexcept {
+    return voiceLimit_ && forward_.fft.valid() && inverse_.fft.valid();
+  }
   unsigned latencySamples() const noexcept { return static_cast<unsigned>(dry_.size()); }
   void reset() noexcept {
     for (auto &stage : stages_)
@@ -113,7 +161,7 @@ public:
       row.fill(0);
     tick_ = 0;
     firstClean_ = kWindow / 2 + kRenderAge * kHop + stagger_;
-    phase_ = {};
+    std::fill_n(phase_.get(), voiceLimit_, Phase{});
     active_ = false;
   }
 
@@ -211,7 +259,7 @@ private:
       }
       separation_.measureFloor(bins_);
     } else if (slot < 15) {
-      for (int v = (slot - 11) * kVoices / 4; v < (slot - 10) * kVoices / 4; v++) {
+      for (int v = (slot - 11) * voiceLimit_ / 4; v < (slot - 10) * voiceLimit_ / 4; v++) {
         if (phase_[v].id != voices_[v].id) {
           separation_.resetVoice(v);
           path_[v] = 0;
@@ -230,7 +278,8 @@ private:
         move(i);
     } else {
       const int jobs = (warps_ + 1) * channels_;
-      const int n = 16 / jobs;
+      static_assert((kMaxWarps + 1) * 2 <= kSlots - 24);
+      const int n = (kSlots - 24) / jobs;
       int job = (slot - 24) / n;
       if (job < jobs)
         synthesize(job / channels_, job % channels_, (slot - 24) % n, n, start + kHop);
@@ -239,8 +288,8 @@ private:
 
   void choose() noexcept {
     warps_ = 0;
-    std::array<float, kVoices> score{};
-    for (int v = 0; v < kVoices; v++) {
+    std::array<float, kMaxVoices> score{};
+    for (int v = 0; v < voiceLimit_; v++) {
       // Prefer a continuing warp to avoid switching paths on small fluctuations.
       const bool continuing = path_[v] != 0;
       path_[v] = 0;
@@ -250,7 +299,7 @@ private:
       if (spread > (continuing ? .26f : .35f))
         score[v] = (continuing ? 1.35f : 1.f) * spread * separation_.energy[v];
     }
-    while (warps_ < kWarp) {
+    while (warps_ < warpLimit_) {
       int v = int(std::max_element(score.begin(), score.end()) - score.begin());
       if (!score[v])
         break;
@@ -312,19 +361,22 @@ private:
   Transform forward_{setup_.get()}, inverse_{setup_.get()};
   std::array<AudioRing, 2> input_, correction_;
   std::array<Spectrum, 2> spectrum_;
-  std::array<std::array<Spectrum, 2>, kWarp + 1> difference_;
+  using StereoSpectrum = std::array<Spectrum, 2>;
+  std::unique_ptr<StereoSpectrum[]> difference_;
   Spectrum window_, synthesis_;
   std::vector<RateStage> stages_;
   std::vector<Sample> dry_;
   unsigned dryIndex_ = 0;
   bool primed_ = false;
   float rate_;
+  int voiceLimit_ = 0, warpLimit_ = 0;
   int bins_, stagger_, channels_ = 0, warps_ = 0;
   Tracker &tracker_;
   Voices voices_{};
-  std::array<Phase, kVoices> phase_{};
-  std::array<Warp, kWarp + 1> warp_{};
-  std::array<int, kVoices> path_{};
+  std::unique_ptr<Track[]> tracks_;
+  std::unique_ptr<Phase[]> phase_;
+  std::unique_ptr<Warp[]> warp_;
+  std::array<int, kMaxVoices> path_{};
   Separation separation_;
   bool active_ = false;
   std::uint64_t tick_ = 0, firstClean_ = 0;

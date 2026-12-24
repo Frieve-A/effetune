@@ -214,6 +214,8 @@ const esmCoverageIncludes = collectCoverageIncludeArgs(path.join(repoRoot, 'js')
   // The rolling PCM decoder Worker entry is partially exercised from Node by the
   // protocol test, but its Worker runtime contract is covered by the browser and
   // Electron tests and the Node portion cannot reach the 90% thresholds.
+  // The visualizer's GPU drawing modules need WebGL or WebGPU. The visualizer browser
+  // tests cover their pictures; the analysis that feeds them stays in this gate.
   exclude: [
     // Upstream bundles are verified by their integration contracts, not Node
     // coverage of their initialization paths (for example the SQLite WASM loader).
@@ -223,7 +225,12 @@ const esmCoverageIncludes = collectCoverageIncludeArgs(path.join(repoRoot, 'js')
     'js/library/repository/web-catalog-worker.js',
     'js/library/repository/web-sqlite-runtime.js',
     'js/library/repository/catalog-runtime-core.js',
-    'js/ui/audio-player/rolling-pcm-worker-entry.js'
+    'js/ui/audio-player/rolling-pcm-worker-entry.js',
+    'js/visualizer/visualizer-3d-display.js',
+    'js/visualizer/visualizer-3d-field.js',
+    'js/visualizer/visualizer-drums-renderer.js',
+    'js/visualizer/visualizer-gl-parts.js',
+    'js/visualizer/visualizer-hdr.js'
   ]
 });
 const coverageThresholdArgs = [

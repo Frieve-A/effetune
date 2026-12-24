@@ -56,6 +56,8 @@ Enquanto o EffeTune usa o System Audio, a saída padrão do Windows fica sem som
 
 Com um driver diferente de ASIO, se o **Dispositivo de Saída** for a saída padrão do Windows ou o mesmo dispositivo, não é possível escolher o System Audio, e a **Configuração de Áudio** mostra o motivo. O EffeTune também muda a entrada para silêncio e mostra uma mensagem se, durante o uso, a saída padrão do Windows passar a ser o mesmo dispositivo da saída do EffeTune. Nesse caso, escolha um dispositivo de saída diferente da saída padrão do Windows e selecione System Audio novamente em **Configuração de Áudio**. Se a captura parar, o EffeTune também muda a entrada para silêncio e mostra uma mensagem; selecione System Audio novamente.
 
+Se o EffeTune não conseguir verificar os dispositivos de saída, confira as conexões e reabra a **Configuração de Áudio**. Se várias saídas tiverem o mesmo nome, selecione manualmente a que deseja usar antes de escolher **System Audio**.
+
 ### 1.2. Dispositivo de áudio virtual (VB-CABLE)
 
 Use este método no aplicativo web ou quando a captura direta não estiver disponível. Exemplo no Windows: Spotify → VB-CABLE → EffeTune → DAC/AMP. Os conceitos são semelhantes para outros serviços e sistemas operacionais.
@@ -123,6 +125,8 @@ Para ouvir fontes multicanal com fones estéreo, você pode selecionar mais cana
 ### 2.6. Solução de problemas de exibição {#display-troubleshooting}
 
 No aplicativo desktop, **Usar aceleração por hardware** vem ativado por padrão. Se a janela piscar ou parar de atualizar, desative a opção em **Configurações > Configuração...** e reinicie o EffeTune. Se os problemas de exibição se repetirem, o EffeTune desativa a opção e reinicia automaticamente. Para tentar novamente, ative-a e reinicie o aplicativo.
+
+Em um navegador, os gráficos 3D e Drums do Visualizer precisam da aceleração de hardware. Se aparecer "A visualização 3D está indisponível", abra as configurações do navegador, pesquise "aceleração" e ative a opção de aceleração de hardware (ou gráfica). Depois, reinicie o navegador e abra o Visualizer novamente.
 
 ### 2.7. Como relatar um problema
 

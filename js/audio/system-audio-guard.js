@@ -30,9 +30,9 @@ export function evaluateSystemAudioGuard(outputDeviceId, outputDevices) {
     const devices = outputDevices || [];
     const defaultEntry = devices.find(device => device.deviceId === DEFAULT_OUTPUT_DEVICE_ID);
     const selectedEntry = devices.find(device => device.deviceId === outputDeviceId);
-    // Without both entries the relation cannot be established; deny because
+    // Without both group IDs the relation cannot be established; deny because
     // capturing the output EffeTune plays through would mute it.
-    if (!defaultEntry || !selectedEntry) {
+    if (!defaultEntry?.groupId || !selectedEntry?.groupId) {
         return { allowed: false, reason: 'output-device-unknown' };
     }
     if (selectedEntry.groupId === defaultEntry.groupId) {

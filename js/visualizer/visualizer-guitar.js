@@ -373,7 +373,7 @@ export class GuitarFretboardDisplay {
         const vertical = ly === 'Vertical';
         const dpr = this.graphDpr || 1;
         const fontSize = 11 * dpr;
-        const font = `${fontSize}px Arial`;
+        const font = `${fontSize}px Arial, "EffeTune Flat Sign"`;
         // u runs along the neck from the headstock; v runs across the strings.
         const point = (u, v) => vertical ? [v, u] : [u, v];
         const length = vertical ? height : width, across = vertical ? width : height;
@@ -581,7 +581,7 @@ export class GuitarFretboardDisplay {
             if (labelSize < 6 * dpr) continue;
             const [red, green, blue] = mark.color;
             const light = 0.299 * red + 0.587 * green + 0.114 * blue > 140;
-            context.font = `bold ${labelSize}px Arial`;
+            context.font = `bold ${labelSize}px Arial, "EffeTune Flat Sign"`;
             context.globalAlpha = mark.alpha;
             context.fillStyle = light ? '#000' : '#fff'; // theme-allow: Contrasting text on a note-colored dot.
             options.textContext.fillText(lb === 'interval' ? INTERVAL_NAMES[pitchClass(mark.midi - mark.root)]

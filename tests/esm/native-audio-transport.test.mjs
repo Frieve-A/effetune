@@ -842,6 +842,30 @@ test('both native pipelines wait for compatible kernels before sending active ef
   assert.equal(secondary.pendingCommands,undefined);
 });
 
+test('native Pitch Correction gates buffer resizing and keeps tuning changes on the fast path', () => {
+  const type = 'PitchCorrectionPlugin';
+  const plugin = {id:1,type,enabled:true,parameters:{mv:8,mw:2,rf:442}};
+  const sent = [];
+  const port = new EnginePort({
+    ready:[{kernels:[advertisedKernel(type)]}],audioContext:{sampleRate:48000},getOutputChannelCount:() => 2,
+    pipeline:[plugin],_buildBlindPluginData:pipeline => pipeline,send:message => sent.push(message)
+  },0);
+  port.configure();
+  assert.equal(sent.at(-1).plugins[0].paramsCount,7);
+  plugin.parameters.rf = 440;
+  port.postMessage({type:'updatePlugin',plugin});
+  assert.equal(sent.at(-1).type,'updateParameters');
+  plugin.parameters.mv = 16;
+  port.postMessage({type:'updatePlugin',plugin});
+  assert.equal(sent.at(-1).type,'configurePipeline');
+  assert.equal(sent.at(-1).gate,true);
+  plugin.parameters.mw = 0;
+  port.postMessage({type:'updatePlugins',plugins:[plugin]});
+  assert.equal(sent.at(-1).gate,true);
+  port.configure();
+  assert.equal(sent.at(-1).gate,false);
+});
+
 test('both native pipelines keep playing when Just Intonation is absent or layout-incompatible', () => {
   const type = 'JustIntonationPlugin';
   const volume = advertisedKernel('VolumePlugin'), current = advertisedKernel(type);

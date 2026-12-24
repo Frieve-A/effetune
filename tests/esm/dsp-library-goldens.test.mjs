@@ -469,9 +469,9 @@ test('frozen DSP library acceptance inventory stays complete', async () => {
   // Harmonic EQ adds one event case with two gain changes.
   // Mode Swap adds a switch from one-way to bidirectional pitch movement.
   // F0 Saturation adds one event case with three parameter events.
-  // Pitch Correction adds one event case with a scale and speed update.
+  // Pitch Correction adds one event case with three updates, including Max Voices and Max Warps.
   assert.equal(inventory.eventCases, 177);
-  assert.equal(inventory.eventCount, 593);
+  assert.equal(inventory.eventCount, 595);
   assert.deepEqual(inventory.sampleRates, [
     8000,
     32000,

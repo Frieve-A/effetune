@@ -188,3 +188,36 @@ test('96 kHz Mode Swap export recovers the delayed tail when the input includes 
   const recovered = (await render(padding)).indexOf(endMarker);
   assert.equal(recovered, trackLength - 1 + 22654);
 });
+
+test('per-plugin export keeps Pitch Correction in WASM after its voice storage grows memory', async () => {
+  const meta = JSON.parse(fs.readFileSync(META_URL, 'utf8'));
+  const bytes = fs.readFileSync(new URL('../../plugins/dsp/effetune-dsp.simd.wasm', import.meta.url));
+  // A user JavaScript effect has no WASM kernel, which forces the per-plugin path.
+  class UserEffectPlugin {
+    id = 5;
+    enabled = true;
+    getParameters() { return { channel: null, inputBus: 0, outputBus: 0 }; }
+    executeProcessor(context, audio) { return audio; }
+  }
+  class PitchCorrectionPlugin {
+    id = 9;
+    enabled = true;
+    getParameters() {
+      return { am: 100, sp: 0, sc: 'Chromatic', ky: 'C', rf: 440, mv: 32, mw: 7,
+        channel: null, inputBus: 0, outputBus: 0 };
+    }
+    executeProcessor() { assert.fail('Export must use the Pitch Correction WASM kernel'); }
+  }
+  const input = new Float32Array(1024).fill(0.25);
+  const warnings = [];
+  const processor = createProcessor(createAudioBuffer([input, input]), {
+    async getModuleInfo() { return { bytes, meta, paramPackers: DSP_PARAM_PACKERS, simd: true }; },
+    warning(message) { warnings.push(message); }
+  });
+  const file = { async arrayBuffer() { return new ArrayBuffer(1); } };
+  await withGlobals({ window: {
+    audioPreferences: { useWasmDsp: true, outputChannels: 2 },
+    location: { pathname: '/effetune.html', search: '' }
+  } }, () => processor.processAudioFile(file, [new UserEffectPlugin(), new PitchCorrectionPlugin()]));
+  assert.deepEqual(warnings, []);
+});

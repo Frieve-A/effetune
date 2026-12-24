@@ -16,7 +16,9 @@
     "sp": 0,
     "sc": "Chromatic",
     "ky": "C",
-    "rf": 440
+    "rf": 440,
+    "mv": 8,
+    "mw": 2
   },
   "events": [],
   "tolerance": {
@@ -24,7 +26,7 @@
     "policy": "per-sample"
   },
   "referenceEngine": "production-native-promoted-v1",
-  "referenceHash": "sha256:8d5d902547de80394df966286570f08e9af0361174b200f2b4e3b157cd4d7701",
+  "referenceHash": "sha256:daf7e88649ff51a77d0ebd9f8cccc23ab3bcf2ff546aa25e64e525d6904fe007",
   "generationCommand": "node tools/dsp-parity/generate.mjs --type PitchCorrectionPlugin --promote-production-native",
   "outputFloats": 38401,
   "byteLength": 153604,

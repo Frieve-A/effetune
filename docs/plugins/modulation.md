@@ -261,7 +261,9 @@ Pitch Correction brings musical notes in a recording closer to the pitches of a 
 - **Speed** (0–500 ms, default 250 ms) controls how quickly the correction follows pitch changes. Lower values flatten vibrato and slides. At 0 ms the correction follows pitch changes immediately, making transitions between notes sound stepped. Higher values preserve more of the original pitch movement while correcting the center of sustained notes.
 - **Scale** chooses the allowed target notes. **Chromatic** (default) allows all 12 notes in each octave. **Auto** uses the detected major or minor scale, with chromatic correction while the key is unknown. For manual selection, choose **Ionian** (major), **Dorian**, **Phrygian**, **Lydian**, **Mixolydian**, **Aeolian** (natural minor), **Locrian**, **Harmonic Minor**, or **Melodic Minor (Ascending)**.
 - **Key** sets the tonic from **C** to **B**, including the sharps. This control is disabled with **Chromatic** or **Auto**.
-- **Reference** (400–480 Hz, default 440 Hz) sets the frequency of A4. For a recording originally tuned to A = 442 Hz, change this to 442 Hz to retain that tuning.
+- **Reference** (400–480 Hz, 0.1 Hz steps, default 440 Hz) sets the frequency of A4. For a recording originally tuned to A = 442 Hz, change this to 442 Hz to retain that tuning.
+- **Max Voices** (1–32, default 8) limits how many pitches can be corrected at once. For dense chords, try 12 or 16.
+- **Max Warps** (0–7, default 2) limits how many of those pitches can receive extra correction that follows rapid changes such as vibrato. At 0, all pitches use standard correction. Raise this if several voices wobble at once. Higher limits can increase CPU use. If playback breaks up, lower either limit.
 
 All three system presets set **Amount** to 100% and retain your selected **Key** and **Reference**.
 
@@ -273,7 +275,7 @@ All three system presets set **Amount** to 100% and retain your selected **Key**
 
 - When several singers or instruments play the same note, the effect adjusts their combined pitch. Beating between performers can remain. Closely spaced harmonics, particularly those less than about 8 Hz apart, may be corrected together according to the stronger note, and overlapping harmonics can produce imperfect correction or audible traces of the original pitch.
 - The beginnings of notes may be incompletely corrected while their pitches are being detected. Incorrectly detected pitches can move toward the wrong scale note, and reverb tails can retain some of the original pitch.
-- At very low **Speed**, slides between notes become more stepped along with the reduction in vibrato. The effect corrects up to eight simultaneous pitches. When many pitches fluctuate at once, the less prominent ones may retain pitch variation even with **Speed** set to 0 ms.
+- At very low **Speed**, slides between notes become more stepped along with the reduction in vibrato. When many pitches fluctuate at once, the less prominent ones may retain pitch variation even with **Speed** set to 0 ms.
 - The supported fundamental pitch range is A0 to C8 (approximately 27.5 Hz to 4.19 kHz at standard tuning). Harmonics above approximately 12.8 kHz retain their original pitch.
 - Use a processing rate of 44.1, 48, 88.2, 96, 176.4, 192, 352.8, or 384 kHz. For **Channel**, choose **Stereo** for mono output or the first stereo pair, or select another available stereo pair. If the effect is unavailable, the audio passes through unchanged and the reason appears below the controls.
 - Pitch Correction adds about a quarter of a second of fixed delay. Audio file export ends at the input file's length, so add silence at the end of the input file equal to at least the total effect latency to retain the ending.

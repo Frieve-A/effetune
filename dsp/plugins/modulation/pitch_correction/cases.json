@@ -26,7 +26,11 @@
       "frames": 76801,
       "blockSize": 128,
       "params": { "am": 100, "sp": 250, "sc": "Ionian", "ky": "C", "rf": 442 },
-      "events": [{ "frame": 40001, "params": { "sp": 0, "sc": "Dorian" } }]
+      "events": [
+        { "frame": 40001, "params": { "sp": 0, "sc": "Dorian", "mv": 32, "mw": 7 } },
+        { "frame": 51007, "params": { "mv": 1 } },
+        { "frame": 62003, "params": { "mw": 0 } }
+      ]
     },
     {
       "id": "auto-delayed-impulse-mono-352k",

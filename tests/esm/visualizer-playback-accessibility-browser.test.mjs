@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 const script = path => readFileSync(new URL(path, import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
@@ -135,6 +136,7 @@ test('Main and Clean Feed activate the frontmost button or seek bar in shared dr
     const browser = await chromium.launch({ headless: true });
     try {
         const page = await browser.newPage();
+        await page.addScriptTag({ content: visualizer3dDependencies });
         for (const file of ['visualizer-model', 'visualizer-effects', 'visualizer-text', 'visualizer-playback-control',
             'visualizer-seek-bar', 'visualizer-renderer', 'visualizer-view']) {
             await page.addScriptTag({ content: script(`../../js/visualizer/${file}.js`) });

@@ -8,6 +8,7 @@ lang: en
 
 ### Version 2.24.0 (Dec 25, 2026)
 - Added F0 Saturation, Harmonic EQ, Pitch Correction and Tuning Meter effects
+- Added 3D graphs to the Visualizer
 - Added multichannel surround layouts to Speaker Virtualizer
 - Added ASIO® driver support for Windows native audio input and output
 - Improved recognition accuracy for pitch, chords, keys, instruments, beats, etc.

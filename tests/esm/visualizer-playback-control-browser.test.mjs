@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { visualizer3dDependencies } from '../helpers/visualizer-analyzer-script.mjs';
 
 test('Playback controls redraw state, render styled labels and map transformed main/feed hits', async () => {
     const browser = await chromium.launch({ headless: true });
     try {
         const page = await browser.newPage({ viewport: { width: 1020, height: 740 } });
+        await page.addScriptTag({ content: visualizer3dDependencies });
         for (const file of ['visualizer-model', 'visualizer-effects', 'visualizer-text', 'visualizer-playback-control', 'visualizer-renderer']) {
             await page.addScriptTag({ content: readFileSync(new URL(`../../js/visualizer/${file}.js`, import.meta.url), 'utf8')
                 .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '') });

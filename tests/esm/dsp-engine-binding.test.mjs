@@ -110,6 +110,7 @@ function createFakeInstance(options = {}) {
     },
     et_instance_set_params(engine, instance, ptr, count, hash, offset) {
       const values = [...new Float32Array(memory.buffer, ptr, count)];
+      if (options.growDuringParams) memory.grow(1);
       calls.push(['instanceSetParams', engine, instance, values, hash >>> 0, offset]);
       return options.paramsStatus ?? 0;
     },
@@ -608,6 +609,22 @@ test('binding distinguishes preparation growth from unexpected audio-time growth
   assert.equal(binding.memoryGrowthViolation, true);
   assert.equal(growthCallbacks, 1);
   assert.equal(warnings.length, 1);
+});
+
+test('Pitch Correction can resize buffers while staging parameters without disabling growth checks', () => {
+  const fake = createFakeInstance({ growDuringParams: true });
+  const binding = new DspEngineBinding(fake.instance, { warning() {} });
+  binding.createEngine();
+  binding.prepare(48000, 2, 128, 64);
+  const id = binding.createInstance('PitchCorrectionPlugin');
+  assert.equal(binding.instanceSetParams(id, [100, 250, 0, 0, 440, 32, 7], 0), 0);
+  assert.equal(binding.f32.buffer, fake.memory.buffer);
+  assert.equal(binding.memoryGrowthViolation, false);
+  binding.destroyInstance(id);
+  const next = binding.createInstance('VolumePlugin');
+  binding.instanceSetParams(next, [1], 0);
+  binding.checkMemoryBuffer();
+  assert.equal(binding.memoryGrowthViolation, true);
 });
 
 test('binding permits asset preparation memory growth during begin and CONTROL commit', () => {

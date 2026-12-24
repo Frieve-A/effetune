@@ -14,7 +14,7 @@ import { VisualizerHistory, layoutSnapshot, snapshotLayout } from './visualizer-
 import { getMidiLyricsData } from '../midi/lyrics-timeline.js';
 import { musicPlayerOwnsMidi } from '../midi/live-input.js';
 
-// Undo, Redo, and Delete stay available on range, color, select, and button controls.
+// Undo, Redo, Cut, Copy, Paste, Select All, Delete, and Escape stay available on every control that takes no text.
 const NON_TEXT_INPUT_TYPES = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
 const isTextEntry = target => !!target && (target.isContentEditable || target.tagName === 'TEXTAREA' ||
     (target.tagName === 'INPUT' && !NON_TEXT_INPUT_TYPES.has(target.type)));
@@ -213,9 +213,7 @@ export class VisualizerView {
             (this.root.contains(event.target) || event.target === document.body);
     }
     acceptsPaste(event) {
-        const target = event.target;
-        return this.acceptsLayoutEvent(event) &&
-            !(target?.isContentEditable || target?.matches?.('input, textarea, select'));
+        return this.acceptsLayoutEvent(event) && !isTextEntry(event.target);
     }
     pasteFromClipboard() { return readTextFromClipboard().then(text => this.importFromText(text)); }
     // Shared by every paste path: a share link replaces the layout; in Edit, copied items are inserted.
@@ -293,7 +291,7 @@ export class VisualizerView {
             }
         } else if (!command && !event.shiftKey && this.editor.selection.size && !isTextEntry(event.target)) {
             if (event.key === 'Delete') action = () => this.editor.deleteSelected();
-            else if (event.key === 'Escape' && !event.defaultPrevented) action = () => this.editor.deselectAll();
+            else if (event.key === 'Escape' && !event.defaultPrevented) action = () => this.editor.cancel();
         }
         if (!action) return;
         event.preventDefault();

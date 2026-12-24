@@ -5,6 +5,9 @@ import { drawStyledText } from './visualizer-text.js';
 import { lyricsForItem, lyricsFrame, lyricsOpacity, drawLyrics } from './visualizer-lyrics.js';
 import { counterFrame, animateCounterFrame, drawCounter } from './visualizer-counter.js';
 import { createAnalyzerDisplay } from './visualizer-analyzer-display.js';
+import { TYPES_3D } from './visualizer-3d-types.js';
+import { Display3D } from './visualizer-3d-display.js';
+import { GlStage } from './visualizer-gl.js';
 import { MidiMixerDisplay } from './visualizer-midi-mixer.js';
 import { MidiEventListDisplay } from './visualizer-midi-event-list.js';
 import { REFERENCE_WIDTH, COUNTER_DIGIT_FONTS, META_TEXT_TYPES, VISUAL_TYPES } from './visualizer-model.js';
@@ -73,6 +76,10 @@ export class VisualizerRenderer {
         this.counterFonts = new Set();
         this.hdrOutput = hdrCanvas ? new VisualizerHDROutput(canvas, hdrCanvas) : null;
         this.hdrActive = false;
+        // The item whose view is being rotated by hand; its automatic motion waits.
+        this.heldViewItemId = null;
+        this.glStage = null;
+        this.getStage = () => this.glStage ||= new GlStage();
     }
 
     loadCounterFont(family) {
@@ -108,6 +115,8 @@ export class VisualizerRenderer {
         this.images.clear();
         this.artworkBlendLayer = this.transparentPixel = null;
         this.hdrOutput?.dispose();
+        this.glStage?.dispose();
+        this.glStage = null;
     }
 
     setHdrEnabled(enabled) {
@@ -261,10 +270,12 @@ export class VisualizerRenderer {
             let changed = state.signature !== signature || state.frame !== frame || state.image !== image || state.videoTime !== videoTime ||
                 state.mix !== mix || state.fade !== fade || Boolean(item.palette?.mode === 'gradient' && item.palette.motion.mode !== 'none');
             if (ANALYZER_TYPES.has(item.type)) {
-                state.display ||= item.type === 'midi' ? new MidiMixerDisplay(state.canvas, sources)
+                state.display ||= TYPES_3D[item.type] ? new Display3D(item, state.canvas, sources, this.getStage)
+                    : item.type === 'midi' ? new MidiMixerDisplay(state.canvas, sources)
                     : item.type === 'midi-event-list' ? new MidiEventListDisplay(state.canvas, sources)
-                    : createAnalyzerDisplay(item, state.canvas, sources);
-                const rendered = state.display?.draw(item, time, width / graphScale, layout.background.themeColors, stageScale);
+                    : createAnalyzerDisplay(item, state.canvas, sources, this.getStage);
+                const rendered = state.display?.draw(item, time, width / graphScale, layout.background.themeColors, stageScale,
+                    { quality: this.quality, motionHeld: item.id === this.heldViewItemId });
                 changed = state.signature !== signature || state.image !== image || rendered !== false;
                 state.signature = signature; state.frame = frame; state.image = image;
             } else if (changed) {
@@ -370,9 +381,12 @@ export class VisualizerRenderer {
         if (this.hdrActive) this.hdrOutput.present(stage);
         if (quality === 'auto') {
             this.cost = this.cost * .95 + (performance.now() - start) * .05;
-            if (++this.qualityFrames >= 120) {
+            if (this.glStage?.isGpuLate() && this.quality < 3) {
+                this.glStage.bestQuality = ++this.quality;
+                this.qualityFrames = 0;
+            } else if (++this.qualityFrames >= 120) {
                 if (this.cost > 12 && this.quality < 3) this.quality++;
-                else if (this.cost < 5 && this.quality > 0) this.quality--;
+                else if (this.cost < 5 && this.quality > (this.glStage?.bestQuality ?? 0)) this.quality--;
                 this.qualityFrames = 0;
             }
         }

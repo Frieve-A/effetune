@@ -226,7 +226,7 @@ test('plugin system presets have complete, valid, round-trippable parameter reco
         const isNewTarget = expectedTargetPresetIds.has(className);
         const defaultPlugin = new Plugin();
         const expectedKeys = publicParameterKeys(defaultPlugin).filter(key =>
-            className !== 'PitchCorrectionPlugin' || (key !== 'ky' && key !== 'rf'));
+            className !== 'PitchCorrectionPlugin' || !['ky', 'rf', 'mv', 'mw'].includes(key));
         const defaultParameters = defaultPlugin.getParameters();
 
         for (const preset of presets) {
