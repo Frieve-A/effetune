@@ -134,9 +134,18 @@ export function parseWrd(input, timeline) {
         x = 0; y++;
         if (y === 25) { rows.shift(); rows.push(Array(80).fill(' ')); y = 24; }
     };
+    const clearCell = (row, column) => {
+        if (rows[row][column] === '' && column > 0) rows[row][column - 1] = ' ';
+        else if (column + 1 < 80 && rows[row][column + 1] === '') rows[row][column + 1] = ' ';
+    };
     const clear = (left = 0, top = 0, right = 79, bottom = 24, fill = ' ') => {
-        for (let row = Math.max(0, top); row <= Math.min(24, bottom); row++) {
-            for (let column = Math.max(0, left); column <= Math.min(79, right); column++) rows[row][column] = fill;
+        const minRow = Math.max(0, top), maxRow = Math.min(24, bottom);
+        const minCol = Math.max(0, left), maxCol = Math.min(79, right);
+        if (minRow > maxRow || minCol > maxCol) return;
+        for (let row = minRow; row <= maxRow; row++) {
+            if (rows[row][minCol] === '' && minCol > 0) rows[row][minCol - 1] = ' ';
+            if (maxCol + 1 < 80 && rows[row][maxCol + 1] === '') rows[row][maxCol + 1] = ' ';
+            for (let column = minCol; column <= maxCol; column++) rows[row][column] = fill;
         }
     };
     const escape = value => {
@@ -176,6 +185,8 @@ export function parseWrd(input, timeline) {
                 if (code < 32 || code === 127) continue;
                 const width = wrdCharacterWidth(character);
                 if (x + width > 80) newline();
+                clearCell(y, x);
+                if (width === 2) clearCell(y, x + 1);
                 rows[y][x++] = character;
                 if (width === 2) rows[y][x++] = '';
             }
