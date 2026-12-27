@@ -176,7 +176,6 @@ test('ALAC path playback reads only the prepared WAV and keeps original tags and
 
 test('Electron dropped ALAC File resolves its physical path and retains the File for metadata', async () => {
   let originalFile;
-  const tagFiles = [];
   await withAudioContextGlobals({
     electronIntegration: { isElectron: true },
     electronAPI: {
@@ -186,10 +185,9 @@ test('Electron dropped ALAC File resolves its physical path and retains the File
         return { success: true, converted: true, path: '/cache/drop.wav', byteLength: 4 };
       },
       async readFileBytes(path) { assert.equal(path, '/cache/drop.wav'); return new Uint8Array(4); }
-    },
-    jsmediatags: { read(file, callbacks) { tagFiles.push(file); callbacks.onSuccess({ tags: {} }); } }
+    }
   }, async ({ calls }) => {
-    originalFile = new FakeFile('drop.m4a');
+    originalFile = createId3File('drop.m4a', { title: 'Dropped title' });
     originalFile.arrayBuffer = () => assert.fail('Original ALAC File must not be decoded');
     const original = { name: 'drop.m4a', file: originalFile };
     const { manager, state } = createHarness({ calls, playlist: [original], isStopped: true });
@@ -197,7 +195,8 @@ test('Electron dropped ALAC File resolves its physical path and retains the File
       assert.equal(await manager.loadTrack(original, 0), true);
       assert.equal(state.currentTrack, original);
       assert.equal(manager.currentPlaybackDecision.playableTrack.file, undefined);
-      assert.deepEqual(tagFiles, [originalFile]);
+      await settleFileTags();
+      assert.equal(state.currentTrackName, 'Dropped title');
     } finally { manager.disconnect(); }
   });
 });
@@ -642,10 +641,15 @@ class FakeFile {
   async arrayBuffer() {
     return this._buffer;
   }
-}
 
-function decodeLatin1(bytes) {
-  return String.fromCharCode(...bytes);
+  slice(start = 0, end = this.size) {
+    const bytes = new Uint8Array(this._buffer).slice(start, end);
+    return {
+      async arrayBuffer() {
+        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      }
+    };
+  }
 }
 
 function bytesFromHex(hex) {
@@ -732,20 +736,77 @@ function createPcmWaveBytes({
   return concatBytes([asciiBytes('RIFF'), uint32Le(riffSize), asciiBytes('WAVE'), ...chunks]);
 }
 
+// Wraps text and an optional cover in an ID3v2.3 tag, with text bytes stored as Latin-1.
+function createId3Bytes({ title, artist, album, picture } = {}) {
+  const frame = (id, ...parts) => {
+    const data = concatBytes(parts);
+    return concatBytes([asciiBytes(id), uint32Le(data.length).reverse(), new Uint8Array(2), data]);
+  };
+  const text = value => typeof value === 'string' ? asciiBytes(value) : new Uint8Array(value);
+  const frames = concatBytes([
+    ...[['TIT2', title], ['TPE1', artist], ['TALB', album]]
+      .filter(([, value]) => value)
+      .map(([id, value]) => frame(id, new Uint8Array(1), text(value))),
+    ...(picture ? [frame('APIC', new Uint8Array(1), asciiBytes(`${picture.format}\0`),
+      new Uint8Array([3, 0]), picture.data)] : [])
+  ]);
+  const size = [21, 14, 7, 0].map(shift => (frames.length >> shift) & 0x7f);
+  return concatBytes([asciiBytes('ID3'), new Uint8Array([3, 0, 0, ...size]), frames]);
+}
+
+function createId3File(name, tags) {
+  return new FakeBlobFile(name, createId3Bytes(tags));
+}
+
+function createOggPageBytes(flags, sequence, packet) {
+  const segments = [...new Array(Math.floor(packet.length / 255)).fill(255), packet.length % 255];
+  return concatBytes([
+    asciiBytes('OggS'), new Uint8Array([0, flags]), new Uint8Array(8), uint32Le(1),
+    uint32Le(sequence), new Uint8Array(4), new Uint8Array([segments.length, ...segments]), packet
+  ]);
+}
+
+function createOpusBytes(comments) {
+  const head = concatBytes([
+    asciiBytes('OpusHead'), new Uint8Array([1, 2, 0, 0]), uint32Le(48000), new Uint8Array(3)
+  ]);
+  const tags = concatBytes([
+    asciiBytes('OpusTags'), uint32Le(4), asciiBytes('test'), uint32Le(comments.length),
+    ...comments.flatMap(comment => [uint32Le(comment.length), asciiBytes(comment)])
+  ]);
+  return concatBytes([createOggPageBytes(2, 0, head), createOggPageBytes(4, 1, tags)]);
+}
+
+function createFlacPictureBase64(format, data) {
+  const uint32Be = value => uint32Le(value).reverse();
+  return Buffer.from(concatBytes([
+    uint32Be(3), uint32Be(format.length), asciiBytes(format), new Uint8Array(20),
+    uint32Be(data.length), data
+  ])).toString('base64');
+}
+
+// Holds every read until release() so a test can order the results of two files.
+function createHeldId3File(name, tags) {
+  const file = createId3File(name, tags);
+  const gate = Promise.withResolvers();
+  const slice = file.slice.bind(file);
+  file.slice = (...range) => ({
+    arrayBuffer: () => gate.promise.then(() => slice(...range).arrayBuffer())
+  });
+  file.release = gate.resolve;
+  return file;
+}
+
+// Lets the lazily imported parser and its range reads finish.
+async function settleFileTags() {
+  for (let turn = 0; turn < 50; turn += 1) await new Promise(resolve => setImmediate(resolve));
+}
+
 class FakeBlobFile extends FakeFile {
   constructor(name, bytes) {
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     super(name, buffer);
     this.size = bytes.byteLength;
-  }
-
-  slice(start = 0, end = this.size) {
-    const bytes = new Uint8Array(this._buffer).slice(start, end);
-    return {
-      async arrayBuffer() {
-        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      }
-    };
   }
 }
 
@@ -938,7 +999,6 @@ async function withAudioContextGlobals(options = {}, callback) {
     window: {
       electronIntegration: options.electronIntegration ?? {},
       electronAPI: options.electronAPI ?? null,
-      jsmediatags: options.jsmediatags,
       uiManager: options.uiManager
     },
     URL: Object.assign(URL, {
@@ -5595,23 +5655,16 @@ test('audio element setup, metadata, media session, and fallback naming stay syn
   await withAudioContextGlobals({
     electronIntegration: { isElectron: true },
     electronAPI: {},
-    jsmediatags: {
-      read(input, handlers) {
-        if (String(input?.name ?? input).includes('bad')) {
-          handlers.onError({ type: 'io' });
-        } else {
-          handlers.onSuccess({ tags: { title: 'Title', artist: 'Artist', album: 'Album' } });
-        }
-      }
-    },
     uiManager: { setError: message => void message }
   }, async ({ calls, mediaSession, objectUrls, timers }) => {
     const harness = createHarness({ calls });
     const { audioPlayer, manager, state } = harness;
-    const fileTrack = { name: 'File Track', file: new FakeFile('song.mp3') };
+    const tags = { title: 'Title', artist: 'Artist', album: 'Album' };
+    const fileTrack = { name: 'File Track', file: createId3File('song.mp3', tags) };
 
     manager.currentObjectURL = 'blob:old';
     manager.setupAudioElement(fileTrack);
+    await settleFileTags();
     assert.equal(objectUrls.some(call => call[0] === 'revoke' && call[1] === 'blob:old'), true);
     assert.equal(audioPlayer.audioElement.src, 'blob:song.mp3');
     assert.equal(audioPlayer.ui.trackNameDisplay.textContent, 'Artist - Title');
@@ -5692,22 +5745,12 @@ test('audio element setup, metadata, media session, and fallback naming stay syn
     );
     assert.equal(rejectedSetup.state.currentTrack, null);
 
-    manager.readID3Tags(new FakeFile('bad.mp3'), 0);
-    manager.readID3Tags(new FakeFile('tag.mp3'), 2);
-
-    manager.tryReadFromAudioElementSrc({ name: 'Src Track' }, 0);
-    runTimers(timers);
+    const currentIndex = state.currentTrackIndex;
+    await manager.readFileTags(createId3File('stale.mp3', { title: 'Stale' }), currentIndex + 1);
+    assert.notEqual(audioPlayer.ui.trackNameDisplay.textContent, 'Stale');
+    await manager.readFileTags(createId3File('tag.mp3', tags), currentIndex);
     assert.equal(audioPlayer.ui.trackNameDisplay.textContent, 'Artist - Title');
 
-    window.jsmediatags = {
-      read() {
-        throw new Error('tag read failed');
-      }
-    };
-    manager.tryReadFromAudioElementSrc({ name: 'Src Fallback' }, 0);
-    runTimers(timers);
-
-    window.jsmediatags = null;
     audioPlayer.audioElement.title = 'Element Title';
     manager.fallbackToMediaSession(0);
     assert.equal(audioPlayer.ui.trackNameDisplay.textContent, 'Element Title');
@@ -7037,17 +7080,17 @@ test('OpenHome metadata presents its gateway artwork in the player', async () =>
   });
 });
 
-test('stale ID3 metadata callbacks do not update the current track state', async () => {
-  const tagHandlers = new Map();
-  await withAudioContextGlobals({
-    jsmediatags: {
-      read(file, handlers) {
-        tagHandlers.set(file.name, handlers);
-      }
-    }
-  }, async ({ calls, objectUrls }) => {
-    const oldTrack = { name: 'Old', file: new FakeFile('old.mp3') };
-    const newTrack = { name: 'New', file: new FakeFile('new.mp3') };
+test('late file tags do not update the current track state', async () => {
+  await withAudioContextGlobals({}, async ({ calls, objectUrls }) => {
+    const oldTrack = {
+      name: 'Old',
+      file: createHeldId3File('old.mp3', {
+        title: 'Old Title',
+        artist: 'Old Artist',
+        picture: { data: new Uint8Array([1, 2, 3]), format: 'image/png' }
+      })
+    };
+    const newTrack = { name: 'New', file: createHeldId3File('new.mp3', { title: 'New Title' }) };
     const { audioPlayer, manager, state } = createHarness({
       calls,
       playlist: [oldTrack],
@@ -7058,17 +7101,10 @@ test('stale ID3 metadata callbacks do not update the current track state', async
     state.currentTrack = newTrack;
     manager.loadMetadata(newTrack);
 
-    tagHandlers.get('new.mp3').onSuccess({ tags: { title: 'New Title' } });
-    tagHandlers.get('old.mp3').onSuccess({
-      tags: {
-        title: 'Old Title',
-        artist: 'Old Artist',
-        picture: {
-          data: new Uint8Array([1, 2, 3]),
-          format: 'image/png'
-        }
-      }
-    });
+    newTrack.file.release();
+    await settleFileTags();
+    oldTrack.file.release();
+    await settleFileTags();
 
     assert.equal(state.currentTrackName, 'New Title');
     assert.equal(state.artworkUrl, '');
@@ -7077,22 +7113,16 @@ test('stale ID3 metadata callbacks do not update the current track state', async
   });
 });
 
-test('ID3 metadata normalizes legacy CP932 text before updating playback display', async () => {
-  await withAudioContextGlobals({
-    jsmediatags: {
-      read(file, handlers) {
-        assert.equal(file.name, '01-土曜日の嘘.mp3');
-        handlers.onSuccess({
-          tags: {
-            title: '土曜日の嘘',
-            artist: decodeLatin1([0x90, 0x58, 0x8e, 0x52, 0x92, 0xbc, 0x91, 0xbe, 0x98, 0x4e]),
-            album: decodeLatin1([0x8c, 0x86, 0x8d, 0xec, 0x90, 0xef, 0x20, 0x32, 0x30, 0x30, 0x31, 0x81, 0x60, 0x32, 0x30, 0x30, 0x35, 0x20, 0x5b, 0x42, 0x6f, 0x6e, 0x75, 0x73, 0x20, 0x44, 0x69, 0x73, 0x63, 0x5d])
-          }
-        });
-      }
-    }
-  }, async ({ calls, mediaSession }) => {
-    const track = { name: '01-土曜日の嘘.mp3', file: new FakeFile('01-土曜日の嘘.mp3') };
+test('file tags normalize legacy CP932 text before updating playback display', async () => {
+  await withAudioContextGlobals({}, async ({ calls, mediaSession }) => {
+    const track = {
+      name: '01-土曜日の嘘.mp3',
+      file: createId3File('01-土曜日の嘘.mp3', {
+        title: [0x93, 0x79, 0x97, 0x6a, 0x93, 0xfa, 0x82, 0xcc, 0x89, 0x52],
+        artist: [0x90, 0x58, 0x8e, 0x52, 0x92, 0xbc, 0x91, 0xbe, 0x98, 0x4e],
+        album: [0x8c, 0x86, 0x8d, 0xec, 0x90, 0xef, 0x20, 0x32, 0x30, 0x30, 0x31, 0x81, 0x60, 0x32, 0x30, 0x30, 0x35, 0x20, 0x5b, 0x42, 0x6f, 0x6e, 0x75, 0x73, 0x20, 0x44, 0x69, 0x73, 0x63, 0x5d]
+      })
+    };
     const { audioPlayer, manager, state } = createHarness({
       calls,
       playlist: [track],
@@ -7101,6 +7131,7 @@ test('ID3 metadata normalizes legacy CP932 text before updating playback display
     });
 
     manager.loadMetadata(track, null, 0);
+    await settleFileTags();
 
     assert.equal(state.currentTrackName, '森山直太朗 - 土曜日の嘘');
     assert.equal(state.isTrackPresentationPending, false);
@@ -7112,9 +7143,7 @@ test('ID3 metadata normalizes legacy CP932 text before updating playback display
 });
 
 test('WAV RIFF INFO metadata normalizes raw CP932 tags before updating playback display', async () => {
-  await withAudioContextGlobals({
-    jsmediatags: null
-  }, async ({ calls, mediaSession }) => {
+  await withAudioContextGlobals({}, async ({ calls, mediaSession }) => {
     const artistBytes = bytesFromHex('95bd89ea837d838a834a00');
     const albumBytes = bytesFromHex('83828369a5838a8354202081608367838a83728385815b836781458367834481458369836283678145834c8393834f81458352815b838b816000');
     const file = new FakeBlobFile('ddcb130163-3_1_01.wav', createRiffInfoWaveBytes([
@@ -7131,9 +7160,7 @@ test('WAV RIFF INFO metadata normalizes raw CP932 tags before updating playback 
     });
 
     manager.loadMetadata(track, null, 0);
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      await flushMicrotasks();
-    }
+    await settleFileTags();
 
     assert.equal(state.currentTrackName, '平賀マリカ - MONA LISA');
     assert.equal(audioPlayer.ui.trackNameDisplay.textContent, '平賀マリカ - MONA LISA');
@@ -7143,16 +7170,56 @@ test('WAV RIFF INFO metadata normalizes raw CP932 tags before updating playback 
   });
 });
 
-test('disconnect invalidates pending metadata so late ID3 artwork is ignored', async () => {
-  const tagHandlers = new Map();
-  await withAudioContextGlobals({
-    jsmediatags: {
-      read(file, handlers) {
-        tagHandlers.set(file.name, handlers);
-      }
-    }
-  }, async ({ calls, objectUrls }) => {
-    const fileTrack = { name: 'Pending Track', file: new FakeFile('pending.mp3') };
+test('Ogg file tags and artwork reach the playback display', async () => {
+  await withAudioContextGlobals({}, async ({ calls, mediaSession }) => {
+    const track = { name: 'song.opus', file: new FakeBlobFile('song.opus', createOpusBytes([
+      'TITLE=Opus Title',
+      'ARTIST=Opus Artist',
+      'ALBUM=Opus Album',
+      `METADATA_BLOCK_PICTURE=${createFlacPictureBase64('image/png', new Uint8Array([1, 2, 3]))}`
+    ])) };
+    const { manager, state } = createHarness({
+      calls,
+      playlist: [track],
+      state: { currentTrack: track }
+    });
+
+    manager.loadMetadata(track, null, 0);
+    await settleFileTags();
+
+    assert.equal(state.currentTrackName, 'Opus Artist - Opus Title');
+    assert.equal(mediaSession.metadata.metadata.album, 'Opus Album');
+    assert.ok(state.artworkUrl);
+  });
+});
+
+test('native document files that are not File instances show their embedded tags', async () => {
+  await withAudioContextGlobals({}, async ({ calls }) => {
+    const { name, size, slice, _buffer } = createId3File('document.mp3', { title: 'Document Title' });
+    const track = { name, file: { name, size, slice, _buffer } };
+    const { manager, state } = createHarness({
+      calls,
+      playlist: [track],
+      state: { currentTrack: track }
+    });
+
+    manager.loadMetadata(track, null, 0);
+    await settleFileTags();
+
+    assert.equal(state.currentTrackName, 'Document Title');
+  });
+});
+
+test('disconnect invalidates pending metadata so late file artwork is ignored', async () => {
+  await withAudioContextGlobals({}, async ({ calls, objectUrls }) => {
+    const fileTrack = {
+      name: 'Pending Track',
+      file: createHeldId3File('pending.mp3', {
+        title: 'Late Title',
+        artist: 'Late Artist',
+        picture: { data: new Uint8Array([1, 2, 3]), format: 'image/png' }
+      })
+    };
     const { manager, state } = createHarness({
       calls,
       playlist: [fileTrack],
@@ -7175,16 +7242,8 @@ test('disconnect invalidates pending metadata so late ID3 artwork is ignored', a
     assert.equal(manager.activeMetadataRequest, null);
     assert.equal(manager.activeTransitionRequest, null);
 
-    tagHandlers.get('pending.mp3').onSuccess({
-      tags: {
-        title: 'Late Title',
-        artist: 'Late Artist',
-        picture: {
-          data: new Uint8Array([1, 2, 3]),
-          format: 'image/png'
-        }
-      }
-    });
+    fileTrack.file.release();
+    await settleFileTags();
 
     assert.equal(state.currentTrack, null);
     assert.equal(state.currentTrackName, '');
@@ -7227,15 +7286,15 @@ test('disconnect never publishes a canonical input that failed to reconnect', as
 });
 
 test('catalog metadata revokes previous embedded artwork URL', async () => {
-  const tagHandlers = new Map();
-  await withAudioContextGlobals({
-    jsmediatags: {
-      read(file, handlers) {
-        tagHandlers.set(file.name, handlers);
-      }
-    }
-  }, async ({ calls, objectUrls }) => {
-    const embeddedTrack = { name: 'Embedded Track', file: new FakeFile('embedded.mp3') };
+  await withAudioContextGlobals({}, async ({ calls, objectUrls }) => {
+    const embeddedTrack = {
+      name: 'Embedded Track',
+      file: createId3File('embedded.mp3', {
+        title: 'Embedded Title',
+        artist: 'Embedded Artist',
+        picture: { data: new Uint8Array([4, 5, 6]), format: 'image/png' }
+      })
+    };
     const catalogTrack = {
       name: 'Catalog Track',
       meta: {
@@ -7251,16 +7310,7 @@ test('catalog metadata revokes previous embedded artwork URL', async () => {
     });
 
     manager.loadMetadata(embeddedTrack, null, 0);
-    tagHandlers.get('embedded.mp3').onSuccess({
-      tags: {
-        title: 'Embedded Title',
-        artist: 'Embedded Artist',
-        picture: {
-          data: new Uint8Array([4, 5, 6]),
-          format: 'image/png'
-        }
-      }
-    });
+    await settleFileTags();
 
     const artworkUrl = state.artworkUrl;
     assert.ok(artworkUrl);
@@ -10085,39 +10135,12 @@ test('defensive failures leave playback state recoverable', async () => {
     });
     outerConnectFail.manager.connectToAudioContext();
 
-    window.jsmediatags = null;
     const tagFallback = createHarness({ calls });
     tagFallback.audioPlayer.audioElement = new Audio();
-    tagFallback.manager.readID3Tags(new FakeFile('plain.mp3'), 0);
-
-    window.jsmediatags = {
-      read(input, handlers) {
-        handlers.onSuccess({ tags: {} });
-      }
-    };
-    tagFallback.manager.readID3Tags(new FakeFile('empty.mp3'), 0);
-    assert.equal(tagFallback.audioPlayer.ui.trackNameDisplay.textContent, 'empty.mp3');
-
-    tagFallback.manager.tryReadFromAudioElementSrc({ name: 'Mismatch' }, 99);
-    runTimers(timers);
-    window.jsmediatags = null;
-    tagFallback.audioPlayer.audioElement.src = 'src.wav';
-    tagFallback.manager.tryReadFromAudioElementSrc({ name: 'No Tags' }, 0);
-    runTimers(timers);
-    window.jsmediatags = {
-      read(input, handlers) {
-        handlers.onSuccess({ tags: {} });
-      }
-    };
-    tagFallback.manager.tryReadFromAudioElementSrc({ name: 'Empty Src Tags' }, 0);
-    runTimers(timers);
-    window.jsmediatags = {
-      read(input, handlers) {
-        handlers.onError({ type: 'io' });
-      }
-    };
-    tagFallback.manager.tryReadFromAudioElementSrc({ name: 'Src Error' }, 0);
-    runTimers(timers);
+    await tagFallback.manager.readFileTags(new FakeFile('plain.mp3'), 0);
+    assert.equal(tagFallback.audioPlayer.ui.trackNameDisplay.textContent, 'One');
+    await tagFallback.manager.readFileTags(createId3File('empty.mp3'), 0);
+    assert.equal(tagFallback.audioPlayer.ui.trackNameDisplay.textContent, 'empty');
 
     tagFallback.state.isPlaying = true;
     tagFallback.manager.updateMediaSessionWithTags('', '', '');

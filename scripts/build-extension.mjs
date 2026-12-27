@@ -91,7 +91,6 @@ export async function buildExtension() {
         ['js/speaker-virtualizer/hrir-data.generated.js', 'js/speaker-virtualizer/SADIE-II.NOTICE.txt'],
         ['js/speaker-virtualizer/hrir-multichannel-data.generated.js', 'js/speaker-virtualizer/SADIE-II.NOTICE.txt'],
         ['js/vendor/jszip-3.10.2.min.js', 'js/vendor/jszip-3.10.2.NOTICE.txt'],
-        ['js/vendor/jsmediatags-3.9.7.min.js', 'js/vendor/jsmediatags-3.9.7.NOTICE.txt'],
         ['js/vendor/music-metadata-browser.mjs', 'js/vendor/music-metadata-browser.NOTICE.txt'],
         ['js/vendor/offline-audio-encoders.mjs', 'js/vendor/offline-audio-encoders.NOTICE.txt'],
         ['js/vendor/rolling-pcm-decoder-worker.mjs', 'js/vendor/rolling-pcm-decoder-worker.NOTICE.txt'],

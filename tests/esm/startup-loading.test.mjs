@@ -18,7 +18,7 @@ test('the HTML entry and feature imports load the application once and keep opti
   assert.doesNotMatch(main, /startup-audio|IsFirstLaunch|IsSplashReload/);
   assert.doesNotMatch(main, /mainWindow\.reload\(\)/);
   assert.doesNotMatch(html, /<script[^>]+src="js\/app\.js"/);
-  assert.doesNotMatch(html, /<script[^>]+src="js\/vendor\/(?:jszip|jsmediatags)/);
+  assert.doesNotMatch(html, /<script[^>]+src="js\/vendor\/jszip/);
   assert.doesNotMatch(html, /<link[^>]+href="css\/(?:effetune-library|pipeline-analyzer)\.css"/);
   assert.doesNotMatch(uiManager, /^import .*audio-player\.js/m);
   assert.doesNotMatch(uiManager, /^import .*library-manager-v2\.js/m);
