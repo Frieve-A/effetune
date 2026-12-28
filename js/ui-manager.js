@@ -53,7 +53,7 @@ import { expandArchivePlaybackSelection, isArchivePlaybackInput } from './ui/aud
 import { installRangePrecisionControl } from './ui/range-precision-controller.js';
 import { installRangeFillStyling, updateRangeFill } from './ui/range-fill.js';
 import { enableStandardSelects } from './ui/standard-select.js';
-import { loadClassicScript, loadStylesheet, waitForStylesheets } from './utils/classic-script-loader.js';
+import { loadStylesheet, waitForStylesheets } from './utils/classic-script-loader.js';
 import {
     collectUniquePipelinePlugins,
     formatMissingExternalAssetSummary
@@ -104,16 +104,7 @@ let doubleBlindTestClassPromise = null;
 
 function loadAudioPlayerClass() {
     if (!audioPlayerClassPromise) {
-        audioPlayerClassPromise = (async () => {
-            try {
-                await loadClassicScript('js/vendor/jsmediatags-3.9.7.min.js', {
-                    globalName: 'jsmediatags'
-                });
-            } catch (error) {
-                console.warn('Optional legacy metadata reader was not loaded:', error);
-            }
-            return (await import('./ui/audio-player.js')).AudioPlayer;
-        })().catch(error => {
+        audioPlayerClassPromise = import('./ui/audio-player.js').then(({ AudioPlayer }) => AudioPlayer).catch(error => {
             audioPlayerClassPromise = null;
             throw error;
         });

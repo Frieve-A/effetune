@@ -282,7 +282,6 @@ test('precache retains application and third-party notices for offline use', () 
     'LICENSE',
     'plugins/dsp/NOTICE.txt',
     'js/vendor/jszip-3.10.2.NOTICE.txt',
-    'js/vendor/jsmediatags-3.9.7.NOTICE.txt',
     'js/vendor/music-metadata-browser.NOTICE.txt',
     'js/vendor/offline-audio-encoders.NOTICE.txt',
     'js/vendor/rolling-pcm-decoder-worker.NOTICE.txt',
@@ -719,7 +718,7 @@ test('service worker subresources use the active generation instead of a waiting
 test('the app shell starts directly without a service-worker coherence handoff', () => {
   const html = fs.readFileSync(new URL('../../effetune.html', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /build-coherence|effetune-build-id|update ready/i);
-  assert.doesNotMatch(html, /<script[^>]+src="js\/vendor\/(?:jszip|jsmediatags)/);
+  assert.doesNotMatch(html, /<script[^>]+src="js\/vendor\/jszip/);
   assert.doesNotMatch(html, /<script[^>]+src="js\/app\.js"/);
   assert.match(html, /<script type="module" src="js\/startup\.js"><\/script>/);
 });

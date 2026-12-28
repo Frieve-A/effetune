@@ -1,7 +1,6 @@
 import { rememberDiagnosticNames } from '../../diagnostics/diagnostic-log.js';
 import { readRiffInfoTagsFromBlob } from '../../library/metadata/riff-info.js';
-import { decodeLegacyMetadataBytes, repairLegacyMetadataMojibake } from '../../library/metadata/text-encoding.js';
-import { isDsdSource } from './dsd-source.js';
+import { repairLegacyMetadataMojibake } from '../../library/metadata/text-encoding.js';
 import { createTrackFromMetadata } from '../../library/metadata/metadata-mapper.js';
 
 export const audioContextManagerMetadataMethods = {
@@ -26,37 +25,6 @@ export const audioContextManagerMetadataMethods = {
     return repairLegacyMetadataMojibake(String(value), this.getMetadataRepairHints(referenceTexts)).trim();
   },
 
-  createRiffInfoMetadataPromise(file) {
-    if (!this.shouldReadRiffInfoMetadata(file)) return null;
-    return this.readRiffInfoMetadata(file).catch(() => null);
-  },
-
-  shouldReadRiffInfoMetadata(file) {
-    return Boolean(
-      file &&
-      typeof file.name === 'string' &&
-      file.name.toLowerCase().endsWith('.wav') &&
-      typeof file.slice === 'function'
-    );
-  },
-
-  async readRiffInfoMetadata(file) {
-    const tags = await readRiffInfoTagsFromBlob(file);
-    if (!tags.length) return null;
-    const title = this.decodeRiffInfoText(tags, ['INAM', 'TITL'], [file.name]);
-    const referenceTexts = [title, file.name];
-    const artist = this.decodeRiffInfoText(tags, ['IART'], referenceTexts);
-    const album = this.decodeRiffInfoText(tags, ['IPRD', 'IRPD'], referenceTexts);
-    return title || artist || album ? { title, artist, album } : null;
-  },
-
-  decodeRiffInfoText(tags, ids, referenceTexts = []) {
-    const idSet = new Set(ids);
-    const tag = tags.find(item => idSet.has(String(item?.id || '').trim().toUpperCase()));
-    if (!tag) return '';
-    if (typeof tag.value === 'string') return this.normalizeMetadataTagText(tag.value, referenceTexts);
-    return decodeLegacyMetadataBytes(tag.data ?? tag.bytes ?? tag.value, this.getMetadataRepairHints(referenceTexts));
-  },
   // ===== METADATA HANDLING =====
 
   /**
@@ -137,23 +105,23 @@ export const audioContextManagerMetadataMethods = {
       return;
     }
 
-    if (isFileObject(track.file)) {
-      this.readID3Tags(track.file, currentIndex, metadataRequest);
+    if (isReadableFile(track.file)) {
+      this.readFileTags(track.file, currentIndex, metadataRequest);
     } else if (this.shouldUseElectronFileRead(track.path) && window.electronAPI.readTrackTags) {
       this.readTrackTagsFromPath(track, currentIndex, metadataRequest);
     } else {
-      this.tryReadFromAudioElementSrc(track, currentIndex, metadataRequest);
+      this.fallbackToMediaSession(currentIndex, metadataRequest);
     }
   },
 
   /**
    * Show embedded tags ({ title, artist, album, picture }) as the current track presentation
    */
-  applyTagMetadata(tags, riffInfo, fallbackName, label) {
-    const title = riffInfo?.title || this.normalizeMetadataTagText(tags.title || '', [fallbackName]);
+  applyTagMetadata(tags, fallbackName, label) {
+    const title = this.normalizeMetadataTagText(tags.title || '', [fallbackName]);
     const tagReferenceTexts = [title, fallbackName];
-    const artist = riffInfo?.artist || this.normalizeMetadataTagText(tags.artist || '', tagReferenceTexts);
-    const album = riffInfo?.album || this.normalizeMetadataTagText(tags.album || '', tagReferenceTexts);
+    const artist = this.normalizeMetadataTagText(tags.artist || '', tagReferenceTexts);
+    const album = this.normalizeMetadataTagText(tags.album || '', tagReferenceTexts);
     rememberDiagnosticNames('track', [title, artist, album]);
     const artworkUrl = this.createArtworkURL(tags.picture);
     const displayText = title ? (artist ? `${artist} - ${title}` : title) : fallbackName;
@@ -169,56 +137,26 @@ export const audioContextManagerMetadataMethods = {
   },
 
   /**
-   * Read ID3 tags from a file
+   * Read embedded tags from a file, mapped as the library scan does so both show the same text
    */
-  readID3Tags(file, currentIndex, metadataRequest = null) {
-    if (isDsdSource({ file })) {
-      import('../../vendor/music-metadata-browser.mjs').then(async ({ parseBlob }) => {
-        const metadata = await parseBlob(file, { duration: false, skipCovers: false });
-        const mapped = createTrackFromMetadata({ fileName: file.name, size: file.size }, metadata);
-        if (!this.isMetadataRequestCurrent(metadataRequest, currentIndex)) return;
-        this.applyTagMetadata({ ...mapped, picture: metadata.common?.picture?.[0] },
-          null, file.name, 'DSD metadata loaded');
-      }).catch(error => {
-        console.debug('DSD metadata unavailable:', error);
-        this.fallbackToMediaSession(currentIndex, metadataRequest);
-      });
-      return;
+  async readFileTags(file, currentIndex, metadataRequest = null) {
+    let tags = null;
+    try {
+      const { parseBlob } = await import('../../vendor/music-metadata-browser.mjs');
+      const [metadata, riffInfoTags] = await Promise.all([
+        parseBlob(file, { duration: false, skipCovers: false }),
+        readRiffInfoTagsFromBlob(file).catch(() => [])
+      ]);
+      const { title, artist, album } = createTrackFromMetadata(
+        { fileName: file.name, size: file.size },
+        metadata, Date.now(), { languageHints: this.getMetadataRepairHints(), riffInfoTags });
+      tags = { title, artist, album, picture: metadata.common?.picture?.[0] };
+    } catch (error) {
+      console.debug('File metadata unavailable:', error);
     }
-    const riffInfoPromise = this.createRiffInfoMetadataPromise(file);
-    const applyMetadata = (tags = {}, riffInfo = null) => {
-      if (!this.isMetadataRequestCurrent(metadataRequest, currentIndex)) return false;
-      this.applyTagMetadata(tags, riffInfo, file.name, 'ID3 metadata loaded');
-      return true;
-    };
-    const applyRiffInfoFallback = riffInfo => {
-      if (riffInfo && applyMetadata({}, riffInfo)) return;
-      this.fallbackToMediaSession(currentIndex, metadataRequest);
-    };
-
-    if (window.jsmediatags) {
-      window.jsmediatags.read(file, {
-        onSuccess: (tag) => {
-          const tags = tag.tags || {};
-          if (riffInfoPromise) {
-            riffInfoPromise.then(riffInfo => applyMetadata(tags, riffInfo));
-          } else {
-            applyMetadata(tags, null);
-          }
-        },
-        onError: (error) => {
-          if (error && error.type !== 'tagFormat') {
-            console.warn('Error reading ID3 tags:', error);
-          }
-          if (riffInfoPromise) {
-            riffInfoPromise.then(applyRiffInfoFallback);
-          } else {
-            this.fallbackToMediaSession(currentIndex, metadataRequest);
-          }
-        }
-      });
-    } else if (riffInfoPromise) {
-      riffInfoPromise.then(applyRiffInfoFallback);
+    if (!this.isMetadataRequestCurrent(metadataRequest, currentIndex)) return;
+    if (tags) {
+      this.applyTagMetadata(tags, file.name, 'File metadata loaded');
     } else {
       this.fallbackToMediaSession(currentIndex, metadataRequest);
     }
@@ -238,41 +176,10 @@ export const audioContextManagerMetadataMethods = {
     if (tags?.sourceFormat) track.sourceFormat = tags.sourceFormat;
     if (!this.isMetadataRequestCurrent(metadataRequest, currentIndex)) return;
     if (tags) {
-      this.applyTagMetadata(tags, null, track.name, 'Path metadata loaded');
+      this.applyTagMetadata(tags, track.name, 'Path metadata loaded');
     } else {
       this.fallbackToMediaSession(currentIndex, metadataRequest);
     }
-  },
-
-  /**
-   * Try to read metadata from audio element src
-   */
-  tryReadFromAudioElementSrc(track, currentIndex, metadataRequest = null) {
-    setTimeout(() => {
-      if (!this.isMetadataRequestCurrent(metadataRequest, currentIndex)) return;
-
-      try {
-        if (window.jsmediatags && this.audioPlayer.audioElement.src) {
-          window.jsmediatags.read(this.audioPlayer.audioElement.src, {
-            onSuccess: (tag) => {
-              if (!this.isMetadataRequestCurrent(metadataRequest, currentIndex)) return;
-              this.applyTagMetadata(tag.tags || {}, null, track.name, 'Source metadata loaded');
-            },
-            onError: (error) => {
-              if (error && error.type !== 'tagFormat') {
-                console.warn('Error reading ID3 tags from src:', error);
-              }
-              this.fallbackToMediaSession(currentIndex, metadataRequest);
-            }
-          });
-        } else {
-          this.fallbackToMediaSession(currentIndex, metadataRequest);
-        }
-      } catch (error) {
-        console.warn('Error reading metadata from audio element src:', error);
-        this.fallbackToMediaSession(currentIndex, metadataRequest);
-      }
-    }, 500);
   },
 
   /**
@@ -470,6 +377,11 @@ export const audioContextManagerMetadataMethods = {
 
 export function isFileObject(value) {
   return typeof File !== 'undefined' && value instanceof File;
+}
+
+// Native mobile documents offer the name and range reads of a File without being File instances.
+function isReadableFile(value) {
+  return typeof value?.name === 'string' && typeof value.slice === 'function';
 }
 
 // Local file paths that only the Electron main process can read; URL-like sources do not qualify.
