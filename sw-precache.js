@@ -1,4 +1,4 @@
-self.EFFECTUNE_CACHE_VERSION = "effetune-v2.24.0-2a1e78a66443f0f0";
+self.EFFECTUNE_CACHE_VERSION = "effetune-v2.24.0-444d81229b2bcd47";
 self.EFFECTUNE_PRECACHE_URLS = [
   "./LICENSE",
   "./css/asset-library.css",
@@ -1209,7 +1209,7 @@ self.EFFECTUNE_PRECACHE_INTEGRITY = {
   "./js/midi/smf-timeline.js": "sha256-qkTtN6qWoBJpCVk9Bm4CfVeit0BuLUzP8fMjt/sgob8=",
   "./js/midi/smf-worker.js": "sha256-NQiUy/j17QjoldI1yjEfU9h9R7V2/3sTBcrVUAgvkGU=",
   "./js/midi/system-reset.js": "sha256-BMX9gckY+gzdysANVOjPzYxHu+R50as5d0nti8N3lVw=",
-  "./js/midi/wrd-parser.js": "sha256-dYPvUaf+NgXHnyieDJvHr+IyFbMiFF8tHvFwraiRE70=",
+  "./js/midi/wrd-parser.js": "sha256-ROpLAkLe1rEvP+rNx2wtqfZjx/qq/zQ/lCZb9BbZ9Fw=",
   "./js/midi/xf.js": "sha256-mdWKxnYP/UlCp02N8ueQ3F9sxhP91K5OgDND0qPPLBI=",
   "./js/mobile/host.js": "sha256-bqDJDQomw43wDxIrzWmNF0mqyGGXKjU4gcyTbjVkd3E=",
   "./js/native/app-audio-input.js": "sha256-iGhK1Jce2Ki9RonLuGbf6/Gqu6DKjBzN0Y+7DVYtxZk=",

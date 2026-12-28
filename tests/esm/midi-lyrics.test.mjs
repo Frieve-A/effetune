@@ -77,6 +77,16 @@ test('WRD overdue waits preserve cursor write order and double-byte symbol colum
     assert.deepEqual(['A', 'ｱ', 'あ', '★', 'α', 'Я'].map(wrdCharacterWidth), [1, 1, 2, 2, 2, 2]);
 });
 
+test('WRD partial overwrites and clears preserve 80-column alignment across double-byte characters', () => {
+    const song = timeline();
+    const leftOverwrite = parseWrd('@WMODE(23);\nあZ;\n@LOCATE(1,1);\nA;', song);
+    assert.equal(leftOverwrite.cues.at(-2).text, 'A Z');
+    const rightOverwrite = parseWrd('@WMODE(23);\nあZ;\n@LOCATE(2,1);\nB;', song);
+    assert.equal(rightOverwrite.cues.at(-2).text, ' BZ');
+    const partialClear = parseWrd('@WMODE(23);\nあいZ;\n@TCLS(2,1,3,1);', song);
+    assert.equal(partialClear.cues.at(-2).text, '    Z');
+});
+
 function midiWithLyrics() {
     const track = Buffer.from([0, 255, 5, 3, 72, 105, 32, 0, 144, 60, 80, 0x83, 0x60, 255, 5, 5, 116, 104, 101, 114, 101, 0, 128, 60, 0, 0x83, 0x60, 255, 47, 0]);
     const header = Buffer.from('4d546864000000060000000101e04d54726b00000000', 'hex');
